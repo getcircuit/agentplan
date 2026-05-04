@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "npm run typecheck && npm run test",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --pretty false"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "memfs": "^4.17.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}
