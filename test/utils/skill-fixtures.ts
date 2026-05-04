@@ -76,7 +76,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
   writeJson({ data: {
     $schema: '.acme-workspace/schemas/workspace-skills.schema.json',
     skills: {},
-  }, filePath: path.posix.join(repoRoot, '.acme-workspace/templates/workspace-skills.example.json') })
+  }, filePath: path.posix.join(repoRoot, '.acme-workspace/templates/workspace-skills.example.jsonc') })
 
   if (options.userSkillsText) {
     writeText({ filePath: path.posix.join(repoRoot, 'workspace-skills.jsonc'), text: options.userSkillsText })
