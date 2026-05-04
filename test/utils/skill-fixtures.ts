@@ -67,7 +67,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
       schemaVersion: 1,
       include: [],
       exclude: [],
-      defaults: { '*': true },
+      defaults: { '*': 'enabled' },
       overrides: {},
     },
     filePath: path.posix.join(repoRoot, '.acme-workspace/skills-manifest.json'),
