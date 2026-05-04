@@ -6,6 +6,11 @@ function writeJson({ data, filePath }: { data: unknown; filePath: string }): voi
   fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`)
 }
 
+function writeText({ filePath, text }: { filePath: string; text: string }): void {
+  fs.mkdirSync(path.posix.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, text)
+}
+
 function writeSkill({
   name,
   options = {},
@@ -37,6 +42,7 @@ type CreateSkillWorkspaceOptions = {
   policy?: unknown
   repos?: Array<{ github: string; name: string }>
   requiredRepos?: string[]
+  userSkillsText?: string
   userSkills?: Record<string, unknown>
 }
 
@@ -53,7 +59,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
       required_workspace_repos: options.requiredRepos || [],
       recommended_new_workspace_repos: [],
     },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/workspace.json'),
+    filePath: path.posix.join(repoRoot, '.acme-workspace/repos.json'),
   })
 
   writeJson({
@@ -64,25 +70,29 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
       defaults: { '*': true },
       overrides: {},
     },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/workspace-skills.json'),
+    filePath: path.posix.join(repoRoot, '.acme-workspace/skills-manifest.json'),
   })
 
   writeJson({ data: {
-    $schema: '.acme-workspace/schemas/skills.schema.json',
-    skills: { '*': true },
-  }, filePath: path.posix.join(repoRoot, 'skills.example.json') })
+    $schema: '.acme-workspace/schemas/workspace-skills.schema.json',
+    skills: {},
+  }, filePath: path.posix.join(repoRoot, '.acme-workspace/templates/workspace-skills.example.json') })
 
-  writeJson({ data: {
-    $schema: '.acme-workspace/schemas/skills.schema.json',
-    skills: options.userSkills || { '*': true },
-  }, filePath: path.posix.join(repoRoot, 'skills.json') })
+  if (options.userSkillsText) {
+    writeText({ filePath: path.posix.join(repoRoot, 'workspace-skills.jsonc'), text: options.userSkillsText })
+  } else {
+    writeJson({ data: {
+      $schema: '.acme-workspace/schemas/workspace-skills.schema.json',
+      skills: options.userSkills || {},
+    }, filePath: path.posix.join(repoRoot, 'workspace-skills.jsonc') })
+  }
 
   writeJson({
     data: {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
     },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/features/skill-discovery/workspace-skills.schema.json'),
+    filePath: path.posix.join(repoRoot, '.acme-workspace/features/skill-discovery/skills-manifest.schema.json'),
   })
 
   return { repoRoot }
@@ -108,4 +118,5 @@ export {
   createSkillWorkspace,
   writeJson,
   writeSkill,
+  writeText,
 }

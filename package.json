@@ -3,7 +3,7 @@
   "type": "module",
   "scripts": {
     "check": "npm run typecheck && npm run test",
-    "test": "vitest run",
+    "test": "vitest",
     "typecheck": "tsc -p tsconfig.json --pretty false"
   },
   "devDependencies": {
