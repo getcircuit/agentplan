@@ -6,12 +6,15 @@
   },
   "scripts": {
     "check": "npm run typecheck && npm run test",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "test": "vitest",
     "typecheck": "tsc -p tsconfig.json --pretty false"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
     "memfs": "^4.17.0",
+    "oxfmt": "^0.36.0",
     "skills": "^1.5.5",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"

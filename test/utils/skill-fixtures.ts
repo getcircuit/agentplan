@@ -1,12 +1,24 @@
 import path from 'node:path'
 import fs from 'node:fs'
 
-function writeJson({ data, filePath }: { data: unknown; filePath: string }): void {
+function writeJson({
+  data,
+  filePath,
+}: {
+  data: unknown
+  filePath: string
+}): void {
   fs.mkdirSync(path.posix.dirname(filePath), { recursive: true })
   fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`)
 }
 
-function writeText({ filePath, text }: { filePath: string; text: string }): void {
+function writeText({
+  filePath,
+  text,
+}: {
+  filePath: string
+  text: string
+}): void {
   fs.mkdirSync(path.posix.dirname(filePath), { recursive: true })
   fs.writeFileSync(filePath, text)
 }
@@ -30,7 +42,9 @@ function writeSkill({
       '---',
       `name: ${name}`,
       `description: ${options.description || `${name} test skill.`}`,
-      ...(options.skillsets?.length ? [`skillsets: [${options.skillsets.join(', ')}]`] : []),
+      ...(options.skillsets?.length
+        ? [`skillsets: [${options.skillsets.join(', ')}]`]
+        : []),
       '---',
       '',
       options.body === undefined ? 'Test skill body.' : options.body,
@@ -81,13 +95,22 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
     filePath: path.posix.join(repoRoot, '.acme-workspace/skillplan.base.json'),
   })
 
-  writeJson({ data: {
-    $schema: './skillplan.schema.json',
-    skills: {},
-  }, filePath: path.posix.join(repoRoot, '.acme-workspace/templates/skillplan.example.jsonc') })
+  writeJson({
+    data: {
+      $schema: './skillplan.schema.json',
+      skills: {},
+    },
+    filePath: path.posix.join(
+      repoRoot,
+      '.acme-workspace/templates/skillplan.example.jsonc',
+    ),
+  })
 
   if (options.userSkillsText) {
-    writeText({ filePath: path.posix.join(repoRoot, 'skillplan.jsonc'), text: options.userSkillsText })
+    writeText({
+      filePath: path.posix.join(repoRoot, 'skillplan.jsonc'),
+      text: options.userSkillsText,
+    })
   } else {
     writeJson({
       data: {
@@ -105,7 +128,10 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
   return { configPath, repoRoot }
 }
 
-function captureConsoleError<T>(callback: () => T): { messages: string[]; result: T } {
+function captureConsoleError<T>(callback: () => T): {
+  messages: string[]
+  result: T
+} {
   const originalError = console.error
   const messages: string[] = []
   console.error = (message) => {

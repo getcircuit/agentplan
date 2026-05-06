@@ -1,0 +1,28 @@
+// Based on @example-org/prettier-config — see https://github.com/example-org/web-packages/tree/main/packages/prettier-config
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 80,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": false,
+  "singleQuote": true,
+  "jsxSingleQuote": false,
+  "quoteProps": "as-needed",
+  "trailingComma": "all",
+  "bracketSpacing": true,
+  "bracketSameLine": false,
+  "arrowParens": "always",
+  // Field ordering reference: https://github.com/oxc-project/sort-package-json#field-ordering
+  "sortPackageJson": true,
+  "overrides": [
+    {
+      "files": [".*rc"],
+      "excludeFiles": ["package.json"],
+      "options": {
+        "parser": "json",
+        "trailingComma": "none",
+      },
+    },
+  ],
+  "ignorePatterns": ["node_modules/", "dist/", ".claude/", "CHANGELOG.md"],
+}
