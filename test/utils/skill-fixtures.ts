@@ -18,7 +18,7 @@ function writeSkill({
   root,
 }: {
   name: string
-  options?: { body?: string; description?: string }
+  options?: { body?: string; description?: string; skillsets?: string[] }
   relativePath: string
   root: string
 }): void {
@@ -30,6 +30,7 @@ function writeSkill({
       '---',
       `name: ${name}`,
       `description: ${options.description || `${name} test skill.`}`,
+      ...(options.skillsets?.length ? [`skillsets: [${options.skillsets.join(', ')}]`] : []),
       '---',
       '',
       options.body === undefined ? 'Test skill body.' : options.body,
@@ -39,7 +40,11 @@ function writeSkill({
 }
 
 type CreateSkillWorkspaceOptions = {
-  policy?: unknown
+  policy?: {
+    sources?: unknown
+    skills?: Record<string, unknown>
+    [key: string]: unknown
+  }
   repos?: Array<{ github: string; name: string }>
   requiredRepos?: string[]
   userSkillsText?: string
@@ -48,6 +53,15 @@ type CreateSkillWorkspaceOptions = {
 
 function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
   const repoRoot = '/workspace'
+  const configPath = path.posix.join(repoRoot, 'skillplan.jsonc')
+  const defaultPolicy = {
+    sources: {
+      global: ['skills'],
+      scoped: ['*/.agents/skills'],
+    },
+    skills: {},
+  }
+  const configPolicy = options.policy || defaultPolicy
   const repos = options.repos || [
     { name: 'workspace', github: 'example-org/workspace' },
     { name: 'frontend', github: 'example-org/frontend' },
@@ -63,39 +77,32 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
   })
 
   writeJson({
-    data: options.policy || {
-      schemaVersion: 1,
-      include: [],
-      exclude: [],
-      defaults: { '*': 'enabled' },
-      overrides: {},
-    },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/skills-manifest.json'),
+    data: configPolicy,
+    filePath: path.posix.join(repoRoot, '.acme-workspace/skillplan.base.json'),
   })
 
   writeJson({ data: {
-    $schema: '.acme-workspace/schemas/workspace-skills.schema.json',
+    $schema: './skillplan.schema.json',
     skills: {},
-  }, filePath: path.posix.join(repoRoot, '.acme-workspace/templates/workspace-skills.example.jsonc') })
+  }, filePath: path.posix.join(repoRoot, '.acme-workspace/templates/skillplan.example.jsonc') })
 
   if (options.userSkillsText) {
-    writeText({ filePath: path.posix.join(repoRoot, 'workspace-skills.jsonc'), text: options.userSkillsText })
+    writeText({ filePath: path.posix.join(repoRoot, 'skillplan.jsonc'), text: options.userSkillsText })
   } else {
-    writeJson({ data: {
-      $schema: '.acme-workspace/schemas/workspace-skills.schema.json',
-      skills: options.userSkills || {},
-    }, filePath: path.posix.join(repoRoot, 'workspace-skills.jsonc') })
+    writeJson({
+      data: {
+        $schema: './skillplan.schema.json',
+        ...configPolicy,
+        skills: {
+          ...(configPolicy.skills || {}),
+          ...(options.userSkills || {}),
+        },
+      },
+      filePath: configPath,
+    })
   }
 
-  writeJson({
-    data: {
-      $schema: 'https://json-schema.org/draft/2020-12/schema',
-      type: 'object',
-    },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/features/skill-discovery/skills-manifest.schema.json'),
-  })
-
-  return { repoRoot }
+  return { configPath, repoRoot }
 }
 
 function captureConsoleError<T>(callback: () => T): { messages: string[]; result: T } {
