@@ -7,18 +7,18 @@ import { parseJsonc } from '../jsonc.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
 import { MANAGED_MARKER, type ManagedRuntimeMarker, managedPackageHash } from '../managed-packages.ts'
 import {
-  isMoreSpecific,
+  bestPolicyMatch,
+  implicitSourcePathsFromFilePreferences,
   listSkillDirectories,
   mergeSources,
   normalizeSources,
   parseSkillFile,
-  preferenceKeyMatchesEntry,
+  preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
   runtimeDirectoryName,
   sourceKey,
   sourceOwner,
-  wildcardMatches,
   type SkillContext,
   type SourceExposure,
 } from './skill-helpers.ts'
@@ -350,81 +350,12 @@ function sourceKeysForSource(source: SkillSource): string[] {
   return [source.sourcePath, source.resolvedSourcePath]
 }
 
-/** Finds the most specific user preference for a lock entry's aliases/skillsets. */
-function bestSourcePreferenceMatch(
-  preferences: unknown,
-  sources: string[],
-  skillsets: string[],
-  sourceKeys: string[],
-): { enabled: unknown; pattern: string } | null {
-  let best: { enabled: unknown; pattern: string } | null = null
-
-  if (!isPlainObject(preferences)) {
-    return best
-  }
-
-  for (const [pattern, enabled] of Object.entries(preferences || {})) {
-    if (!preferenceKeyMatchesEntry(pattern, sources, skillsets, sourceKeys)) {
-      continue
-    }
-
-    if (isMoreSpecific(pattern, best?.pattern ?? null)) {
-      best = { pattern, enabled }
-    }
-  }
-
-  return best
-}
-
-function preferenceValueToBoolean(value: unknown): unknown {
-  if (value === 'disabled') {
-    return false
-  }
-  if (value === 'enabled') {
-    return true
-  }
-  // file:<path> preferences imply enabled
-  if (typeof value === 'string' && value.startsWith('file:')) {
-    return true
-  }
-  return value
-}
-
-/** Finds the policy entry that generation applies for a skill. */
-function bestPolicyMatch(
-  policy: Record<string, unknown>,
-  skillName: string | undefined,
-  sources: string[],
-  skillsets: string[],
-  sourceKeys: string[],
-): { enabled: unknown; pattern: string } | null {
-  let best: { enabled: unknown; pattern: string } | null = null
-
-  if (!isPlainObject(policy.skills)) {
-    return null
-  }
-
-  for (const [pattern, enabled] of Object.entries(policy.skills)) {
-    const matches = pattern.includes(':')
-      ? preferenceKeyMatchesEntry(pattern, sources, skillsets, sourceKeys)
-      : wildcardMatches(pattern, skillName)
-
-    if (!matches) {
-      continue
-    }
-
-    if (isMoreSpecific(pattern, best?.pattern ?? null)) {
-      best = { pattern, enabled }
-    }
-  }
-
-  return best
-}
-
 /**
  * Computes the lock decision a skill should have for the current config policy.
- * The lock is invalid when any recorded decision differs
- * from this expected result.
+ * Uses a single bestPolicyMatch pass against the fully merged policy, matching
+ * the generator's effectiveEntry logic. The policy already includes user
+ * preferences merged by resolvePolicy, so a separate user-preference lookup
+ * is unnecessary.
  */
 /** Recomputes expected enablement and match provenance for one lock entry. */
 function expectedLockDecision({
@@ -433,34 +364,16 @@ function expectedLockDecision({
   skillsets,
   preferenceKeys,
   sourceKeys,
-  userSkills,
 }: {
-  policy: Record<string, unknown>
+  policy: WorkspacePolicy
   preferenceKeys: string[]
   sourceKeys: string[]
   skillName: string
   skillsets: string[]
   userSkills: Record<string, unknown> | null
 }): { enabled: unknown; matchedBy: string | null } {
-  const skillPreferences = isPlainObject(userSkills?.skills)
-    ? userSkills.skills
-    : {}
-  const skillMatch = bestSourcePreferenceMatch(
-    skillPreferences,
-    preferenceKeys,
-    skillsets,
-    sourceKeys,
-  )
-
-  if (skillMatch) {
-    return {
-      enabled: preferenceValueToBoolean(skillMatch.enabled),
-      matchedBy: `manifest:${skillMatch.pattern}`,
-    }
-  }
-
   const policyMatch = bestPolicyMatch(
-    policy,
+    policy.skills,
     skillName,
     preferenceKeys,
     skillsets,
@@ -651,23 +564,6 @@ function extractFilePreferences(
   return result
 }
 
-/**
- * Collects package paths from `file:<path>` skill preferences.
- * Mirrors the generator-side `implicitSourcesFromPreferences` so the verifier
- * discovers the same sources the generator would inject.
- */
-function implicitSourcePathsFromPreferences(
-  skills: Record<string, unknown>,
-): string[] {
-  const paths: string[] = []
-  for (const value of Object.values(skills)) {
-    if (typeof value === 'string' && value.startsWith('file:')) {
-      paths.push(value.slice('file:'.length))
-    }
-  }
-  return paths
-}
-
 /** Validates a preference map and explains both bad keys and bad state values. */
 function validateSkillPreferenceObject({
   allowedValues = ['state'],
@@ -846,9 +742,8 @@ function resolvePolicy({
     userSkills?.sources,
   )
 
-  // Inject package paths from file: preferences as implicit global sources,
-  // mirroring the generator-side behavior in implicitSourcesFromPreferences.
-  const implicitPaths = implicitSourcePathsFromPreferences(mergedSkills)
+  // Inject package paths from file: preferences as implicit global sources.
+  const implicitPaths = implicitSourcePathsFromFilePreferences(mergedSkills)
   if (implicitPaths.length > 0) {
     mergedSources = mergeSources(mergedSources, { global: implicitPaths })
   }
@@ -890,7 +785,7 @@ function discoverSources({
   policy,
 }: {
   ctx: ValidatorContext
-  policy: Record<string, unknown>
+  policy: WorkspacePolicy
 }): Map<string, SkillSource> {
   const sources = new Map<string, SkillSource>()
 
@@ -1090,7 +985,7 @@ function validateLockEntry({
   ctx: ValidatorContext
   errors: string[]
   index: number
-  policy: Record<string, unknown>
+  policy: WorkspacePolicy
   seen: { names: Set<string>; previousName: string; sources: Set<string> }
   skill: unknown
   sources: Map<string, SkillSource>
@@ -1232,7 +1127,7 @@ function validateLockEntryDecision({
 }: {
   errors: string[]
   label: string
-  policy: Record<string, unknown>
+  policy: WorkspacePolicy
   skill: LockSkill
   sources: Map<string, SkillSource>
   userSkills: Record<string, unknown> | null
@@ -1339,7 +1234,7 @@ function validateLock({
   errors: string[]
   filePreferences: Set<string>
   lock: unknown
-  policy: Record<string, unknown>
+  policy: WorkspacePolicy
   sources: Map<string, SkillSource>
   userSkills: Record<string, unknown> | null
   warnings: string[]
@@ -1550,7 +1445,7 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
 
   const policy = userSkills ? resolvePolicy({ ctx, errors, userSkills }) : null
   const sources = policy
-    ? discoverSources({ ctx, policy: policy as Record<string, unknown> })
+    ? discoverSources({ ctx, policy })
     : new Map<string, SkillSource>()
 
   // Collect skill names pinned by file: preferences so downstream checks can
@@ -1563,7 +1458,7 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
       errors,
       filePreferences,
       lock,
-      policy: policy as Record<string, unknown>,
+      policy,
       sources,
       userSkills,
       warnings,

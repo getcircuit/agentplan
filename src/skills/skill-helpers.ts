@@ -434,13 +434,94 @@ function runtimeDirectoryName(skillName: string): string {
   return skillName
 }
 
+// Shared policy decision functions
+//
+// These are the canonical implementations used by both generation and
+// verification. Keep policy-decision logic here so the two pipelines
+// cannot drift apart.
+
+/** Converts a preference value to a boolean enablement decision. */
+function preferenceValueToBoolean(value: unknown): boolean {
+  if (value === 'disabled') return false
+  if (value === 'enabled') return true
+  if (typeof value === 'string' && value.startsWith('file:')) return true
+  return Boolean(value)
+}
+
+/**
+ * Finds the most specific policy entry matching a skill. Handles bare public
+ * names via wildcardMatches, colon-separated patterns via
+ * preferenceKeyMatchesEntry, and skillset: prefixes.
+ */
+function bestPolicyMatch(
+  preferences: Record<string, unknown> | undefined,
+  skillName: string | undefined,
+  sources: string[],
+  skillsets: string[],
+  sourceKeys: string[],
+): { enabled: unknown; pattern: string } | null {
+  let best: { enabled: unknown; pattern: string } | null = null
+
+  for (const [pattern, enabled] of Object.entries(preferences || {})) {
+    const matches = pattern.includes(':')
+      ? preferenceKeyMatchesEntry(pattern, sources, skillsets, sourceKeys)
+      : wildcardMatches(pattern, skillName)
+
+    if (!matches) {
+      continue
+    }
+
+    if (isMoreSpecific(pattern, best?.pattern ?? null)) {
+      best = { pattern, enabled }
+    }
+  }
+
+  return best
+}
+
+/**
+ * Merges base and user skill preferences, respecting the universal-wildcard
+ * reset convention: when the user declares `"*"`, base preferences are dropped
+ * entirely so higher-specificity base patterns don't leak through.
+ */
+function mergeSkillPreferences(
+  baseSkills: Record<string, unknown>,
+  userSkills: Record<string, unknown>,
+): Record<string, unknown> {
+  const userDeclaresUniversalDefault = '*' in userSkills
+  return userDeclaresUniversalDefault
+    ? { ...userSkills }
+    : { ...baseSkills, ...userSkills }
+}
+
+/**
+ * Collects package directory paths from `file:<path>` preference values.
+ * Used by both generation and verification to inject implicit global sources.
+ */
+function implicitSourcePathsFromFilePreferences(
+  skills: Record<string, unknown> | undefined,
+): string[] {
+  if (!skills) return []
+  const paths: string[] = []
+  for (const value of Object.values(skills)) {
+    if (typeof value === 'string' && value.startsWith('file:')) {
+      paths.push(value.slice('file:'.length))
+    }
+  }
+  return paths
+}
+
 export {
+  bestPolicyMatch,
+  implicitSourcePathsFromFilePreferences,
   isMoreSpecific,
   listSkillDirectories,
+  mergeSkillPreferences,
   mergeSources,
   normalizeSources,
   parseSkillFile,
   preferenceKeyMatchesEntry,
+  preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
   runtimeDirectoryName,

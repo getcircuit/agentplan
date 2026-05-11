@@ -6,12 +6,13 @@ import path from 'node:path'
 import { normalizedRelativePath } from '../paths.ts'
 import { type RuntimeAction } from '../runtime-actions.ts'
 import {
-  isMoreSpecific,
+  bestPolicyMatch,
+  implicitSourcePathsFromFilePreferences,
   listSkillDirectories,
   mergeSources,
   normalizeSources,
   parseSkillFile,
-  preferenceKeyMatchesEntry,
+  preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
   runtimeDirectoryName,
@@ -650,40 +651,6 @@ function entrySourceKeys(entry: {
   return [entry.sourceRootPath, entry.resolvedSourcePath]
 }
 
-function preferenceValueToBoolean(value: UserSkillPreferenceValue): boolean {
-  if (isFilePreference(value)) {
-    return true
-  }
-  return value === 'enabled'
-}
-
-/** Finds the most specific policy entry matching a skill. */
-function bestPolicyMatch(
-  preferences: Record<string, SkillState> | undefined,
-  skillName: string,
-  sources: string[],
-  skillsets: string[],
-  sourceKeys: string[],
-): { enabled: SkillState; pattern: string } | null {
-  let best: { enabled: SkillState; pattern: string } | null = null
-
-  for (const [pattern, enabled] of Object.entries(preferences || {})) {
-    const matches = pattern.includes(':')
-      ? preferenceKeyMatchesEntry(pattern, sources, skillsets, sourceKeys)
-      : wildcardMatches(pattern, skillName)
-
-    if (!matches) {
-      continue
-    }
-
-    if (isMoreSpecific(pattern, best?.pattern ?? null)) {
-      best = { pattern, enabled }
-    }
-  }
-
-  return best
-}
-
 /** Applies the resolved skill policy to produce one lock entry. */
 function effectiveEntry({
   entry,
@@ -969,25 +936,6 @@ function userSchemaWildcardProperties(
 }
 
 /**
- * Collects package paths from `file:<path>` skill preferences.
- * These are injected as implicit global sources so the skill gets discovered
- * without a separate `sources.global` entry.
- */
-function implicitSourcesFromPreferences(
-  skills: Record<string, UserSkillPreferenceValue> | undefined,
-): string[] {
-  if (!skills) return []
-
-  const paths: string[] = []
-  for (const value of Object.values(skills)) {
-    if (isFilePreference(value)) {
-      paths.push(pathFromFilePreference(value))
-    }
-  }
-  return paths
-}
-
-/**
  * Extracts skill sources from a base config object read from disk. Supports
  * both the standalone shape (`{ sources: { global, scoped } }`) and the merged
  * agentplan shape (`{ sources: { skills: { global, scoped } } }`).
@@ -1059,7 +1007,7 @@ function resolvePolicy(
 
   // Inject package paths from file preferences as implicit
   // global sources so the skill is discovered without a separate sources entry.
-  const implicitPaths = implicitSourcesFromPreferences(mergedSkills)
+  const implicitPaths = implicitSourcePathsFromFilePreferences(mergedSkills)
   if (implicitPaths.length > 0) {
     mergedSources = mergeSources(mergedSources, { global: implicitPaths })
   }

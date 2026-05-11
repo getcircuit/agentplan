@@ -508,6 +508,35 @@ test('validator catches stale lock decision for exact repo-scoped user preferenc
   )
 })
 
+test('validator accepts bare public skill name overrides in user config', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      '*': 'disabled',
+      'acme-knowledge': 'enabled',
+    },
+  })
+  writeSkill({
+    name: 'acme-knowledge',
+    relativePath: 'skills/acme-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'acme-coding',
+    relativePath: 'skills/acme-coding',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages).toEqual([])
+})
+
 test('validator accepts file: preference values without errors', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
