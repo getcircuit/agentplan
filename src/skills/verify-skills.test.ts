@@ -1,0 +1,726 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { vol } from 'memfs'
+import { beforeEach, expect, test, vi } from 'vitest'
+
+vi.mock('node:fs', async () => {
+  const { fs: memfs } = await import('memfs')
+  return {
+    default: memfs,
+    ...memfs,
+  }
+})
+
+beforeEach(() => {
+  vol.reset()
+  fs.mkdirSync('/workspace', { recursive: true })
+  fs.mkdirSync('/home/agent', { recursive: true })
+})
+
+import { generateSkills } from './generate-skills.ts'
+import { verifySkills } from './verify-skills.ts'
+import {
+  createSkillWorkspace,
+  executeActions,
+  writeJson,
+  writeSkill,
+} from '#test/utils/skill-fixtures.ts'
+
+type SkillLockEntry = {
+  enabled: boolean
+  matchedBy?: string
+  name: string
+  source: string
+}
+
+type SkillLock = {
+  skills: SkillLockEntry[]
+}
+
+type GenerateSkillOptions = Parameters<typeof generateSkills>[0]
+
+function captureValidation({ configPath }: { configPath: string }) {
+  const result = verifySkills({ configPath })
+  const status = result.errors.length > 0 ? 1 : 0
+  const messages = [...result.errors, ...result.warnings]
+
+  return { status, messages }
+}
+
+function writeUserConfig(
+  options: Pick<GenerateSkillOptions, 'extends' | 'rootDir' | 'skills' | 'sources'>,
+): string {
+  const configPath = path.posix.join(options.rootDir, 'agentplan.jsonc')
+  writeJson({
+    data: {
+      $schema: './agentplan.schema.json',
+      ...(options.extends ? { extends: options.extends } : {}),
+      ...(options.sources ? { sources: { skills: options.sources } } : {}),
+      harnesses: {},
+      skills: options.skills,
+    },
+    filePath: configPath,
+  })
+
+  return configPath
+}
+
+function writeGeneratedArtifacts(result: {
+  lock: unknown[]
+  schema: { skillsProperty: Record<string, unknown> } | null
+}): void {
+  writeJson({
+    data: {
+      schemaVersion: 1,
+      skills: result.lock,
+    },
+    filePath: '/workspace/agentplan.lock.json',
+  })
+
+  if (!result.schema) {
+    return
+  }
+
+  writeJson({
+    data: {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        skills: result.schema.skillsProperty,
+      },
+    },
+    filePath: '/workspace/agentplan.schema.json',
+  })
+}
+
+function generateWorkspace(options: GenerateSkillOptions): string {
+  const configPath = writeUserConfig(options)
+  const result = generateSkills(options)
+  executeActions(result)
+  writeGeneratedArtifacts(result)
+  return configPath
+}
+
+test('validator warns about invalid source skill frontmatter', () => {
+  const { options, repoRoot } = createSkillWorkspace()
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'vercel-react-best-practices',
+    relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  writeSkill({
+    name: 'Bad Skill Name',
+    options: { body: '' },
+    relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
+    root: repoRoot,
+  })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).toMatch(
+    /frontend\/\.agents\/skills\/vercel-react-best-practices\/SKILL\.md frontmatter name must be a skill name/,
+  )
+  expect(result.messages.join('\n')).toMatch(
+    /frontend\/\.agents\/skills\/vercel-react-best-practices\/SKILL\.md must contain body instructions/,
+  )
+})
+
+test('validator warns about stale lock entries for unknown sources', () => {
+  const { options, repoRoot } = createSkillWorkspace()
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as SkillLock
+  lock.skills.push({
+    name: 'frontend-removed',
+    source: 'frontend:.agents/skills/removed',
+    enabled: true,
+  })
+  lock.skills.sort((left, right) => left.name.localeCompare(right.name))
+  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json contains unknown source: frontend:\.agents\/skills\/removed/,
+  )
+})
+
+test('validator fails malformed workspace skill manifest', () => {
+  const { options } = createSkillWorkspace({
+    userSkills: {},
+    policy: {
+      sources: { global: [123] },
+      skills: { '*': 'invalid' },
+      unexpected: true,
+    },
+  })
+
+  const configPath = writeUserConfig(options)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /.*agentplan\.base\.json has unknown key: unexpected/,
+  )
+  expect(result.messages.join('\n')).toMatch(
+    /sources\.global\[0\] must be a source path string/,
+  )
+})
+
+test('validator fails invalid user preferences and lock shape', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*:*': 'yes', 'bad pattern': 'enabled' },
+  })
+  const configPath = writeUserConfig(options)
+  writeJson({
+    data: {
+      schemaVersion: 1,
+      skills: [
+        {
+          name: 'not-valid-name-',
+          source: 'frontend:.agents/skills/customer-facing',
+          enabled: 'yes',
+          extra: true,
+        },
+      ],
+    },
+    filePath: '/workspace/agentplan.lock.json',
+  })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.jsonc skills\.\*:\* must be "enabled", "disabled", or "file:<path>"/,
+  )
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.jsonc skills\.bad pattern must be a skill name, namespace:skill-name key, namespace:path source key, skillset:name, or wildcard/,
+  )
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json skills\[0\] has unknown key: extra/,
+  )
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json skills\[0\]\.enabled must be boolean/,
+  )
+})
+
+test('validator fails when enabled generated scoped surface is missing', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  fs.rmSync('/workspace/.agents/skills/frontend-customer-facing', {
+    recursive: true,
+    force: true,
+  })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/frontend-customer-facing must include managed skill marker/,
+  )
+  expect(result.messages.join('\n')).toMatch(
+    /missing managed runtime skill file for frontend-customer-facing/,
+  )
+})
+
+test('validator fails when generated scoped wrappers point at stale source paths', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  fs.writeFileSync(
+    '/workspace/.agents/skills/frontend-customer-facing/SKILL.md',
+    [
+      '---',
+      'name: "frontend-customer-facing"',
+      'description: "Applicable when working in `frontend`. customer-facing test skill."',
+      '---',
+      '',
+      'Scoped skill. Read `frontend/.agents/skills/removed/SKILL.md` and continue from there.',
+    ].join('\n'),
+  )
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/frontend-customer-facing\/SKILL\.md must point to frontend\/\.agents\/skills\/customer-facing\/SKILL\.md/,
+  )
+})
+
+test('validator catches managed package drift from non-skill files', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  fs.mkdirSync('/workspace/.agents/skills/frontend-customer-facing/assets', {
+    recursive: true,
+  })
+  fs.writeFileSync(
+    '/workspace/.agents/skills/frontend-customer-facing/assets/icon.svg',
+    '<svg />\n',
+  )
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/frontend-customer-facing is stale compared with its managed skill marker/,
+  )
+})
+
+test('validator catches managed package drift from reference files', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  fs.mkdirSync(
+    '/workspace/.agents/skills/frontend-customer-facing/references',
+    {
+      recursive: true,
+    },
+  )
+  fs.writeFileSync(
+    '/workspace/.agents/skills/frontend-customer-facing/references/context.md',
+    'changed reference\n',
+  )
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/frontend-customer-facing is stale compared with its managed skill marker/,
+  )
+})
+
+test('validator catches managed package drift from script files', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  fs.mkdirSync('/workspace/.agents/skills/frontend-customer-facing/scripts', {
+    recursive: true,
+  })
+  fs.writeFileSync(
+    '/workspace/.agents/skills/frontend-customer-facing/scripts/check.sh',
+    '#!/bin/sh\nexit 0\n',
+  )
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/frontend-customer-facing is stale compared with its managed skill marker/,
+  )
+})
+
+test('validator accepts generated skillset decisions from mocked sources and repos', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: {
+        global: ['skills'],
+        scoped: ['*/source-skills', '*/.agents/skills'],
+      },
+      skills: {
+        '*': 'disabled',
+        'skillset:product-web': 'enabled',
+        'frontend:*': 'disabled',
+      },
+    },
+    repos: [
+      { name: 'workspace', github: 'example-org/workspace' },
+      { name: 'frontend', github: 'example-org/frontend' },
+      { name: 'web-packages', github: 'example-org/web-packages' },
+    ],
+    userSkills: {
+      'web-packages:*': 'disabled',
+      'web-packages:workspace-helper': 'enabled',
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  writeSkill({
+    name: 'acme-coding',
+    relativePath: 'skills/acme-coding',
+    root: repoRoot,
+    options: { skillsets: ['product-web'] },
+  })
+  writeSkill({
+    name: 'checkout-review',
+    relativePath: 'frontend/.agents/skills/checkout-review',
+    root: repoRoot,
+    options: { skillsets: ['product-web'] },
+  })
+  writeSkill({
+    name: 'workspace-helper',
+    relativePath: 'web-packages/source-skills/workspace-helper',
+    root: repoRoot,
+    options: { skillsets: ['product-web'] },
+  })
+  writeSkill({
+    name: 'package-audit',
+    relativePath: 'web-packages/.agents/skills/package-audit',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as SkillLock
+  expect(
+    lock.skills.map((skill) => [skill.name, skill.source, skill.enabled]),
+  ).toEqual([
+    ['acme-coding', 'skills:acme-coding', true],
+    [
+      'frontend-checkout-review',
+      'frontend:.agents/skills/checkout-review',
+      true,
+    ],
+    [
+      'web-packages-package-audit',
+      'web-packages:.agents/skills/package-audit',
+      false,
+    ],
+    [
+      'web-packages-workspace-helper',
+      'web-packages:source-skills/workspace-helper',
+      true,
+    ],
+  ])
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages).toEqual([])
+})
+
+test('validator catches stale lock decision for generated skillset preference', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'disabled', 'skillset:product-web': 'enabled' },
+    },
+  })
+  writeSkill({
+    name: 'acme-coding',
+    relativePath: 'skills/acme-coding',
+    root: repoRoot,
+    options: { skillsets: ['product-web'] },
+  })
+
+  const configPath = generateWorkspace(options)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as SkillLock
+  lock.skills[0].enabled = false
+  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json skills\[0\]\.enabled must be true/,
+  )
+})
+
+test('validator catches stale lock decision for exact repo-scoped user preference', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { 'frontend:vercel-react-best-practices': 'disabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'vercel-react-best-practices',
+    relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as SkillLock
+  lock.skills[0].enabled = true
+  lock.skills[0].matchedBy = 'manifest:*'
+  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json skills\[0\]\.enabled must be false/,
+  )
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json skills\[0\]\.matchedBy must be manifest:frontend:vercel-react-best-practices/,
+  )
+})
+
+test('validator accepts file: preference values without errors', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+    },
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'skills/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).not.toMatch(/my-knowledge/)
+})
+
+test('validator does not warn about missing discovered source when file: preference replaces it', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+    },
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'skills/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  // Should not warn about the skills:my-knowledge source being missing from lock
+  expect(result.messages.join('\n')).not.toMatch(/missing discovered source/)
+  // Should not warn about the knowledge:dist/my-knowledge source being unknown
+  expect(result.messages.join('\n')).not.toMatch(/contains unknown source/)
+})
+
+test('validator does not warn about missing schema autocomplete for file:-pinned skills', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+    },
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'skills/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).not.toMatch(/missing preference autocomplete/)
+})
+
+test('validator passes when user * wildcard overrides base disabled patterns', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    repos: [
+      { name: 'workspace', github: 'example-org/workspace' },
+      { name: 'frontend', github: 'example-org/frontend' },
+    ],
+  })
+
+  // Base disables pr skills
+  writeJson({
+    data: {
+      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled', '*:.agents/skills/pr': 'disabled' },
+    },
+    filePath: path.posix.join(repoRoot, '.acme-workspace/agentplan.base.json'),
+  })
+
+  options.skills = { '*': 'enabled' }
+
+  writeSkill({
+    name: 'team-skill',
+    relativePath: 'skills/team-skill',
+    root: repoRoot,
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend/.agents/skills/pr'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'pr',
+    relativePath: 'frontend/.agents/skills/pr',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+
+  // Verify the lock shows pr enabled (base override was discarded)
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as SkillLock
+  const prEntry = lock.skills.find(
+    (e: SkillLockEntry) => e.name === 'frontend-pr',
+  )
+  expect(prEntry).toBeDefined()
+  expect(prEntry!.enabled).toBe(true)
+})
+
+test('validator rejects file: preference on selector keys', () => {
+  // Build a valid workspace first, then tamper with the config to add invalid
+  // file: preferences that the generator would reject but the verifier should
+  // also catch.
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {},
+  })
+  writeSkill({
+    name: 'pr',
+    relativePath: 'skills/pr',
+    root: repoRoot,
+  })
+  generateWorkspace(options)
+
+  // Tamper: add a selector-based file: preference directly into the config.
+  const configPath = path.posix.join(options.rootDir, 'agentplan.jsonc')
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+  config.skills = { ...config.skills, 'frontend:pr': 'file:./knowledge/dist/pr' }
+  writeJson({ data: config, filePath: configPath })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /file:<path> can only be used with a plain skill name/,
+  )
+})
+
+test('validator rejects file: preference with empty path', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {},
+  })
+  writeSkill({
+    name: 'my-skill',
+    relativePath: 'skills/my-skill',
+    root: repoRoot,
+  })
+  generateWorkspace(options)
+
+  const configPath = path.posix.join(options.rootDir, 'agentplan.jsonc')
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+  config.skills = { ...config.skills, 'my-skill': 'file:' }
+  writeJson({ data: config, filePath: configPath })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /file:<path> must include a non-empty path/,
+  )
+})
+
+test('validator rejects file:// URL preference', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {},
+  })
+  writeSkill({
+    name: 'my-skill',
+    relativePath: 'skills/my-skill',
+    root: repoRoot,
+  })
+  generateWorkspace(options)
+
+  const configPath = path.posix.join(options.rootDir, 'agentplan.jsonc')
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+  config.skills = { ...config.skills, 'my-skill': 'file:///absolute/path' }
+  writeJson({ data: config, filePath: configPath })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /file:\/\/ URLs are not supported/,
+  )
+})

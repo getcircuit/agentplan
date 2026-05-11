@@ -1,0 +1,753 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { vol } from 'memfs'
+import { beforeEach, expect, test, vi } from 'vitest'
+
+vi.mock('node:fs', async () => {
+  const { fs: memfs } = await import('memfs')
+  return {
+    default: memfs,
+    ...memfs,
+  }
+})
+
+beforeEach(() => {
+  vol.reset()
+  fs.mkdirSync('/workspace', { recursive: true })
+  fs.mkdirSync('/home/agent', { recursive: true })
+})
+
+import { generateSkills } from './generate-skills.ts'
+import {
+  createSkillWorkspace,
+  executeActions,
+  writeJson,
+  writeSkill,
+} from '#test/utils/skill-fixtures.ts'
+
+type SkillLockEntry = {
+  enabled: boolean
+  materialization?: string
+  name: string
+  source: string
+}
+
+test('repo-scoped skills are proxied by convention', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'vercel-react-best-practices',
+    relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+  executeActions(result)
+
+  expect(
+    fs.existsSync(
+      '/workspace/.agents/skills/frontend-vercel-react-best-practices/SKILL.md',
+    ),
+  ).toBe(true)
+
+  expect(
+    result.lock.find(
+      (entry: SkillLockEntry) =>
+        entry.name === 'frontend-vercel-react-best-practices',
+    ),
+  ).toMatchObject({
+    name: 'frontend-vercel-react-best-practices',
+    source: 'frontend:.agents/skills/vercel-react-best-practices',
+    enabled: true,
+    materialization: 'proxied',
+  })
+})
+
+test('folder skills sources install as standalone skills before agent wrappers', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['knowledge/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'knowledge/.agents'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'acme-coding',
+    relativePath: 'knowledge/skills/acme-coding',
+    root: repoRoot,
+  })
+  fs.symlinkSync(
+    '../skills',
+    path.posix.join(repoRoot, 'knowledge/.agents/skills'),
+  )
+
+  const result = generateSkills(options)
+  executeActions(result)
+  executeActions(result)
+
+  expect(result.lock).toEqual([
+    expect.objectContaining({
+      name: 'acme-coding',
+      source: 'knowledge:skills/acme-coding',
+      materialization: 'linked',
+    }),
+  ])
+  expect(fs.existsSync('/workspace/.agents/skills/acme-coding/SKILL.md')).toBe(
+    true,
+  )
+  expect(
+    fs.existsSync('/workspace/.agents/skills/knowledge-acme-coding/SKILL.md'),
+  ).toBe(false)
+})
+
+test('user preferences can disable specific discovered skills', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: {
+      '*': 'enabled',
+      'frontend:internal-only': 'disabled',
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'internal-only',
+    relativePath: 'frontend/.agents/skills/internal-only',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+  executeActions(result)
+
+  expect(
+    result.lock.find(
+      (entry: SkillLockEntry) => entry.name === 'frontend-internal-only',
+    )?.enabled,
+  ).toBe(false)
+  expect(
+    result.lock.find(
+      (entry: SkillLockEntry) => entry.name === 'frontend-customer-facing',
+    )?.enabled,
+  ).toBe(true)
+})
+
+test('user wildcard preferences can disable skills across repos', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    repos: [
+      { name: 'workspace', github: 'example-org/workspace' },
+      { name: 'frontend', github: 'example-org/frontend' },
+      { name: 'web-packages', github: 'example-org/web-packages' },
+    ],
+    userSkills: {
+      '*': 'enabled',
+      'web-*:internal-*': 'disabled',
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  writeSkill({
+    name: 'internal-only',
+    relativePath: 'frontend/.agents/skills/internal-only',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'internal-only',
+    relativePath: 'web-packages/.agents/skills/internal-only',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+  executeActions(result)
+
+  expect(
+    result.lock
+      .filter((e: SkillLockEntry) => e.enabled)
+      .map((e: SkillLockEntry) => e.name),
+  ).toEqual(['frontend-customer-facing'])
+})
+
+test('missing optional sources do not block generated skill state', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { scoped: ['missing-repo/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  expect(result.warnings).toEqual([])
+  expect(result.lock).toEqual([])
+  expect(result.runtimeActions).toEqual([])
+  expect(fs.existsSync('/workspace/.agents/skills')).toBe(false)
+})
+
+test('empty sources produce no source skills', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: [], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+  executeActions(result)
+
+  expect(result.warnings).toEqual([])
+  expect(result.lock.map((e: SkillLockEntry) => e.name)).toEqual([])
+})
+
+test('duplicate public skill names keep the first source and skip later sources', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'frontend-routing',
+    relativePath: 'skills/frontend-routing',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'routing',
+    relativePath: 'frontend/.agents/skills/routing',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+  executeActions(result)
+
+  expect(result.warnings.join('\n')).toMatch(
+    /Skipping duplicate public skill name `frontend-routing`/,
+  )
+  expect(result.lock).toEqual([
+    expect.objectContaining({
+      name: 'frontend-routing',
+      source: 'skills:frontend-routing',
+    }),
+  ])
+})
+
+test('disabled duplicate yields to enabled duplicate from later source', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills', 'knowledge/dist'] },
+      skills: { '*': 'enabled', 'skills:my-knowledge': 'disabled' },
+    },
+  })
+  // Same public name from two global sources
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'skills/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+  executeActions(result)
+
+  expect(result.warnings).toEqual([])
+  const entry = result.lock.find((e: SkillLockEntry) => e.name === 'my-knowledge')
+  expect(entry).toEqual(
+    expect.objectContaining({
+      name: 'my-knowledge',
+      source: 'knowledge:dist/my-knowledge',
+      enabled: true,
+    }),
+  )
+})
+
+test('file preference selects specific source for a duplicate skill', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+    },
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'skills/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  expect(result.warnings).toEqual([])
+  const entry = result.lock.find((e: SkillLockEntry) => e.name === 'my-knowledge')
+  expect(entry).toEqual(
+    expect.objectContaining({
+      name: 'my-knowledge',
+      source: 'knowledge:dist/my-knowledge',
+      enabled: true,
+    }),
+  )
+})
+
+test('file preference with no exact match lists available paths', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-skill': 'file:./nonexistent/path',
+    },
+  })
+  writeSkill({
+    name: 'my-skill',
+    relativePath: 'skills/my-skill',
+    root: repoRoot,
+  })
+
+  expect(() => generateSkills(options)).toThrow(/No source found for `my-skill`/)
+  expect(() => generateSkills(options)).toThrow(/Available paths for `my-skill`:/)
+})
+
+test('broad file preference fails with exact path instructions', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-knowledge': 'file:./knowledge',
+    },
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/src/my-knowledge',
+    root: repoRoot,
+  })
+
+  expect(() => generateSkills(options)).toThrow(/Ambiguous file preference for `my-knowledge`/)
+  expect(() => generateSkills(options)).toThrow(/replace the value for `my-knowledge`/)
+})
+
+test('file preference auto-discovers without a separate sources entry', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: [] },
+      skills: {},
+    },
+    userSkills: {
+      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+    },
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  expect(result.warnings).toEqual([])
+  expect(result.lock).toEqual([
+    expect.objectContaining({
+      name: 'my-knowledge',
+      source: 'knowledge:dist/my-knowledge',
+      enabled: true,
+    }),
+  ])
+})
+
+test('file preference rejects selector keys', () => {
+  const { options } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'skills:my-skill': 'file:./knowledge/dist',
+    },
+  })
+  writeSkill({
+    name: 'my-skill',
+    relativePath: 'skills/my-skill',
+    root: '/workspace',
+  })
+
+  expect(() => generateSkills(options)).toThrow(
+    /`file:<path>` can only be used with a plain skill name/,
+  )
+})
+
+test('file preference rejects wildcard keys', () => {
+  const { options } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-*': 'file:./knowledge/dist',
+    },
+  })
+  writeSkill({
+    name: 'my-skill',
+    relativePath: 'skills/my-skill',
+    root: '/workspace',
+  })
+
+  expect(() => generateSkills(options)).toThrow(
+    /`file:<path>` can only be used with a plain skill name/,
+  )
+})
+
+test('file preference rejects file:// urls and explains the supported forms', () => {
+  const { options } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-skill': 'file://knowledge/dist/my-skill',
+    },
+  })
+  writeSkill({
+    name: 'my-skill',
+    relativePath: 'skills/my-skill',
+    root: '/workspace',
+  })
+
+  expect(() => generateSkills(options)).toThrow(/`file:\/\/` URLs are not supported here/)
+  expect(() => generateSkills(options)).toThrow(/`file:relative\/path`/)
+})
+
+test('object-valued skill preferences are rejected', () => {
+  const { options } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-skill': { path: 'knowledge/dist/my-skill' },
+    },
+  })
+  writeSkill({
+    name: 'my-skill',
+    relativePath: 'skills/my-skill',
+    root: '/workspace',
+  })
+
+  expect(() => generateSkills(options)).toThrow(
+    /expected "enabled", "disabled", or "file:<path>"/,
+  )
+})
+
+test('selector matching a file-pinned skill warns but keeps the exact reference', () => {
+  const { options } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'acme-knowledge': 'file:./skills/acme-knowledge',
+      'skills:acme-knowledge': 'enabled',
+    },
+  })
+  writeSkill({
+    name: 'acme-knowledge',
+    relativePath: 'skills/acme-knowledge',
+    root: '/workspace',
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  expect(result.warnings.join('\n')).toMatch(/pinned by an exact `file:` preference/)
+
+  expect(result.lock).toEqual([
+    expect.objectContaining({
+      name: 'acme-knowledge',
+      source: 'skills:acme-knowledge',
+      enabled: true,
+    }),
+  ])
+})
+
+test('both duplicates enabled without from preference still warns', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills', 'knowledge/dist'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'skills/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  expect(result.warnings.join('\n')).toMatch(
+    /Skipping duplicate public skill name `my-knowledge`/,
+  )
+})
+
+test('user sources discover skills alongside manifest sources', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  writeSkill({
+    name: 'team-skill',
+    relativePath: 'skills/team-skill',
+    root: repoRoot,
+  })
+
+  // User-config source
+  fs.mkdirSync('/home/agent/my-skills/task-skill', { recursive: true })
+  fs.writeFileSync(
+    '/home/agent/my-skills/task-skill/SKILL.md',
+    [
+      '---',
+      'name: task-skill',
+      'description: A personal skill.',
+      '---',
+      '',
+      'Personal skill body.',
+      '',
+    ].join('\n'),
+  )
+
+  const result = generateSkills({
+    ...options,
+    sources: { global: ['/home/agent/my-skills'] },
+  })
+  executeActions(result)
+
+  const names = result.lock.map((e: SkillLockEntry) => e.name).sort()
+  expect(names).toContain('task-skill')
+  expect(names).toContain('team-skill')
+})
+
+test('source glob resolves matching directories', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    repos: [
+      { name: 'workspace', github: 'example-org/workspace' },
+      { name: 'frontend', github: 'example-org/frontend' },
+      { name: 'backend', github: 'example-org/backend' },
+    ],
+    policy: {
+      sources: { global: ['*/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend/skills/web-only'), {
+    recursive: true,
+  })
+  fs.mkdirSync(
+    path.posix.join(repoRoot, 'backend/skills/backend-only'),
+    {
+      recursive: true,
+    },
+  )
+  writeSkill({
+    name: 'web-only',
+    relativePath: 'frontend/skills/web-only',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'backend-only',
+    relativePath: 'backend/skills/backend-only',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  const names = result.lock.map((e: SkillLockEntry) => e.name).sort()
+  expect(names).toEqual(['backend-only', 'web-only'])
+  // Global skills are linked into the runtime surface.
+  expect(
+    result.lock.every((e: SkillLockEntry) => e.materialization === 'linked'),
+  ).toBe(true)
+})
+
+test('source roots discover nested skill packages recursively', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  writeSkill({
+    name: 'acme-ai-instruction-writing',
+    relativePath: 'skills/acme/ai/instruction-writing',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'vercel-react-best-practices',
+    relativePath: 'frontend/.agents/skills/vercel/react-best-practices',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  expect(result.lock).toEqual([
+    expect.objectContaining({
+      materialization: 'linked',
+      name: 'acme-ai-instruction-writing',
+      source: 'skills:acme/ai/instruction-writing',
+    }),
+    expect.objectContaining({
+      materialization: 'proxied',
+      name: 'frontend-vercel-react-best-practices',
+      source: 'frontend:.agents/skills/vercel/react-best-practices',
+    }),
+  ])
+})
+
+test('user * wildcard overrides base skill preferences entirely', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    repos: [
+      { name: 'workspace', github: 'example-org/workspace' },
+      { name: 'frontend', github: 'example-org/frontend' },
+    ],
+  })
+
+  // Base disables pr skills with a scoped wildcard
+  writeJson({
+    data: {
+      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled', '*:.agents/skills/pr': 'disabled' },
+    },
+    filePath: path.posix.join(repoRoot, '.acme-workspace/agentplan.base.json'),
+  })
+
+  options.skills = { '*': 'enabled' }
+
+  writeSkill({
+    name: 'team-skill',
+    relativePath: 'skills/team-skill',
+    root: repoRoot,
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend/.agents/skills/pr'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'pr',
+    relativePath: 'frontend/.agents/skills/pr',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+  expect(result.warnings).toEqual([])
+
+  const prEntry = result.lock.find(
+    (e: SkillLockEntry) => e.name === 'frontend-pr',
+  )
+  expect(prEntry).toBeDefined()
+  // The user's * enabled should win — pr skill should be enabled
+  expect(prEntry!.enabled).toBe(true)
+})
+
+test('base skills apply when user does not declare * wildcard', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    repos: [
+      { name: 'workspace', github: 'example-org/workspace' },
+      { name: 'frontend', github: 'example-org/frontend' },
+    ],
+  })
+
+  // Base disables pr skills
+  writeJson({
+    data: {
+      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled', '*:.agents/skills/pr': 'disabled' },
+    },
+    filePath: path.posix.join(repoRoot, '.acme-workspace/agentplan.base.json'),
+  })
+
+  options.skills = { 'shared:*': 'disabled' }
+
+  writeSkill({
+    name: 'team-skill',
+    relativePath: 'skills/team-skill',
+    root: repoRoot,
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend/.agents/skills/pr'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'pr',
+    relativePath: 'frontend/.agents/skills/pr',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+  executeActions(result)
+
+  const prEntry = result.lock.find(
+    (e: SkillLockEntry) => e.name === 'frontend-pr',
+  )
+  expect(prEntry).toBeDefined()
+  // Base's *:.agents/skills/pr disabled should still apply
+  expect(prEntry!.enabled).toBe(false)
+})

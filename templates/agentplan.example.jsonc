@@ -1,0 +1,55 @@
+{
+  "$schema": "./agentplan.schema.json",
+  "extends": ".acme-workspace/agentplan.base.json",
+  "sources": {
+    "instructions": [
+      // Add extra instruction sources here.
+      // Example: include a local, user-owned instruction overlay.
+      // "AGENTS.local.md",
+    ],
+    "skills": {
+      "global": [
+        // Add custom workspace-wide skill source roots here.
+        // Example: discover reusable global skills from another local corpus.
+        // "../my-skills/skills",
+      ],
+      "scoped": [
+        // Add custom source roots that should get source context here.
+        // Example: discover scoped skills from every present repo's .agents surface.
+        // "*/.agents/skills",
+        // Example: discover scoped skills from one specific repo.
+        // "frontend/.agents/skills",
+      ],
+    },
+  },
+  "skills": {
+    // Override skill enablement here.
+    // Selector syntax reference: .acme-workspace/features/agentplan/src/skills/
+    // Match every discovered skill.
+    // "*": "enabled",
+    // Match skills whose source SKILL.md declares `skillsets: [product-web]`.
+    // "skillset:product-web": "enabled",
+    // Match every skill from one namespace, usually a repo or corpus name.
+    // "frontend:*": "disabled",
+    // Match one skill from one namespace by skill name.
+    // "frontend:vercel-react-best-practices": "enabled",
+    // Match one public skill by runtime name, from any namespace.
+    // "acme-linear": "enabled",
+    // Match skills with the same source skill name from any namespace.
+    // "*:pr": "disabled",
+    // Match skill names with a wildcard inside one namespace.
+    // "frontend:vercel-*": "enabled",
+    // Match namespaces and skill names with wildcards on both sides.
+    // "web-*:vercel-*": "disabled",
+    // Match scoped source paths under one namespace.
+    // "frontend:.agents/skills/internal-*": "disabled",
+    // Match nested scoped source paths from any namespace.
+    // "*:.agents/skills/**": "disabled",
+    // Match any source path explicitly, independent of namespace syntax.
+    // "source:*/.agents/skills/**": "disabled",
+    // Match global source paths from a corpus-owned global source.
+    // "skills:skills/acme-pr": "enabled",
+    // Match workspace-owned global skill sources.
+    // "workspace:skills/acme-workspace-setup": "enabled",
+  },
+}

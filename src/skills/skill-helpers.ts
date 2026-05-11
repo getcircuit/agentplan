@@ -1,0 +1,455 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { normalizedRelativePath } from '../paths.ts'
+import {
+  skillReference,
+  skillReferenceMatchesPattern,
+  skillReferencePatternSpecificity,
+} from './skill-references.ts'
+
+// Types
+
+/**
+ * How a source package should be exposed to the harness runtime. Global
+ * exposure links directly; scoped exposure creates a contextual wrapper.
+ */
+type SourceExposure = 'global' | 'scoped'
+
+/** Minimal SKILL.md frontmatter/body needed for discovery and generated proxies. */
+type SkillFrontmatter = {
+  body: string
+  description: string | null
+  name: string | null
+  skillsets: string[]
+}
+
+type SkillSources = {
+  global?: string[]
+  scoped?: string[]
+}
+
+type ResolvedSources = {
+  global: string[]
+  scoped: string[]
+}
+
+/** Minimum context needed by shared helpers — both generator and validator provide this. */
+type SkillContext = {
+  rootDir: string
+}
+
+// String utilities
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function stripQuotes(value: string): string {
+  return value.replace(/^['"]|['"]$/g, '').trim()
+}
+
+// SKILL.md parsing
+
+/**
+ * Reads the portable parts of SKILL.md frontmatter that affect routing and
+ * generated proxy wrappers. Intentionally small — only name, description,
+ * skillsets, and body are needed.
+ */
+function parseSkillFile(content: string): SkillFrontmatter {
+  const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
+  if (!match) {
+    return { name: null, description: null, skillsets: [], body: content }
+  }
+
+  const frontmatterLines = match[1].split('\n')
+  const body = match[2]
+  let name: string | null = null
+  let description: string | null = null
+  const skillsets: string[] = []
+
+  for (let i = 0; i < frontmatterLines.length; i += 1) {
+    const line = frontmatterLines[i]
+    const nameMatch = line.match(/^name:\s*(.+)$/)
+    if (nameMatch) {
+      name = stripQuotes(nameMatch[1])
+      continue
+    }
+
+    const skillsetsInlineMatch = line.match(/^skillsets:\s*\[([^\]]*)\]$/)
+    if (skillsetsInlineMatch) {
+      for (const item of skillsetsInlineMatch[1].split(',')) {
+        const trimmed = stripQuotes(item.trim())
+        if (trimmed) skillsets.push(trimmed)
+      }
+      continue
+    }
+
+    if (/^skillsets:\s*$/.test(line)) {
+      for (i += 1; i < frontmatterLines.length; i += 1) {
+        const listLine = frontmatterLines[i]
+        const itemMatch = listLine.match(/^\s*-\s*(.+)$/)
+        if (!itemMatch) {
+          i -= 1
+          break
+        }
+        const trimmed = stripQuotes(itemMatch[1].trim())
+        if (trimmed) skillsets.push(trimmed)
+      }
+      continue
+    }
+
+    const descriptionMatch = line.match(/^description:\s*(.*)$/)
+    if (!descriptionMatch) {
+      continue
+    }
+
+    if (descriptionMatch[1].trim()) {
+      description = stripQuotes(descriptionMatch[1])
+      continue
+    }
+
+    const descriptionLines: string[] = []
+    for (i += 1; i < frontmatterLines.length; i += 1) {
+      const nestedLine = frontmatterLines[i]
+      if (!nestedLine.trim()) {
+        continue
+      }
+      if (!/^\s+/.test(nestedLine)) {
+        i -= 1
+        break
+      }
+      descriptionLines.push(nestedLine.trim())
+    }
+    description = descriptionLines.join(' ').replace(/\s+/g, ' ').trim()
+  }
+
+  return { name, description, skillsets, body }
+}
+
+// Directory discovery
+
+/** Recursively discovers skill directories by walking until a SKILL.md package root is found. */
+function listSkillDirectories(parentDir: string): string[] {
+  if (!fs.existsSync(parentDir) || !fs.statSync(parentDir).isDirectory()) {
+    return []
+  }
+
+  const skillDirs: string[] = []
+
+  function visit(directory: string): void {
+    if (fs.existsSync(path.join(directory, 'SKILL.md'))) {
+      skillDirs.push(directory)
+      return
+    }
+
+    for (const entry of fs
+      .readdirSync(directory, { withFileTypes: true })
+      .sort((left, right) => left.name.localeCompare(right.name))) {
+      if (!entry.isDirectory() || entry.name === '.git') {
+        continue
+      }
+      visit(path.join(directory, entry.name))
+    }
+  }
+
+  visit(parentDir)
+  return skillDirs.sort((left, right) => left.localeCompare(right))
+}
+
+// Source resolution
+
+/**
+ * Resolves one source path, including a single glob segment, into existing
+ * directories. Missing sources are ignored so optional folders do not break sync.
+ */
+function resolveSourcePath(ctx: SkillContext, sourcePath: string): string[] {
+  const absolutePath = path.resolve(ctx.rootDir, sourcePath)
+
+  if (!sourcePath.includes('*')) {
+    if (
+      fs.existsSync(absolutePath) &&
+      fs.statSync(absolutePath).isDirectory() &&
+      !fs.lstatSync(absolutePath).isSymbolicLink()
+    ) {
+      return [absolutePath]
+    }
+    return []
+  }
+
+  const segments = sourcePath.split('/')
+  const globIndex = segments.findIndex((segment) => segment.includes('*'))
+  if (globIndex === -1) {
+    return []
+  }
+
+  const parentPath = path.resolve(
+    ctx.rootDir,
+    segments.slice(0, globIndex).join('/') || '.',
+  )
+  const globPattern = segments[globIndex]
+  const remainingSegments = segments.slice(globIndex + 1)
+
+  if (!fs.existsSync(parentPath) || !fs.statSync(parentPath).isDirectory()) {
+    return []
+  }
+
+  const globRegex = new RegExp(
+    `^${globPattern.split('*').map(escapeRegExp).join('.*')}$`,
+  )
+  const matches: string[] = []
+
+  for (const entry of fs.readdirSync(parentPath, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) {
+      continue
+    }
+
+    if (!entry.isDirectory() || !globRegex.test(entry.name)) {
+      continue
+    }
+
+    const candidatePath = path.join(
+      parentPath,
+      entry.name,
+      ...remainingSegments,
+    )
+    if (
+      fs.existsSync(candidatePath) &&
+      fs.statSync(candidatePath).isDirectory() &&
+      !fs.lstatSync(candidatePath).isSymbolicLink()
+    ) {
+      matches.push(candidatePath)
+    }
+  }
+
+  return matches.sort()
+}
+
+// Naming
+
+/** Prefixes scoped public names so same-named source skills can coexist. */
+function publicNameForFolderScopedSkill(
+  namespace: string,
+  sourceSkillName: string,
+): string {
+  if (
+    sourceSkillName === namespace ||
+    sourceSkillName.startsWith(`${namespace}-`)
+  ) {
+    return sourceSkillName
+  }
+
+  return `${namespace}-${sourceSkillName}`
+}
+
+/** Returns the canonical source identity string for a namespace + relative path. */
+function sourceKey(namespace: string, relativePath: string): string {
+  return skillReference(namespace, relativePath)
+}
+
+/** Derives namespace and namespace root from a resolved source directory for global vs scoped exposure. */
+function sourceOwner(
+  ctx: SkillContext,
+  resolvedDir: string,
+  exposure: SourceExposure,
+): { exposure: SourceExposure; namespace: string; namespaceRoot: string } {
+  const relative = normalizedRelativePath(path.relative(ctx.rootDir, resolvedDir))
+  if (exposure === 'global') {
+    const [firstSegment] = relative.split('/')
+    if (!firstSegment || firstSegment === '..' || relative.startsWith('../')) {
+      return {
+        exposure: 'global',
+        namespace: path.basename(resolvedDir),
+        namespaceRoot: resolvedDir,
+      }
+    }
+    if (firstSegment.startsWith('.')) {
+      return {
+        exposure: 'global',
+        namespace: 'workspace',
+        namespaceRoot: path.join(ctx.rootDir, firstSegment),
+      }
+    }
+    return {
+      exposure: 'global',
+      namespace: firstSegment,
+      namespaceRoot: path.join(ctx.rootDir, firstSegment),
+    }
+  }
+
+  const [firstSegment, secondSegment] = relative.split('/')
+  if (firstSegment && secondSegment && !firstSegment.startsWith('.')) {
+    return {
+      exposure: 'scoped',
+      namespace: firstSegment,
+      namespaceRoot: path.join(ctx.rootDir, firstSegment),
+    }
+  }
+
+  return { exposure: 'scoped', namespace: 'root', namespaceRoot: ctx.rootDir }
+}
+
+// Source normalization and merging
+
+/** Normalizes a raw sources value into a typed ResolvedSources. Handles both flat { global, scoped } and nested agentplan { skills: { global, scoped } } shapes. */
+function normalizeSources(value: unknown): ResolvedSources {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { global: [], scoped: [] }
+  }
+
+  // Handle nested agentplan shape: { skills: { global, scoped } }
+  const asNested = value as { skills?: unknown }
+  if (asNested.skills !== undefined) {
+    return normalizeSources(asNested.skills)
+  }
+
+  const sources = value as SkillSources
+  return {
+    global: Array.isArray(sources.global)
+      ? sources.global.filter(
+          (source): source is string => typeof source === 'string',
+        )
+      : [],
+    scoped: Array.isArray(sources.scoped)
+      ? sources.scoped.filter(
+          (source): source is string => typeof source === 'string',
+        )
+      : [],
+  }
+}
+
+/** Merges two source configs, deduplicating entries per category. */
+function mergeSources(left: ResolvedSources, right: unknown): ResolvedSources {
+  const normalized = normalizeSources(right)
+  return {
+    global: [...new Set([...left.global, ...normalized.global])],
+    scoped: [...new Set([...left.scoped, ...normalized.scoped])],
+  }
+}
+
+// Preference matching
+
+/** Checks whether a source string matches a preference pattern. */
+function sourceMatchesPattern(source: string, pattern: string): boolean {
+  return skillReferenceMatchesPattern(source, pattern)
+}
+
+/** Returns the specificity score for a source pattern string. */
+function sourcePatternSpecificity(pattern: string): number {
+  return skillReferencePatternSpecificity(pattern)
+}
+
+/** Expands source keys into their preference alias forms for matching. */
+function sourcePreferenceAliases(sourceKeys: string[]): string[] {
+  return sourceKeys.flatMap((key) => {
+    const normalized = key.startsWith('./')
+      ? key.slice(2)
+      : key
+    const separatorIndex = normalized.indexOf('/')
+    if (separatorIndex === -1) {
+      return [skillReference('root', normalized)]
+    }
+
+    const namespace = normalized.slice(0, separatorIndex)
+    const sourcePath = normalized.slice(separatorIndex + 1)
+    return [
+      skillReference(namespace, sourcePath),
+      skillReference(namespace, `./${sourcePath}`),
+    ]
+  })
+}
+
+/** Checks whether a source:-prefixed preference key matches any of the source keys. */
+function sourcePreferenceKeyMatchesEntry(
+  key: string,
+  sourceKeys: string[],
+): boolean {
+  const pattern = key.slice('source:'.length)
+  return sourceKeys.some(
+    (sourceKey) =>
+      skillReferenceMatchesPattern(
+        `source:${sourceKey}`,
+        `source:${pattern}`,
+      ) ||
+      skillReferenceMatchesPattern(
+        `source:${sourceKey}`,
+        `source:${pattern}/**`,
+      ),
+  )
+}
+
+/**
+ * Checks whether a preference key matches a skill entry. Handles regular
+ * source patterns (namespace:skill, source:path, *) and skillset: keys.
+ */
+function preferenceKeyMatchesEntry(
+  key: string,
+  sources: string[],
+  skillsets: string[],
+  sourceKeys: string[],
+): boolean {
+  if (key.startsWith('skillset:')) {
+    return skillsets.includes(key.slice('skillset:'.length))
+  }
+  if (key.startsWith('source:')) {
+    return sourcePreferenceKeyMatchesEntry(key, [...sourceKeys, ...sources])
+  }
+  return [...sources, ...sourcePreferenceAliases(sourceKeys)].some((source) =>
+    sourceMatchesPattern(source, key),
+  )
+}
+
+/**
+ * Returns a specificity score for a preference key. Higher is more specific.
+ * Tiers: exact namespace:skill (3) > skillset:name (2) > namespace:* glob (1) > * (0).
+ */
+function preferenceKeySpecificity(key: string): number {
+  if (key === '*' || key === '*:*') return 0
+  if (key.startsWith('skillset:')) return 2
+  return key.includes('*') ? 1 : 3
+}
+
+/**
+ * Returns true if candidate is a better (more specific) match than current.
+ * Uses tier-based specificity first, then character-count within the same tier.
+ */
+function isMoreSpecific(candidate: string, current: string | null): boolean {
+  if (!current) return true
+  const candidateTier = preferenceKeySpecificity(candidate)
+  const currentTier = preferenceKeySpecificity(current)
+  if (candidateTier !== currentTier) return candidateTier > currentTier
+  return sourcePatternSpecificity(candidate) > sourcePatternSpecificity(current)
+}
+
+/** Checks whether a wildcard pattern matches a skill name. Handles undefined skillName gracefully. */
+function wildcardMatches(pattern: string, skillName: string | undefined): boolean {
+  if (!skillName) return false
+  if (pattern === '*') return true
+  if (!pattern.endsWith('*')) return pattern === skillName
+  return skillName.startsWith(pattern.slice(0, -1))
+}
+
+/** Returns the public runtime directory name used under `.agents/skills`. */
+function runtimeDirectoryName(skillName: string): string {
+  return skillName
+}
+
+export {
+  isMoreSpecific,
+  listSkillDirectories,
+  mergeSources,
+  normalizeSources,
+  parseSkillFile,
+  preferenceKeyMatchesEntry,
+  publicNameForFolderScopedSkill,
+  resolveSourcePath,
+  runtimeDirectoryName,
+  sourceKey,
+  sourceOwner,
+  wildcardMatches,
+  type ResolvedSources,
+  type SkillContext,
+  type SkillFrontmatter,
+  type SkillSources,
+  type SourceExposure,
+}
