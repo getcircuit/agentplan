@@ -191,17 +191,14 @@ function resolveConfig(
 function resolveSourcePattern(
   ctx: GeneratorContext,
   pattern: string,
-  warnings: string[],
 ): Array<{ path: string; matchedBy?: string }> {
   if (!pattern.includes("*")) {
     // Literal path — resolve directly.
     const absolutePath = path.resolve(ctx.rootDir, pattern);
     if (!fs.existsSync(absolutePath)) {
-      warnings.push(`Source file not found: ${pattern}`);
       return [];
     }
     if (!fs.statSync(absolutePath).isFile()) {
-      warnings.push(`Source path is not a file: ${pattern}`);
       return [];
     }
     return [{ path: pattern }];
@@ -229,6 +226,26 @@ function resolveSourcePattern(
   return matches.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+function patternMatchesPath(pattern: string, filePath: string): boolean {
+  if (!pattern.includes("*")) {
+    return pattern === filePath;
+  }
+
+  const patternDir = path.dirname(pattern);
+  const fileDir = path.dirname(filePath);
+  if (patternDir !== fileDir) {
+    return false;
+  }
+
+  const fileGlob = path.basename(pattern);
+  const globRegex = new RegExp(`^${fileGlob.split("*").map(escapeRegExp).join(".*")}$`);
+  return globRegex.test(path.basename(filePath));
+}
+
+function isOptionalAgentsOverlay(pathValue: string): boolean {
+  return pathValue === "AGENTS.role.md" || pathValue === "AGENTS.user.md";
+}
+
 /**
  * Resolves all source patterns into an ordered list of concrete file paths.
  * Deduplicates across patterns — if a file matches multiple patterns, the
@@ -239,16 +256,45 @@ function resolveAllSources(
   patterns: string[],
   warnings: string[],
 ): Array<{ path: string; matchedBy?: string }> {
-  const result: Array<{ path: string; matchedBy?: string }> = [];
+  const resolvedEntries: Array<{ path: string; matchedBy?: string }> = [];
+  const missingLiteralPatterns: string[] = [];
+  const invalidLiteralPatterns: string[] = [];
   const seen = new Set<string>();
 
   for (const pattern of patterns) {
-    const resolved = resolveSourcePattern(ctx, pattern, warnings);
-    for (const entry of resolved) {
-      if (!seen.has(entry.path)) {
-        seen.add(entry.path);
-        result.push(entry);
+    const resolved = resolveSourcePattern(ctx, pattern);
+    if (resolved.length === 0 && !pattern.includes("*")) {
+      const absolutePath = path.resolve(ctx.rootDir, pattern);
+      if (!fs.existsSync(absolutePath)) {
+        missingLiteralPatterns.push(pattern);
+        continue;
       }
+
+      invalidLiteralPatterns.push(pattern);
+      continue;
+    }
+
+    resolvedEntries.push(...resolved);
+  }
+
+  for (const pattern of missingLiteralPatterns) {
+    const coveredByGlob = patterns.some(
+      (otherPattern) => otherPattern.includes("*") && patternMatchesPath(otherPattern, pattern),
+    );
+    if (!coveredByGlob || !isOptionalAgentsOverlay(pattern)) {
+      warnings.push(`Source file not found: ${pattern}`);
+    }
+  }
+
+  for (const pattern of invalidLiteralPatterns) {
+    warnings.push(`Source path is not a file: ${pattern}`);
+  }
+
+  const result: Array<{ path: string; matchedBy?: string }> = [];
+  for (const entry of resolvedEntries) {
+    if (!seen.has(entry.path)) {
+      seen.add(entry.path);
+      result.push(entry);
     }
   }
 

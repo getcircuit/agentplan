@@ -251,6 +251,94 @@ test("glob deduplicates across patterns", () => {
   expect(paths).toEqual(["agents.alpha.md", "agents.beta.md"]);
 });
 
+test("missing literal source covered by a glob does not warn", () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: "./agentplan.schema.json",
+      sources: { instructions: ["AGENTS.role.md", "AGENTS.*.md"] },
+    },
+    sourceFiles: {
+      "AGENTS.user.md": "# User",
+    },
+  });
+
+  const result = generate({ configPath });
+  expect(result.warnings.join("\n")).not.toContain("AGENTS.role.md");
+});
+
+test("missing non-overlay literal source covered by a glob still warns", () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: "./agentplan.schema.json",
+      sources: { instructions: ["doc.md", "*.md"] },
+    },
+    sourceFiles: {
+      "notes.md": "# Notes",
+    },
+  });
+
+  const result = generate({ configPath });
+  expect(result.warnings.join("\n")).toContain("doc.md");
+});
+
+test("generate does not refresh AGENTS.role.md from workspace knowledge sources", () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: "./agentplan.schema.json",
+      sources: {
+        instructions: [
+          ".acme-workspace/AGENTS.base.md",
+          "AGENTS.role.md",
+          "AGENTS.user.md",
+        ],
+      },
+    },
+    sourceFiles: {
+      "AGENTS.role.md": [
+        "<!-- role: backend-engineer -->",
+        "<!-- briefing: engineer -->",
+        "# User Role",
+        "",
+        "The user is a Acme backend engineer.",
+        "",
+        "Old briefing content.",
+      ].join("\n"),
+      "AGENTS.user.md": "# User\n",
+      "knowledge/docs/agent-role-snippets.md": [
+        "# Agent Role Snippets",
+        "",
+        "### Backend engineer",
+        "",
+        "```md",
+        "The user is a Acme backend engineer.",
+        "Expect work around distributed services, APIs, data models, and rollout safety.",
+        "Prioritize reliability, data correctness, observability, and safe changes.",
+        "You must read `knowledge/briefings/engineer.md` before proceeding.",
+        "```",
+      ].join("\n"),
+      "knowledge/briefings/engineer.md": "# Engineer Briefing\n\nUpdated briefing content.\n",
+    },
+  });
+
+  generateToFs(configPath);
+
+  const roleFile = fs.readFileSync("/workspace/AGENTS.role.md", "utf8");
+  expect(roleFile).toContain("Old briefing content.");
+  expect(roleFile).not.toContain("Updated briefing content.");
+});
+
+test("missing literal source without glob coverage still warns", () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: "./agentplan.schema.json",
+      sources: { instructions: ["AGENTS.role.md"] },
+    },
+  });
+
+  const result = generate({ configPath });
+  expect(result.warnings.join("\n")).toContain("AGENTS.role.md");
+});
+
 // Harness resolution
 
 test("harnesses default to inactive when not detected", () => {
