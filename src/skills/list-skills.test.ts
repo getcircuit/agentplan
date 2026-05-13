@@ -137,6 +137,7 @@ function writeManagedRuntimeSkill(
 }
 
 function runListSkills(workspaceRoot: string, args: string[] = []) {
+  const { NO_COLOR: _, ...env } = process.env
   return childProcess.spawnSync(
     'node',
     [
@@ -148,7 +149,7 @@ function runListSkills(workspaceRoot: string, args: string[] = []) {
       'list',
       ...args,
     ],
-    { cwd: workspaceRoot, encoding: 'utf8' },
+    { cwd: workspaceRoot, encoding: 'utf8', env },
   )
 }
 
