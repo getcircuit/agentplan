@@ -198,8 +198,42 @@ test('missing optional sources do not block generated skill state', () => {
 
   expect(result.warnings).toEqual([])
   expect(result.lock).toEqual([])
-  expect(result.runtimeActions).toEqual([])
-  expect(fs.existsSync('/workspace/.agents/skills')).toBe(false)
+  expect(result.runtimeActions).toEqual([
+    { type: 'ensure-root', path: '/workspace/.agents/skills' },
+  ])
+  expect(fs.existsSync('/workspace/.agents/skills')).toBe(true)
+})
+
+test('runtime root is recreated when it was deleted before regeneration', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+
+  const firstResult = generateSkills(options)
+  executeActions(firstResult)
+
+  fs.rmSync('/workspace/.agents/skills', { force: true, recursive: true })
+
+  const secondResult = generateSkills({
+    ...options,
+    previousLockSkills: firstResult.lock,
+  })
+  executeActions(secondResult)
+
+  expect(fs.existsSync('/workspace/.agents/skills')).toBe(true)
+  expect(
+    fs.existsSync(
+      '/workspace/.agents/skills/frontend-customer-facing/SKILL.md',
+    ),
+  ).toBe(true)
 })
 
 test('empty sources produce no source skills', () => {

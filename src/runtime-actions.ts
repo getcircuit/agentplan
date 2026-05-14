@@ -5,6 +5,7 @@ import { MANAGED_MARKER, managedPackageHash } from './managed-packages.ts'
 
 /** A filesystem operation the CLI executes to materialize the skill runtime surface. */
 type RuntimeAction =
+  | { type: 'ensure-root'; path: string }
   | { type: 'remove'; path: string }
   | { type: 'link'; runtimeDir: string; sourceDir: string }
   | { type: 'proxy'; runtimeDir: string; skillFile: string }
@@ -16,6 +17,11 @@ type RuntimeAction =
  */
 function executeRuntimeActions(actions: RuntimeAction[]): void {
   for (const action of actions) {
+    if (action.type === 'ensure-root') {
+      fs.mkdirSync(action.path, { recursive: true })
+      continue
+    }
+
     if (action.type === 'remove') {
       if (fs.existsSync(path.join(action.path, MANAGED_MARKER))) {
         fs.rmSync(action.path, { force: true, recursive: true })

@@ -773,7 +773,9 @@ function regenerateManagedSources(
   const expectedRuntimeNames = new Set(
     enabledEntries.map((entry) => runtimeDirectoryName(entry.publicName)),
   )
-  const actions: RuntimeAction[] = []
+  const actions: RuntimeAction[] = [
+    { type: 'ensure-root', path: ctx.runtimeSkillsRoot },
+  ]
 
   for (const runtimeName of previousRuntimeNames) {
     if (!expectedRuntimeNames.has(runtimeName)) {
