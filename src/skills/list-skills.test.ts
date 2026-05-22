@@ -231,6 +231,13 @@ test('module-level filter "disabled" returns only disabled skills', () => {
 
 test('skills command can render JSON for scripts', () => {
   const workspaceRoot = makeTempWorkspace()
+  realFs.mkdirSync(realPath.join(workspaceRoot, '.agents/skills/blanc'), {
+    recursive: true,
+  })
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, '.agents/skills/blanc/SKILL.md'),
+    '# blanc\n',
+  )
 
   const result = runListSkills(workspaceRoot, ['--json'])
 
@@ -243,11 +250,32 @@ test('skills command can render JSON for scripts', () => {
     problems: [],
     status: 'synced',
     total: 2,
+    unmanagedRuntimeSkills: ['blanc'],
   })
   expect(parsed.skills.map((skill: { name: string }) => skill.name)).toEqual([
     'acme-coding',
     'frontend-vercel-react-best-practices',
   ])
+})
+
+test('skills command lists unmanaged runtime skills separately in text output', () => {
+  const workspaceRoot = makeTempWorkspace()
+  realFs.mkdirSync(realPath.join(workspaceRoot, '.agents/skills/blanc'), {
+    recursive: true,
+  })
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, '.agents/skills/blanc/SKILL.md'),
+    '# blanc\n',
+  )
+
+  const result = runTextListSkills(workspaceRoot)
+
+  expect(result.status).toBe(0)
+  expect(result.stdout).toMatch(/Skills status: \u001B\[32msynced\u001B\[39m/)
+  expect(result.stdout).toMatch(
+    /\u001B\[1mProject-local unmanaged skills:\u001B\[22m/,
+  )
+  expect(result.stdout).toMatch(/blanc\s+\.agents\/skills\/blanc/)
 })
 
 test('skills command defaults to JSON when stdout is not a TTY', () => {

@@ -234,10 +234,10 @@ describe('publicNameForFolderScopedSkill', () => {
     )
   })
 
-  test('keeps name when it already starts with namespace prefix', () => {
+  test('prefixes name when it already starts with namespace prefix', () => {
     expect(
       publicNameForFolderScopedSkill('frontend', 'frontend-router'),
-    ).toBe('frontend-router')
+    ).toBe('frontend-frontend-router')
   })
 })
 

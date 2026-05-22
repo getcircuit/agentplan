@@ -35,6 +35,7 @@ type ListSkillsResult = {
   skills: LockSkill[]
   status: 'out-of-sync' | 'synced'
   total: number
+  unmanagedRuntimeSkills: string[]
 }
 
 function isManagedRuntimeEntry(entryPath: string): boolean {
@@ -219,6 +220,21 @@ function readGlobalSkills(): string[] {
     .sort()
 }
 
+function readUnmanagedRuntimeSkills(configPath: string): string[] {
+  const repoRoot = path.dirname(path.resolve(configPath))
+  const runtimeDir = path.join(repoRoot, '.agents/skills')
+  if (!fs.existsSync(runtimeDir)) {
+    return []
+  }
+
+  return fs
+    .readdirSync(runtimeDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+    .filter((entry) => !isManagedRuntimeEntry(path.join(runtimeDir, entry.name)))
+    .map((entry) => entry.name)
+    .sort()
+}
+
 /** Returns the read-only skill inventory. */
 function listSkills({ configPath, filter, lock: preloadedLock }: ListSkillsOptions): ListSkillsResult | null {
   const lockFile = siblingGeneratedPath(configPath, 'lock.json')
@@ -248,6 +264,7 @@ function listSkills({ configPath, filter, lock: preloadedLock }: ListSkillsOptio
     skills,
     status: problems.length === 0 ? 'synced' : 'out-of-sync',
     total: skills.length,
+    unmanagedRuntimeSkills: readUnmanagedRuntimeSkills(configPath),
   }
 
   return result

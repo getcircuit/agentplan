@@ -174,7 +174,7 @@ function formatInstructionListText(result: ListResult): string {
 }
 
 function formatSkillsListText(result: ListSkillsResult): string {
-  const { disabled, enabled, globalSkills, problems, skills } = result;
+  const { disabled, enabled, globalSkills, problems, skills, unmanagedRuntimeSkills } = result;
   const nameW = Math.max(4, ...skills.map((skill) => String(skill.name).length));
   const statusW = 8;
   const scopeW = 10;
@@ -223,6 +223,32 @@ function formatSkillsListText(result: ListSkillsResult): string {
     );
   }
 
+  if (unmanagedRuntimeSkills.length > 0) {
+    const unmanagedNameW = Math.max(4, ...unmanagedRuntimeSkills.map((skill) => skill.length));
+    const unmanagedSourceW = Math.max(
+      6,
+      ...unmanagedRuntimeSkills.map((skill) => `.agents/skills/${skill}`.length),
+    );
+
+    lines.push(
+      "",
+      stdoutColor("Project-local unmanaged skills:", "bold"),
+      stdoutColor(`${"NAME".padEnd(unmanagedNameW)}  SOURCE`, "bold"),
+      stdoutColor(
+        `${"-".repeat(unmanagedNameW)}  ${"-".repeat(unmanagedSourceW)}`,
+        "dim",
+      ),
+    );
+
+    for (const skill of unmanagedRuntimeSkills) {
+      lines.push(`${skill.padEnd(unmanagedNameW)}  .agents/skills/${skill}`);
+    }
+  }
+
+  if (globalSkills.length > 0) {
+    lines.push("", stdoutColor(`Global ~/.agents/skills: ${globalSkills.join(", ")}`, "dim"));
+  }
+
   lines.push(
     "",
     `${stdoutColor(`${skills.length} skills`, "bold")} (${stdoutColor(`${enabled} enabled`, "green")}, ${stdoutColor(`${disabled} disabled`, "red")})`,
@@ -237,10 +263,6 @@ function formatSkillsListText(result: ListSkillsResult): string {
       lines.push(`Also: ${problems.length - 1} more issue(s)`);
     }
     lines.push(stdoutColor("NEXT: agentplan skills generate", "bold"));
-  }
-
-  if (globalSkills.length > 0) {
-    lines.push(stdoutColor(`Global ~/.agents/skills: ${globalSkills.join(", ")}`, "dim"));
   }
 
   return lines.join("\n");

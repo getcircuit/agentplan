@@ -232,10 +232,7 @@ function publicNameForFolderScopedSkill(
   namespace: string,
   sourceSkillName: string,
 ): string {
-  if (
-    sourceSkillName === namespace ||
-    sourceSkillName.startsWith(`${namespace}-`)
-  ) {
+  if (sourceSkillName === namespace) {
     return sourceSkillName
   }
 
