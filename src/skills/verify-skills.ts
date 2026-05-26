@@ -1302,11 +1302,13 @@ function validateManagedRuntimeSkills({
   errors,
   lock,
   sources,
+  warnings,
 }: {
   ctx: ValidatorContext
   errors: string[]
   lock: Record<string, unknown>
   sources: Map<string, SkillSource>
+  warnings: string[]
 }): void {
   if (!Array.isArray(lock.skills)) {
     return
@@ -1331,6 +1333,12 @@ function validateManagedRuntimeSkills({
       path.join(runtimePath, MANAGED_MARKER),
     )
     if (!marker) {
+      if (fs.existsSync(runtimePath)) {
+        warnings.push(
+          `${relativePath(ctx, runtimePath)} is not managed by agentplan; preserving existing runtime skill`,
+        )
+        continue
+      }
       errors.push(
         `${relativePath(ctx, runtimePath)} must include managed skill marker`,
       )
@@ -1463,7 +1471,7 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
       userSkills,
       warnings,
     })
-    validateManagedRuntimeSkills({ ctx, errors, lock, sources })
+    validateManagedRuntimeSkills({ ctx, errors, lock, sources, warnings })
   }
 
   if (userSchema && lock) {

@@ -244,6 +244,36 @@ test('validator fails when enabled generated scoped surface is missing', () => {
   )
 })
 
+test('validator preserves existing non-managed runtime skill directories', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  writeSkill({
+    name: 'external',
+    relativePath: 'skills/external',
+    root: repoRoot,
+  })
+  fs.mkdirSync('/workspace/.agents/skills/external', { recursive: true })
+  fs.writeFileSync(
+    '/workspace/.agents/skills/external/SKILL.md',
+    [
+      '---',
+      'name: "external"',
+      'description: "user-installed external skill"',
+      '---',
+      '',
+      'Use the external installation.',
+    ].join('\n'),
+  )
+  const configPath = generateWorkspace(options)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/external is not managed by agentplan; preserving existing runtime skill/,
+  )
+})
+
 test('validator fails when generated scoped wrappers point at stale source paths', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
