@@ -105,6 +105,15 @@ function removeIfGeneratedProxy({
     return false
   }
 
+  try {
+    const entries = fs.readdirSync(runtimePath)
+    if (entries.length !== 1 || entries[0] !== 'SKILL.md') {
+      return false
+    }
+  } catch {
+    return false
+  }
+
   const content = fs.readFileSync(skillFile, 'utf8')
   if (expectedSkillFile && content === expectedSkillFile) {
     fs.rmSync(runtimePath, { force: true, recursive: true })

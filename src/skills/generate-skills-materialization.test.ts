@@ -210,10 +210,7 @@ test('generated proxies are refreshed without package-local markers', () => {
   const runtimeSkill =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
   fs.mkdirSync(path.posix.dirname(runtimeSkill), { recursive: true })
-  fs.writeFileSync(
-    runtimeSkill,
-    generatedProxy.skillFile,
-  )
+  fs.writeFileSync(runtimeSkill, generatedProxy.skillFile)
 
   executeActions(generateSkills(options))
 

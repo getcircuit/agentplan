@@ -824,7 +824,8 @@ function previousManagedRuntimeEntries(
         expectedProxyName:
           skill.materialization === 'proxied' ? skill.name : undefined,
         expectedProxyNamespace:
-          skill.materialization === 'proxied' && typeof skill.source === 'string'
+          skill.materialization === 'proxied' &&
+          typeof skill.source === 'string'
             ? skill.source.split(':')[0]
             : undefined,
         expectedProxySourcePath:

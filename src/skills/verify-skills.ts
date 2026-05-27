@@ -198,7 +198,44 @@ function validateGeneratedProxyPackage({
   }
 }
 
-function looksLikeGeneratedScopedProxy({
+function yamlString(value: string): string {
+  return JSON.stringify(value)
+}
+
+function expectedGeneratedProxySkillFile({
+  expectedPointer,
+  skill,
+  source,
+}: {
+  expectedPointer: string
+  skill: LockSkill
+  source: SkillSource
+}): string | null {
+  if (typeof skill.name !== 'string') {
+    return null
+  }
+
+  const sourceSkillFile = path.join(source.skillDir, 'SKILL.md')
+  if (!fs.existsSync(sourceSkillFile)) {
+    return null
+  }
+
+  const sourceParsed = parseSkillFile(fs.readFileSync(sourceSkillFile, 'utf8'))
+  if (typeof sourceParsed.description !== 'string') {
+    return null
+  }
+
+  return [
+    '---',
+    `name: ${yamlString(skill.name)}`,
+    `description: ${yamlString(`Applicable when working in \`${source.namespace}\`. ${sourceParsed.description}`)}`,
+    '---',
+    '',
+    `Scoped skill. Read \`${expectedPointer}\` and continue from there.`,
+  ].join('\n')
+}
+
+function hasGeneratedScopedProxyShape({
   expectedPointer,
   parsed,
   skill,
@@ -209,6 +246,7 @@ function looksLikeGeneratedScopedProxy({
   skill: LockSkill
   source: SkillSource
 }): boolean {
+  const body = parsed.body.trimStart()
   return (
     parsed.name === skill.name &&
     typeof parsed.description === 'string' &&
@@ -216,8 +254,8 @@ function looksLikeGeneratedScopedProxy({
       `Applicable when working in \`${source.namespace}\`.`,
     ) &&
     (parsed.body.includes(expectedPointer) ||
-      /^Scoped skill\. Read `[^`]+\/SKILL\.md` and continue from there\./.test(
-        parsed.body.trimStart(),
+      /^Scoped skill\. Read `[^`]+\/SKILL\.md` and continue from there\.$/.test(
+        body,
       ))
   )
 }
@@ -1457,15 +1495,23 @@ function validateManagedRuntimeSkills({
     const proxyContent = fs.readFileSync(proxyFile, 'utf8')
     const parsed = parseSkillFile(proxyContent)
     const expectedPointer = `${normalizedRelativePath(path.relative(ctx.rootDir, source.skillDir))}/SKILL.md`
+    const expectedProxyContent = expectedGeneratedProxySkillFile({
+      expectedPointer,
+      skill,
+      source,
+    })
     if (
       !legacyMarker &&
-      !looksLikeGeneratedScopedProxy({
+      proxyContent !== expectedProxyContent &&
+      hasGeneratedScopedProxyShape({
         expectedPointer,
         parsed,
         skill,
         source,
       })
     ) {
+      errors.push(`${relativePath(ctx, proxyFile)} generated proxy is stale`)
+    } else if (!legacyMarker && proxyContent !== expectedProxyContent) {
       warnings.push(
         `${relativePath(ctx, runtimePath)} is not managed by agentplan; preserving existing runtime skill`,
       )
