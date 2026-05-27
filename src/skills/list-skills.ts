@@ -9,7 +9,7 @@ import {
   type ManagedRuntimeMarker,
   managedPackageHash,
 } from '../managed-packages.ts'
-import { parseSkillFile } from './skill-helpers.ts'
+import { parseSkillFile, runtimeDirectoryName } from './skill-helpers.ts'
 import {
   generatedProxyShapeMatches,
   generatedProxySkillFile,
@@ -84,7 +84,7 @@ function expectedGeneratedProxySkillFile({
   })
 }
 
-function generatedProxyExists({
+function exactGeneratedProxyExists({
   entryPath,
   repoRoot,
   skill,
@@ -105,7 +105,7 @@ function generatedProxyExists({
   )
 }
 
-function generatedProxyMatchesAny({
+function generatedProxyShapeMatchesAny({
   entryPath,
   skills,
 }: {
@@ -168,11 +168,6 @@ function legacyMarkerIsHealthy(
   }
 }
 
-/** Runtime directory names match public lock names. */
-function runtimeName(skill: LockSkill): string {
-  return String(skill.name)
-}
-
 /** Returns true when an enabled runtime entry has the expected shape. */
 function runtimeEntryIsHealthy({
   entryPath,
@@ -195,7 +190,7 @@ function runtimeEntryIsHealthy({
   }
 
   return (
-    generatedProxyExists({ entryPath, repoRoot, skill }) ||
+    exactGeneratedProxyExists({ entryPath, repoRoot, skill }) ||
     legacyMarkerIsHealthy(entryPath, entryPath)
   )
 }
@@ -282,7 +277,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
   }
 
   for (const skill of skills) {
-    const runtime = runtimeName(skill)
+    const runtime = runtimeDirectoryName(String(skill.name))
     if (skill.enabled) expectedRuntimeNames.add(runtime)
 
     const runtimeLink = `.agents/skills/${runtime}`
@@ -301,7 +296,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
     } else if (
       fs.existsSync(runtimeLinkPath) &&
       (isManagedRuntimeEntry(runtimeLinkPath) ||
-        generatedProxyExists({
+        exactGeneratedProxyExists({
           entryPath: runtimeLinkPath,
           repoRoot,
           skill,
@@ -334,7 +329,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
       })()
       if (
         (isManagedRuntimeEntry(entryPath) ||
-          generatedProxyMatchesAny({ entryPath, skills }) ||
+          generatedProxyShapeMatchesAny({ entryPath, skills }) ||
           (symlinkTarget && lockSourceTargets.has(symlinkTarget))) &&
         !expectedRuntimeNames.has(entryName)
       ) {
@@ -368,7 +363,9 @@ function readUnmanagedRuntimeSkills(
   const repoRoot = path.dirname(path.resolve(configPath))
   const runtimeDir = path.join(repoRoot, '.agents/skills')
   const expectedRuntimeNames = new Set(
-    skills.filter((skill) => skill.enabled).map((skill) => runtimeName(skill)),
+    skills
+      .filter((skill) => skill.enabled)
+      .map((skill) => runtimeDirectoryName(String(skill.name))),
   )
   const lockSourceTargets = new Set(
     skills
@@ -392,7 +389,7 @@ function readUnmanagedRuntimeSkills(
       const entryPath = path.join(runtimeDir, entry.name)
       if (
         isManagedRuntimeEntry(entryPath) ||
-        generatedProxyMatchesAny({ entryPath, skills })
+        generatedProxyShapeMatchesAny({ entryPath, skills })
       ) {
         return false
       }

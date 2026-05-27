@@ -77,7 +77,11 @@ function generatedProxySourcePathMatches({
   content: string
   expectedSourcePath: string
 }): boolean {
-  return content.includes(generatedProxyPointer(expectedSourcePath))
+  const parsed = parseSkillFile(content)
+  const expectedBodyPattern = new RegExp(
+    `^Scoped skill\\. Read \`${escapeRegExp(generatedProxyPointer(expectedSourcePath))}\` and continue from there\\.$`,
+  )
+  return expectedBodyPattern.test(parsed.body.trimStart())
 }
 
 export {

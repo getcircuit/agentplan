@@ -749,24 +749,24 @@ type PreviousRuntimeEntry =
   | {
       identity: Extract<RuntimeIdentity, { kind: 'proxy' }>
       materialization: 'proxied'
-      name: string
+      runtimeName: string
     }
   | {
       identity: Extract<RuntimeIdentity, { kind: 'link' }>
       materialization: 'linked'
-      name: string
+      runtimeName: string
     }
 
 type DesiredRuntimeEntry =
   | {
       materialization: 'linked'
-      name: string
+      runtimeName: string
       runtimeDir: string
       sourceDir: string
     }
   | {
       materialization: 'proxied'
-      name: string
+      runtimeName: string
       proxyName: string
       proxyNamespace: string
       proxySourcePath: string
@@ -826,7 +826,7 @@ function previousManagedRuntimeEntries(
             sourceDir: path.join(ctx.rootDir, skill.sourcePath),
           },
           materialization: 'linked',
-          name: runtimeDirectoryName(skill.name),
+          runtimeName: runtimeDirectoryName(skill.name),
         })
         continue
       }
@@ -847,7 +847,7 @@ function previousManagedRuntimeEntries(
             skillFile: expectedPreviousProxySkillFile({ ctx, skill }),
           },
           materialization: 'proxied',
-          name: runtimeDirectoryName(skill.name),
+          runtimeName: runtimeDirectoryName(skill.name),
         })
       }
     }
@@ -855,14 +855,14 @@ function previousManagedRuntimeEntries(
   return entries
 }
 
-function previousRuntimeEntryRemovalPlan(
+function staleRuntimeEntryPlan(
   ctx: GeneratorContext,
   previousEntry: PreviousRuntimeEntry,
 ): RuntimePlan {
   return {
     type: 'reconcile',
     previous: previousEntry.identity,
-    runtimeDir: path.join(ctx.runtimeSkillsRoot, previousEntry.name),
+    runtimeDir: path.join(ctx.runtimeSkillsRoot, previousEntry.runtimeName),
   }
 }
 
@@ -870,13 +870,13 @@ function desiredRuntimeEntry(
   ctx: GeneratorContext,
   entry: ResolvedSkillEntry,
 ): DesiredRuntimeEntry {
-  const name = runtimeDirectoryName(entry.publicName)
-  const runtimeDir = path.join(ctx.runtimeSkillsRoot, name)
+  const runtimeName = runtimeDirectoryName(entry.publicName)
+  const runtimeDir = path.join(ctx.runtimeSkillsRoot, runtimeName)
 
   if (entry.exposure === 'global') {
     return {
       materialization: 'linked',
-      name,
+      runtimeName,
       runtimeDir,
       sourceDir: entry.sourcePath,
     }
@@ -887,7 +887,7 @@ function desiredRuntimeEntry(
   )
   return {
     materialization: 'proxied',
-    name,
+    runtimeName,
     proxyName: entry.publicName,
     proxyNamespace: entry.namespace,
     proxySourcePath,
@@ -937,7 +937,7 @@ function runtimeEntryPlan(
  * Rebuilds lock-owned entries directly under `.agents/skills`. User-owned
  * directories or symlinks with the same name are preserved rather than taken over.
  */
-function planManagedRuntimeSources(
+function planManagedRuntimeEntries(
   ctx: GeneratorContext,
   entries: ResolvedSkillEntry[],
   previousRuntimeEntries: PreviousRuntimeEntry[],
@@ -947,21 +947,23 @@ function planManagedRuntimeSources(
     enabledEntries.map((entry) => runtimeDirectoryName(entry.publicName)),
   )
   const previousRuntimeEntriesByName = new Map(
-    previousRuntimeEntries.map((entry) => [entry.name, entry]),
+    previousRuntimeEntries.map((entry) => [entry.runtimeName, entry]),
   )
   const plans: RuntimePlan[] = [
     { type: 'ensure-root', path: ctx.runtimeSkillsRoot },
   ]
 
   for (const previousEntry of previousRuntimeEntries) {
-    if (!desiredRuntimeNames.has(previousEntry.name)) {
-      plans.push(previousRuntimeEntryRemovalPlan(ctx, previousEntry))
+    if (!desiredRuntimeNames.has(previousEntry.runtimeName)) {
+      plans.push(staleRuntimeEntryPlan(ctx, previousEntry))
     }
   }
 
   for (const entry of enabledEntries) {
     const desiredEntry = desiredRuntimeEntry(ctx, entry)
-    const previousEntry = previousRuntimeEntriesByName.get(desiredEntry.name)
+    const previousEntry = previousRuntimeEntriesByName.get(
+      desiredEntry.runtimeName,
+    )
     plans.push(runtimeEntryPlan(desiredEntry, previousEntry))
   }
 
@@ -1235,7 +1237,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     }
   }
 
-  const runtimePlans = planManagedRuntimeSources(
+  const runtimePlans = planManagedRuntimeEntries(
     ctx,
     resolvedEntries,
     previousRuntimeEntries,

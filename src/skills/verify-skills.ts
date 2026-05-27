@@ -106,6 +106,12 @@ type SkillLock = {
   skills?: unknown
 }
 
+function runtimeMaterializationForExposure(
+  exposure: SourceExposure,
+): 'linked' | 'proxied' {
+  return exposure === 'global' ? 'linked' : 'proxied'
+}
+
 /** Minimal generated JSON Schema shape needed to verify autocomplete coverage. */
 type UserSkillSchema = {
   properties?: {
@@ -1199,6 +1205,13 @@ function validateLockEntryFields({
   if (skill.sourcePath !== undefined && typeof skill.sourcePath !== 'string') {
     errors.push(`${label}.sourcePath must be a string`)
   }
+  if (
+    skill.materialization !== undefined &&
+    skill.materialization !== 'linked' &&
+    skill.materialization !== 'proxied'
+  ) {
+    errors.push(`${label}.materialization must be linked or proxied`)
+  }
   if (skill.note !== undefined && typeof skill.note !== 'string') {
     errors.push(`${label}.note must be a string`)
   }
@@ -1231,6 +1244,15 @@ function validateLockEntryDecision({
   const source = sources.get(skill.source)
   if (!source) {
     return
+  }
+
+  const expectedMaterialization = runtimeMaterializationForExposure(
+    source.exposure,
+  )
+  if (skill.materialization !== expectedMaterialization) {
+    errors.push(
+      `${label}.materialization must be ${expectedMaterialization} for ${skill.source}`,
+    )
   }
 
   const preferenceKeys = preferenceKeysForSource(source)
@@ -1438,7 +1460,7 @@ function validateManagedRuntimeSkills({
       })
     }
 
-    if (source.exposure === 'global') {
+    if (runtimeMaterializationForExposure(source.exposure) === 'linked') {
       if (
         !legacyMarker &&
         !validateStandaloneRuntimeLink({ ctx, errors, runtimePath, source })

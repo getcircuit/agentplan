@@ -28,9 +28,11 @@ import {
 
 type SkillLockEntry = {
   enabled: boolean
+  materialization?: string
   matchedBy?: string
   name: string
   source: string
+  sourcePath?: string
 }
 
 type SkillLock = {
@@ -241,6 +243,33 @@ test('validator fails when enabled generated scoped surface is missing', () => {
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
     /\.agents\/skills\/frontend-customer-facing is missing managed runtime skill/,
+  )
+})
+
+test('validator catches lock materialization drift from source exposure', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as SkillLock
+  lock.skills[0].materialization = 'linked'
+  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json skills\[0\]\.materialization must be proxied for frontend:\.agents\/skills\/customer-facing/,
   )
 })
 

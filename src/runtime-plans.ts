@@ -24,20 +24,22 @@ type DesiredRuntimeIdentity =
       skillFile: string
     }
 
+type ReconcileRuntimePlan = {
+  type: 'reconcile'
+  runtimeDir: string
+} & (
+  | { desired: DesiredRuntimeIdentity; previous?: RuntimeIdentity }
+  | { desired?: undefined; previous: RuntimeIdentity }
+)
+
 /** A desired-state plan for one runtime entry in `.agents/skills/`. */
-type RuntimePlan =
-  | { type: 'ensure-root'; path: string }
-  | {
-      type: 'reconcile'
-      desired?: DesiredRuntimeIdentity
-      previous?: RuntimeIdentity
-      runtimeDir: string
-    }
+type RuntimePlan = { type: 'ensure-root'; path: string } | ReconcileRuntimePlan
 
 type RuntimeState =
   | { type: 'absent' }
   | { type: 'legacy-managed' }
   | { type: 'managed-link' }
+  | { type: 'managed-proxy-exact' }
   | { type: 'managed-proxy' }
   | { type: 'unmanaged' }
 
@@ -96,30 +98,33 @@ function runtimePathExists(runtimePath: string): boolean {
   }
 }
 
-function isGeneratedProxy({
+function generatedProxyState({
   expected,
-  runtimePath,
+  runtimeDir,
 }: {
   expected: Extract<RuntimeIdentity, { kind: 'proxy' }>
-  runtimePath: string
-}): boolean {
-  const skillFile = path.join(runtimePath, 'SKILL.md')
+  runtimeDir: string
+}): Extract<
+  RuntimeState,
+  { type: 'managed-proxy-exact' | 'managed-proxy' }
+> | null {
+  const skillFile = path.join(runtimeDir, 'SKILL.md')
   if (!fs.existsSync(skillFile)) {
-    return false
+    return null
   }
 
   try {
-    const entries = fs.readdirSync(runtimePath)
+    const entries = fs.readdirSync(runtimeDir)
     if (entries.length !== 1 || entries[0] !== 'SKILL.md') {
-      return false
+      return null
     }
   } catch {
-    return false
+    return null
   }
 
   const content = fs.readFileSync(skillFile, 'utf8')
   if (expected.skillFile && content === expected.skillFile) {
-    return true
+    return { type: 'managed-proxy-exact' }
   }
 
   if (
@@ -130,24 +135,24 @@ function isGeneratedProxy({
       expectedSourcePath: expected.sourcePath,
     })
   ) {
-    return false
+    return null
   }
 
-  return true
+  return { type: 'managed-proxy' }
 }
 
 function classifyRuntimeEntry({
   expected,
-  runtimePath,
+  runtimeDir,
 }: {
   expected: RuntimeIdentity
-  runtimePath: string
+  runtimeDir: string
 }): RuntimeState {
-  if (!runtimePathExists(runtimePath)) {
+  if (!runtimePathExists(runtimeDir)) {
     return { type: 'absent' }
   }
 
-  if (isLegacyManagedPackage(runtimePath)) {
+  if (isLegacyManagedPackage(runtimeDir)) {
     return { type: 'legacy-managed' }
   }
 
@@ -155,7 +160,7 @@ function classifyRuntimeEntry({
     if (
       symlinkPointsTo({
         expectedTarget: expected.sourceDir,
-        runtimePath,
+        runtimePath: runtimeDir,
       })
     ) {
       return { type: 'managed-link' }
@@ -163,8 +168,9 @@ function classifyRuntimeEntry({
     return { type: 'unmanaged' }
   }
 
-  if (isGeneratedProxy({ expected, runtimePath })) {
-    return { type: 'managed-proxy' }
+  const proxyState = generatedProxyState({ expected, runtimeDir })
+  if (proxyState) {
+    return proxyState
   }
 
   return { type: 'unmanaged' }
@@ -173,27 +179,27 @@ function classifyRuntimeEntry({
 function reconcileRuntimePlan({
   desired,
   previous,
-  runtimePath,
+  runtimeDir,
 }: {
   desired?: DesiredRuntimeIdentity
   previous: RuntimeIdentity
-  runtimePath: string
+  runtimeDir: string
 }): RuntimeDecision {
   const desiredIdentity = desired
   const actual = classifyRuntimeEntry({
     expected: desiredIdentity || previous,
-    runtimePath,
+    runtimeDir,
   })
-  const actualPrevious =
+  const actualAsPrevious =
     actual.type === 'unmanaged' && desiredIdentity
-      ? classifyRuntimeEntry({ expected: previous, runtimePath })
+      ? classifyRuntimeEntry({ expected: previous, runtimeDir })
       : actual
 
   if (!desired) {
     if (actual.type === 'absent' || actual.type === 'unmanaged') {
       return { type: 'preserve' }
     }
-    return { type: 'remove', runtimeDir: runtimePath }
+    return { type: 'remove', runtimeDir }
   }
 
   if (desired.kind === 'link') {
@@ -203,37 +209,41 @@ function reconcileRuntimePlan({
     if (actual.type === 'absent') {
       return {
         type: 'create-link',
-        runtimeDir: runtimePath,
+        runtimeDir,
         sourceDir: desired.sourceDir,
       }
     }
     if (
       actual.type === 'legacy-managed' ||
-      actualPrevious.type === 'managed-link' ||
-      actualPrevious.type === 'managed-proxy'
+      actualAsPrevious.type === 'managed-link' ||
+      actualAsPrevious.type === 'managed-proxy-exact' ||
+      actualAsPrevious.type === 'managed-proxy'
     ) {
       return {
         type: 'replace-with-link',
-        runtimeDir: runtimePath,
+        runtimeDir,
         sourceDir: desired.sourceDir,
       }
     }
     return { type: 'preserve' }
   }
 
-  if (actual.type === 'unmanaged' && actualPrevious.type === 'unmanaged') {
+  if (actual.type === 'unmanaged' && actualAsPrevious.type === 'unmanaged') {
+    return { type: 'preserve' }
+  }
+  if (actual.type === 'managed-proxy-exact') {
     return { type: 'preserve' }
   }
   if (actual.type === 'absent') {
     return {
       type: 'create-proxy',
-      runtimeDir: runtimePath,
+      runtimeDir,
       skillFile: desired.skillFile,
     }
   }
   return {
     type: 'replace-with-proxy',
-    runtimeDir: runtimePath,
+    runtimeDir,
     skillFile: desired.skillFile,
   }
 }
@@ -305,16 +315,16 @@ function executeRuntimePlans(plans: RuntimePlan[]): void {
     }
 
     if (plan.type === 'reconcile') {
-      const previous = plan.previous || plan.desired
+      const previous = plan.previous ?? plan.desired
       if (!previous) {
-        continue
+        throw new Error('Runtime reconcile plan requires previous or desired')
       }
 
       applyRuntimeDecision(
         reconcileRuntimePlan({
           desired: plan.desired,
           previous,
-          runtimePath: plan.runtimeDir,
+          runtimeDir: plan.runtimeDir,
         }),
       )
       continue
