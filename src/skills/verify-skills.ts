@@ -5,7 +5,11 @@ import path from 'node:path'
 
 import { parseJsonc } from '../jsonc.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
-import { MANAGED_MARKER, type ManagedRuntimeMarker, managedPackageHash } from '../managed-packages.ts'
+import {
+  MANAGED_MARKER,
+  type ManagedRuntimeMarker,
+  managedPackageHash,
+} from '../managed-packages.ts'
 import {
   bestPolicyMatch,
   implicitSourcePathsFromFilePreferences,
@@ -85,7 +89,6 @@ type LockSkill = {
   sourcePath?: string
 }
 
-
 /** Collected errors and warnings from skill verification. */
 type VerifySkillsResult = {
   errors: string[]
@@ -134,8 +137,16 @@ function readManagedRuntimeMarker(
   }
 }
 
-/** Verifies that linked runtime packages mirror source package entries via symlinks. */
-function validateStandaloneRuntimeLinks({
+function runtimePathIsSymlink(runtimePath: string): boolean {
+  try {
+    return fs.lstatSync(runtimePath).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+/** Verifies that linked runtime packages are symlinked package directories. */
+function validateStandaloneRuntimeLink({
   ctx,
   errors,
   runtimePath,
@@ -145,29 +156,98 @@ function validateStandaloneRuntimeLinks({
   errors: string[]
   runtimePath: string
   source: SkillSource
+}): boolean {
+  let linkTarget: string
+  try {
+    const stats = fs.lstatSync(runtimePath)
+    if (!stats.isSymbolicLink()) {
+      return false
+    }
+    linkTarget = fs.readlinkSync(runtimePath)
+  } catch {
+    errors.push(
+      `${relativePath(ctx, runtimePath)} must symlink to ${relativePath(ctx, source.skillDir)}`,
+    )
+    return true
+  }
+
+  const resolvedTarget = path.resolve(path.dirname(runtimePath), linkTarget)
+  if (resolvedTarget !== source.skillDir) {
+    errors.push(
+      `${relativePath(ctx, runtimePath)} must symlink to ${relativePath(ctx, source.skillDir)}`,
+    )
+  }
+  return true
+}
+
+function validateGeneratedProxyPackage({
+  ctx,
+  errors,
+  runtimePath,
+}: {
+  ctx: ValidatorContext
+  errors: string[]
+  runtimePath: string
 }): void {
-  for (const entry of fs.readdirSync(source.skillDir, {
-    withFileTypes: true,
-  })) {
-    const runtimeEntryPath = path.join(runtimePath, entry.name)
-
-    let linkTarget: string
-    try {
-      linkTarget = fs.readlinkSync(runtimeEntryPath)
-    } catch {
+  for (const entry of fs.readdirSync(runtimePath)) {
+    if (entry !== 'SKILL.md') {
       errors.push(
-        `${relativePath(ctx, runtimeEntryPath)} must symlink to ${relativePath(ctx, path.join(source.skillDir, entry.name))}`,
-      )
-      continue
-    }
-
-    const resolvedTarget = path.resolve(runtimePath, linkTarget)
-    const expectedTarget = path.join(source.skillDir, entry.name)
-    if (resolvedTarget !== expectedTarget) {
-      errors.push(
-        `${relativePath(ctx, runtimeEntryPath)} must symlink to ${relativePath(ctx, expectedTarget)}`,
+        `${relativePath(ctx, path.join(runtimePath, entry))} is not expected in a generated proxy skill package`,
       )
     }
+  }
+}
+
+function looksLikeGeneratedScopedProxy({
+  expectedPointer,
+  parsed,
+  skill,
+  source,
+}: {
+  expectedPointer: string
+  parsed: ReturnType<typeof parseSkillFile>
+  skill: LockSkill
+  source: SkillSource
+}): boolean {
+  return (
+    parsed.name === skill.name &&
+    typeof parsed.description === 'string' &&
+    parsed.description.startsWith(
+      `Applicable when working in \`${source.namespace}\`.`,
+    ) &&
+    (parsed.body.includes(expectedPointer) ||
+      /^Scoped skill\. Read `[^`]+\/SKILL\.md` and continue from there\./.test(
+        parsed.body.trimStart(),
+      ))
+  )
+}
+
+function validateLegacyManagedMarker({
+  ctx,
+  errors,
+  marker,
+  runtimePath,
+  source,
+}: {
+  ctx: ValidatorContext
+  errors: string[]
+  marker: ManagedRuntimeMarker
+  runtimePath: string
+  source: SkillSource
+}): void {
+  // TODO(agentplan): remove once marker-based runtime packages from the old
+  // materialization model are no longer expected in user workspaces.
+  const expectedPackageHash =
+    source.exposure === 'global'
+      ? managedPackageHash(source.skillDir)
+      : managedPackageHash(runtimePath)
+  if (
+    marker.schemaVersion !== 1 ||
+    marker.packageSha256 !== expectedPackageHash
+  ) {
+    errors.push(
+      `${relativePath(ctx, runtimePath)} is stale compared with its managed skill marker`,
+    )
   }
 }
 
@@ -551,9 +631,10 @@ function extractFilePreferences(
   userSkills: Record<string, unknown> | null,
 ): Set<string> {
   const result = new Set<string>()
-  const skills = isPlainObject(userSkills) && isPlainObject(userSkills.skills)
-    ? userSkills.skills
-    : null
+  const skills =
+    isPlainObject(userSkills) && isPlainObject(userSkills.skills)
+      ? userSkills.skills
+      : null
   if (skills) {
     for (const [key, value] of Object.entries(skills)) {
       if (typeof value === 'string' && value.startsWith('file:')) {
@@ -598,7 +679,9 @@ function validateSkillPreferenceObject({
   if (allowedValues.includes('state')) parts.push('"enabled"', '"disabled"')
   if (allowedValues.includes('file')) parts.push('"file:<path>"')
   const valueDescription =
-    parts.length <= 2 ? parts.join(' or ') : `${parts.slice(0, -1).join(', ')}, or ${parts.at(-1)}`
+    parts.length <= 2
+      ? parts.join(' or ')
+      : `${parts.slice(0, -1).join(', ')}, or ${parts.at(-1)}`
 
   for (const [key, enabled] of Object.entries(value)) {
     if (!keyPattern.test(key)) {
@@ -729,7 +812,9 @@ function resolvePolicy({
     }
   }
 
-  const userSkillsObj = isPlainObject(userSkills?.skills) ? userSkills.skills : {}
+  const userSkillsObj = isPlainObject(userSkills?.skills)
+    ? userSkills.skills
+    : {}
   const userDeclaresUniversalDefault = '*' in userSkillsObj
 
   const mergedSkills = userDeclaresUniversalDefault
@@ -815,14 +900,14 @@ function discoverSources({
           sources.set(
             key,
             skillSource({
-               exposure: owner.exposure,
-               namespace: owner.namespace,
-               sourcePath,
-               resolvedSourcePath: normalizedRelativePath(
-                 path.relative(ctx.rootDir, resolvedDir),
-               ),
-               source: key,
-               skillDir,
+              exposure: owner.exposure,
+              namespace: owner.namespace,
+              sourcePath,
+              resolvedSourcePath: normalizedRelativePath(
+                path.relative(ctx.rootDir, resolvedDir),
+              ),
+              source: key,
+              skillDir,
             }),
           )
         }
@@ -965,7 +1050,9 @@ function validateSourceSkill({
   }
 
   if (!parsed.body.trim()) {
-    errors.push(`${relativePath(ctx, skillFile)} must contain body instructions`)
+    errors.push(
+      `${relativePath(ctx, skillFile)} must contain body instructions`,
+    )
   }
 
   return { ...source, name: publicName }
@@ -1085,9 +1172,7 @@ function validateLockEntrySource({
   }
 
   if (seen.sources.has(skill.source)) {
-    errors.push(
-      `${lockLabel(ctx)} contains duplicate source: ${skill.source}`,
-    )
+    errors.push(`${lockLabel(ctx)} contains duplicate source: ${skill.source}`)
   }
   seen.sources.add(skill.source)
 }
@@ -1207,7 +1292,8 @@ function validateLockCoversSources({
   for (const [sourceKeyValue, locked] of lockBySource.entries()) {
     if (!sources.has(sourceKeyValue)) {
       // Lock entries from file: preferences won't appear in discovered sources.
-      if (typeof locked.name === 'string' && filePreferences.has(locked.name)) continue
+      if (typeof locked.name === 'string' && filePreferences.has(locked.name))
+        continue
       warnings.push(
         `${lockLabel(ctx)} contains unknown source: ${sourceKeyValue}`,
       )
@@ -1329,65 +1415,83 @@ function validateManagedRuntimeSkills({
     const runtimePath = path.join(runtimeRoot, runtimeName)
 
     const proxyFile = path.join(runtimePath, 'SKILL.md')
-    const marker = readManagedRuntimeMarker(
-      path.join(runtimePath, MANAGED_MARKER),
-    )
-    if (!marker) {
-      if (fs.existsSync(runtimePath)) {
+    if (!fs.existsSync(runtimePath)) {
+      errors.push(
+        `${relativePath(ctx, runtimePath)} is missing managed runtime skill`,
+      )
+      continue
+    }
+
+    const legacyMarker = runtimePathIsSymlink(runtimePath)
+      ? null
+      : readManagedRuntimeMarker(path.join(runtimePath, MANAGED_MARKER))
+    if (legacyMarker) {
+      validateLegacyManagedMarker({
+        ctx,
+        errors,
+        marker: legacyMarker,
+        runtimePath,
+        source,
+      })
+    }
+
+    if (source.exposure === 'global') {
+      if (
+        !legacyMarker &&
+        !validateStandaloneRuntimeLink({ ctx, errors, runtimePath, source })
+      ) {
         warnings.push(
           `${relativePath(ctx, runtimePath)} is not managed by agentplan; preserving existing runtime skill`,
         )
-        continue
       }
-      errors.push(
-        `${relativePath(ctx, runtimePath)} must include managed skill marker`,
-      )
+      continue
     }
+
     if (!fs.existsSync(proxyFile)) {
       errors.push(
         `missing managed runtime skill file for ${skill.name}: ${relativePath(ctx, proxyFile)}`,
       )
       continue
     }
-    const expectedPackageHash =
-      source.exposure === 'global'
-        ? managedPackageHash(source.skillDir)
-        : managedPackageHash(runtimePath)
+
+    const proxyContent = fs.readFileSync(proxyFile, 'utf8')
+    const parsed = parseSkillFile(proxyContent)
+    const expectedPointer = `${normalizedRelativePath(path.relative(ctx.rootDir, source.skillDir))}/SKILL.md`
     if (
-      marker &&
-      (marker.schemaVersion !== 1 ||
-        marker.packageSha256 !== expectedPackageHash)
+      !legacyMarker &&
+      !looksLikeGeneratedScopedProxy({
+        expectedPointer,
+        parsed,
+        skill,
+        source,
+      })
     ) {
-      errors.push(
-        `${relativePath(ctx, runtimePath)} is stale compared with its managed skill marker`,
+      warnings.push(
+        `${relativePath(ctx, runtimePath)} is not managed by agentplan; preserving existing runtime skill`,
       )
+      continue
     }
 
-    const parsed = parseSkillFile(fs.readFileSync(proxyFile, 'utf8'))
     if (parsed.name !== skill.name) {
       errors.push(
         `${relativePath(ctx, proxyFile)} frontmatter name must be ${skill.name}`,
       )
     }
-    if (source.exposure === 'global') {
-      validateStandaloneRuntimeLinks({ ctx, errors, runtimePath, source })
-    } else {
-      if (
-        !parsed.description ||
-        !parsed.description.startsWith(
-          `Applicable when working in \`${source.namespace}\`.`,
-        )
-      ) {
-        errors.push(
-          `${relativePath(ctx, proxyFile)} description must include namespace applicability`,
-        )
-      }
-      const expectedPointer = `${normalizedRelativePath(path.relative(ctx.rootDir, source.skillDir))}/SKILL.md`
-      if (!parsed.body.includes(expectedPointer)) {
-        errors.push(
-          `${relativePath(ctx, proxyFile)} must point to ${expectedPointer}`,
-        )
-      }
+    validateGeneratedProxyPackage({ ctx, errors, runtimePath })
+    if (
+      !parsed.description ||
+      !parsed.description.startsWith(
+        `Applicable when working in \`${source.namespace}\`.`,
+      )
+    ) {
+      errors.push(
+        `${relativePath(ctx, proxyFile)} description must include namespace applicability`,
+      )
+    }
+    if (!parsed.body.includes(expectedPointer)) {
+      errors.push(
+        `${relativePath(ctx, proxyFile)} must point to ${expectedPointer}`,
+      )
     }
   }
 }
@@ -1448,7 +1552,12 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
     })
   }
   if (userSkills) {
-    validateUserSkills({ ctx, errors, label: configLabel(ctx), value: userSkills })
+    validateUserSkills({
+      ctx,
+      errors,
+      label: configLabel(ctx),
+      value: userSkills,
+    })
   }
 
   const policy = userSkills ? resolvePolicy({ ctx, errors, userSkills }) : null

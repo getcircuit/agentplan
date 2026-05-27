@@ -4,7 +4,12 @@ import path from 'node:path'
 
 import { parseJsonc } from '../jsonc.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
-import { MANAGED_MARKER, type ManagedRuntimeMarker, managedPackageHash } from '../managed-packages.ts'
+import {
+  MANAGED_MARKER,
+  type ManagedRuntimeMarker,
+  managedPackageHash,
+} from '../managed-packages.ts'
+import { parseSkillFile } from './skill-helpers.ts'
 
 type ListSkillsOptions = {
   configPath: string
@@ -20,7 +25,6 @@ type LockSkill = {
   source?: string
   sourcePath?: string
 }
-
 
 type UserSkillsFile = {
   extends?: string | string[]
@@ -42,6 +46,119 @@ function isManagedRuntimeEntry(entryPath: string): boolean {
   return fs.existsSync(path.join(entryPath, MANAGED_MARKER))
 }
 
+function yamlString(value: string): string {
+  return JSON.stringify(value)
+}
+
+function expectedGeneratedProxySkillFile({
+  repoRoot,
+  skill,
+}: {
+  repoRoot: string
+  skill: LockSkill
+}): string | null {
+  if (
+    skill.materialization !== 'proxied' ||
+    typeof skill.name !== 'string' ||
+    typeof skill.source !== 'string' ||
+    typeof skill.sourcePath !== 'string'
+  ) {
+    return null
+  }
+
+  const sourceSkillPath = path.join(repoRoot, skill.sourcePath, 'SKILL.md')
+  if (!fs.existsSync(sourceSkillPath)) {
+    return null
+  }
+
+  const parsed = parseSkillFile(fs.readFileSync(sourceSkillPath, 'utf8'))
+  if (typeof parsed.description !== 'string') {
+    return null
+  }
+
+  const namespace = skill.source.split(':')[0] || ''
+  return [
+    '---',
+    `name: ${yamlString(skill.name)}`,
+    `description: ${yamlString(`Applicable when working in \`${namespace}\`. ${parsed.description}`)}`,
+    '---',
+    '',
+    `Scoped skill. Read \`${normalizedRelativePath(skill.sourcePath)}/SKILL.md\` and continue from there.`,
+  ].join('\n')
+}
+
+function generatedProxyExists({
+  entryPath,
+  repoRoot,
+  skill,
+}: {
+  entryPath: string
+  repoRoot: string
+  skill: LockSkill
+}): boolean {
+  const skillPath = path.join(entryPath, 'SKILL.md')
+  if (!fs.existsSync(skillPath)) {
+    return false
+  }
+
+  const expectedSkillFile = expectedGeneratedProxySkillFile({ repoRoot, skill })
+  return (
+    typeof expectedSkillFile === 'string' &&
+    fs.readFileSync(skillPath, 'utf8') === expectedSkillFile
+  )
+}
+
+function generatedProxyMatchesAny({
+  entryPath,
+  repoRoot,
+  skills,
+}: {
+  entryPath: string
+  repoRoot: string
+  skills: LockSkill[]
+}): boolean {
+  return skills.some((skill) =>
+    generatedProxyExists({ entryPath, repoRoot, skill }),
+  )
+}
+
+function symlinkPointsTo(entryPath: string, expectedTarget: string): boolean {
+  try {
+    if (!fs.lstatSync(entryPath).isSymbolicLink()) {
+      return false
+    }
+    return (
+      path.resolve(path.dirname(entryPath), fs.readlinkSync(entryPath)) ===
+      expectedTarget
+    )
+  } catch {
+    return false
+  }
+}
+
+function legacyMarkerIsHealthy(
+  entryPath: string,
+  packagePath: string,
+): boolean {
+  // TODO(agentplan): remove after old `.agentplan-owned` runtime packages have
+  // aged out; list/status accepts them only to keep rollout seamless.
+  if (!isManagedRuntimeEntry(entryPath) || !fs.existsSync(packagePath)) {
+    return false
+  }
+
+  try {
+    const marker = JSON.parse(
+      fs.readFileSync(path.join(entryPath, MANAGED_MARKER), 'utf8'),
+    ) as ManagedRuntimeMarker
+    return (
+      marker.schemaVersion === 1 &&
+      marker.packageSha256 === managedPackageHash(packagePath)
+    )
+  } catch {
+    return false
+  }
+}
+
 /** Runtime directory names match public lock names. */
 function runtimeName(skill: LockSkill): string {
   return String(skill.name)
@@ -57,34 +174,20 @@ function runtimeEntryIsHealthy({
   repoRoot: string
   skill: LockSkill
 }): boolean {
-  const skillPath = path.join(entryPath, 'SKILL.md')
-  if (!isManagedRuntimeEntry(entryPath) || !fs.existsSync(skillPath)) {
-    return false
-  }
-
-  let marker: ManagedRuntimeMarker
-  try {
-    marker = JSON.parse(
-      fs.readFileSync(
-        path.join(entryPath, MANAGED_MARKER),
-        'utf8',
-      ),
-    ) as ManagedRuntimeMarker
-  } catch {
-    return false
-  }
-  const packagePath =
-    skill.materialization === 'linked' && typeof skill.sourcePath === 'string'
-      ? path.join(repoRoot, skill.sourcePath)
-      : entryPath
-
-  if (!fs.existsSync(packagePath)) {
-    return false
+  if (
+    skill.materialization === 'linked' &&
+    typeof skill.sourcePath === 'string'
+  ) {
+    const sourcePath = path.join(repoRoot, skill.sourcePath)
+    return (
+      symlinkPointsTo(entryPath, sourcePath) ||
+      legacyMarkerIsHealthy(entryPath, sourcePath)
+    )
   }
 
   return (
-    marker.schemaVersion === 1 &&
-    marker.packageSha256 === managedPackageHash(packagePath)
+    generatedProxyExists({ entryPath, repoRoot, skill }) ||
+    legacyMarkerIsHealthy(entryPath, entryPath)
   )
 }
 
@@ -94,7 +197,9 @@ function readLockFile(lockFile: string): { skills?: LockSkill[] } | null {
   }
 
   try {
-    return JSON.parse(fs.readFileSync(lockFile, 'utf8')) as { skills?: LockSkill[] }
+    return JSON.parse(fs.readFileSync(lockFile, 'utf8')) as {
+      skills?: LockSkill[]
+    }
   } catch {
     return null
   }
@@ -152,6 +257,7 @@ function configDependencyLabel({
 function syncProblems(configPath: string, skills: LockSkill[]): string[] {
   const problems: string[] = []
   const expectedRuntimeNames = new Set<string>()
+  const lockSourceTargets = new Set<string>()
   const repoRoot = path.dirname(path.resolve(configPath))
   const lockFile = siblingGeneratedPath(configPath, 'lock.json')
   const runtimeDir = path.join(repoRoot, '.agents/skills')
@@ -172,6 +278,9 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
 
     const runtimeLink = `.agents/skills/${runtime}`
     const runtimeLinkPath = path.join(runtimeDir, runtime)
+    if (typeof skill.sourcePath === 'string') {
+      lockSourceTargets.add(path.join(repoRoot, skill.sourcePath))
+    }
 
     if (skill.enabled) {
       if (
@@ -182,7 +291,17 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
       }
     } else if (
       fs.existsSync(runtimeLinkPath) &&
-      isManagedRuntimeEntry(runtimeLinkPath)
+      (isManagedRuntimeEntry(runtimeLinkPath) ||
+        generatedProxyExists({
+          entryPath: runtimeLinkPath,
+          repoRoot,
+          skill,
+        }) ||
+        (typeof skill.sourcePath === 'string' &&
+          symlinkPointsTo(
+            runtimeLinkPath,
+            path.join(repoRoot, skill.sourcePath),
+          )))
     ) {
       problems.push(
         `disabled skill still has managed runtime entry: ${runtimeLink}`,
@@ -193,8 +312,21 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
   if (fs.existsSync(runtimeDir)) {
     for (const entryName of fs.readdirSync(runtimeDir)) {
       const entryPath = path.join(runtimeDir, entryName)
+      const symlinkTarget = (() => {
+        try {
+          if (!fs.lstatSync(entryPath).isSymbolicLink()) return null
+          return path.resolve(
+            path.dirname(entryPath),
+            fs.readlinkSync(entryPath),
+          )
+        } catch {
+          return null
+        }
+      })()
       if (
-        isManagedRuntimeEntry(entryPath) &&
+        (isManagedRuntimeEntry(entryPath) ||
+          generatedProxyMatchesAny({ entryPath, repoRoot, skills }) ||
+          (symlinkTarget && lockSourceTargets.has(symlinkTarget))) &&
         !expectedRuntimeNames.has(entryName)
       ) {
         problems.push(
@@ -220,9 +352,24 @@ function readGlobalSkills(): string[] {
     .sort()
 }
 
-function readUnmanagedRuntimeSkills(configPath: string): string[] {
+function readUnmanagedRuntimeSkills(
+  configPath: string,
+  skills: LockSkill[],
+): string[] {
   const repoRoot = path.dirname(path.resolve(configPath))
   const runtimeDir = path.join(repoRoot, '.agents/skills')
+  const expectedRuntimeNames = new Set(
+    skills.filter((skill) => skill.enabled).map((skill) => runtimeName(skill)),
+  )
+  const lockSourceTargets = new Set(
+    skills
+      .map((skill) =>
+        typeof skill.sourcePath === 'string'
+          ? path.join(repoRoot, skill.sourcePath)
+          : null,
+      )
+      .filter((sourcePath): sourcePath is string => Boolean(sourcePath)),
+  )
   if (!fs.existsSync(runtimeDir)) {
     return []
   }
@@ -230,13 +377,38 @@ function readUnmanagedRuntimeSkills(configPath: string): string[] {
   return fs
     .readdirSync(runtimeDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-    .filter((entry) => !isManagedRuntimeEntry(path.join(runtimeDir, entry.name)))
+    .filter((entry) => {
+      if (expectedRuntimeNames.has(entry.name)) return false
+
+      const entryPath = path.join(runtimeDir, entry.name)
+      if (
+        isManagedRuntimeEntry(entryPath) ||
+        generatedProxyMatchesAny({ entryPath, repoRoot, skills })
+      ) {
+        return false
+      }
+
+      try {
+        if (!fs.lstatSync(entryPath).isSymbolicLink()) return true
+        const target = path.resolve(
+          path.dirname(entryPath),
+          fs.readlinkSync(entryPath),
+        )
+        return !lockSourceTargets.has(target)
+      } catch {
+        return true
+      }
+    })
     .map((entry) => entry.name)
     .sort()
 }
 
 /** Returns the read-only skill inventory. */
-function listSkills({ configPath, filter, lock: preloadedLock }: ListSkillsOptions): ListSkillsResult | null {
+function listSkills({
+  configPath,
+  filter,
+  lock: preloadedLock,
+}: ListSkillsOptions): ListSkillsResult | null {
   const lockFile = siblingGeneratedPath(configPath, 'lock.json')
 
   if (preloadedLock === null) {
@@ -264,7 +436,7 @@ function listSkills({ configPath, filter, lock: preloadedLock }: ListSkillsOptio
     skills,
     status: problems.length === 0 ? 'synced' : 'out-of-sync',
     total: skills.length,
-    unmanagedRuntimeSkills: readUnmanagedRuntimeSkills(configPath),
+    unmanagedRuntimeSkills: readUnmanagedRuntimeSkills(configPath, allSkills),
   }
 
   return result
