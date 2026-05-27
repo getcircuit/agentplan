@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { normalizedRelativePath } from '../paths.ts'
-import { type RuntimeAction } from '../runtime-actions.ts'
+import { type RuntimeIdentity, type RuntimePlan } from '../runtime-plans.ts'
 import {
   bestPolicyMatch,
   implicitSourcePathsFromFilePreferences,
@@ -33,6 +33,7 @@ import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,
 } from '../user-config-contract.ts'
+import { generatedProxySkillFile } from './runtime-skill-state.ts'
 
 /** Options for the skill generation pipeline. */
 type GeneratorOptions = {
@@ -49,7 +50,13 @@ type GeneratorOptions = {
    * directories existed before this run so stale ones can be cleaned up.
    * The orchestrator reads the unified lock and passes this in.
    */
-  previousLockSkills?: Array<{ enabled?: boolean; name?: unknown }>
+  previousLockSkills?: Array<{
+    enabled?: boolean
+    materialization?: unknown
+    name?: unknown
+    source?: unknown
+    sourcePath?: unknown
+  }>
   dryRun?: boolean
 }
 
@@ -142,18 +149,22 @@ type GenerateResult = {
   lock: SkillLockEntry[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
   schema: SkillSchemaData | null
-  /** Runtime filesystem operations for the CLI to execute. Empty on dry run. */
-  runtimeActions: RuntimeAction[]
+  /** Runtime reconciliation plans for the CLI to execute. Empty on dry run. */
+  runtimePlans: RuntimePlan[]
 }
 
 const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
 const emptySources: ResolvedSources = { global: [], scoped: [] }
 
-function isFilePreference(value: UserSkillPreferenceValue): value is FilePreference {
+function isFilePreference(
+  value: UserSkillPreferenceValue,
+): value is FilePreference {
   return typeof value === 'string' && value.startsWith('file:')
 }
 
-function isStringPreference(value: UserSkillPreferenceValue): value is 'enabled' | 'disabled' {
+function isStringPreference(
+  value: UserSkillPreferenceValue,
+): value is 'enabled' | 'disabled' {
   return value === 'enabled' || value === 'disabled'
 }
 
@@ -204,8 +215,6 @@ function readJson<T>(filePath: string, fallback: T | null = null): T | null {
 
   return JSON.parse(fs.readFileSync(filePath, 'utf8'))
 }
-
-
 
 function entrySourceKey(entry: {
   relativePath: string
@@ -470,11 +479,12 @@ function pathPreferenceError({
     return null
   }
 
-  const candidateEntries = exactMatches.length > 1
-    ? exactMatches
-    : nestedMatches.length > 0
-      ? nestedMatches
-      : sameNameCandidates
+  const candidateEntries =
+    exactMatches.length > 1
+      ? exactMatches
+      : nestedMatches.length > 0
+        ? nestedMatches
+        : sameNameCandidates
 
   const candidateList = candidateEntries
     .map((entry) => `- file:${normalizedEntrySourcePathForRoot(ctx, entry)}`)
@@ -514,13 +524,16 @@ function validatePathPreferences(
     if (!isFilePreference(value)) continue
 
     const preferredPath = pathFromFilePreference(value)
-    const sameNameCandidates = entries.filter((candidate) => candidate.publicName === publicName)
+    const sameNameCandidates = entries.filter(
+      (candidate) => candidate.publicName === publicName,
+    )
     const exactMatches = sameNameCandidates.filter((candidate) =>
       entryMatchesSourcePath(ctx, candidate, preferredPath),
     )
-    const nestedMatches = sameNameCandidates.filter((candidate) =>
-      !entryMatchesSourcePath(ctx, candidate, preferredPath) &&
-      nestedSourceMatches(ctx, candidate, preferredPath),
+    const nestedMatches = sameNameCandidates.filter(
+      (candidate) =>
+        !entryMatchesSourcePath(ctx, candidate, preferredPath) &&
+        nestedSourceMatches(ctx, candidate, preferredPath),
     )
 
     const error = pathPreferenceError({
@@ -732,84 +745,229 @@ function effectiveEntries({
   return entries.map((entry) => effectiveEntry({ entry, policy }))
 }
 
-/** Extracts runtime names from previous lock entries so stale managed dirs can be removed. */
-function previousManagedRuntimeNames(
-  previousLockSkills: Array<{ enabled?: boolean; name?: unknown }> | undefined,
-): Set<string> {
-  const names = new Set<string>()
+type PreviousRuntimeEntry =
+  | {
+      identity: Extract<RuntimeIdentity, { kind: 'proxy' }>
+      materialization: 'proxied'
+      runtimeName: string
+    }
+  | {
+      identity: Extract<RuntimeIdentity, { kind: 'link' }>
+      materialization: 'linked'
+      runtimeName: string
+    }
+
+type DesiredRuntimeEntry =
+  | {
+      materialization: 'linked'
+      runtimeName: string
+      runtimeDir: string
+      sourceDir: string
+    }
+  | {
+      materialization: 'proxied'
+      runtimeName: string
+      proxyName: string
+      proxyNamespace: string
+      proxySourcePath: string
+      runtimeDir: string
+      skillFile: string
+    }
+
+function expectedPreviousProxySkillFile({
+  ctx,
+  skill,
+}: {
+  ctx: GeneratorContext
+  skill: NonNullable<GeneratorOptions['previousLockSkills']>[number]
+}): string | undefined {
+  if (
+    skill.materialization !== 'proxied' ||
+    typeof skill.name !== 'string' ||
+    typeof skill.source !== 'string' ||
+    typeof skill.sourcePath !== 'string'
+  ) {
+    return undefined
+  }
+
+  const sourceSkillPath = path.join(ctx.rootDir, skill.sourcePath, 'SKILL.md')
+  if (!fs.existsSync(sourceSkillPath)) {
+    return undefined
+  }
+
+  const parsed = parseSkillFile(fs.readFileSync(sourceSkillPath, 'utf8'))
+  if (typeof parsed.description !== 'string') {
+    return undefined
+  }
+
+  return generatedProxySkillFile({
+    description: parsed.description,
+    name: skill.name,
+    namespace: skill.source.split(':')[0] || '',
+    sourcePath: normalizedRelativePath(skill.sourcePath),
+  })
+}
+
+/** Extracts previous lock entries so stale managed runtime paths can be removed safely. */
+function previousManagedRuntimeEntries(
+  ctx: GeneratorContext,
+  previousLockSkills: GeneratorOptions['previousLockSkills'],
+): PreviousRuntimeEntry[] {
+  const entries: PreviousRuntimeEntry[] = []
   for (const skill of previousLockSkills || []) {
     if (skill.enabled && typeof skill.name === 'string') {
-      names.add(skill.name)
+      if (skill.materialization === 'linked') {
+        if (typeof skill.sourcePath !== 'string') {
+          continue
+        }
+        entries.push({
+          identity: {
+            kind: 'link',
+            sourceDir: path.join(ctx.rootDir, skill.sourcePath),
+          },
+          materialization: 'linked',
+          runtimeName: runtimeDirectoryName(skill.name),
+        })
+        continue
+      }
+
+      if (skill.materialization === 'proxied') {
+        if (
+          typeof skill.source !== 'string' ||
+          typeof skill.sourcePath !== 'string'
+        ) {
+          continue
+        }
+        entries.push({
+          identity: {
+            kind: 'proxy',
+            name: skill.name,
+            namespace: skill.source.split(':')[0] || '',
+            sourcePath: normalizedRelativePath(skill.sourcePath),
+            skillFile: expectedPreviousProxySkillFile({ ctx, skill }),
+          },
+          materialization: 'proxied',
+          runtimeName: runtimeDirectoryName(skill.name),
+        })
+      }
     }
   }
-  return names
+  return entries
 }
 
-function proxyDescription(entry: ResolvedSkillEntry): string {
-  return `Applicable when working in \`${entry.namespace}\`. ${entry.description}`
+function staleRuntimeEntryPlan(
+  ctx: GeneratorContext,
+  previousEntry: PreviousRuntimeEntry,
+): RuntimePlan {
+  return {
+    type: 'reconcile',
+    previous: previousEntry.identity,
+    runtimeDir: path.join(ctx.runtimeSkillsRoot, previousEntry.runtimeName),
+  }
 }
 
-function yamlString(value: string): string {
-  return JSON.stringify(value)
-}
+function desiredRuntimeEntry(
+  ctx: GeneratorContext,
+  entry: ResolvedSkillEntry,
+): DesiredRuntimeEntry {
+  const runtimeName = runtimeDirectoryName(entry.publicName)
+  const runtimeDir = path.join(ctx.runtimeSkillsRoot, runtimeName)
 
-function proxyBody(ctx: GeneratorContext, entry: ResolvedSkillEntry): string {
-  const sourceRelativePath = normalizedRelativePath(
+  if (entry.exposure === 'global') {
+    return {
+      materialization: 'linked',
+      runtimeName,
+      runtimeDir,
+      sourceDir: entry.sourcePath,
+    }
+  }
+
+  const proxySourcePath = normalizedRelativePath(
     path.relative(ctx.rootDir, entry.sourcePath),
   )
-  return `Scoped skill. Read \`${sourceRelativePath}/SKILL.md\` and continue from there.`
+  return {
+    materialization: 'proxied',
+    runtimeName,
+    proxyName: entry.publicName,
+    proxyNamespace: entry.namespace,
+    proxySourcePath,
+    runtimeDir,
+    skillFile: generatedProxySkillFile({
+      description: entry.description,
+      name: entry.publicName,
+      namespace: entry.namespace,
+      sourcePath: proxySourcePath,
+    }),
+  }
+}
+
+function runtimeEntryPlan(
+  entry: DesiredRuntimeEntry,
+  previousEntry?: PreviousRuntimeEntry,
+): RuntimePlan {
+  const previous = previousEntry?.identity
+
+  if (entry.materialization === 'linked') {
+    return {
+      type: 'reconcile',
+      previous,
+      desired: {
+        kind: 'link',
+        sourceDir: entry.sourceDir,
+      },
+      runtimeDir: entry.runtimeDir,
+    }
+  }
+
+  return {
+    type: 'reconcile',
+    previous,
+    desired: {
+      kind: 'proxy',
+      name: entry.proxyName,
+      namespace: entry.proxyNamespace,
+      sourcePath: entry.proxySourcePath,
+      skillFile: entry.skillFile,
+    },
+    runtimeDir: entry.runtimeDir,
+  }
 }
 
 /**
  * Rebuilds lock-owned entries directly under `.agents/skills`. User-owned
  * directories or symlinks with the same name are preserved rather than taken over.
  */
-function regenerateManagedSources(
+function planManagedRuntimeEntries(
   ctx: GeneratorContext,
   entries: ResolvedSkillEntry[],
-  previousRuntimeNames: Set<string>,
-): RuntimeAction[] {
+  previousRuntimeEntries: PreviousRuntimeEntry[],
+): RuntimePlan[] {
   const enabledEntries = entries.filter((candidate) => candidate.enabled)
-  const expectedRuntimeNames = new Set(
+  const desiredRuntimeNames = new Set(
     enabledEntries.map((entry) => runtimeDirectoryName(entry.publicName)),
   )
-  const actions: RuntimeAction[] = [
+  const previousRuntimeEntriesByName = new Map(
+    previousRuntimeEntries.map((entry) => [entry.runtimeName, entry]),
+  )
+  const plans: RuntimePlan[] = [
     { type: 'ensure-root', path: ctx.runtimeSkillsRoot },
   ]
 
-  for (const runtimeName of previousRuntimeNames) {
-    if (!expectedRuntimeNames.has(runtimeName)) {
-      actions.push({
-        type: 'remove',
-        path: path.join(ctx.runtimeSkillsRoot, runtimeName),
-      })
+  for (const previousEntry of previousRuntimeEntries) {
+    if (!desiredRuntimeNames.has(previousEntry.runtimeName)) {
+      plans.push(staleRuntimeEntryPlan(ctx, previousEntry))
     }
   }
 
   for (const entry of enabledEntries) {
-    if (entry.exposure === 'global') {
-      actions.push({
-        type: 'link',
-        runtimeDir: path.join(ctx.runtimeSkillsRoot, runtimeDirectoryName(entry.publicName)),
-        sourceDir: entry.sourcePath,
-      })
-    } else {
-      actions.push({
-        type: 'proxy',
-        runtimeDir: path.join(ctx.runtimeSkillsRoot, runtimeDirectoryName(entry.publicName)),
-        skillFile: [
-          '---',
-          `name: ${yamlString(entry.publicName)}`,
-          `description: ${yamlString(proxyDescription(entry))}`,
-          '---',
-          '',
-          proxyBody(ctx, entry),
-        ].join('\n'),
-      })
-    }
+    const desiredEntry = desiredRuntimeEntry(ctx, entry)
+    const previousEntry = previousRuntimeEntriesByName.get(
+      desiredEntry.runtimeName,
+    )
+    plans.push(runtimeEntryPlan(desiredEntry, previousEntry))
   }
 
-  return actions
+  return plans
 }
 
 /** Builds useful autocomplete wildcard keys from the current discovered skill set. */
@@ -895,7 +1053,7 @@ function userPreferenceSchemaProperty(
         description:
           'Exact file: path to one skill package directory containing SKILL.md. Implies enabled and auto-discovers the skill.',
       },
-      ],
+    ],
   }
 }
 
@@ -1001,8 +1159,7 @@ function resolvePolicy(
   // When the user declares a universal wildcard (`*`), they are resetting the
   // default enablement policy. Base skill preferences should not leak through
   // and override the user's intent with higher-specificity patterns.
-  const userDeclaresUniversalDefault =
-    options.skills && '*' in options.skills
+  const userDeclaresUniversalDefault = options.skills && '*' in options.skills
   const mergedSkills = userDeclaresUniversalDefault
     ? { ...options.skills }
     : { ...merged.skills, ...options.skills }
@@ -1024,7 +1181,11 @@ function resolvePolicy(
 function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
   const ctx: GeneratorContext = {
     rootDir: path.resolve(options.rootDir),
-    runtimeSkillsRoot: path.join(path.resolve(options.rootDir), '.agents', 'skills'),
+    runtimeSkillsRoot: path.join(
+      path.resolve(options.rootDir),
+      '.agents',
+      'skills',
+    ),
   }
   return allSourcePaths(resolvePolicy(ctx, options).sources)
 }
@@ -1032,21 +1193,28 @@ function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
 /**
  * Runs the skill resolution pipeline for one workspace root.
  *
- * Returns structured lock/schema data and a list of runtime actions for the
+ * Returns structured lock/schema data and a list of runtime plans for the
  * CLI to execute. The CLI is responsible for materializing the
  * `.agents/skills/` runtime surface.
  */
 function generateSkills(options: GeneratorOptions): GenerateResult {
   const ctx: GeneratorContext = {
     rootDir: path.resolve(options.rootDir),
-    runtimeSkillsRoot: path.join(path.resolve(options.rootDir), '.agents', 'skills'),
+    runtimeSkillsRoot: path.join(
+      path.resolve(options.rootDir),
+      '.agents',
+      'skills',
+    ),
   }
   const warnings: string[] = []
 
   validateSkillPreferences(options.skills)
   appendFilePreferenceSelectorWarnings(options.skills, warnings)
   const policy = resolvePolicy(ctx, options)
-  const previousRuntimeNames = previousManagedRuntimeNames(options.previousLockSkills)
+  const previousRuntimeEntries = previousManagedRuntimeEntries(
+    ctx,
+    options.previousLockSkills,
+  )
   const discovered = discoverSkills({ ctx, policy })
   const sourceEntries = resolveSkillEntries({ ctx, discovered, warnings })
   validatePathPreferences(ctx, sourceEntries, policy)
@@ -1060,13 +1228,19 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
   const resolvedEntries = effectiveEntries({ entries, policy })
 
   if (options.dryRun) {
-    return { dryRun: true, warnings, lock: [], schema: null, runtimeActions: [] }
+    return {
+      dryRun: true,
+      warnings,
+      lock: [],
+      schema: null,
+      runtimePlans: [],
+    }
   }
 
-  const runtimeActions = regenerateManagedSources(
+  const runtimePlans = planManagedRuntimeEntries(
     ctx,
     resolvedEntries,
-    previousRuntimeNames,
+    previousRuntimeEntries,
   )
 
   const lockEntries: SkillLockEntry[] = resolvedEntries.map((entry) => ({
@@ -1076,7 +1250,8 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
       path.relative(ctx.rootDir, entry.sourcePath),
     ),
     enabled: entry.enabled,
-    materialization: entry.exposure === 'global' ? 'linked' as const : 'proxied' as const,
+    materialization:
+      entry.exposure === 'global' ? ('linked' as const) : ('proxied' as const),
     matchedBy: entry.matchedBy || undefined,
     skillsets: entry.skillsets.length > 0 ? entry.skillsets : undefined,
     note: entry.note || undefined,
@@ -1099,7 +1274,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     warnings,
     lock: lockEntries,
     schema,
-    runtimeActions,
+    runtimePlans,
   }
 }
 

@@ -20,7 +20,7 @@ beforeEach(() => {
 import { generateSkills } from './generate-skills.ts'
 import {
   createSkillWorkspace,
-  executeActions,
+  executePlans,
   writeSkill,
 } from '#test/utils/skill-fixtures.ts'
 
@@ -45,7 +45,7 @@ test('user wildcard opt-out keeps concrete entries out and disables materializat
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   expect(options.skills).toEqual({
     '*:*': 'enabled',
@@ -93,7 +93,7 @@ test('exact user preference beats matching wildcard preference', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -118,7 +118,7 @@ test('exact repo-scoped user preference can disable a default-enabled generated 
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(result.lock).toEqual([
     expect.objectContaining({
       enabled: false,
@@ -153,7 +153,7 @@ test('namespaceless user preference matches a public skill name', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [
       skill.name,
@@ -189,7 +189,7 @@ test('longer user wildcard beats broader wildcard preference', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -221,7 +221,7 @@ test('workspace skills apply when no user preference matches', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   // User has no overrides — policy skills come from the base config via extends.
   expect(options.skills).toEqual({})
@@ -247,7 +247,7 @@ test('covered skills are not added as concrete user preferences', () => {
     root: repoRoot,
   })
 
-  executeActions(generateSkills(options))
+  executePlans(generateSkills(options))
 
   expect(options.skills).toEqual({
     '*:*': 'enabled',
@@ -288,7 +288,7 @@ test('user preference wildcards can match either repo or skill name', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -330,7 +330,7 @@ test('user preferences can match source paths with or without leading dot slash'
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -360,7 +360,7 @@ test('skillset keys in skills enable matching skills', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -392,7 +392,7 @@ test('extends resolves policy from pointed base file', () => {
     root: repoRoot,
   })
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
     ['acme-coding', true],
   ])
@@ -432,7 +432,7 @@ test('extends array merges multiple base configs left-to-right', () => {
     root: repoRoot,
   })
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
     ['acme-coding', true],
     ['acme-debug', false],
@@ -455,7 +455,7 @@ test('user skillset preference overrides base skills', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([['acme-coding', false]])
@@ -482,7 +482,7 @@ test('exact skill key beats skillset key in user preferences', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -508,7 +508,7 @@ test('skillset key beats repo:* wildcard in user preferences', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -538,7 +538,7 @@ test('skillset key in skills enables matching skills', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
@@ -571,7 +571,7 @@ test('source preference can disable scoped sources while keeping global sources 
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [
       skill.name,
@@ -608,7 +608,7 @@ test('namespace path preference can target one folder source', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [
       skill.name,

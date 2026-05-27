@@ -21,16 +21,18 @@ import { generateSkills } from './generate-skills.ts'
 import { verifySkills } from './verify-skills.ts'
 import {
   createSkillWorkspace,
-  executeActions,
+  executePlans,
   writeJson,
   writeSkill,
 } from '#test/utils/skill-fixtures.ts'
 
 type SkillLockEntry = {
   enabled: boolean
+  materialization?: string
   matchedBy?: string
   name: string
   source: string
+  sourcePath?: string
 }
 
 type SkillLock = {
@@ -48,7 +50,10 @@ function captureValidation({ configPath }: { configPath: string }) {
 }
 
 function writeUserConfig(
-  options: Pick<GenerateSkillOptions, 'extends' | 'rootDir' | 'skills' | 'sources'>,
+  options: Pick<
+    GenerateSkillOptions,
+    'extends' | 'rootDir' | 'skills' | 'sources'
+  >,
 ): string {
   const configPath = path.posix.join(options.rootDir, 'agentplan.jsonc')
   writeJson({
@@ -96,7 +101,7 @@ function writeGeneratedArtifacts(result: {
 function generateWorkspace(options: GenerateSkillOptions): string {
   const configPath = writeUserConfig(options)
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   writeGeneratedArtifacts(result)
   return configPath
 }
@@ -237,10 +242,34 @@ test('validator fails when enabled generated scoped surface is missing', () => {
   const result = captureValidation({ configPath })
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing must include managed skill marker/,
+    /\.agents\/skills\/frontend-customer-facing is missing managed runtime skill/,
   )
+})
+
+test('validator catches lock materialization drift from source exposure', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as SkillLock
+  lock.skills[0].materialization = 'linked'
+  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /missing managed runtime skill file for frontend-customer-facing/,
+    /agentplan\.lock\.json skills\[0\]\.materialization must be proxied for frontend:\.agents\/skills\/customer-facing/,
   )
 })
 
@@ -271,6 +300,39 @@ test('validator preserves existing non-managed runtime skill directories', () =>
   expect(result.status).toBe(0)
   expect(result.messages.join('\n')).toMatch(
     /\.agents\/skills\/external is not managed by agentplan; preserving existing runtime skill/,
+  )
+})
+
+test('validator preserves existing non-managed scoped runtime skill directories', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
+    recursive: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  fs.writeFileSync(
+    '/workspace/.agents/skills/frontend-customer-facing/SKILL.md',
+    [
+      '---',
+      'name: "frontend-customer-facing"',
+      'description: "user-owned scoped package"',
+      '---',
+      '',
+      'User-owned instructions. Scoped skill. Read `somewhere/SKILL.md` if needed.',
+    ].join('\n'),
+  )
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/frontend-customer-facing is not managed by agentplan; preserving existing runtime skill/,
   )
 })
 
@@ -332,7 +394,7 @@ test('validator catches managed package drift from non-skill files', () => {
   const result = captureValidation({ configPath })
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing is stale compared with its managed skill marker/,
+    /\.agents\/skills\/frontend-customer-facing\/assets is not expected in a generated proxy skill package/,
   )
 })
 
@@ -364,7 +426,7 @@ test('validator catches managed package drift from reference files', () => {
   const result = captureValidation({ configPath })
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing is stale compared with its managed skill marker/,
+    /\.agents\/skills\/frontend-customer-facing\/references is not expected in a generated proxy skill package/,
   )
 })
 
@@ -393,7 +455,7 @@ test('validator catches managed package drift from script files', () => {
   const result = captureValidation({ configPath })
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing is stale compared with its managed skill marker/,
+    /\.agents\/skills\/frontend-customer-facing\/scripts is not expected in a generated proxy skill package/,
   )
 })
 
@@ -648,7 +710,9 @@ test('validator does not warn about missing schema autocomplete for file:-pinned
 
   const result = captureValidation({ configPath })
   expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).not.toMatch(/missing preference autocomplete/)
+  expect(result.messages.join('\n')).not.toMatch(
+    /missing preference autocomplete/,
+  )
 })
 
 test('validator passes when user * wildcard overrides base disabled patterns', () => {
@@ -720,7 +784,10 @@ test('validator rejects file: preference on selector keys', () => {
   // Tamper: add a selector-based file: preference directly into the config.
   const configPath = path.posix.join(options.rootDir, 'agentplan.jsonc')
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
-  config.skills = { ...config.skills, 'frontend:pr': 'file:./knowledge/dist/pr' }
+  config.skills = {
+    ...config.skills,
+    'frontend:pr': 'file:./knowledge/dist/pr',
+  }
   writeJson({ data: config, filePath: configPath })
 
   const result = captureValidation({ configPath })
@@ -779,7 +846,5 @@ test('validator rejects file:// URL preference', () => {
 
   const result = captureValidation({ configPath })
   expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /file:\/\/ URLs are not supported/,
-  )
+  expect(result.messages.join('\n')).toMatch(/file:\/\/ URLs are not supported/)
 })

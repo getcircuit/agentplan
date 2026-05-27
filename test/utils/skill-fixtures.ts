@@ -2,10 +2,13 @@ import path from 'node:path'
 import fs from 'node:fs'
 
 import { type SkillGeneratorOptions } from '../../features/agentplan/src/skills/generate-skills.ts'
-import { executeRuntimeActions, type RuntimeAction } from '../../features/agentplan/src/runtime-actions.ts'
+import {
+  executeRuntimePlans,
+  type RuntimePlan,
+} from '../../features/agentplan/src/runtime-plans.ts'
 
 type GenerateResult = {
-  runtimeActions: RuntimeAction[]
+  runtimePlans: RuntimePlan[]
 }
 
 function writeJson({
@@ -130,7 +133,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
     rootDir: repoRoot,
     sources: options.userSources,
     skills: {
-      ...(options.userSkills as Record<string, SkillPreferenceValue> || {}),
+      ...((options.userSkills as Record<string, SkillPreferenceValue>) || {}),
     },
     extends: '.acme-workspace/agentplan.base.json',
   }
@@ -138,14 +141,8 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
   return { options: generatorOptions, repoRoot }
 }
 
-function executeActions(result: GenerateResult): void {
-  executeRuntimeActions(result.runtimeActions)
+function executePlans(result: GenerateResult): void {
+  executeRuntimePlans(result.runtimePlans)
 }
 
-export {
-  createSkillWorkspace,
-  executeActions,
-  writeJson,
-  writeSkill,
-  writeText,
-}
+export { createSkillWorkspace, executePlans, writeJson, writeSkill, writeText }

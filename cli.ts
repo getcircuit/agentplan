@@ -11,7 +11,7 @@ import { materializeHarnesses } from "./src/harnesses.ts";
 import { parseJsonc } from "./src/jsonc.ts";
 import { list, type ListResult } from "./src/list.ts";
 import { siblingGeneratedPath } from "./src/paths.ts";
-import { executeRuntimeActions } from "./src/runtime-actions.ts";
+import { executeRuntimePlans } from "./src/runtime-plans.ts";
 import { verify } from "./src/verify.ts";
 
 import {
@@ -561,7 +561,7 @@ function runSkillsCommand(parsed: CliOptions): number {
       emitSkillWarnings(result.warnings);
 
       if (!result.dryRun) {
-        executeRuntimeActions(result.runtimeActions);
+        executeRuntimePlans(result.runtimePlans);
         mergeSkillArtifacts(configPath, result);
       }
 
@@ -741,7 +741,7 @@ function main(argv = process.argv.slice(2)): number {
       });
 
       if (skillResult && !skillResult.dryRun) {
-        executeRuntimeActions(skillResult.runtimeActions);
+        executeRuntimePlans(skillResult.runtimePlans);
       }
     }
 
