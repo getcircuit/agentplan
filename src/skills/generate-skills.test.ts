@@ -20,7 +20,7 @@ beforeEach(() => {
 import { generateSkills } from './generate-skills.ts'
 import {
   createSkillWorkspace,
-  executeActions,
+  executePlans,
   writeJson,
   writeSkill,
 } from '#test/utils/skill-fixtures.ts'
@@ -46,8 +46,8 @@ test('repo-scoped skills are proxied by convention', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
-  executeActions(result)
+  executePlans(result)
+  executePlans(result)
 
   expect(
     fs.existsSync(
@@ -89,8 +89,8 @@ test('folder skills sources install as standalone skills before agent wrappers',
   )
 
   const result = generateSkills(options)
-  executeActions(result)
-  executeActions(result)
+  executePlans(result)
+  executePlans(result)
 
   expect(result.lock).toEqual([
     expect.objectContaining({
@@ -129,8 +129,8 @@ test('user preferences can disable specific discovered skills', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
-  executeActions(result)
+  executePlans(result)
+  executePlans(result)
 
   expect(
     result.lock.find(
@@ -175,8 +175,8 @@ test('user wildcard preferences can disable skills across repos', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
-  executeActions(result)
+  executePlans(result)
+  executePlans(result)
 
   expect(
     result.lock
@@ -194,11 +194,11 @@ test('missing optional sources do not block generated skill state', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   expect(result.warnings).toEqual([])
   expect(result.lock).toEqual([])
-  expect(result.runtimeActions).toEqual([
+  expect(result.runtimePlans).toEqual([
     { type: 'ensure-root', path: '/workspace/.agents/skills' },
   ])
   expect(fs.existsSync('/workspace/.agents/skills')).toBe(true)
@@ -218,7 +218,7 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
   })
 
   const firstResult = generateSkills(options)
-  executeActions(firstResult)
+  executePlans(firstResult)
 
   fs.rmSync('/workspace/.agents/skills', { force: true, recursive: true })
 
@@ -226,7 +226,7 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
     ...options,
     previousLockSkills: firstResult.lock,
   })
-  executeActions(secondResult)
+  executePlans(secondResult)
 
   expect(fs.existsSync('/workspace/.agents/skills')).toBe(true)
   expect(
@@ -253,8 +253,8 @@ test('empty sources produce no source skills', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
-  executeActions(result)
+  executePlans(result)
+  executePlans(result)
 
   expect(result.warnings).toEqual([])
   expect(result.lock.map((e: SkillLockEntry) => e.name)).toEqual([])
@@ -282,8 +282,8 @@ test('duplicate public skill names keep the first source and skip later sources'
   })
 
   const result = generateSkills(options)
-  executeActions(result)
-  executeActions(result)
+  executePlans(result)
+  executePlans(result)
 
   expect(result.warnings.join('\n')).toMatch(
     /Skipping duplicate public skill name `frontend-routing`/,
@@ -316,11 +316,13 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
-  executeActions(result)
+  executePlans(result)
+  executePlans(result)
 
   expect(result.warnings).toEqual([])
-  const entry = result.lock.find((e: SkillLockEntry) => e.name === 'my-knowledge')
+  const entry = result.lock.find(
+    (e: SkillLockEntry) => e.name === 'my-knowledge',
+  )
   expect(entry).toEqual(
     expect.objectContaining({
       name: 'my-knowledge',
@@ -352,10 +354,12 @@ test('file preference selects specific source for a duplicate skill', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   expect(result.warnings).toEqual([])
-  const entry = result.lock.find((e: SkillLockEntry) => e.name === 'my-knowledge')
+  const entry = result.lock.find(
+    (e: SkillLockEntry) => e.name === 'my-knowledge',
+  )
   expect(entry).toEqual(
     expect.objectContaining({
       name: 'my-knowledge',
@@ -381,8 +385,12 @@ test('file preference with no exact match lists available paths', () => {
     root: repoRoot,
   })
 
-  expect(() => generateSkills(options)).toThrow(/No source found for `my-skill`/)
-  expect(() => generateSkills(options)).toThrow(/Available paths for `my-skill`:/)
+  expect(() => generateSkills(options)).toThrow(
+    /No source found for `my-skill`/,
+  )
+  expect(() => generateSkills(options)).toThrow(
+    /Available paths for `my-skill`:/,
+  )
 })
 
 test('broad file preference fails with exact path instructions', () => {
@@ -406,8 +414,12 @@ test('broad file preference fails with exact path instructions', () => {
     root: repoRoot,
   })
 
-  expect(() => generateSkills(options)).toThrow(/Ambiguous file preference for `my-knowledge`/)
-  expect(() => generateSkills(options)).toThrow(/replace the value for `my-knowledge`/)
+  expect(() => generateSkills(options)).toThrow(
+    /Ambiguous file preference for `my-knowledge`/,
+  )
+  expect(() => generateSkills(options)).toThrow(
+    /replace the value for `my-knowledge`/,
+  )
 })
 
 test('file preference auto-discovers without a separate sources entry', () => {
@@ -427,7 +439,7 @@ test('file preference auto-discovers without a separate sources entry', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   expect(result.warnings).toEqual([])
   expect(result.lock).toEqual([
@@ -497,7 +509,9 @@ test('file preference rejects file:// urls and explains the supported forms', ()
     root: '/workspace',
   })
 
-  expect(() => generateSkills(options)).toThrow(/`file:\/\/` URLs are not supported here/)
+  expect(() => generateSkills(options)).toThrow(
+    /`file:\/\/` URLs are not supported here/,
+  )
   expect(() => generateSkills(options)).toThrow(/`file:relative\/path`/)
 })
 
@@ -540,9 +554,11 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
-  expect(result.warnings.join('\n')).toMatch(/pinned by an exact `file:` preference/)
+  expect(result.warnings.join('\n')).toMatch(
+    /pinned by an exact `file:` preference/,
+  )
 
   expect(result.lock).toEqual([
     expect.objectContaining({
@@ -572,7 +588,7 @@ test('both duplicates enabled without from preference still warns', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   expect(result.warnings.join('\n')).toMatch(
     /Skipping duplicate public skill name `my-knowledge`/,
@@ -611,7 +627,7 @@ test('user sources discover skills alongside manifest sources', () => {
     ...options,
     sources: { global: ['/home/agent/my-skills'] },
   })
-  executeActions(result)
+  executePlans(result)
 
   const names = result.lock.map((e: SkillLockEntry) => e.name).sort()
   expect(names).toContain('task-skill')
@@ -651,7 +667,7 @@ test('source glob resolves matching directories', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   const names = result.lock.map((e: SkillLockEntry) => e.name).sort()
   expect(names).toEqual(['backend-only', 'web-only'])
@@ -681,7 +697,7 @@ test('source roots discover nested skill packages recursively', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   expect(result.lock).toEqual([
     expect.objectContaining({
@@ -731,7 +747,7 @@ test('user * wildcard overrides base skill preferences entirely', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   expect(result.warnings).toEqual([])
 
   const prEntry = result.lock.find(
@@ -776,7 +792,7 @@ test('base skills apply when user does not declare * wildcard', () => {
   })
 
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
 
   const prEntry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'frontend-pr',

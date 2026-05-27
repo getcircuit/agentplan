@@ -33,6 +33,11 @@ import {
   skillReferenceAliases,
 } from './skill-references.ts'
 import {
+  generatedProxyPointer,
+  generatedProxyShapeMatches,
+  generatedProxySourcePathMatches,
+} from './runtime-skill-state.ts'
+import {
   skillPreferenceKeyPatternSource,
   userConfigAllowedKeys,
 } from '../user-config-contract.ts'
@@ -198,66 +203,26 @@ function validateGeneratedProxyPackage({
   }
 }
 
-function yamlString(value: string): string {
-  return JSON.stringify(value)
-}
-
-function expectedGeneratedProxySkillFile({
-  expectedPointer,
-  skill,
-  source,
-}: {
-  expectedPointer: string
-  skill: LockSkill
-  source: SkillSource
-}): string | null {
-  if (typeof skill.name !== 'string') {
-    return null
-  }
-
-  const sourceSkillFile = path.join(source.skillDir, 'SKILL.md')
-  if (!fs.existsSync(sourceSkillFile)) {
-    return null
-  }
-
-  const sourceParsed = parseSkillFile(fs.readFileSync(sourceSkillFile, 'utf8'))
-  if (typeof sourceParsed.description !== 'string') {
-    return null
-  }
-
-  return [
-    '---',
-    `name: ${yamlString(skill.name)}`,
-    `description: ${yamlString(`Applicable when working in \`${source.namespace}\`. ${sourceParsed.description}`)}`,
-    '---',
-    '',
-    `Scoped skill. Read \`${expectedPointer}\` and continue from there.`,
-  ].join('\n')
-}
-
 function hasGeneratedScopedProxyShape({
-  expectedPointer,
+  content,
   parsed,
   skill,
   source,
 }: {
-  expectedPointer: string
+  content: string
   parsed: ReturnType<typeof parseSkillFile>
   skill: LockSkill
   source: SkillSource
 }): boolean {
-  const body = parsed.body.trimStart()
-  return (
-    parsed.name === skill.name &&
-    typeof parsed.description === 'string' &&
-    parsed.description.startsWith(
-      `Applicable when working in \`${source.namespace}\`.`,
-    ) &&
-    (parsed.body.includes(expectedPointer) ||
-      /^Scoped skill\. Read `[^`]+\/SKILL\.md` and continue from there\.$/.test(
-        body,
-      ))
-  )
+  if (typeof skill.name !== 'string') {
+    return false
+  }
+
+  return generatedProxyShapeMatches({
+    content,
+    expectedName: skill.name,
+    expectedNamespace: source.namespace,
+  })
 }
 
 function validateLegacyManagedMarker({
@@ -1494,24 +1459,19 @@ function validateManagedRuntimeSkills({
 
     const proxyContent = fs.readFileSync(proxyFile, 'utf8')
     const parsed = parseSkillFile(proxyContent)
-    const expectedPointer = `${normalizedRelativePath(path.relative(ctx.rootDir, source.skillDir))}/SKILL.md`
-    const expectedProxyContent = expectedGeneratedProxySkillFile({
-      expectedPointer,
-      skill,
-      source,
-    })
+    const expectedSourcePath = normalizedRelativePath(
+      path.relative(ctx.rootDir, source.skillDir),
+    )
+    const expectedPointer = generatedProxyPointer(expectedSourcePath)
     if (
       !legacyMarker &&
-      proxyContent !== expectedProxyContent &&
-      hasGeneratedScopedProxyShape({
-        expectedPointer,
+      !hasGeneratedScopedProxyShape({
+        content: proxyContent,
         parsed,
         skill,
         source,
       })
     ) {
-      errors.push(`${relativePath(ctx, proxyFile)} generated proxy is stale`)
-    } else if (!legacyMarker && proxyContent !== expectedProxyContent) {
       warnings.push(
         `${relativePath(ctx, runtimePath)} is not managed by agentplan; preserving existing runtime skill`,
       )
@@ -1534,7 +1494,12 @@ function validateManagedRuntimeSkills({
         `${relativePath(ctx, proxyFile)} description must include namespace applicability`,
       )
     }
-    if (!parsed.body.includes(expectedPointer)) {
+    if (
+      !generatedProxySourcePathMatches({
+        content: proxyContent,
+        expectedSourcePath,
+      })
+    ) {
       errors.push(
         `${relativePath(ctx, proxyFile)} must point to ${expectedPointer}`,
       )

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { normalizedRelativePath } from '../paths.ts'
-import { type RuntimeAction } from '../runtime-actions.ts'
+import { type RuntimeIdentity, type RuntimePlan } from '../runtime-plans.ts'
 import {
   bestPolicyMatch,
   implicitSourcePathsFromFilePreferences,
@@ -33,6 +33,7 @@ import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,
 } from '../user-config-contract.ts'
+import { generatedProxySkillFile } from './runtime-skill-state.ts'
 
 /** Options for the skill generation pipeline. */
 type GeneratorOptions = {
@@ -148,8 +149,8 @@ type GenerateResult = {
   lock: SkillLockEntry[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
   schema: SkillSchemaData | null
-  /** Runtime filesystem operations for the CLI to execute. Empty on dry run. */
-  runtimeActions: RuntimeAction[]
+  /** Runtime reconciliation plans for the CLI to execute. Empty on dry run. */
+  runtimePlans: RuntimePlan[]
 }
 
 const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
@@ -744,35 +745,34 @@ function effectiveEntries({
   return entries.map((entry) => effectiveEntry({ entry, policy }))
 }
 
-type PreviousRuntimeEntry = {
-  expectedProxyName?: string
-  expectedProxyNamespace?: string
-  expectedProxySourcePath?: string
-  expectedSkillFile?: string
-  expectedSymlinkTarget?: string
-  name: string
-}
+type PreviousRuntimeEntry =
+  | {
+      identity: Extract<RuntimeIdentity, { kind: 'proxy' }>
+      materialization: 'proxied'
+      name: string
+    }
+  | {
+      identity: Extract<RuntimeIdentity, { kind: 'link' }>
+      materialization: 'linked'
+      name: string
+    }
 
-function proxySkillFile({
-  description,
-  name,
-  namespace,
-  sourcePath,
-}: {
-  description: string
-  name: string
-  namespace: string
-  sourcePath: string
-}): string {
-  return [
-    '---',
-    `name: ${yamlString(name)}`,
-    `description: ${yamlString(`Applicable when working in \`${namespace}\`. ${description}`)}`,
-    '---',
-    '',
-    `Scoped skill. Read \`${sourcePath}/SKILL.md\` and continue from there.`,
-  ].join('\n')
-}
+type DesiredRuntimeEntry =
+  | {
+      materialization: 'linked'
+      name: string
+      runtimeDir: string
+      sourceDir: string
+    }
+  | {
+      materialization: 'proxied'
+      name: string
+      proxyName: string
+      proxyNamespace: string
+      proxySourcePath: string
+      runtimeDir: string
+      skillFile: string
+    }
 
 function expectedPreviousProxySkillFile({
   ctx,
@@ -800,7 +800,7 @@ function expectedPreviousProxySkillFile({
     return undefined
   }
 
-  return proxySkillFile({
+  return generatedProxySkillFile({
     description: parsed.description,
     name: skill.name,
     namespace: skill.source.split(':')[0] || '',
@@ -816,98 +816,156 @@ function previousManagedRuntimeEntries(
   const entries: PreviousRuntimeEntry[] = []
   for (const skill of previousLockSkills || []) {
     if (skill.enabled && typeof skill.name === 'string') {
-      const sourcePath =
-        typeof skill.sourcePath === 'string'
-          ? path.join(ctx.rootDir, skill.sourcePath)
-          : undefined
-      entries.push({
-        expectedProxyName:
-          skill.materialization === 'proxied' ? skill.name : undefined,
-        expectedProxyNamespace:
-          skill.materialization === 'proxied' &&
-          typeof skill.source === 'string'
-            ? skill.source.split(':')[0]
-            : undefined,
-        expectedProxySourcePath:
-          skill.materialization === 'proxied' &&
-          typeof skill.sourcePath === 'string'
-            ? normalizedRelativePath(skill.sourcePath)
-            : undefined,
-        expectedSkillFile: expectedPreviousProxySkillFile({ ctx, skill }),
-        expectedSymlinkTarget:
-          skill.materialization === 'linked' ? sourcePath : undefined,
-        name: runtimeDirectoryName(skill.name),
-      })
+      if (skill.materialization === 'linked') {
+        if (typeof skill.sourcePath !== 'string') {
+          continue
+        }
+        entries.push({
+          identity: {
+            kind: 'link',
+            sourceDir: path.join(ctx.rootDir, skill.sourcePath),
+          },
+          materialization: 'linked',
+          name: runtimeDirectoryName(skill.name),
+        })
+        continue
+      }
+
+      if (skill.materialization === 'proxied') {
+        if (
+          typeof skill.source !== 'string' ||
+          typeof skill.sourcePath !== 'string'
+        ) {
+          continue
+        }
+        entries.push({
+          identity: {
+            kind: 'proxy',
+            name: skill.name,
+            namespace: skill.source.split(':')[0] || '',
+            sourcePath: normalizedRelativePath(skill.sourcePath),
+            skillFile: expectedPreviousProxySkillFile({ ctx, skill }),
+          },
+          materialization: 'proxied',
+          name: runtimeDirectoryName(skill.name),
+        })
+      }
     }
   }
   return entries
 }
 
-function yamlString(value: string): string {
-  return JSON.stringify(value)
+function previousRuntimeEntryRemovalPlan(
+  ctx: GeneratorContext,
+  previousEntry: PreviousRuntimeEntry,
+): RuntimePlan {
+  return {
+    type: 'reconcile',
+    previous: previousEntry.identity,
+    runtimeDir: path.join(ctx.runtimeSkillsRoot, previousEntry.name),
+  }
+}
+
+function desiredRuntimeEntry(
+  ctx: GeneratorContext,
+  entry: ResolvedSkillEntry,
+): DesiredRuntimeEntry {
+  const name = runtimeDirectoryName(entry.publicName)
+  const runtimeDir = path.join(ctx.runtimeSkillsRoot, name)
+
+  if (entry.exposure === 'global') {
+    return {
+      materialization: 'linked',
+      name,
+      runtimeDir,
+      sourceDir: entry.sourcePath,
+    }
+  }
+
+  const proxySourcePath = normalizedRelativePath(
+    path.relative(ctx.rootDir, entry.sourcePath),
+  )
+  return {
+    materialization: 'proxied',
+    name,
+    proxyName: entry.publicName,
+    proxyNamespace: entry.namespace,
+    proxySourcePath,
+    runtimeDir,
+    skillFile: generatedProxySkillFile({
+      description: entry.description,
+      name: entry.publicName,
+      namespace: entry.namespace,
+      sourcePath: proxySourcePath,
+    }),
+  }
+}
+
+function runtimeEntryPlan(
+  entry: DesiredRuntimeEntry,
+  previousEntry?: PreviousRuntimeEntry,
+): RuntimePlan {
+  const previous = previousEntry?.identity
+
+  if (entry.materialization === 'linked') {
+    return {
+      type: 'reconcile',
+      previous,
+      desired: {
+        kind: 'link',
+        sourceDir: entry.sourceDir,
+      },
+      runtimeDir: entry.runtimeDir,
+    }
+  }
+
+  return {
+    type: 'reconcile',
+    previous,
+    desired: {
+      kind: 'proxy',
+      name: entry.proxyName,
+      namespace: entry.proxyNamespace,
+      sourcePath: entry.proxySourcePath,
+      skillFile: entry.skillFile,
+    },
+    runtimeDir: entry.runtimeDir,
+  }
 }
 
 /**
  * Rebuilds lock-owned entries directly under `.agents/skills`. User-owned
  * directories or symlinks with the same name are preserved rather than taken over.
  */
-function regenerateManagedSources(
+function planManagedRuntimeSources(
   ctx: GeneratorContext,
   entries: ResolvedSkillEntry[],
   previousRuntimeEntries: PreviousRuntimeEntry[],
-): RuntimeAction[] {
+): RuntimePlan[] {
   const enabledEntries = entries.filter((candidate) => candidate.enabled)
-  const expectedRuntimeNames = new Set(
+  const desiredRuntimeNames = new Set(
     enabledEntries.map((entry) => runtimeDirectoryName(entry.publicName)),
   )
-  const actions: RuntimeAction[] = [
+  const previousRuntimeEntriesByName = new Map(
+    previousRuntimeEntries.map((entry) => [entry.name, entry]),
+  )
+  const plans: RuntimePlan[] = [
     { type: 'ensure-root', path: ctx.runtimeSkillsRoot },
   ]
 
   for (const previousEntry of previousRuntimeEntries) {
-    if (!expectedRuntimeNames.has(previousEntry.name)) {
-      actions.push({
-        type: 'remove',
-        path: path.join(ctx.runtimeSkillsRoot, previousEntry.name),
-        expectedProxyName: previousEntry.expectedProxyName,
-        expectedProxyNamespace: previousEntry.expectedProxyNamespace,
-        expectedProxySourcePath: previousEntry.expectedProxySourcePath,
-        expectedSkillFile: previousEntry.expectedSkillFile,
-        expectedSymlinkTarget: previousEntry.expectedSymlinkTarget,
-      })
+    if (!desiredRuntimeNames.has(previousEntry.name)) {
+      plans.push(previousRuntimeEntryRemovalPlan(ctx, previousEntry))
     }
   }
 
   for (const entry of enabledEntries) {
-    if (entry.exposure === 'global') {
-      actions.push({
-        type: 'link',
-        runtimeDir: path.join(
-          ctx.runtimeSkillsRoot,
-          runtimeDirectoryName(entry.publicName),
-        ),
-        sourceDir: entry.sourcePath,
-      })
-    } else {
-      actions.push({
-        type: 'proxy',
-        runtimeDir: path.join(
-          ctx.runtimeSkillsRoot,
-          runtimeDirectoryName(entry.publicName),
-        ),
-        skillFile: proxySkillFile({
-          description: entry.description,
-          name: entry.publicName,
-          namespace: entry.namespace,
-          sourcePath: normalizedRelativePath(
-            path.relative(ctx.rootDir, entry.sourcePath),
-          ),
-        }),
-      })
-    }
+    const desiredEntry = desiredRuntimeEntry(ctx, entry)
+    const previousEntry = previousRuntimeEntriesByName.get(desiredEntry.name)
+    plans.push(runtimeEntryPlan(desiredEntry, previousEntry))
   }
 
-  return actions
+  return plans
 }
 
 /** Builds useful autocomplete wildcard keys from the current discovered skill set. */
@@ -1133,7 +1191,7 @@ function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
 /**
  * Runs the skill resolution pipeline for one workspace root.
  *
- * Returns structured lock/schema data and a list of runtime actions for the
+ * Returns structured lock/schema data and a list of runtime plans for the
  * CLI to execute. The CLI is responsible for materializing the
  * `.agents/skills/` runtime surface.
  */
@@ -1173,11 +1231,11 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
       warnings,
       lock: [],
       schema: null,
-      runtimeActions: [],
+      runtimePlans: [],
     }
   }
 
-  const runtimeActions = regenerateManagedSources(
+  const runtimePlans = planManagedRuntimeSources(
     ctx,
     resolvedEntries,
     previousRuntimeEntries,
@@ -1214,7 +1272,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     warnings,
     lock: lockEntries,
     schema,
-    runtimeActions,
+    runtimePlans,
   }
 }
 

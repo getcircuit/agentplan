@@ -10,6 +10,10 @@ import {
   managedPackageHash,
 } from '../managed-packages.ts'
 import { parseSkillFile } from './skill-helpers.ts'
+import {
+  generatedProxyShapeMatches,
+  generatedProxySkillFile,
+} from './runtime-skill-state.ts'
 
 type ListSkillsOptions = {
   configPath: string
@@ -46,10 +50,6 @@ function isManagedRuntimeEntry(entryPath: string): boolean {
   return fs.existsSync(path.join(entryPath, MANAGED_MARKER))
 }
 
-function yamlString(value: string): string {
-  return JSON.stringify(value)
-}
-
 function expectedGeneratedProxySkillFile({
   repoRoot,
   skill,
@@ -76,15 +76,12 @@ function expectedGeneratedProxySkillFile({
     return null
   }
 
-  const namespace = skill.source.split(':')[0] || ''
-  return [
-    '---',
-    `name: ${yamlString(skill.name)}`,
-    `description: ${yamlString(`Applicable when working in \`${namespace}\`. ${parsed.description}`)}`,
-    '---',
-    '',
-    `Scoped skill. Read \`${normalizedRelativePath(skill.sourcePath)}/SKILL.md\` and continue from there.`,
-  ].join('\n')
+  return generatedProxySkillFile({
+    description: parsed.description,
+    name: skill.name,
+    namespace: skill.source.split(':')[0] || '',
+    sourcePath: normalizedRelativePath(skill.sourcePath),
+  })
 }
 
 function generatedProxyExists({
@@ -110,16 +107,28 @@ function generatedProxyExists({
 
 function generatedProxyMatchesAny({
   entryPath,
-  repoRoot,
   skills,
 }: {
   entryPath: string
-  repoRoot: string
   skills: LockSkill[]
 }): boolean {
-  return skills.some((skill) =>
-    generatedProxyExists({ entryPath, repoRoot, skill }),
-  )
+  const skillPath = path.join(entryPath, 'SKILL.md')
+  if (!fs.existsSync(skillPath)) {
+    return false
+  }
+
+  const content = fs.readFileSync(skillPath, 'utf8')
+  return skills.some((skill) => {
+    if (typeof skill.name !== 'string' || typeof skill.source !== 'string') {
+      return false
+    }
+
+    return generatedProxyShapeMatches({
+      content,
+      expectedName: skill.name,
+      expectedNamespace: skill.source.split(':')[0] || '',
+    })
+  })
 }
 
 function symlinkPointsTo(entryPath: string, expectedTarget: string): boolean {
@@ -325,7 +334,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
       })()
       if (
         (isManagedRuntimeEntry(entryPath) ||
-          generatedProxyMatchesAny({ entryPath, repoRoot, skills }) ||
+          generatedProxyMatchesAny({ entryPath, skills }) ||
           (symlinkTarget && lockSourceTargets.has(symlinkTarget))) &&
         !expectedRuntimeNames.has(entryName)
       ) {
@@ -383,7 +392,7 @@ function readUnmanagedRuntimeSkills(
       const entryPath = path.join(runtimeDir, entry.name)
       if (
         isManagedRuntimeEntry(entryPath) ||
-        generatedProxyMatchesAny({ entryPath, repoRoot, skills })
+        generatedProxyMatchesAny({ entryPath, skills })
       ) {
         return false
       }

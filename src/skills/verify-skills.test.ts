@@ -21,7 +21,7 @@ import { generateSkills } from './generate-skills.ts'
 import { verifySkills } from './verify-skills.ts'
 import {
   createSkillWorkspace,
-  executeActions,
+  executePlans,
   writeJson,
   writeSkill,
 } from '#test/utils/skill-fixtures.ts'
@@ -99,7 +99,7 @@ function writeGeneratedArtifacts(result: {
 function generateWorkspace(options: GenerateSkillOptions): string {
   const configPath = writeUserConfig(options)
   const result = generateSkills(options)
-  executeActions(result)
+  executePlans(result)
   writeGeneratedArtifacts(result)
   return configPath
 }
