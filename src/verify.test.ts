@@ -80,6 +80,25 @@ test('verify fails when config has unknown keys', () => {
   expect(messages.join('\n')).toContain('unknown key')
 })
 
+test('verify accepts the forward-compat mcp config key', () => {
+  // Newer agentplan versions declare MCP servers under 'mcp' in the shared,
+  // per-checkout agentplan.jsonc. Switching back to this version must not
+  // hard-fail verify on a key the user cannot regenerate away.
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: [] },
+      mcp: { servers: {} },
+    } as Record<string, unknown>,
+  })
+
+  generateToFs(configPath)
+
+  const { status, messages } = runVerify(configPath)
+  expect(status).toBe(0)
+  expect(messages.join('\n')).not.toContain('unknown key')
+})
+
 test('verify warns when lock is missing', () => {
   const { configPath } = createAgentplanWorkspace()
 
@@ -100,4 +119,3 @@ test('verify fails when AGENTS.md has wrong header', () => {
   expect(status).toBe(1)
   expect(messages.join('\n')).toContain('not a generated file')
 })
-

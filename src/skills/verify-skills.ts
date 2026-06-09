@@ -1354,15 +1354,30 @@ function validateLock({
     errors.push(`${lockLabel(ctx)} must contain an object`)
     return new Map()
   }
-  validateNoExtraKeys({
-    allowedKeys: ['schemaVersion', 'instructions', 'harnesses', 'skills'],
-    errors,
-    label: lockLabel(ctx),
-    value: lock,
-  })
+
+  // The lock is derived, per-checkout state. Unknown top-level keys or a
+  // different schema version mean it was written by a different agentplan
+  // version (e.g. after a branch switch). That is stale state with a known
+  // remedy, so report it as a warning instead of hard-failing verify.
+  const lockAllowedKeys = [
+    'schemaVersion',
+    'instructions',
+    'harnesses',
+    'skills',
+  ]
+  for (const key of Object.keys(lock)) {
+    if (!lockAllowedKeys.includes(key)) {
+      warnings.push(
+        `${lockLabel(ctx)} has unknown key: ${key}; it was likely written by a different agentplan version, rerun agentplan generate`,
+      )
+    }
+  }
 
   if (lock.schemaVersion !== 1) {
-    errors.push(`${lockLabel(ctx)} schemaVersion must be 1`)
+    warnings.push(
+      `${lockLabel(ctx)} schemaVersion is not 1; it was likely written by a different agentplan version, rerun agentplan generate`,
+    )
+    return new Map()
   }
   if (!Array.isArray(lock.skills)) {
     errors.push(`${lockLabel(ctx)} skills must be an array`)

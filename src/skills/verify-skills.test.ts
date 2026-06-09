@@ -162,6 +162,55 @@ test('validator warns about stale lock entries for unknown sources', () => {
   )
 })
 
+test('validator treats unknown top-level lock keys as a stale lock, not an error', () => {
+  // A lock written by a newer agentplan version (e.g. after a branch switch)
+  // carries sections this version does not know. The lock is regenerable
+  // state, so verify must point at the remedy instead of hard-failing.
+  const { options, repoRoot } = createSkillWorkspace()
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  ) as Record<string, unknown>
+  lock.mcp = { targets: [], servers: [] }
+  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json has unknown key: mcp; it was likely written by a different agentplan version, rerun agentplan generate/,
+  )
+})
+
+test('validator treats a foreign lock schemaVersion as stale without cascading errors', () => {
+  const { options, repoRoot } = createSkillWorkspace()
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  // A future schema version may reshape any part of the lock; validating the
+  // foreign shape against current rules would produce misleading errors.
+  writeJson({
+    data: { schemaVersion: 2, skills: { reshaped: true } },
+    filePath: '/workspace/agentplan.lock.json',
+  })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.lock\.json schemaVersion is not 1; it was likely written by a different agentplan version, rerun agentplan generate/,
+  )
+  expect(result.messages.join('\n')).not.toContain('skills must be an array')
+})
+
 test('validator fails malformed workspace skill manifest', () => {
   const { options } = createSkillWorkspace({
     userSkills: {},

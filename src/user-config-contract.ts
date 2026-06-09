@@ -1,10 +1,17 @@
-/** Allowed top-level user config keys; shared by generation and validation. */
+/**
+ * Allowed top-level user config keys; shared by generation and validation.
+ * 'mcp' is forward compatibility: newer agentplan versions declare MCP servers
+ * there, and agentplan.jsonc is per-checkout user state shared across branch
+ * switches, so this version must accept (and ignore) the key rather than
+ * hard-fail verify.
+ */
 const userConfigAllowedKeys = [
   '$schema',
   'extends',
   'sources',
   'skills',
   'harnesses',
+  'mcp',
 ] as const
 
 /** Editor-facing schema path written into root `agentplan.jsonc`. */
