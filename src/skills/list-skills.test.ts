@@ -215,7 +215,9 @@ test('module-level filter "enabled" returns only enabled skills', () => {
 
   expect(result).not.toBeNull()
   expect(result!.skills.every((skill) => skill.enabled)).toBe(true)
-  expect(result!.skills.some((skill) => skill.name === 'acme-coding')).toBe(true)
+  expect(result!.skills.some((skill) => skill.name === 'acme-coding')).toBe(
+    true,
+  )
 })
 
 test('module-level filter "disabled" returns only disabled skills', () => {
@@ -226,7 +228,11 @@ test('module-level filter "disabled" returns only disabled skills', () => {
 
   expect(result).not.toBeNull()
   expect(result!.skills.every((skill) => !skill.enabled)).toBe(true)
-  expect(result!.skills.some((skill) => skill.name === 'frontend-vercel-react-best-practices')).toBe(true)
+  expect(
+    result!.skills.some(
+      (skill) => skill.name === 'frontend-vercel-react-best-practices',
+    ),
+  ).toBe(true)
 })
 
 test('skills command can render JSON for scripts', () => {
@@ -306,7 +312,9 @@ test('skills command reports out of sync runtime state with next step', () => {
   expect(result.stdout).toMatch(
     /Reason: missing or stale runtime skill: \.agents\/skills\/acme-coding/,
   )
-  expect(result.stdout).toMatch(/\u001B\[1mNEXT: agentplan skills generate\u001B\[22m/)
+  expect(result.stdout).toMatch(
+    /\u001B\[1mNEXT: agentplan skills generate\u001B\[22m/,
+  )
 })
 
 test('skills command reports stale runtime links derived from lock surfaces', () => {
@@ -347,7 +355,9 @@ test('skills command reports out of sync when user config is newer than the lock
   expect(result.stdout).toMatch(
     /Reason: agentplan\.jsonc changed after agentplan\.lock\.json/,
   )
-  expect(result.stdout).toMatch(/\u001B\[1mNEXT: agentplan skills generate\u001B\[22m/)
+  expect(result.stdout).toMatch(
+    /\u001B\[1mNEXT: agentplan skills generate\u001B\[22m/,
+  )
 })
 
 test('skills command reports out of sync when extended base config is newer than the lockfile', () => {

@@ -18,7 +18,9 @@ vi.mock('node:os', () => ({
 beforeEach(() => {
   vol.reset()
   fs.mkdirSync('/workspace', { recursive: true })
-  fs.mkdirSync('/home/agent', { recursive: true })
+  // Default fake home carries the opencode marker so detection-defaulted MCP
+  // targets behave as the historical "opencode default-enabled" tests expect.
+  fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
 })
 
 import { generate } from './generate.ts'
@@ -26,6 +28,8 @@ import { list } from './list.ts'
 import {
   createAgentplanWorkspace,
   executeGenerateResult,
+  writeJson,
+  writeText,
 } from '#test/utils/agentplan-fixtures.ts'
 
 test('list returns null when lock is missing', () => {
@@ -56,6 +60,120 @@ test('list returns sources and harnesses from disk', () => {
     },
   ])
   expect(result?.harnesses.claude).toMatchObject({ active: true })
+})
+
+test('list reports managed MCP artifacts and server materialization', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: {
+        servers: {
+          docs: {
+            type: 'local',
+            command: 'node',
+            args: ['docs.js'],
+          },
+        },
+      },
+    },
+  })
+
+  executeGenerateResult(configPath, generate({ configPath }))
+
+  const result = list({ configPath })
+
+  expect(result?.mcp.configPath).toBe('/workspace/agentplan.jsonc')
+  expect(result?.mcp.targets).toContainEqual(
+    expect.objectContaining({
+      targetId: 'opencode',
+      artifactPath: 'opencode.json',
+      artifactState: 'managed-in-sync',
+      status: 'unchanged',
+    }),
+  )
+  expect(result?.mcp.servers).toContainEqual(
+    expect.objectContaining({
+      name: 'docs',
+      enabled: true,
+      type: 'local',
+      desiredTargets: ['opencode'],
+      materializedTargets: ['opencode'],
+      omittedTargets: [],
+    }),
+  )
+  expect(result?.mcp.materializedTargets).toEqual(['opencode'])
+})
+
+test('list reports stale managed MCP artifacts from current config state', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: {
+        servers: {
+          docs: { type: 'local', command: 'node', args: ['old.js'] },
+        },
+      },
+    },
+  })
+  executeGenerateResult(configPath, generate({ configPath }))
+  writeJson({
+    filePath: configPath,
+    data: {
+      $schema: './agentplan.schema.json',
+      mcp: {
+        servers: {
+          docs: { type: 'local', command: 'node', args: ['new.js'] },
+        },
+      },
+    },
+  })
+
+  const result = list({ configPath })
+
+  expect(result?.mcp.targets).toContainEqual(
+    expect.objectContaining({
+      targetId: 'opencode',
+      artifactState: 'stale-managed',
+      status: 'update',
+      reason: 'content-outdated',
+    }),
+  )
+  expect(result?.mcp.staleManagedArtifacts).toEqual(['opencode'])
+})
+
+test('list reports preserved user-owned MCP artifacts', () => {
+  const { configPath } = createAgentplanWorkspace()
+  executeGenerateResult(configPath, generate({ configPath }))
+  writeText({
+    filePath: '/workspace/opencode.json',
+    text: '{"theme":"user"}\n',
+  })
+  writeJson({
+    filePath: configPath,
+    data: {
+      $schema: './agentplan.schema.json',
+      mcp: {
+        servers: {
+          docs: { type: 'local', command: 'node' },
+        },
+      },
+    },
+  })
+
+  const result = list({ configPath })
+
+  expect(result?.mcp.targets).toContainEqual(
+    expect.objectContaining({
+      targetId: 'opencode',
+      artifactState: 'user-owned-preserved',
+      status: 'preserve',
+      reason: 'user-owned-artifact',
+    }),
+  )
+  expect(result?.mcp.skippedUserOwnedArtifacts).toEqual(['opencode'])
+  expect(result?.mcp.warnings.join('\n')).toContain(
+    'preserving existing opencode.json because it is not managed by agentplan.lock.json',
+  )
 })
 
 test('list returns null when explicit lock is null', () => {

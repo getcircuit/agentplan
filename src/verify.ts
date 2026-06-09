@@ -2,8 +2,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { GENERATED_HEADER, resolveHarnesses, HARNESSES } from './harnesses.ts'
-import { expectedContent } from './generate.ts'
+import { parseOwnedArtifacts } from './artifacts/ledger.ts'
+import { verifyOwnedArtifactsOnDisk } from './artifacts/verify.ts'
+import { hashText } from './validation.ts'
+import {
+  UserFacingError,
+  expectedContent,
+  planMcpCapabilities,
+  type McpCapabilityPlan,
+} from './generate.ts'
 import { parseJsonc } from './jsonc.ts'
+import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
+import { projectMcpVerifyState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { userConfigAllowedKeys } from './user-config-contract.ts'
 
@@ -48,7 +58,9 @@ function readJsonFile<T>(
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
-    errors.push(`invalid JSON in ${path.relative(ctx.rootDir, filePath)}: ${error instanceof Error ? error.message : String(error)}`)
+    errors.push(
+      `invalid JSON in ${path.relative(ctx.rootDir, filePath)}: ${error instanceof Error ? error.message : String(error)}`,
+    )
     return null
   }
 }
@@ -66,7 +78,9 @@ function readJsoncFile<T>(
   try {
     return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
-    errors.push(`invalid JSONC in ${path.relative(ctx.rootDir, filePath)}: ${error instanceof Error ? error.message : String(error)}`)
+    errors.push(
+      `invalid JSONC in ${path.relative(ctx.rootDir, filePath)}: ${error instanceof Error ? error.message : String(error)}`,
+    )
     return null
   }
 }
@@ -103,11 +117,17 @@ function validateUserConfig(config: unknown, errors: string[]): void {
     } else {
       if (config.sources.instructions !== undefined) {
         if (!Array.isArray(config.sources.instructions)) {
-          errors.push('agentplan config "sources.instructions" must be an array')
+          errors.push(
+            'agentplan config "sources.instructions" must be an array',
+          )
         } else {
-          for (const [index, item] of (config.sources.instructions as unknown[]).entries()) {
+          for (const [index, item] of (
+            config.sources.instructions as unknown[]
+          ).entries()) {
             if (typeof item !== 'string') {
-              errors.push(`agentplan config sources.instructions[${index}] must be a string`)
+              errors.push(
+                `agentplan config sources.instructions[${index}] must be a string`,
+              )
             }
           }
         }
@@ -133,6 +153,63 @@ function validateUserConfig(config: unknown, errors: string[]): void {
   }
 }
 
+/**
+ * Verifies the unified ownership ledger for every surface at once: each
+ * owned artifact (instruction copies, bridge symlinks, skill runtime
+ * packages) must still match its recorded proof on disk, and instruction
+ * copies must carry the content the current config produces. This is the one
+ * place artifact state is judged; the skills validator only cross-checks its
+ * bookkeeping against this ledger.
+ */
+function validateOwnedArtifacts(
+  ctx: VerifyContext,
+  lock: Record<string, unknown>,
+  errors: string[],
+  configPath: string,
+): void {
+  const entries = parseOwnedArtifacts(lock.artifacts)
+  if (entries.length === 0) return
+
+  for (const issue of verifyOwnedArtifactsOnDisk(entries, ctx.rootDir)) {
+    if (issue.state === 'missing') {
+      errors.push(
+        `missing managed artifact ${issue.entry.path}; rerun agentplan generate`,
+      )
+    } else if (issue.state === 'diverged') {
+      errors.push(
+        `diverged managed artifact ${issue.entry.path}; Agentplan will not overwrite it automatically; restore the lock-owned content or remove it before regenerating`,
+      )
+    } else {
+      errors.push(
+        `diverged managed symlink ${issue.entry.path}; it no longer points at the managed target; remove it before regenerating if Agentplan should own it`,
+      )
+    }
+  }
+
+  // Instruction copies mirror AGENTS.md, so a ledger hash that differs from
+  // the currently expected content means the copy is stale, not edited.
+  const instructionEntries = entries.filter(
+    (entry) => entry.kind === 'file' && entry.id.startsWith('instructions:'),
+  )
+  if (instructionEntries.length > 0) {
+    let expectedHash: string | null = null
+    try {
+      expectedHash = hashText(expectedContent(configPath).content)
+    } catch {
+      // Config errors are reported by the config validation path.
+    }
+    if (expectedHash !== null) {
+      for (const entry of instructionEntries) {
+        if (entry.kind === 'file' && entry.contentHash !== expectedHash) {
+          errors.push(
+            `stale managed artifact ${entry.path}; rerun agentplan generate`,
+          )
+        }
+      }
+    }
+  }
+}
+
 /** Validates the instruction lock structure: schema version, sources array, and harness entries. */
 function validateLock(lock: unknown, errors: string[]): void {
   if (!isPlainObject(lock)) {
@@ -151,16 +228,24 @@ function validateLock(lock: unknown, errors: string[]): void {
     if (!Array.isArray(instructions.sources)) {
       errors.push('agentplan.lock.json instructions.sources must be an array')
     } else {
-      for (const [index, source] of (instructions.sources as unknown[]).entries()) {
+      for (const [index, source] of (
+        instructions.sources as unknown[]
+      ).entries()) {
         if (!isPlainObject(source)) {
-          errors.push(`agentplan.lock.json instructions.sources[${index}] must be an object`)
+          errors.push(
+            `agentplan.lock.json instructions.sources[${index}] must be an object`,
+          )
           continue
         }
         if (typeof source.path !== 'string') {
-          errors.push(`agentplan.lock.json instructions.sources[${index}].path must be a string`)
+          errors.push(
+            `agentplan.lock.json instructions.sources[${index}].path must be a string`,
+          )
         }
         if (source.origin !== 'base' && source.origin !== 'user') {
-          errors.push(`agentplan.lock.json instructions.sources[${index}].origin must be "base" or "user"`)
+          errors.push(
+            `agentplan.lock.json instructions.sources[${index}].origin must be "base" or "user"`,
+          )
         }
       }
     }
@@ -199,6 +284,103 @@ function validateAgentsFile(ctx: VerifyContext, errors: string[]): void {
   }
 }
 
+function validateMcpArtifactOutput(
+  target: McpCapabilityPlan['mcpPlan']['targets'][number],
+  content: string,
+): string[] {
+  return validateMcpOutputFamilyContent(target.outputFamily, content)
+}
+
+function reportMalformedMcpArtifact({
+  errors,
+  outputErrors,
+  relPath,
+}: {
+  errors: string[]
+  outputErrors: string[]
+  relPath: string
+}): void {
+  if (outputErrors.length === 0) {
+    return
+  }
+
+  errors.push(
+    `malformed managed MCP artifact ${relPath}: ${outputErrors.join('; ')}`,
+  )
+}
+
+function readMcpArtifactOutputErrors(
+  artifactPath: string,
+  target: McpCapabilityPlan['mcpPlan']['targets'][number],
+): string[] {
+  try {
+    if (!fs.statSync(artifactPath).isFile()) {
+      return ['is not a file']
+    }
+
+    return validateMcpArtifactOutput(
+      target,
+      fs.readFileSync(artifactPath, 'utf8'),
+    )
+  } catch (error) {
+    return [
+      `cannot read: ${error instanceof Error ? error.message : String(error)}`,
+    ]
+  }
+}
+
+function validateMcpState(
+  ctx: VerifyContext,
+  errors: string[],
+  warnings: string[],
+): void {
+  let result: McpCapabilityPlan
+  try {
+    result = planMcpCapabilities({ configPath: ctx.userConfigFilePath })
+  } catch (error) {
+    if (error instanceof UserFacingError) {
+      errors.push(error.message)
+      return
+    }
+    throw error
+  }
+
+  for (const target of result.mcpPlan.targets) {
+    const relPath = target.rootRelativePath
+    const artifactPath = path.join(ctx.rootDir, relPath)
+    const exists = fs.existsSync(artifactPath)
+    const projection = projectMcpVerifyState({ exists, relPath, target })
+    for (const message of projection.messages) {
+      if (message.severity === 'error') {
+        errors.push(message.message)
+      } else {
+        warnings.push(message.message)
+      }
+    }
+
+    if (!exists) {
+      continue
+    }
+
+    // Content validation applies only to artifacts with a lock ownership
+    // record: those are the files whose bytes Agentplan wrote (or whose
+    // managed content the user has since edited, where the validation
+    // explains how it broke). Files without a record belong to the user, and
+    // judging them against the managed output subset produced persistent
+    // false "malformed" warnings for perfectly valid hand-written configs.
+    if (!target.previousContentHash) {
+      continue
+    }
+
+    const outputErrors = readMcpArtifactOutputErrors(artifactPath, target)
+    reportMalformedMcpArtifact({
+      errors,
+      outputErrors,
+      relPath,
+    })
+  }
+}
+
 /** Merges harness config from base (extends) and user config, mirroring generation. */
 function resolveHarnessConfig(
   ctx: VerifyContext,
@@ -212,7 +394,12 @@ function resolveHarnessConfig(
     try {
       const raw = fs.readFileSync(absolutePath, 'utf8')
       const base = JSON.parse(raw)
-      if (base && typeof base === 'object' && !Array.isArray(base) && base.harnesses) {
+      if (
+        base &&
+        typeof base === 'object' &&
+        !Array.isArray(base) &&
+        base.harnesses
+      ) {
         baseHarnesses = base.harnesses
       }
     } catch {
@@ -236,9 +423,7 @@ function validateHarnessBridges(
   errors: string[],
   warnings: string[],
 ): void {
-  const harnessConfig = config
-    ? resolveHarnessConfig(ctx, config)
-    : undefined
+  const harnessConfig = config ? resolveHarnessConfig(ctx, config) : undefined
   const resolved = resolveHarnesses(harnessConfig)
 
   for (const [name, resolution] of Object.entries(resolved)) {
@@ -248,7 +433,9 @@ function validateHarnessBridges(
     if (surface.instructions) {
       const filePath = path.join(ctx.rootDir, surface.instructions)
       if (!fs.existsSync(filePath)) {
-        warnings.push(`active harness ${name} is missing instruction file: ${surface.instructions}`)
+        warnings.push(
+          `active harness ${name} is missing instruction file: ${surface.instructions}`,
+        )
       }
     }
 
@@ -258,7 +445,9 @@ function validateHarnessBridges(
         fs.readlinkSync(bridgePath)
       } catch {
         if (fs.existsSync(path.dirname(bridgePath))) {
-          warnings.push(`active harness ${name} is missing skills bridge: ${surface.skillsBridge}`)
+          warnings.push(
+            `active harness ${name} is missing skills bridge: ${surface.skillsBridge}`,
+          )
         }
       }
     }
@@ -306,6 +495,7 @@ function verify(options: ValidatorOptions): VerifyResult {
       : options.preloadedLock
   if (lock) {
     validateLock(lock, errors)
+    validateOwnedArtifacts(ctx, lock, errors, options.configPath)
   } else if (options.preloadedLock === null) {
     warnings.push('missing agentplan.lock.json')
   }
@@ -337,7 +527,9 @@ function verify(options: ValidatorOptions): VerifyResult {
       try {
         const expected = expectedContent(options.configPath)
         if (actual !== expected.content) {
-          errors.push('AGENTS.md content is out of sync with sources; rerun agentplan generate')
+          errors.push(
+            'AGENTS.md content is out of sync with sources; rerun agentplan generate',
+          )
         }
       } catch {
         // If expected content computation fails, skip drift check
@@ -349,6 +541,10 @@ function verify(options: ValidatorOptions): VerifyResult {
   // Validate harness bridges.
   if (userConfig) {
     validateHarnessBridges(ctx, userConfig, errors, warnings)
+  }
+
+  if (userConfig) {
+    validateMcpState(ctx, errors, warnings)
   }
 
   return { errors, warnings }

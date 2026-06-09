@@ -201,20 +201,16 @@ test('generated proxies are refreshed without package-local markers', () => {
     relativePath: 'frontend/.agents/skills/customer-facing',
     root: repoRoot,
   })
-  const generatedProxy = generateSkills(options).runtimePlans.find(
-    (plan) => plan.type === 'reconcile' && plan.desired?.kind === 'proxy',
+  const generatedProxy = generateSkills(options).runtime.operations.writes.find(
+    (write) => write.rootRelativePath.endsWith('SKILL.md'),
   )
-  if (
-    !generatedProxy ||
-    generatedProxy.type !== 'reconcile' ||
-    generatedProxy.desired?.kind !== 'proxy'
-  ) {
-    throw new Error('expected proxy plan')
+  if (!generatedProxy) {
+    throw new Error('expected proxy write operation')
   }
   const runtimeSkill =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
   fs.mkdirSync(path.posix.dirname(runtimeSkill), { recursive: true })
-  fs.writeFileSync(runtimeSkill, generatedProxy.desired.skillFile)
+  fs.writeFileSync(runtimeSkill, generatedProxy.content)
 
   executePlans(generateSkills(options))
 

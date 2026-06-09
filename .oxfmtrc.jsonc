@@ -24,5 +24,11 @@
       },
     },
   ],
-  "ignorePatterns": ["node_modules/", "dist/", ".claude/", ".junie/", "CHANGELOG.md"],
+  "ignorePatterns": [
+    "node_modules/",
+    "dist/",
+    ".claude/",
+    ".junie/",
+    "CHANGELOG.md",
+  ],
 }

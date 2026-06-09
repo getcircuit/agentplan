@@ -198,9 +198,11 @@ test('missing optional sources do not block generated skill state', () => {
 
   expect(result.warnings).toEqual([])
   expect(result.lock).toEqual([])
-  expect(result.runtimePlans).toEqual([
-    { type: 'ensure-root', path: '/workspace/.agents/skills' },
-  ])
+  // With no skills, the plan still ensures the runtime root directory.
+  expect(result.runtime.operations.ensureDirs).toEqual(['.agents/skills'])
+  expect(result.runtime.operations.writes).toEqual([])
+  expect(result.runtime.operations.linkWrites).toEqual([])
+  expect(result.runtime.ledger).toEqual([])
   expect(fs.existsSync('/workspace/.agents/skills')).toBe(true)
 })
 
@@ -800,4 +802,42 @@ test('base skills apply when user does not declare * wildcard', () => {
   expect(prEntry).toBeDefined()
   // Base's *:.agents/skills/pr disabled should still apply
   expect(prEntry!.enabled).toBe(false)
+})
+
+test('runtime packages get ownership ledger entries with kind-specific proofs', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  writeSkill({
+    name: 'acme-pr',
+    relativePath: 'skills/acme-pr',
+    root: repoRoot,
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+
+  // A linked (global) package proves ownership by link target; a proxied
+  // (scoped) package proves it by the generated SKILL.md content hash.
+  expect(result.runtime.ledger).toEqual(
+    expect.arrayContaining([
+      {
+        id: 'skill:acme-pr',
+        path: '.agents/skills/acme-pr',
+        kind: 'symlink',
+        linkTarget: '../../skills/acme-pr',
+      },
+      {
+        id: 'skill:frontend-customer-facing',
+        path: '.agents/skills/frontend-customer-facing/SKILL.md',
+        kind: 'file',
+        contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+    ]),
+  )
 })

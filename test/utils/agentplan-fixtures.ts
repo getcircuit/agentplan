@@ -1,9 +1,28 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { applyGenerateOutputs } from '../../features/agentplan/src/apply.ts'
 import { type GenerateResult } from '../../features/agentplan/src/generate.ts'
-import { materializeHarnesses } from '../../features/agentplan/src/harnesses.ts'
-import { siblingGeneratedPath } from '../../features/agentplan/src/paths.ts'
+import { type McpServer } from '../../features/agentplan/src/mcp/validator.ts'
+
+type TestLocalServerOverrides = Partial<Extract<McpServer, { type: 'local' }>>
+
+/**
+ * A minimal enabled local MCP server for tests. Override only the fields a test
+ * actually cares about; the defaults (enabled local `node` with no args) are
+ * scaffolding so the test reads as its meaningful delta.
+ */
+function buildTestLocalServer(
+  overrides: TestLocalServerOverrides = {},
+): McpServer {
+  return {
+    type: 'local',
+    enabled: true,
+    command: 'node',
+    args: [],
+    ...overrides,
+  }
+}
 
 function writeJson({
   data,
@@ -40,7 +59,9 @@ type CreateAgentplanWorkspaceOptions = {
   sourceFiles?: Record<string, string>
 }
 
-function createAgentplanWorkspace(options: CreateAgentplanWorkspaceOptions = {}) {
+function createAgentplanWorkspace(
+  options: CreateAgentplanWorkspaceOptions = {},
+) {
   const rootDir = '/workspace'
   const configPath = path.posix.join(rootDir, 'agentplan.jsonc')
   const baseConfigRelPath =
@@ -92,36 +113,13 @@ function executeGenerateResult(
   if (result.dryRun) {
     return
   }
-
-  const rootDir = path.posix.dirname(path.posix.resolve(configPath))
-
-  if (result.configCreated && result.defaultConfigContent) {
-    fs.mkdirSync(path.posix.dirname(configPath), { recursive: true })
-    fs.writeFileSync(configPath, result.defaultConfigContent)
-  }
-
-  if (result.agentsContent !== null) {
-    fs.writeFileSync(path.posix.join(rootDir, 'AGENTS.md'), result.agentsContent)
-  }
-
-  if (result.lock !== null) {
-    const lockPath = siblingGeneratedPath(configPath, 'lock.json')
-    fs.writeFileSync(lockPath, `${JSON.stringify(result.lock, null, 2)}\n`)
-  }
-
-  if (result.schema !== null) {
-    const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
-    fs.writeFileSync(schemaPath, `${JSON.stringify(result.schema, null, 2)}\n`)
-  }
-
-  materializeHarnesses({
-    rootDir,
-    agentsContent: result.agentsContent!,
-    harnesses: result.harnesses,
-  })
+  // The engine transaction is the only writer; tests exercise the exact code
+  // path the CLI uses instead of mimicking it.
+  applyGenerateOutputs({ configPath, result, skillOutputs: null })
 }
 
 export {
+  buildTestLocalServer,
   createAgentplanWorkspace,
   executeGenerateResult,
   writeJson,

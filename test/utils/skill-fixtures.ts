@@ -2,13 +2,14 @@ import path from 'node:path'
 import fs from 'node:fs'
 
 import { type SkillGeneratorOptions } from '../../features/agentplan/src/skills/generate-skills.ts'
+import { materializeArtifacts } from '../../features/agentplan/src/artifacts/materialize.ts'
 import {
-  executeRuntimePlans,
-  type RuntimePlan,
-} from '../../features/agentplan/src/runtime-plans.ts'
+  removeLegacySkillPackages,
+  type SkillRuntimePlan,
+} from '../../features/agentplan/src/skills/runtime-artifacts.ts'
 
 type GenerateResult = {
-  runtimePlans: RuntimePlan[]
+  runtime: SkillRuntimePlan
 }
 
 function writeJson({
@@ -141,8 +142,10 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
   return { options: generatorOptions, repoRoot }
 }
 
-function executePlans(result: GenerateResult): void {
-  executeRuntimePlans(result.runtimePlans)
+function executePlans(result: GenerateResult, rootDir = '/workspace'): void {
+  // Mirror applySkillRuntime exactly: legacy cleanup, then the engine ops.
+  removeLegacySkillPackages(rootDir, result.runtime.legacyRemovals)
+  materializeArtifacts({ operations: result.runtime.operations, rootDir })
 }
 
 export { createSkillWorkspace, executePlans, writeJson, writeSkill, writeText }

@@ -52,4 +52,44 @@
     // Match workspace-owned global skill sources.
     // "workspace:skills/acme-workspace-setup": "enabled",
   },
+  "mcp": {
+    "targets": {
+      // Targets default on automatically when this file declares mcp servers
+      // and the tool is detected installed (its config dir exists under your
+      // home directory). Entries here override detection in either direction.
+      // "opencode": "enabled",
+      // Claude Code supports local servers only. With a remote server
+      // declared, a detected claudeCode target is skipped with a warning;
+      // explicitly enabling it makes that a hard error instead.
+      // "claudeCode": "enabled",
+      // "cursor": "disabled",
+      // "junie": "enabled",
+      // "codex": "enabled",
+    },
+    "servers": {
+      // Add MCP servers once in the harness-neutral Agentplan shape.
+      // agentplan generate maps supported targets to their native config.
+      // Example: root opencode.json gets { mcp: { docs: ... } }.
+      // "docs": {
+      //   "type": "local",
+      //   "command": "node",
+      //   "args": ["scripts/mcp/docs-server.js"],
+      //   "env": {
+      //     "DOCS_TOKEN": "${DOCS_TOKEN}",
+      //   },
+      // },
+      // "github": {
+      //   "type": "remote",
+      //   "url": "https://api.githubcopilot.com/mcp/",
+      //   "headers": {
+      //     "Authorization": "Bearer ${GITHUB_TOKEN}",
+      //   },
+      // },
+      // Disable an inherited server without leaking its inactive connection
+      // details into generated opencode output.
+      // "old-server": {
+      //   "enabled": false,
+      // },
+    },
+  },
 }

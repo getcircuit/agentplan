@@ -170,7 +170,10 @@ describe('normalizeSources', () => {
 describe('mergeSources', () => {
   test('merges and deduplicates', () => {
     const left = { global: ['a', 'b'], scoped: ['c'] }
-    const result = mergeSources(left, { global: ['b', 'd'], scoped: ['c', 'e'] })
+    const result = mergeSources(left, {
+      global: ['b', 'd'],
+      scoped: ['c', 'e'],
+    })
     expect(result).toEqual({
       global: ['a', 'b', 'd'],
       scoped: ['c', 'e'],
@@ -235,9 +238,9 @@ describe('publicNameForFolderScopedSkill', () => {
   })
 
   test('prefixes name when it already starts with namespace prefix', () => {
-    expect(
-      publicNameForFolderScopedSkill('frontend', 'frontend-router'),
-    ).toBe('frontend-frontend-router')
+    expect(publicNameForFolderScopedSkill('frontend', 'frontend-router')).toBe(
+      'frontend-frontend-router',
+    )
   })
 })
 
@@ -294,11 +297,7 @@ describe('sourceOwner', () => {
 
   test('global exposure falls back to basename for external dirs', () => {
     const root = '/workspace'
-    const result = sourceOwner(
-      { rootDir: root },
-      '/external/skills',
-      'global',
-    )
+    const result = sourceOwner({ rootDir: root }, '/external/skills', 'global')
     expect(result.namespace).toBe('skills')
   })
 })
@@ -425,12 +424,7 @@ describe('preferenceKeyMatchesEntry', () => {
 
   test('matches namespace:skill pattern against sources', () => {
     expect(
-      preferenceKeyMatchesEntry(
-        'frontend:router',
-        ['frontend:router'],
-        [],
-        [],
-      ),
+      preferenceKeyMatchesEntry('frontend:router', ['frontend:router'], [], []),
     ).toBe(true)
   })
 })

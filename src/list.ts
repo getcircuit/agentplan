@@ -1,6 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { planMcpCapabilities, type McpCapabilityPlan } from './generate.ts'
+import { type Lock, type ResolvedInstructionSource } from './lock.ts'
+import {
+  isMcpListManagedArtifactState,
+  projectMcpListArtifactState,
+  type McpListArtifactState,
+} from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
 
 type ListOptions = {
@@ -8,23 +15,121 @@ type ListOptions = {
   lock?: Lock | null
 }
 
-type LockSource = {
-  path?: string
-  origin?: string
-  matchedBy?: string
+type McpTargetListEntry = {
+  targetId: string
+  artifactPath: string
+  artifactState: McpListArtifactState
+  status: string
+  reason: string
+  preference: string
+  preferenceSource: string
+  outputFamily: string
 }
 
-type Lock = {
-  instructions?: {
-    sources?: LockSource[]
-  }
-  harnesses?: Record<string, { active?: boolean; reason?: string }>
+type McpServerListEntry = {
+  name: string
+  enabled: boolean
+  type?: 'local' | 'remote'
+  desiredTargets: string[]
+  materializedTargets: string[]
+  omittedTargets: string[]
+}
+
+type McpListResult = {
+  configPath: string
+  servers: McpServerListEntry[]
+  targets: McpTargetListEntry[]
+  desiredTargets: string[]
+  materializedTargets: string[]
+  skippedUserOwnedArtifacts: string[]
+  divergedManagedArtifacts: string[]
+  staleManagedArtifacts: string[]
+  warnings: string[]
 }
 
 /** Resolved instruction sources and harness status from the lock file. */
 type ListResult = {
-  sources: LockSource[]
-  harnesses: Record<string, { active?: boolean; reason?: string }>
+  configPath: string
+  sources: ResolvedInstructionSource[]
+  harnesses: Record<string, { active: boolean; reason: string }>
+  mcp: McpListResult
+}
+
+function buildMcpListResult(
+  configPath: string,
+  result: McpCapabilityPlan,
+): McpListResult {
+  const targetEntries = result.mcpPlan.targets.map((target) => ({
+    targetId: target.targetId,
+    artifactPath: target.rootRelativePath,
+    artifactState: projectMcpListArtifactState(target),
+    status: target.status,
+    reason: target.reason,
+    preference: target.preference,
+    preferenceSource: target.preferenceSource,
+    outputFamily: target.outputFamily,
+  }))
+  const targetById = new Map(
+    result.mcpPlan.targets.map((target) => [target.targetId, target]),
+  )
+  const materializedTargetIds = targetEntries
+    .filter((target) => isMcpListManagedArtifactState(target.artifactState))
+    .map((target) => target.targetId)
+  const materializedTargetIdSet = new Set(materializedTargetIds)
+
+  return {
+    configPath: path.resolve(configPath),
+    servers: Object.entries(result.mcp.servers)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, server]) => {
+        const desiredTargets = result.mcpPlan.targets
+          .filter((target) => target.preference === 'enabled')
+          .map((target) => target.targetId)
+        const materializedTargets = desiredTargets.filter((targetId) => {
+          const target = targetById.get(targetId)
+          if (!materializedTargetIdSet.has(targetId)) {
+            return false
+          }
+
+          return target?.serverPlans.some(
+            (serverPlan) =>
+              serverPlan.serverName === name && serverPlan.status === 'emit',
+          )
+        })
+        const omittedTargets = desiredTargets.filter((targetId) => {
+          const target = targetById.get(targetId)
+          return target?.serverPlans.some(
+            (serverPlan) =>
+              serverPlan.serverName === name &&
+              serverPlan.status === 'omit-disabled',
+          )
+        })
+
+        return {
+          name,
+          enabled: server.enabled,
+          ...(server.type ? { type: server.type } : {}),
+          desiredTargets,
+          materializedTargets,
+          omittedTargets,
+        }
+      }),
+    targets: targetEntries,
+    desiredTargets: targetEntries
+      .filter((target) => target.preference === 'enabled')
+      .map((target) => target.targetId),
+    materializedTargets: materializedTargetIds,
+    skippedUserOwnedArtifacts: targetEntries
+      .filter((target) => target.artifactState === 'user-owned-preserved')
+      .map((target) => target.targetId),
+    divergedManagedArtifacts: targetEntries
+      .filter((target) => target.artifactState === 'managed-drifted')
+      .map((target) => target.targetId),
+    staleManagedArtifacts: targetEntries
+      .filter((target) => target.artifactState === 'stale-managed')
+      .map((target) => target.targetId),
+    warnings: result.warnings,
+  }
 }
 
 function readLockFile(lockFile: string): Lock | null {
@@ -40,7 +145,10 @@ function readLockFile(lockFile: string): Lock | null {
 }
 
 /** Reads the lock file and returns resolved instruction sources and harness status. */
-function list({ configPath, lock: preloadedLock }: ListOptions): ListResult | null {
+function list({
+  configPath,
+  lock: preloadedLock,
+}: ListOptions): ListResult | null {
   const lockFile = siblingGeneratedPath(path.resolve(configPath), 'lock.json')
 
   if (preloadedLock === null) {
@@ -53,8 +161,13 @@ function list({ configPath, lock: preloadedLock }: ListOptions): ListResult | nu
   }
 
   return {
+    configPath: path.resolve(configPath),
     sources: lock.instructions?.sources || [],
     harnesses: lock.harnesses || {},
+    mcp: buildMcpListResult(
+      configPath,
+      planMcpCapabilities({ configPath: path.resolve(configPath) }),
+    ),
   }
 }
 

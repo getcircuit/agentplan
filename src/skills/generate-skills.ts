@@ -4,7 +4,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { normalizedRelativePath } from '../paths.ts'
-import { type RuntimeIdentity, type RuntimePlan } from '../runtime-plans.ts'
+import { type OwnedArtifact } from '../artifacts/ledger.ts'
+import {
+  emptySkillRuntimePlan,
+  planSkillRuntimeArtifacts,
+  type PreviousSkillRuntimeIdentity,
+  type SkillRuntimePlan,
+} from './runtime-artifacts.ts'
 import {
   bestPolicyMatch,
   implicitSourcePathsFromFilePreferences,
@@ -57,6 +63,8 @@ type GeneratorOptions = {
     source?: unknown
     sourcePath?: unknown
   }>
+  /** Previous ownership ledger entries from the lock's artifacts section. */
+  previousArtifacts?: OwnedArtifact[]
   dryRun?: boolean
 }
 
@@ -150,7 +158,7 @@ type GenerateResult = {
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
   schema: SkillSchemaData | null
   /** Runtime reconciliation plans for the CLI to execute. Empty on dry run. */
-  runtimePlans: RuntimePlan[]
+  runtime: SkillRuntimePlan
 }
 
 const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
@@ -747,12 +755,12 @@ function effectiveEntries({
 
 type PreviousRuntimeEntry =
   | {
-      identity: Extract<RuntimeIdentity, { kind: 'proxy' }>
+      identity: Extract<PreviousSkillRuntimeIdentity, { kind: 'proxy' }>
       materialization: 'proxied'
       runtimeName: string
     }
   | {
-      identity: Extract<RuntimeIdentity, { kind: 'link' }>
+      identity: Extract<PreviousSkillRuntimeIdentity, { kind: 'link' }>
       materialization: 'linked'
       runtimeName: string
     }
@@ -855,17 +863,6 @@ function previousManagedRuntimeEntries(
   return entries
 }
 
-function staleRuntimeEntryPlan(
-  ctx: GeneratorContext,
-  previousEntry: PreviousRuntimeEntry,
-): RuntimePlan {
-  return {
-    type: 'reconcile',
-    previous: previousEntry.identity,
-    runtimeDir: path.join(ctx.runtimeSkillsRoot, previousEntry.runtimeName),
-  }
-}
-
 function desiredRuntimeEntry(
   ctx: GeneratorContext,
   entry: ResolvedSkillEntry,
@@ -901,74 +898,10 @@ function desiredRuntimeEntry(
   }
 }
 
-function runtimeEntryPlan(
-  entry: DesiredRuntimeEntry,
-  previousEntry?: PreviousRuntimeEntry,
-): RuntimePlan {
-  const previous = previousEntry?.identity
-
-  if (entry.materialization === 'linked') {
-    return {
-      type: 'reconcile',
-      previous,
-      desired: {
-        kind: 'link',
-        sourceDir: entry.sourceDir,
-      },
-      runtimeDir: entry.runtimeDir,
-    }
-  }
-
-  return {
-    type: 'reconcile',
-    previous,
-    desired: {
-      kind: 'proxy',
-      name: entry.proxyName,
-      namespace: entry.proxyNamespace,
-      sourcePath: entry.proxySourcePath,
-      skillFile: entry.skillFile,
-    },
-    runtimeDir: entry.runtimeDir,
-  }
-}
-
 /**
  * Rebuilds lock-owned entries directly under `.agents/skills`. User-owned
  * directories or symlinks with the same name are preserved rather than taken over.
  */
-function planManagedRuntimeEntries(
-  ctx: GeneratorContext,
-  entries: ResolvedSkillEntry[],
-  previousRuntimeEntries: PreviousRuntimeEntry[],
-): RuntimePlan[] {
-  const enabledEntries = entries.filter((candidate) => candidate.enabled)
-  const desiredRuntimeNames = new Set(
-    enabledEntries.map((entry) => runtimeDirectoryName(entry.publicName)),
-  )
-  const previousRuntimeEntriesByName = new Map(
-    previousRuntimeEntries.map((entry) => [entry.runtimeName, entry]),
-  )
-  const plans: RuntimePlan[] = [
-    { type: 'ensure-root', path: ctx.runtimeSkillsRoot },
-  ]
-
-  for (const previousEntry of previousRuntimeEntries) {
-    if (!desiredRuntimeNames.has(previousEntry.runtimeName)) {
-      plans.push(staleRuntimeEntryPlan(ctx, previousEntry))
-    }
-  }
-
-  for (const entry of enabledEntries) {
-    const desiredEntry = desiredRuntimeEntry(ctx, entry)
-    const previousEntry = previousRuntimeEntriesByName.get(
-      desiredEntry.runtimeName,
-    )
-    plans.push(runtimeEntryPlan(desiredEntry, previousEntry))
-  }
-
-  return plans
-}
 
 /** Builds useful autocomplete wildcard keys from the current discovered skill set. */
 function wildcardSuggestions(entries: SkillEntry[]): string[] {
@@ -1233,15 +1166,19 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
       warnings,
       lock: [],
       schema: null,
-      runtimePlans: [],
+      runtime: emptySkillRuntimePlan(),
     }
   }
 
-  const runtimePlans = planManagedRuntimeEntries(
-    ctx,
-    resolvedEntries,
-    previousRuntimeEntries,
-  )
+  const runtime = planSkillRuntimeArtifacts({
+    rootDir: ctx.rootDir,
+    runtimeSkillsRoot: ctx.runtimeSkillsRoot,
+    desired: resolvedEntries
+      .filter((candidate) => candidate.enabled)
+      .map((candidate) => desiredRuntimeEntry(ctx, candidate)),
+    previous: previousRuntimeEntries,
+    previousArtifacts: options.previousArtifacts ?? [],
+  })
 
   const lockEntries: SkillLockEntry[] = resolvedEntries.map((entry) => ({
     name: entry.publicName,
@@ -1274,7 +1211,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     warnings,
     lock: lockEntries,
     schema,
-    runtimePlans,
+    runtime,
   }
 }
 

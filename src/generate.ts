@@ -1,92 +1,143 @@
-import fs from "node:fs";
-import path from "node:path";
+import fs from 'node:fs'
+import path from 'node:path'
 
 import {
   GENERATED_HEADER,
   HARNESSES,
+  isAgentInstalled,
+  planHarnessArtifacts,
   resolveHarnesses,
   type HarnessResolution,
-} from "./harnesses.ts";
-import { parseJsonc } from "./jsonc.ts";
-import { siblingGeneratedPath } from "./paths.ts";
+} from './harnesses.ts'
+import { AGENTS, type AgentId } from './agents/index.ts'
+import { parseJsonc } from './jsonc.ts'
+import { resolveMcpConfig } from './mcp/config.ts'
+import { type McpArtifact } from './mcp/materialize.ts'
+import {
+  MCP_TARGETS,
+  buildMcpMaterializationPlan,
+  isAgentId,
+  resolveTargetPreference,
+  type McpExistingArtifact,
+  type McpMaterializationPlan,
+  type McpPlannedArtifact,
+} from './mcp/targets.ts'
+import {
+  type ArtifactLedgerRecord,
+  type OwnedArtifact,
+} from './artifacts/ledger.ts'
+import { type ArtifactOperations } from './artifacts/materialize.ts'
+import { type McpConfig } from './mcp/validator.ts'
+import { siblingGeneratedPath } from './paths.ts'
+import {
+  type Lock,
+  type McpLock,
+  type ResolvedInstructionSource,
+} from './lock.ts'
+import { hashText, isRecord } from './validation.ts'
 import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,
   userConfigSchemaPath,
-} from "./user-config-contract.ts";
+} from './user-config-contract.ts'
 
 // Types
 
 type GeneratorOptions = {
-  configPath: string;
-  dryRun?: boolean;
-};
+  configPath: string
+  dryRun?: boolean
+}
 
 type GeneratorContext = {
-  rootDir: string;
-  userConfigPath: string;
-};
+  rootDir: string
+  userConfigPath: string
+}
+
+type ResolvedConfig = {
+  instructionSources: string[]
+  harnesses: Record<string, boolean> | undefined
+  mcp: McpConfig
+}
+
+type PackageCapabilityPlan = {
+  harnesses: Record<string, HarnessResolution>
+  mcpArtifacts: McpArtifact[]
+  /** Targets whose harness was detected as installed on this machine. */
+  detectedTargets: Set<AgentId>
+  /** Detection-defaulted targets whose builder rejected a declared server shape. */
+  degradedTargets: Set<AgentId>
+  /** Warnings raised while degrading detection-defaulted targets. */
+  mcpWarnings: string[]
+}
+
+/** Outcome of building MCP artifacts: produced artifacts plus any degraded targets. */
+type McpArtifactBuildResult = {
+  artifacts: McpArtifact[]
+  /** Detection-defaulted targets that degraded to a skip because the builder threw. */
+  degradedTargets: Set<AgentId>
+  warnings: string[]
+}
+
+type McpCapabilityPlan = {
+  configPath: string
+  mcp: McpConfig
+  mcpPlan: McpMaterializationPlan
+  mcpArtifacts: McpArtifact[]
+  warnings: string[]
+}
 
 /** Structured output from instruction generation for the CLI to write. */
 type GenerateResult = {
-  dryRun: boolean;
-  warnings: string[];
+  dryRun: boolean
+  warnings: string[]
   /** AGENTS.md content. Null on dry run. */
-  agentsContent: string | null;
+  agentsContent: string | null
   /** Lock data. Null on dry run. */
-  lock: Lock | null;
+  lock: Lock | null
   /** Schema data. Null on dry run. */
-  schema: Record<string, unknown> | null;
-  /** Harness resolution for the CLI to materialize bridges. */
-  harnesses: Record<string, HarnessResolution>;
+  schema: Record<string, unknown> | null
+  /** Harness resolution, for reporting which bridges are active and why. */
+  harnesses: Record<string, HarnessResolution>
+  /** Planned harness surface writes (instruction copies, bridge symlinks). */
+  harnessOperations: ArtifactOperations
+  /** Normalized MCP config after base/user resolution. */
+  mcp: McpConfig
+  /** Desired MCP target artifact state, before any target-specific writes. */
+  mcpPlan: McpMaterializationPlan
+  /** Generated MCP artifacts that may be written according to mcpPlan. */
+  mcpArtifacts: McpArtifact[]
   /** Whether the user config file was created because it was missing. */
-  configCreated: boolean;
+  configCreated: boolean
   /** Default config content when configCreated is true. */
-  defaultConfigContent: string | null;
-};
+  defaultConfigContent: string | null
+}
 
 /** Sources section shape — shared between base and user configs. */
 type SourcesConfig = {
-  instructions?: string[];
+  instructions?: string[]
   skills?: {
-    global?: string[];
-    scoped?: string[];
-  };
-};
+    global?: string[]
+    scoped?: string[]
+  }
+}
 
 /** Base config shape (loaded via `extends`). */
 type BaseConfig = {
-  sources?: SourcesConfig;
-  skills?: Record<string, string>;
-  harnesses?: Record<string, boolean>;
-};
+  sources?: SourcesConfig
+  skills?: Record<string, string>
+  harnesses?: Record<string, boolean>
+  mcp?: unknown
+}
 
 /** User config shape after JSONC parsing. */
 type UserConfig = {
-  $schema?: string;
-  extends?: string;
-  sources?: SourcesConfig;
-  skills?: Record<string, string>;
-  harnesses?: Record<string, boolean>;
-};
-
-/** One resolved instruction source in the lock. */
-type ResolvedInstructionSource = {
-  path: string;
-  origin: "base" | "user";
-  matchedBy?: string;
-};
-
-type InstructionsLock = {
-  sources: ResolvedInstructionSource[];
-};
-
-/** Instruction-side lock data written to the unified agentplan lock file. */
-type Lock = {
-  schemaVersion: 1;
-  instructions: InstructionsLock;
-  harnesses: Record<string, { active: boolean; reason: string }>;
-};
+  $schema?: string
+  extends?: string
+  sources?: SourcesConfig
+  skills?: Record<string, string>
+  harnesses?: Record<string, boolean>
+  mcp?: unknown
+}
 
 // Utilities
 
@@ -94,55 +145,60 @@ type Lock = {
 class UserFacingError extends Error {}
 
 function resolveContextPath(ctx: GeneratorContext, filePath: string): string {
-  return path.isAbsolute(filePath) ? filePath : path.resolve(ctx.rootDir, filePath);
+  return path.isAbsolute(filePath)
+    ? filePath
+    : path.resolve(ctx.rootDir, filePath)
 }
 
 function readJson<T>(ctx: GeneratorContext, filePath: string): T | null {
-  const absolutePath = resolveContextPath(ctx, filePath);
-  if (!fs.existsSync(absolutePath)) return null;
-  return JSON.parse(fs.readFileSync(absolutePath, "utf8"));
+  const absolutePath = resolveContextPath(ctx, filePath)
+  if (!fs.existsSync(absolutePath)) return null
+  return JSON.parse(fs.readFileSync(absolutePath, 'utf8'))
 }
 
 function readJsonc<T>(ctx: GeneratorContext, filePath: string): T | null {
-  const absolutePath = resolveContextPath(ctx, filePath);
-  if (!fs.existsSync(absolutePath)) return null;
-  return parseJsonc<T>(fs.readFileSync(absolutePath, "utf8"));
+  const absolutePath = resolveContextPath(ctx, filePath)
+  if (!fs.existsSync(absolutePath)) return null
+  return parseJsonc<T>(fs.readFileSync(absolutePath, 'utf8'))
 }
 
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 // Config loading and merging
 
 function loadUserConfig(ctx: GeneratorContext): UserConfig {
-  const config = readJsonc<UserConfig>(ctx, ctx.userConfigPath);
+  const config = readJsonc<UserConfig>(ctx, ctx.userConfigPath)
   if (!config) {
-    return { sources: { instructions: [] } };
+    return { sources: { instructions: [] } }
   }
 
-  if (typeof config !== "object" || Array.isArray(config)) {
-    throw new UserFacingError("agentplan config must contain a JSON object");
+  if (typeof config !== 'object' || Array.isArray(config)) {
+    throw new UserFacingError('agentplan config must contain a JSON object')
   }
 
-  return config;
+  return config
 }
 
-function loadBaseConfig(ctx: GeneratorContext, extendsPath: string): BaseConfig | null {
-  return readJson<BaseConfig>(ctx, extendsPath);
+function loadBaseConfig(
+  ctx: GeneratorContext,
+  extendsPath: string,
+): BaseConfig | null {
+  return readJson<BaseConfig>(ctx, extendsPath)
 }
 
 /** Concatenates and deduplicates two string arrays, preserving order. */
 function mergeStringArrays(base: string[], user: string[]): string[] {
-  const result: string[] = [];
-  const seen = new Set<string>();
+  const result: string[] = []
+  const seen = new Set<string>()
   for (const item of [...base, ...user]) {
     if (!seen.has(item)) {
-      seen.add(item);
-      result.push(item);
+      seen.add(item)
+      result.push(item)
     }
   }
-  return result;
+  return result
 }
 
 /**
@@ -153,32 +209,88 @@ function mergeStringArrays(base: string[], user: string[]): string[] {
 function resolveConfig(
   ctx: GeneratorContext,
   userConfig: UserConfig,
-): {
-  instructionSources: string[];
-  harnesses: Record<string, boolean> | undefined;
-} {
-  let baseInstructions: string[] = [];
-  let baseHarnesses: Record<string, boolean> | undefined;
+): ResolvedConfig {
+  let baseInstructions: string[] = []
+  let baseHarnesses: Record<string, boolean> | undefined
+  let baseMcp: unknown
 
   if (userConfig.extends) {
-    const base = loadBaseConfig(ctx, userConfig.extends);
+    const base = loadBaseConfig(ctx, userConfig.extends)
     if (base) {
-      baseInstructions = base.sources?.instructions || [];
-      baseHarnesses = base.harnesses;
+      baseInstructions = base.sources?.instructions || []
+      baseHarnesses = base.harnesses
+      baseMcp = base.mcp
     }
   }
 
-  const userInstructions = userConfig.sources?.instructions || [];
+  const userInstructions = userConfig.sources?.instructions || []
 
   const mergedHarnesses =
     baseHarnesses || userConfig.harnesses
       ? { ...baseHarnesses, ...userConfig.harnesses }
-      : undefined;
+      : undefined
+  const mcpResult = resolveMcpConfig(baseMcp, userConfig.mcp)
+  if (!mcpResult.ok) {
+    const details = mcpResult.errors
+      .map((error) => `${error.path}: ${error.message}`)
+      .join('\n')
+    // Blame the file that actually carries the broken mcp block: a base-only
+    // failure would otherwise send the user hunting through their own config.
+    const sourcePath =
+      mcpResult.source === 'base' && userConfig.extends
+        ? resolveContextPath(ctx, userConfig.extends)
+        : ctx.userConfigPath
+    throw new UserFacingError(`invalid MCP config in ${sourcePath}\n${details}`)
+  }
 
   return {
     instructionSources: mergeStringArrays(baseInstructions, userInstructions),
     harnesses: mergedHarnesses,
-  };
+    mcp: mcpResult.value,
+  }
+}
+
+function buildPackageCapabilityPlan(
+  resolved: ResolvedConfig,
+  userMcpOptIn: boolean,
+): PackageCapabilityPlan {
+  const detectedTargets = detectInstalledTargets()
+  const build = buildMcpArtifacts(resolved.mcp, {
+    detectedTargets,
+    userMcpOptIn,
+  })
+
+  return {
+    harnesses: resolveHarnesses(resolved.harnesses),
+    mcpArtifacts: build.artifacts,
+    detectedTargets,
+    degradedTargets: build.degradedTargets,
+    mcpWarnings: build.warnings,
+  }
+}
+
+/**
+ * Probes which MCP target harnesses appear installed on this machine. This is
+ * the single place generation reads the host filesystem for detection; the
+ * registry and the planner stay free of host-fs probing.
+ */
+function detectInstalledTargets(): Set<AgentId> {
+  const detected = new Set<AgentId>()
+  for (const agent of AGENTS) {
+    if (agent.mcp && isAgentInstalled(agent.detection)) {
+      detected.add(agent.mcp.targetId)
+    }
+  }
+  return detected
+}
+
+/**
+ * Whether the user config (not the extended base) declares an `mcp` key. This
+ * is the supply-chain opt-in: only the user's own config can switch on
+ * detection-defaulted MCP materialization.
+ */
+function userConfigOptsIntoMcp(userConfig: UserConfig): boolean {
+  return 'mcp' in userConfig
 }
 
 // Source resolution (globs)
@@ -192,58 +304,63 @@ function resolveSourcePattern(
   ctx: GeneratorContext,
   pattern: string,
 ): Array<{ path: string; matchedBy?: string }> {
-  if (!pattern.includes("*")) {
+  if (!pattern.includes('*')) {
     // Literal path — resolve directly.
-    const absolutePath = path.resolve(ctx.rootDir, pattern);
+    const absolutePath = path.resolve(ctx.rootDir, pattern)
     if (!fs.existsSync(absolutePath)) {
-      return [];
+      return []
     }
     if (!fs.statSync(absolutePath).isFile()) {
-      return [];
+      return []
     }
-    return [{ path: pattern }];
+    return [{ path: pattern }]
   }
 
   // Glob pattern — split into directory and file pattern.
-  const patternDir = path.dirname(pattern);
-  const fileGlob = path.basename(pattern);
-  const absoluteDir = path.resolve(ctx.rootDir, patternDir);
+  const patternDir = path.dirname(pattern)
+  const fileGlob = path.basename(pattern)
+  const absoluteDir = path.resolve(ctx.rootDir, patternDir)
 
   if (!fs.existsSync(absoluteDir) || !fs.statSync(absoluteDir).isDirectory()) {
-    return [];
+    return []
   }
 
-  const globRegex = new RegExp(`^${fileGlob.split("*").map(escapeRegExp).join(".*")}$`);
+  const globRegex = new RegExp(
+    `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
+  )
 
-  const matches: Array<{ path: string; matchedBy: string }> = [];
+  const matches: Array<{ path: string; matchedBy: string }> = []
 
   for (const entry of fs.readdirSync(absoluteDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !globRegex.test(entry.name)) continue;
-    const relativePath = patternDir === "." ? entry.name : `${patternDir}/${entry.name}`;
-    matches.push({ path: relativePath, matchedBy: pattern });
+    if (!entry.isFile() || !globRegex.test(entry.name)) continue
+    const relativePath =
+      patternDir === '.' ? entry.name : `${patternDir}/${entry.name}`
+    matches.push({ path: relativePath, matchedBy: pattern })
   }
 
-  return matches.sort((a, b) => a.path.localeCompare(b.path));
+  return matches.sort((a, b) => a.path.localeCompare(b.path))
 }
 
 function patternMatchesPath(pattern: string, filePath: string): boolean {
-  if (!pattern.includes("*")) {
-    return pattern === filePath;
+  if (!pattern.includes('*')) {
+    return pattern === filePath
   }
 
-  const patternDir = path.dirname(pattern);
-  const fileDir = path.dirname(filePath);
+  const patternDir = path.dirname(pattern)
+  const fileDir = path.dirname(filePath)
   if (patternDir !== fileDir) {
-    return false;
+    return false
   }
 
-  const fileGlob = path.basename(pattern);
-  const globRegex = new RegExp(`^${fileGlob.split("*").map(escapeRegExp).join(".*")}$`);
-  return globRegex.test(path.basename(filePath));
+  const fileGlob = path.basename(pattern)
+  const globRegex = new RegExp(
+    `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
+  )
+  return globRegex.test(path.basename(filePath))
 }
 
 function isOptionalAgentsOverlay(pathValue: string): boolean {
-  return pathValue === "AGENTS.role.md" || pathValue === "AGENTS.user.md";
+  return pathValue === 'AGENTS.role.md' || pathValue === 'AGENTS.user.md'
 }
 
 /**
@@ -256,49 +373,50 @@ function resolveAllSources(
   patterns: string[],
   warnings: string[],
 ): Array<{ path: string; matchedBy?: string }> {
-  const resolvedEntries: Array<{ path: string; matchedBy?: string }> = [];
-  const missingLiteralPatterns: string[] = [];
-  const invalidLiteralPatterns: string[] = [];
-  const seen = new Set<string>();
+  const resolvedEntries: Array<{ path: string; matchedBy?: string }> = []
+  const missingLiteralPatterns: string[] = []
+  const invalidLiteralPatterns: string[] = []
+  const seen = new Set<string>()
 
   for (const pattern of patterns) {
-    const resolved = resolveSourcePattern(ctx, pattern);
-    if (resolved.length === 0 && !pattern.includes("*")) {
-      const absolutePath = path.resolve(ctx.rootDir, pattern);
+    const resolved = resolveSourcePattern(ctx, pattern)
+    if (resolved.length === 0 && !pattern.includes('*')) {
+      const absolutePath = path.resolve(ctx.rootDir, pattern)
       if (!fs.existsSync(absolutePath)) {
-        missingLiteralPatterns.push(pattern);
-        continue;
+        missingLiteralPatterns.push(pattern)
+        continue
       }
 
-      invalidLiteralPatterns.push(pattern);
-      continue;
+      invalidLiteralPatterns.push(pattern)
+      continue
     }
 
-    resolvedEntries.push(...resolved);
+    resolvedEntries.push(...resolved)
   }
 
   for (const pattern of missingLiteralPatterns) {
     const coveredByGlob = patterns.some(
-      (otherPattern) => otherPattern.includes("*") && patternMatchesPath(otherPattern, pattern),
-    );
+      (otherPattern) =>
+        otherPattern.includes('*') && patternMatchesPath(otherPattern, pattern),
+    )
     if (!coveredByGlob || !isOptionalAgentsOverlay(pattern)) {
-      warnings.push(`Source file not found: ${pattern}`);
+      warnings.push(`Source file not found: ${pattern}`)
     }
   }
 
   for (const pattern of invalidLiteralPatterns) {
-    warnings.push(`Source path is not a file: ${pattern}`);
+    warnings.push(`Source path is not a file: ${pattern}`)
   }
 
-  const result: Array<{ path: string; matchedBy?: string }> = [];
+  const result: Array<{ path: string; matchedBy?: string }> = []
   for (const entry of resolvedEntries) {
     if (!seen.has(entry.path)) {
-      seen.add(entry.path);
-      result.push(entry);
+      seen.add(entry.path)
+      result.push(entry)
     }
   }
 
-  return result;
+  return result
 }
 
 // Content assembly
@@ -308,16 +426,16 @@ function resolveAllSources(
  * to prevent double-blank-lines between fragments.
  */
 function readSourceContent(sourcePath: string): string {
-  const absolutePath = path.resolve(sourcePath);
-  return fs.readFileSync(absolutePath, "utf8").trimEnd();
+  const absolutePath = path.resolve(sourcePath)
+  return fs.readFileSync(absolutePath, 'utf8').trimEnd()
 }
 
 /** Returns true if the source file has any non-whitespace content. */
 function hasContent(ctx: GeneratorContext, sourcePath: string): boolean {
-  const absolutePath = path.resolve(ctx.rootDir, sourcePath);
-  if (!fs.existsSync(absolutePath)) return false;
-  const content = fs.readFileSync(absolutePath, "utf8");
-  return /[^\s]/.test(content);
+  const absolutePath = path.resolve(ctx.rootDir, sourcePath)
+  if (!fs.existsSync(absolutePath)) return false
+  const content = fs.readFileSync(absolutePath, 'utf8')
+  return /[^\s]/.test(content)
 }
 
 /**
@@ -328,28 +446,34 @@ function assembleContent(
   ctx: GeneratorContext,
   resolvedSources: Array<{ path: string; matchedBy?: string }>,
 ): string {
-  const parts: string[] = [];
+  const parts: string[] = []
 
-  parts.push(GENERATED_HEADER);
+  parts.push(GENERATED_HEADER)
 
   for (const source of resolvedSources) {
     // Skip sources that have no real content (e.g. empty AGENTS.user.md).
-    if (!hasContent(ctx, source.path)) continue;
+    if (!hasContent(ctx, source.path)) continue
 
-    parts.push("");
-    parts.push(`<!-- Source: ${source.path} -->`);
-    parts.push(readSourceContent(path.resolve(ctx.rootDir, source.path)));
+    parts.push('')
+    parts.push(`<!-- Source: ${source.path} -->`)
+    parts.push(readSourceContent(path.resolve(ctx.rootDir, source.path)))
   }
 
-  return parts.join("\n") + "\n";
+  return parts.join('\n') + '\n'
 }
 
 // Lock
 
 /** Assembles the unified instruction lock from resolved sources and harness state. */
 function buildLock(
-  resolvedSources: Array<{ path: string; matchedBy?: string; origin: "base" | "user" }>,
+  resolvedSources: Array<{
+    path: string
+    matchedBy?: string
+    origin: 'base' | 'user'
+  }>,
   harnesses: Record<string, HarnessResolution>,
+  harnessLedger: OwnedArtifact[],
+  mcpPlan: McpMaterializationPlan,
 ): Lock {
   return {
     schemaVersion: 1,
@@ -358,11 +482,11 @@ function buildLock(
         const entry: ResolvedInstructionSource = {
           path: source.path,
           origin: source.origin,
-        };
-        if (source.matchedBy) {
-          entry.matchedBy = source.matchedBy;
         }
-        return entry;
+        if (source.matchedBy) {
+          entry.matchedBy = source.matchedBy
+        }
+        return entry
       }),
     },
     harnesses: Object.fromEntries(
@@ -371,61 +495,349 @@ function buildLock(
         { active: resolution.active, reason: resolution.reason },
       ]),
     ),
-  };
+    artifacts: harnessLedger,
+    mcp: buildMcpLock(mcpPlan),
+  }
+}
+
+/**
+ * Builds the lock's mcp section: a pure ownership ledger. Only targets whose
+ * artifact this run owns (freshly written, updated, or confirmed unchanged)
+ * get an entry, and an entry carries exactly the fields read back as proof.
+ * Skipped, preserved, and removed targets get no entry at all: their state is
+ * recomputed live by every command, and persisting a snapshot of it is how
+ * stale reports get mistaken for authority.
+ */
+function buildMcpLock(mcpPlan: McpMaterializationPlan): McpLock {
+  return {
+    targets: mcpPlan.targets.flatMap((target) => {
+      if (!target.contentHash || !isLockOwnedTargetStatus(target.status)) {
+        return []
+      }
+      return [
+        {
+          targetId: target.targetId,
+          artifactPath: target.rootRelativePath,
+          contentHash: target.contentHash,
+        },
+      ]
+    }),
+  }
+}
+
+function isLockOwnedTargetStatus(status: string): boolean {
+  return status === 'unchanged' || status === 'update' || status === 'write'
+}
+
+function buildMcpArtifacts(
+  mcp: McpConfig,
+  {
+    detectedTargets,
+    userMcpOptIn,
+  }: { detectedTargets: Set<AgentId>; userMcpOptIn: boolean },
+): McpArtifactBuildResult {
+  const hasServers = Object.keys(mcp.servers).length > 0
+  if (!hasServers) {
+    return { artifacts: [], degradedTargets: new Set(), warnings: [] }
+  }
+
+  const artifacts: McpArtifact[] = []
+  const degradedTargets = new Set<AgentId>()
+  const warnings: string[] = []
+
+  for (const agent of AGENTS) {
+    const mcpSurface = agent.mcp
+    if (!mcpSurface?.buildArtifact) continue
+
+    const targetId = mcpSurface.targetId
+    const preference = resolveTargetPreference(
+      mcpSurface,
+      mcp.targets,
+      hasServers,
+      detectedTargets.has(targetId),
+      userMcpOptIn,
+    )
+    if (preference.value !== 'enabled') continue
+
+    // A target whose family cannot represent a declared server (e.g. Claude
+    // Code has no verified remote-transport mapping) throws from its builder.
+    try {
+      const artifact = mcpSurface.buildArtifact(mcp)
+      artifacts.push({
+        targetId,
+        rootRelativePath: mcpSurface.artifactPath,
+        content: artifact.content,
+        contentHash: hashText(artifact.content),
+      })
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+
+      // An explicitly requested target must hard-abort: the user named it, so
+      // silently skipping would hide that their config cannot be satisfied.
+      if (preference.source === 'explicit') {
+        throw new UserFacingError(
+          `Cannot materialize MCP for ${targetId}: ${detail}`,
+        )
+      }
+
+      // A detection-defaulted target degrades to a skip so other targets still
+      // materialize and the run succeeds.
+      degradedTargets.add(targetId)
+      const trimmedDetail = detail.replace(/\.$/, '')
+      warnings.push(
+        `skipping detected MCP target ${targetId}: ${trimmedDetail}; explicitly enable it in mcp.targets to require it`,
+      )
+    }
+  }
+
+  return { artifacts, degradedTargets, warnings }
+}
+
+function desiredMcpArtifacts(
+  artifacts: McpArtifact[],
+): Partial<Record<AgentId, McpPlannedArtifact>> {
+  return Object.fromEntries(
+    artifacts.map((artifact) => [
+      artifact.targetId,
+      { contentHash: artifact.contentHash },
+    ]),
+  )
+}
+
+/**
+ * Reads the previous harness-surface ownership records from the lock's
+ * unified artifacts section. Same trust rules as the MCP reader: entries are
+ * structural, paths must stay inside the root, and a record missing its proof
+ * field is reporting residue with no authority.
+ */
+function readPreviousOwnedArtifacts(ctx: GeneratorContext): OwnedArtifact[] {
+  const lockPath = siblingGeneratedPath(ctx.userConfigPath, 'lock.json')
+  if (!fs.existsSync(lockPath)) return []
+
+  try {
+    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as unknown
+    if (!isRecord(lock) || !Array.isArray(lock.artifacts)) return []
+
+    const entries: OwnedArtifact[] = []
+    for (const entry of lock.artifacts) {
+      if (!isRecord(entry)) continue
+      if (typeof entry.id !== 'string') continue
+      if (typeof entry.path !== 'string') continue
+      if (!isContainedRelativePath(entry.path)) continue
+      if (entry.kind === 'file' && typeof entry.contentHash === 'string') {
+        entries.push({
+          id: entry.id,
+          path: entry.path,
+          kind: 'file',
+          contentHash: entry.contentHash,
+        })
+        continue
+      }
+      if (entry.kind === 'symlink' && typeof entry.linkTarget === 'string') {
+        entries.push({
+          id: entry.id,
+          path: entry.path,
+          kind: 'symlink',
+          linkTarget: entry.linkTarget,
+        })
+      }
+    }
+    return entries
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Reads the previous MCP lock entries, split into `current` (still at the
+ * target's registry path) and `orphaned` (a known target whose recorded path no
+ * longer matches its current path — i.e. the artifact was relocated). Orphaned
+ * entries are scheduled for lock-owned removal so the old file is not left behind.
+ */
+function readPreviousMcpTargets(ctx: GeneratorContext): {
+  current: ArtifactLedgerRecord[]
+  orphaned: ArtifactLedgerRecord[]
+} {
+  const empty = { current: [], orphaned: [] }
+  const lockPath = siblingGeneratedPath(ctx.userConfigPath, 'lock.json')
+  if (!fs.existsSync(lockPath)) return empty
+
+  try {
+    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as unknown
+    if (
+      !isRecord(lock) ||
+      !isRecord(lock.mcp) ||
+      !Array.isArray(lock.mcp.targets)
+    ) {
+      return empty
+    }
+
+    const current: ArtifactLedgerRecord[] = []
+    const orphaned: ArtifactLedgerRecord[] = []
+    for (const target of lock.mcp.targets) {
+      if (!isRecord(target)) continue
+      if (typeof target.targetId !== 'string') continue
+      if (!isAgentId(target.targetId)) continue
+      if (typeof target.artifactPath !== 'string') continue
+      // The lock arrives from disk and can carry any path (e.g. via a pulled
+      // branch); the materializer joins and unlinks these, so refuse paths
+      // that resolve outside the workspace root.
+      if (!isContainedRelativePath(target.artifactPath)) continue
+      // Only entries with a content hash are ownership records; buildMcpLock
+      // stores hashes solely for lock-owned statuses (write/update/unchanged).
+      // Hashless entries are reporting records and must not influence planning.
+      if (typeof target.contentHash !== 'string') continue
+      const targetId = target.targetId
+      const entry: ArtifactLedgerRecord = {
+        targetId,
+        artifactPath: target.artifactPath,
+        contentHash: target.contentHash,
+      }
+      if (target.artifactPath === MCP_TARGETS[targetId].rootRelativePath) {
+        current.push(entry)
+      } else {
+        orphaned.push(entry)
+      }
+    }
+    return { current, orphaned }
+  } catch {
+    return empty
+  }
+}
+
+/**
+ * True when the path is relative and stays inside the directory it is joined
+ * with: not absolute, and not escaping upward after normalization.
+ */
+function isContainedRelativePath(value: string): boolean {
+  if (path.isAbsolute(value)) return false
+  const normalized = path.normalize(value)
+  return normalized !== '..' && !normalized.startsWith(`..${path.sep}`)
+}
+
+function readExistingMcpArtifacts(
+  ctx: GeneratorContext,
+  previousTargets: ArtifactLedgerRecord[],
+): Record<string, McpExistingArtifact> {
+  const artifactPaths = new Set([
+    ...Object.values(MCP_TARGETS).map((target) => target.rootRelativePath),
+    ...previousTargets.map((target) => target.artifactPath),
+  ])
+  const artifacts: Record<string, McpExistingArtifact> = {}
+
+  for (const artifactPath of artifactPaths) {
+    const absolutePath = path.join(ctx.rootDir, artifactPath)
+    if (isArtifactPathBlocked(ctx.rootDir, artifactPath)) {
+      artifacts[artifactPath] = {}
+      continue
+    }
+    if (!fs.existsSync(absolutePath)) continue
+    try {
+      const stats = fs.statSync(absolutePath)
+      artifacts[artifactPath] = stats.isFile()
+        ? { contentHash: hashText(fs.readFileSync(absolutePath, 'utf8')) }
+        : {}
+    } catch {
+      artifacts[artifactPath] = {}
+    }
+  }
+
+  return artifacts
+}
+
+function isArtifactPathBlocked(rootDir: string, artifactPath: string): boolean {
+  const parts = artifactPath.split(/[\\/]/).filter(Boolean)
+  let currentPath = rootDir
+
+  for (const part of parts.slice(0, -1)) {
+    currentPath = path.join(currentPath, part)
+    if (!fs.existsSync(currentPath)) {
+      return false
+    }
+    try {
+      if (!fs.statSync(currentPath).isDirectory()) {
+        return true
+      }
+    } catch {
+      return true
+    }
+  }
+
+  return false
+}
+
+function addMcpPlanWarnings(
+  plan: McpMaterializationPlan,
+  warnings: string[],
+): void {
+  for (const target of plan.targets) {
+    if (target.status !== 'preserve') continue
+
+    if (target.reason === 'user-owned-artifact') {
+      warnings.push(
+        `preserving existing ${target.rootRelativePath} because it is not managed by agentplan.lock.json; remove it before regenerating if Agentplan should own it`,
+      )
+    }
+    if (target.reason === 'content-drifted') {
+      warnings.push(
+        `preserving existing ${target.rootRelativePath} because it changed since Agentplan last wrote it; restore the lock-owned content or remove it before regenerating`,
+      )
+    }
+  }
 }
 
 // Schema
 
 /** Generates the agentplan.schema.json contract including harness and skill preference validation. */
 function buildUserSchema(): Record<string, unknown> {
-  const knownHarnesses = Object.keys(HARNESSES);
+  const knownHarnesses = Object.keys(HARNESSES)
 
   return {
-    $schema: "https://json-schema.org/draft/2020-12/schema",
-    title: "Agentplan Configuration",
-    type: "object",
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    title: 'Agentplan Configuration',
+    type: 'object',
     additionalProperties: false,
     properties: {
-      $schema: { type: "string" },
+      $schema: { type: 'string' },
       extends: {
-        type: "string",
+        type: 'string',
         description:
-          "Path to a base config to extend. Sources, skills, and harnesses from the base are merged with this config. Omit to use this config as the full truth.",
+          'Path to a base config to extend. Sources, skills, and harnesses from the base are merged with this config. Omit to use this config as the full truth.',
       },
       sources: {
-        type: "object",
-        description: "Where instructions and skills come from.",
+        type: 'object',
+        description: 'Where instructions and skills come from.',
         additionalProperties: false,
         properties: {
           instructions: {
-            type: "array",
+            type: 'array',
             description:
-              "Markdown source files to concatenate into the generated AGENTS.md. Supports glob patterns. Order matters.",
-            items: { type: "string" },
+              'Markdown source files to concatenate into the generated AGENTS.md. Supports glob patterns. Order matters.',
+            items: { type: 'string' },
           },
           skills: {
-            type: "object",
-            description: "Directories to discover skill packages from.",
+            type: 'object',
+            description: 'Directories to discover skill packages from.',
             additionalProperties: false,
             properties: {
               global: {
-                type: "array",
+                type: 'array',
                 description:
-                  "Workspace-wide skill source roots. Skills discovered here are exposed by their source name.",
-                items: { type: "string" },
+                  'Workspace-wide skill source roots. Skills discovered here are exposed by their source name.',
+                items: { type: 'string' },
               },
               scoped: {
-                type: "array",
+                type: 'array',
                 description:
-                  "Repo-scoped skill source roots. Supports glob patterns. Skills discovered here are prefixed with the repo namespace.",
-                items: { type: "string" },
+                  'Repo-scoped skill source roots. Supports glob patterns. Skills discovered here are prefixed with the repo namespace.',
+                items: { type: 'string' },
               },
             },
           },
         },
       },
       skills: {
-        type: "object",
+        type: 'object',
         description:
           'Skill enablement overrides. Keys are selector patterns, values are "enabled" or "disabled".',
         propertyNames: {
@@ -435,50 +847,145 @@ function buildUserSchema(): Record<string, unknown> {
           oneOf: [
             { enum: [...skillPreferenceValues] },
             {
-              type: "string",
-              pattern: "^file:",
-              description: "Pin to a specific source path.",
+              type: 'string',
+              pattern: '^file:',
+              description: 'Pin to a specific source path.',
             },
           ],
         },
       },
       harnesses: {
-        type: "object",
+        type: 'object',
         description:
-          "Override auto-detection for agent harnesses. Set to true to force enable, false to force disable. Omit for auto-detection.",
+          'Override auto-detection for agent harnesses. Set to true to force enable, false to force disable. Omit for auto-detection.',
         additionalProperties: false,
         properties: Object.fromEntries(
           knownHarnesses.map((name) => [
             name,
             {
-              type: "boolean",
+              type: 'boolean',
               description: `Force ${name} harness bridge on or off. Omit for auto-detection.`,
             },
           ]),
         ),
       },
+      mcp: buildMcpSchema(),
     },
-  };
+  }
+}
+
+function buildMcpSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    description: 'Canonical MCP server registry and materialization targets.',
+    additionalProperties: false,
+    properties: {
+      targets: {
+        type: 'object',
+        description:
+          'MCP materialization targets. Values are "enabled" or "disabled".',
+        additionalProperties: false,
+        properties: Object.fromEntries(
+          Object.keys(MCP_TARGETS).map((targetId) => [
+            targetId,
+            { enum: ['enabled', 'disabled'] },
+          ]),
+        ),
+      },
+      servers: {
+        type: 'object',
+        description:
+          'Named MCP servers. User entries override base entries by name.',
+        propertyNames: {
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$',
+        },
+        additionalProperties: {
+          oneOf: [
+            buildDisabledMcpServerSchema(),
+            buildLocalMcpServerSchema(),
+            buildRemoteMcpServerSchema(),
+          ],
+        },
+      },
+    },
+  }
+}
+
+function buildBaseMcpServerSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    properties: buildBaseMcpServerProperties(),
+  }
+}
+
+function buildBaseMcpServerProperties(): Record<string, unknown> {
+  return {
+    enabled: { type: 'boolean', default: true },
+    timeoutMs: { type: 'number', exclusiveMinimum: 0 },
+  }
+}
+
+function buildDisabledMcpServerSchema(): Record<string, unknown> {
+  return {
+    ...buildBaseMcpServerSchema(),
+    additionalProperties: false,
+    properties: {
+      enabled: { const: false },
+      timeoutMs: { type: 'number', exclusiveMinimum: 0 },
+    },
+    required: ['enabled'],
+  }
+}
+
+function buildLocalMcpServerSchema(): Record<string, unknown> {
+  return {
+    ...buildBaseMcpServerSchema(),
+    additionalProperties: false,
+    properties: {
+      ...buildBaseMcpServerProperties(),
+      type: { const: 'local' },
+      command: { type: 'string', minLength: 1 },
+      args: { type: 'array', items: { type: 'string' }, default: [] },
+      env: { type: 'object', additionalProperties: { type: 'string' } },
+      cwd: { type: 'string', minLength: 1 },
+    },
+    required: ['type', 'command'],
+  }
+}
+
+function buildRemoteMcpServerSchema(): Record<string, unknown> {
+  return {
+    ...buildBaseMcpServerSchema(),
+    additionalProperties: false,
+    properties: {
+      ...buildBaseMcpServerProperties(),
+      type: { const: 'remote' },
+      url: { type: 'string', format: 'uri' },
+      headers: { type: 'object', additionalProperties: { type: 'string' } },
+      oauth: { oneOf: [{ type: 'boolean' }, { type: 'object' }] },
+    },
+    required: ['type', 'url'],
+  }
 }
 
 // Default user config template
 
 function defaultUserConfigTemplate(): string {
   return [
-    "{",
+    '{',
     '  "$schema": "./agentplan.schema.json",',
     '  "sources": {',
     '    "instructions": [],',
     '    "skills": {',
     '      "global": [],',
     '      "scoped": []',
-    "    }",
-    "  },",
+    '    }',
+    '  },',
     '  "skills": {},',
     '  "harnesses": {}',
-    "}",
-    "",
-  ].join("\n");
+    '}',
+    '',
+  ].join('\n')
 }
 
 // Classify source origin
@@ -492,15 +999,15 @@ function classifySources(
   resolvedSources: Array<{ path: string; matchedBy?: string }>,
   baseSources: string[],
   userSources: string[],
-): Array<{ path: string; matchedBy?: string; origin: "base" | "user" }> {
-  const basePatternSet = new Set(baseSources);
+): Array<{ path: string; matchedBy?: string; origin: 'base' | 'user' }> {
+  const basePatternSet = new Set(baseSources)
 
   return resolvedSources.map((source) => {
     // If the source was matched by a glob, check if that glob came from base.
-    const pattern = source.matchedBy || source.path;
-    const origin = basePatternSet.has(pattern) ? "base" : "user";
-    return { ...source, origin };
-  });
+    const pattern = source.matchedBy || source.path
+    const origin = basePatternSet.has(pattern) ? 'base' : 'user'
+    return { ...source, origin }
+  })
 }
 
 // Main
@@ -513,37 +1020,75 @@ function generate(options: GeneratorOptions): GenerateResult {
   const ctx: GeneratorContext = {
     rootDir: path.dirname(path.resolve(options.configPath)),
     userConfigPath: path.resolve(options.configPath),
-  };
-  const warnings: string[] = [];
-  const defaultConfigContent = defaultUserConfigTemplate();
-  const existingConfig = readJsonc<UserConfig>(ctx, ctx.userConfigPath);
-  const configCreated = !existingConfig;
-  const userConfig = existingConfig ?? parseJsonc<UserConfig>(defaultConfigContent);
+  }
+  const warnings: string[] = []
+  const defaultConfigContent = defaultUserConfigTemplate()
+  const existingConfig = readJsonc<UserConfig>(ctx, ctx.userConfigPath)
+  const configCreated = !existingConfig
+  const userConfig =
+    existingConfig ?? parseJsonc<UserConfig>(defaultConfigContent)
 
-  if (typeof userConfig !== "object" || Array.isArray(userConfig)) {
-    throw new UserFacingError("agentplan config must contain a JSON object");
+  if (typeof userConfig !== 'object' || Array.isArray(userConfig)) {
+    throw new UserFacingError('agentplan config must contain a JSON object')
   }
 
-  const resolved = resolveConfig(ctx, userConfig);
+  const resolved = resolveConfig(ctx, userConfig)
 
   // Track base vs user sources for origin classification.
-  let baseInstructions: string[] = [];
+  let baseInstructions: string[] = []
   if (userConfig.extends) {
-    const base = loadBaseConfig(ctx, userConfig.extends);
-    baseInstructions = base?.sources?.instructions || [];
+    const base = loadBaseConfig(ctx, userConfig.extends)
+    baseInstructions = base?.sources?.instructions || []
   }
 
-  const resolvedSources = resolveAllSources(ctx, resolved.instructionSources, warnings);
+  const resolvedSources = resolveAllSources(
+    ctx,
+    resolved.instructionSources,
+    warnings,
+  )
   const classifiedSources = classifySources(
     resolvedSources,
     baseInstructions,
     userConfig.sources?.instructions || [],
-  );
+  )
 
-  const harnesses = resolveHarnesses(resolved.harnesses);
-  const agentsContent = assembleContent(ctx, resolvedSources);
-  const lock = buildLock(classifiedSources, harnesses);
-  const schema = buildUserSchema();
+  const userMcpOptIn = userConfigOptsIntoMcp(userConfig)
+  const packagePlan = buildPackageCapabilityPlan(resolved, userMcpOptIn)
+  const harnesses = packagePlan.harnesses
+  const mcpArtifacts = packagePlan.mcpArtifacts
+  warnings.push(...packagePlan.mcpWarnings)
+  const { current: previousMcpTargets, orphaned: orphanedMcpArtifacts } =
+    readPreviousMcpTargets(ctx)
+  const existingMcpArtifacts = readExistingMcpArtifacts(ctx, [
+    ...previousMcpTargets,
+    ...orphanedMcpArtifacts,
+  ])
+  const mcpPlan = buildMcpMaterializationPlan(resolved.mcp, {
+    desiredArtifacts: desiredMcpArtifacts(mcpArtifacts),
+    existingArtifacts: existingMcpArtifacts,
+    previousTargets: previousMcpTargets,
+    orphanedArtifacts: orphanedMcpArtifacts,
+    detectedTargets: packagePlan.detectedTargets,
+    userMcpOptIn,
+    degradedTargets: packagePlan.degradedTargets,
+  })
+  addMcpPlanWarnings(mcpPlan, warnings)
+  const agentsContent = assembleContent(ctx, resolvedSources)
+  const previousOwnedArtifacts = readPreviousOwnedArtifacts(ctx)
+  const harnessPlan = planHarnessArtifacts({
+    rootDir: ctx.rootDir,
+    agentsContent,
+    harnesses,
+    previousArtifacts: previousOwnedArtifacts,
+  })
+  warnings.push(...harnessPlan.warnings)
+  const lock = buildLock(
+    classifiedSources,
+    harnesses,
+    harnessPlan.ledger,
+    mcpPlan,
+  )
+  const schema = buildUserSchema()
 
   if (options.dryRun) {
     return {
@@ -553,9 +1098,13 @@ function generate(options: GeneratorOptions): GenerateResult {
       lock: null,
       schema: null,
       harnesses,
+      harnessOperations: harnessPlan.operations,
+      mcp: resolved.mcp,
+      mcpPlan,
+      mcpArtifacts,
       configCreated,
       defaultConfigContent: configCreated ? defaultConfigContent : null,
-    };
+    }
   }
 
   return {
@@ -565,25 +1114,55 @@ function generate(options: GeneratorOptions): GenerateResult {
     lock,
     schema,
     harnesses,
+    harnessOperations: harnessPlan.operations,
+    mcp: resolved.mcp,
+    mcpPlan,
+    mcpArtifacts,
     configCreated,
     defaultConfigContent: configCreated ? defaultConfigContent : null,
-  };
+  }
 }
 
 /**
  * Returns the expected AGENTS.md content for a given config path without
  * writing any files. Used by verify to detect content drift.
  */
-function expectedContent(configPath: string): { content: string; warnings: string[] } {
+function expectedContent(configPath: string): {
+  content: string
+  warnings: string[]
+} {
   const ctx: GeneratorContext = {
     rootDir: path.dirname(path.resolve(configPath)),
     userConfigPath: path.resolve(configPath),
-  };
-  const warnings: string[] = [];
-  const userConfig = loadUserConfig(ctx);
-  const resolved = resolveConfig(ctx, userConfig);
-  const resolvedSources = resolveAllSources(ctx, resolved.instructionSources, warnings);
-  return { content: assembleContent(ctx, resolvedSources), warnings };
+  }
+  const warnings: string[] = []
+  const userConfig = loadUserConfig(ctx)
+  const resolved = resolveConfig(ctx, userConfig)
+  const resolvedSources = resolveAllSources(
+    ctx,
+    resolved.instructionSources,
+    warnings,
+  )
+  return { content: assembleContent(ctx, resolvedSources), warnings }
 }
 
-export { UserFacingError, expectedContent, generate, type GenerateResult, type UserConfig };
+function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
+  const result = generate({ ...options, dryRun: true })
+  return {
+    configPath: path.resolve(options.configPath),
+    mcp: result.mcp,
+    mcpPlan: result.mcpPlan,
+    mcpArtifacts: result.mcpArtifacts,
+    warnings: result.warnings,
+  }
+}
+
+export {
+  UserFacingError,
+  expectedContent,
+  generate,
+  planMcpCapabilities,
+  type GenerateResult,
+  type McpCapabilityPlan,
+  type UserConfig,
+}

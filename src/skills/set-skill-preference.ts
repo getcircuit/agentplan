@@ -251,7 +251,11 @@ function conflictWarnings(
 }
 
 /** Sets one user preference in the provided user-owned skill config text. */
-function setSkillPreference({ configText, key, state }: SetSkillPreferenceOptions): SetSkillPreferenceResult {
+function setSkillPreference({
+  configText,
+  key,
+  state,
+}: SetSkillPreferenceOptions): SetSkillPreferenceResult {
   if (!preferenceKeyPattern.test(key)) {
     return { ok: false, error: `Invalid skill preference key: ${key}` }
   }

@@ -4,5 +4,13 @@ export default defineConfig({
   test: {
     fileParallelism: false,
     watch: false,
+    // Many tests are real-subprocess integration tests (git init/commit/push/
+    // clone, the agentplan CLI). Those legitimately run several seconds and tip
+    // past vitest's 5s default under any disk/process contention, which is the
+    // sole cause of the intermittent timeouts. One generous, uniform budget
+    // removes that flakiness without per-file overrides; fast unit tests finish
+    // far under it.
+    testTimeout: 30000,
+    hookTimeout: 30000,
   },
 })

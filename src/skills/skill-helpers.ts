@@ -250,7 +250,9 @@ function sourceOwner(
   resolvedDir: string,
   exposure: SourceExposure,
 ): { exposure: SourceExposure; namespace: string; namespaceRoot: string } {
-  const relative = normalizedRelativePath(path.relative(ctx.rootDir, resolvedDir))
+  const relative = normalizedRelativePath(
+    path.relative(ctx.rootDir, resolvedDir),
+  )
   if (exposure === 'global') {
     const [firstSegment] = relative.split('/')
     if (!firstSegment || firstSegment === '..' || relative.startsWith('../')) {
@@ -339,9 +341,7 @@ function sourcePatternSpecificity(pattern: string): number {
 /** Expands source keys into their preference alias forms for matching. */
 function sourcePreferenceAliases(sourceKeys: string[]): string[] {
   return sourceKeys.flatMap((key) => {
-    const normalized = key.startsWith('./')
-      ? key.slice(2)
-      : key
+    const normalized = key.startsWith('./') ? key.slice(2) : key
     const separatorIndex = normalized.indexOf('/')
     if (separatorIndex === -1) {
       return [skillReference('root', normalized)]
@@ -419,7 +419,10 @@ function isMoreSpecific(candidate: string, current: string | null): boolean {
 }
 
 /** Checks whether a wildcard pattern matches a skill name. Handles undefined skillName gracefully. */
-function wildcardMatches(pattern: string, skillName: string | undefined): boolean {
+function wildcardMatches(
+  pattern: string,
+  skillName: string | undefined,
+): boolean {
   if (!skillName) return false
   if (pattern === '*') return true
   if (!pattern.endsWith('*')) return pattern === skillName

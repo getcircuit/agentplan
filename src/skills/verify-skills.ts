@@ -6,11 +6,6 @@ import path from 'node:path'
 import { parseJsonc } from '../jsonc.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
 import {
-  MANAGED_MARKER,
-  type ManagedRuntimeMarker,
-  managedPackageHash,
-} from '../managed-packages.ts'
-import {
   bestPolicyMatch,
   implicitSourcePathsFromFilePreferences,
   listSkillDirectories,
@@ -33,14 +28,10 @@ import {
   skillReferenceAliases,
 } from './skill-references.ts'
 import {
-  generatedProxyPointer,
-  generatedProxyShapeMatches,
-  generatedProxySourcePathMatches,
-} from './runtime-skill-state.ts'
-import {
   skillPreferenceKeyPatternSource,
   userConfigAllowedKeys,
 } from '../user-config-contract.ts'
+import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 
 /** Options for validating a workspace root other than the default checkout. */
 type ValidatorOptions = {
@@ -131,134 +122,6 @@ const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
 const defaultSkillPreferencePattern =
   /^(\*|\*:\*|skillset:[a-z0-9-]+|source:[^\s]+|[^\s:]+:[^\s:]+|[a-z0-9][a-z0-9-]*(\*)?)$/
 const userSkillPreferencePattern = new RegExp(skillPreferenceKeyPatternSource)
-
-function readManagedRuntimeMarker(
-  markerPath: string,
-): ManagedRuntimeMarker | null {
-  if (!fs.existsSync(markerPath)) {
-    return null
-  }
-
-  try {
-    return JSON.parse(
-      fs.readFileSync(markerPath, 'utf8'),
-    ) as ManagedRuntimeMarker
-  } catch {
-    return null
-  }
-}
-
-function runtimePathIsSymlink(runtimePath: string): boolean {
-  try {
-    return fs.lstatSync(runtimePath).isSymbolicLink()
-  } catch {
-    return false
-  }
-}
-
-/** Verifies that linked runtime packages are symlinked package directories. */
-function validateStandaloneRuntimeLink({
-  ctx,
-  errors,
-  runtimePath,
-  source,
-}: {
-  ctx: ValidatorContext
-  errors: string[]
-  runtimePath: string
-  source: SkillSource
-}): boolean {
-  let linkTarget: string
-  try {
-    const stats = fs.lstatSync(runtimePath)
-    if (!stats.isSymbolicLink()) {
-      return false
-    }
-    linkTarget = fs.readlinkSync(runtimePath)
-  } catch {
-    errors.push(
-      `${relativePath(ctx, runtimePath)} must symlink to ${relativePath(ctx, source.skillDir)}`,
-    )
-    return true
-  }
-
-  const resolvedTarget = path.resolve(path.dirname(runtimePath), linkTarget)
-  if (resolvedTarget !== source.skillDir) {
-    errors.push(
-      `${relativePath(ctx, runtimePath)} must symlink to ${relativePath(ctx, source.skillDir)}`,
-    )
-  }
-  return true
-}
-
-function validateGeneratedProxyPackage({
-  ctx,
-  errors,
-  runtimePath,
-}: {
-  ctx: ValidatorContext
-  errors: string[]
-  runtimePath: string
-}): void {
-  for (const entry of fs.readdirSync(runtimePath)) {
-    if (entry !== 'SKILL.md') {
-      errors.push(
-        `${relativePath(ctx, path.join(runtimePath, entry))} is not expected in a generated proxy skill package`,
-      )
-    }
-  }
-}
-
-function hasGeneratedScopedProxyShape({
-  content,
-  parsed,
-  skill,
-  source,
-}: {
-  content: string
-  parsed: ReturnType<typeof parseSkillFile>
-  skill: LockSkill
-  source: SkillSource
-}): boolean {
-  if (typeof skill.name !== 'string') {
-    return false
-  }
-
-  return generatedProxyShapeMatches({
-    content,
-    expectedName: skill.name,
-    expectedNamespace: source.namespace,
-  })
-}
-
-function validateLegacyManagedMarker({
-  ctx,
-  errors,
-  marker,
-  runtimePath,
-  source,
-}: {
-  ctx: ValidatorContext
-  errors: string[]
-  marker: ManagedRuntimeMarker
-  runtimePath: string
-  source: SkillSource
-}): void {
-  // TODO(agentplan): remove once marker-based runtime packages from the old
-  // materialization model are no longer expected in user workspaces.
-  const expectedPackageHash =
-    source.exposure === 'global'
-      ? managedPackageHash(source.skillDir)
-      : managedPackageHash(runtimePath)
-  if (
-    marker.schemaVersion !== 1 ||
-    marker.packageSha256 !== expectedPackageHash
-  ) {
-    errors.push(
-      `${relativePath(ctx, runtimePath)} is stale compared with its managed skill marker`,
-    )
-  }
-}
 
 function isUserPreferenceSchemaProperty(value: unknown): boolean {
   if (!isPlainObject(value)) {
@@ -1363,6 +1226,8 @@ function validateLock({
     'schemaVersion',
     'instructions',
     'harnesses',
+    'artifacts',
+    'mcp',
     'skills',
   ]
   for (const key of Object.keys(lock)) {
@@ -1420,8 +1285,11 @@ function validateLock({
 }
 
 /**
- * Checks that enabled lock entries have the expected managed runtime entries
- * under `.agents/skills` without requiring any hidden linked/proxied surfaces.
+ * Cross-checks skill bookkeeping against the unified ownership ledger: every
+ * enabled skill with a discovered source must have a `skill:` entry in the
+ * lock's artifacts section. Disk state for those entries (missing, diverged,
+ * retargeted) is judged once for all surfaces by the instructions verifier;
+ * this validator no longer inspects the runtime directories itself.
  */
 function validateManagedRuntimeSkills({
   ctx,
@@ -1440,106 +1308,45 @@ function validateManagedRuntimeSkills({
     return
   }
 
-  const runtimeRoot = path.join(ctx.rootDir, '.agents/skills')
+  const ownedIds = new Set(
+    parseOwnedArtifacts(lock.artifacts).map((entry) => entry.id),
+  )
 
-  for (const skill of lock.skills || []) {
-    if (!skill.enabled) {
-      continue
-    }
-
-    const source = sources.get(skill.source)
+  for (const skill of lock.skills as LockSkill[]) {
+    if (!skill.enabled || typeof skill.name !== 'string') continue
+    const source =
+      typeof skill.source === 'string' ? sources.get(skill.source) : undefined
     if (!source) {
       continue
     }
     const runtimeName = runtimeDirectoryName(skill.name)
-    const runtimePath = path.join(runtimeRoot, runtimeName)
-
-    const proxyFile = path.join(runtimePath, 'SKILL.md')
-    if (!fs.existsSync(runtimePath)) {
-      errors.push(
-        `${relativePath(ctx, runtimePath)} is missing managed runtime skill`,
-      )
-      continue
-    }
-
-    const legacyMarker = runtimePathIsSymlink(runtimePath)
-      ? null
-      : readManagedRuntimeMarker(path.join(runtimePath, MANAGED_MARKER))
-    if (legacyMarker) {
-      validateLegacyManagedMarker({
-        ctx,
-        errors,
-        marker: legacyMarker,
-        runtimePath,
-        source,
-      })
-    }
-
-    if (runtimeMaterializationForExposure(source.exposure) === 'linked') {
-      if (
-        !legacyMarker &&
-        !validateStandaloneRuntimeLink({ ctx, errors, runtimePath, source })
-      ) {
-        warnings.push(
-          `${relativePath(ctx, runtimePath)} is not managed by agentplan; preserving existing runtime skill`,
-        )
-      }
-      continue
-    }
-
-    if (!fs.existsSync(proxyFile)) {
-      errors.push(
-        `missing managed runtime skill file for ${skill.name}: ${relativePath(ctx, proxyFile)}`,
-      )
-      continue
-    }
-
-    const proxyContent = fs.readFileSync(proxyFile, 'utf8')
-    const parsed = parseSkillFile(proxyContent)
-    const expectedSourcePath = normalizedRelativePath(
-      path.relative(ctx.rootDir, source.skillDir),
-    )
-    const expectedPointer = generatedProxyPointer(expectedSourcePath)
-    if (
-      !legacyMarker &&
-      !hasGeneratedScopedProxyShape({
-        content: proxyContent,
-        parsed,
-        skill,
-        source,
-      })
-    ) {
+    if (!ownedIds.has(`skill:${runtimeName}`)) {
+      // Pre-ledger runtimes (or a lock rewritten by an older version) lack
+      // ownership records; the next generate adopts and records them.
       warnings.push(
-        `${relativePath(ctx, runtimePath)} is not managed by agentplan; preserving existing runtime skill`,
+        `${lockLabel(ctx)} has no ownership record for skill ${skill.name}; rerun agentplan generate`,
       )
       continue
     }
 
-    if (parsed.name !== skill.name) {
-      errors.push(
-        `${relativePath(ctx, proxyFile)} frontmatter name must be ${skill.name}`,
-      )
-    }
-    validateGeneratedProxyPackage({ ctx, errors, runtimePath })
-    if (
-      !parsed.description ||
-      !parsed.description.startsWith(
-        `Applicable when working in \`${source.namespace}\`.`,
-      )
-    ) {
-      errors.push(
-        `${relativePath(ctx, proxyFile)} description must include namespace applicability`,
-      )
-    }
-    if (
-      !generatedProxySourcePathMatches({
-        content: proxyContent,
-        expectedSourcePath,
-      })
-    ) {
-      errors.push(
-        `${relativePath(ctx, proxyFile)} must point to ${expectedPointer}`,
-      )
+    // The ledger proves only the generated SKILL.md. Anything else inside a
+    // proxied package directory drifted in from outside Agentplan and would
+    // be invisible to the artifact verifier, so it is flagged here.
+    if (source.exposure !== 'global') {
+      const runtimeDir = path.join(ctx.rootDir, '.agents/skills', runtimeName)
+      let entries: string[]
+      try {
+        entries = fs.readdirSync(runtimeDir)
+      } catch {
+        continue
+      }
+      for (const entry of entries) {
+        if (entry !== 'SKILL.md') {
+          errors.push(
+            `${relativePath(ctx, path.join(runtimeDir, entry))} is not expected in a generated proxy skill package`,
+          )
+        }
+      }
     }
   }
 }

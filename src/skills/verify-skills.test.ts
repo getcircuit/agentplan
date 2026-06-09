@@ -25,6 +25,9 @@ import {
   writeJson,
   writeSkill,
 } from '#test/utils/skill-fixtures.ts'
+import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
+import { isRecord } from '../validation.ts'
+import { verifyOwnedArtifactsOnDisk } from '../artifacts/verify.ts'
 
 type SkillLockEntry = {
   enabled: boolean
@@ -73,10 +76,14 @@ function writeUserConfig(
 function writeGeneratedArtifacts(result: {
   lock: unknown[]
   schema: { skillsProperty: Record<string, unknown> } | null
+  runtime: { ledger: unknown[] }
 }): void {
   writeJson({
     data: {
       schemaVersion: 1,
+      // The unified ownership ledger travels with the lock exactly as the
+      // real apply step writes it.
+      artifacts: result.runtime.ledger,
       skills: result.lock,
     },
     filePath: '/workspace/agentplan.lock.json',
@@ -177,13 +184,15 @@ test('validator treats unknown top-level lock keys as a stale lock, not an error
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   ) as Record<string, unknown>
-  lock.mcp = { targets: [], servers: [] }
+  // On main this scenario uses an mcp section; here mcp is a known lock key,
+  // so a synthetic future section stands in for the next schema addition.
+  lock.futureSection = { anything: true }
   writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
 
   const result = captureValidation({ configPath })
   expect(result.status).toBe(0)
   expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json has unknown key: mcp; it was likely written by a different agentplan version, rerun agentplan generate/,
+    /agentplan\.lock\.json has unknown key: futureSection; it was likely written by a different agentplan version, rerun agentplan generate/,
   )
 })
 
@@ -269,7 +278,8 @@ test('validator fails invalid user preferences and lock shape', () => {
   )
 })
 
-test('validator fails when enabled generated scoped surface is missing', () => {
+test('a deleted runtime package surfaces as a missing owned artifact', () => {
+  // Disk-state enforcement (missing) is now verifyOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -288,11 +298,26 @@ test('validator fails when enabled generated scoped surface is missing', () => {
     force: true,
   })
 
+  // verifySkills no longer judges runtime disk state; no missing-dir error.
   const result = captureValidation({ configPath })
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
+  expect(result.messages.join('\n')).not.toMatch(
     /\.agents\/skills\/frontend-customer-facing is missing managed runtime skill/,
   )
+
+  // The artifact ledger carries the proof; verifyOwnedArtifactsOnDisk catches it.
+  const lock: unknown = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+  const issues = verifyOwnedArtifactsOnDisk(
+    parseOwnedArtifacts(isRecord(lock) ? lock.artifacts : []),
+    '/workspace',
+  )
+  const missingIssue = issues.find(
+    (issue) =>
+      issue.state === 'missing' &&
+      issue.entry.id === 'skill:frontend-customer-facing',
+  )
+  expect(missingIssue).toBeDefined()
 })
 
 test('validator catches lock materialization drift from source exposure', () => {
@@ -322,7 +347,9 @@ test('validator catches lock materialization drift from source exposure', () => 
   )
 })
 
-test('validator preserves existing non-managed runtime skill directories', () => {
+test('a user-squatted runtime dir causes a no-ownership-record warning', () => {
+  // The generator declines ownership when a user dir is already present; the
+  // new warning lives in verifySkills (no ledger entry for enabled skill).
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -345,14 +372,28 @@ test('validator preserves existing non-managed runtime skill directories', () =>
   )
   const configPath = generateWorkspace(options)
 
+  // No legacy "preserving existing runtime skill" warning; generator declined ownership.
   const result = captureValidation({ configPath })
+  expect(result.messages.join('\n')).not.toMatch(
+    /is not managed by agentplan; preserving existing runtime skill/,
+  )
+
+  // No ledger entry for the squatted path -> no-ownership-record warning emitted.
   expect(result.status).toBe(0)
   expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/external is not managed by agentplan; preserving existing runtime skill/,
+    /agentplan\.lock\.json has no ownership record for skill external; rerun agentplan generate/,
   )
+
+  // User content on disk is untouched.
+  const content = fs.readFileSync(
+    '/workspace/.agents/skills/external/SKILL.md',
+    'utf8',
+  )
+  expect(content).toContain('user-installed external skill')
 })
 
-test('validator preserves existing non-managed scoped runtime skill directories', () => {
+test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact', () => {
+  // Disk-state enforcement (diverged) is now verifyOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -378,14 +419,30 @@ test('validator preserves existing non-managed scoped runtime skill directories'
     ].join('\n'),
   )
 
+  // verifySkills no longer checks wrapper content; no old-style warning emitted.
   const result = captureValidation({ configPath })
-  expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing is not managed by agentplan; preserving existing runtime skill/,
+  expect(result.messages.join('\n')).not.toMatch(
+    /is not managed by agentplan; preserving existing runtime skill/,
   )
+
+  // The overwritten file's hash no longer matches the ledger proof -> diverged.
+  const lock: unknown = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+  const issues = verifyOwnedArtifactsOnDisk(
+    parseOwnedArtifacts(isRecord(lock) ? lock.artifacts : []),
+    '/workspace',
+  )
+  const divergedIssue = issues.find(
+    (issue) =>
+      issue.state === 'diverged' &&
+      issue.entry.id === 'skill:frontend-customer-facing',
+  )
+  expect(divergedIssue).toBeDefined()
 })
 
-test('validator fails when generated scoped wrappers point at stale source paths', () => {
+test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => {
+  // Wrapper content enforcement is now verifyOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -411,11 +468,26 @@ test('validator fails when generated scoped wrappers point at stale source paths
     ].join('\n'),
   )
 
+  // verifySkills no longer checks wrapper source path content; no such error.
   const result = captureValidation({ configPath })
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing\/SKILL\.md must point to frontend\/\.agents\/skills\/customer-facing\/SKILL\.md/,
+  expect(result.messages.join('\n')).not.toMatch(
+    /SKILL\.md must point to frontend\/\.agents\/skills\/customer-facing\/SKILL\.md/,
   )
+
+  // The rewritten file's hash no longer matches the ledger proof -> diverged.
+  const lock: unknown = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+  const issues = verifyOwnedArtifactsOnDisk(
+    parseOwnedArtifacts(isRecord(lock) ? lock.artifacts : []),
+    '/workspace',
+  )
+  const divergedIssue = issues.find(
+    (issue) =>
+      issue.state === 'diverged' &&
+      issue.entry.id === 'skill:frontend-customer-facing',
+  )
+  expect(divergedIssue).toBeDefined()
 })
 
 test('validator catches managed package drift from non-skill files', () => {

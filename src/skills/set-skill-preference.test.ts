@@ -78,7 +78,11 @@ test('rejects invalid preference keys', () => {
   writeUserConfig('{ "skills": {} }\n')
 
   expect(
-    setSkillPreference({ configText: readUserConfig(), key: 'bad key', state: 'enabled' }),
+    setSkillPreference({
+      configText: readUserConfig(),
+      key: 'bad key',
+      state: 'enabled',
+    }),
   ).toEqual({ ok: false, error: 'Invalid skill preference key: bad key' })
 })
 
@@ -137,7 +141,11 @@ test('returns an error when the skills object is missing', () => {
   writeUserConfig('{ "sources": {} }\n')
 
   expect(
-    setSkillPreference({ configText: readUserConfig(), key: 'frontend:*', state: 'enabled' }),
+    setSkillPreference({
+      configText: readUserConfig(),
+      key: 'frontend:*',
+      state: 'enabled',
+    }),
   ).toEqual({
     ok: false,
     error: 'Could not find "skills" object in workspace skill config.',
