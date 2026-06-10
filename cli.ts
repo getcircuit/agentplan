@@ -28,6 +28,7 @@ import {
   type DiagnosticFix,
   type DiagnosticSeverity,
   hasErrors,
+  warning as diagWarning,
 } from './src/diagnostics.ts'
 import { parseJsonc } from './src/jsonc.ts'
 import { list, type ListResult } from './src/list.ts'
@@ -283,9 +284,15 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
  * reader sees what registry detection actually looked for. Returns the first
  * `globalConfigPaths` entry, prefixed with `~/` to make the home anchor
  * legible. Null when the agent declares no detection paths.
+ *
+ * `key` may be an `AgentId` (the universal-agent caller) or a
+ * `harnessConfigId` (the bridge caller, whose map is keyed by config id, not
+ * agent id), so the lookup matches either identifier space.
  */
-function inactiveAgentReason(agentId: string): string | null {
-  const agent = AGENTS.find((entry) => entry.id === agentId)
+function inactiveAgentReason(key: string): string | null {
+  const agent = AGENTS.find(
+    (entry) => entry.id === key || entry.harnessConfigId === key,
+  )
   const firstPath = agent?.detection?.globalConfigPaths?.[0]
   return firstPath ? `no ~/${firstPath}` : null
 }
@@ -1194,13 +1201,14 @@ function tryReadJsonc(
     )
   } catch (error) {
     emitDiagnostics([
-      {
-        severity: 'warning',
-        code: 'cli-config-read-failed',
-        summary: `Failed to parse ${path.basename(filePath)}`,
-        detail: error instanceof Error ? error.message : String(error),
-        source: filePath,
-      },
+      diagWarning(
+        'cli-config-read-failed',
+        `Failed to parse ${path.basename(filePath)}`,
+        {
+          detail: error instanceof Error ? error.message : String(error),
+          source: filePath,
+        },
+      ),
     ])
     return undefined
   }
@@ -1215,13 +1223,14 @@ function tryReadJson(
     return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     emitDiagnostics([
-      {
-        severity: 'warning',
-        code: 'cli-config-read-failed',
-        summary: `Failed to parse ${path.basename(filePath)}`,
-        detail: error instanceof Error ? error.message : String(error),
-        source: filePath,
-      },
+      diagWarning(
+        'cli-config-read-failed',
+        `Failed to parse ${path.basename(filePath)}`,
+        {
+          detail: error instanceof Error ? error.message : String(error),
+          source: filePath,
+        },
+      ),
     ])
     return undefined
   }

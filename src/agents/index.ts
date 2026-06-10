@@ -47,14 +47,10 @@ type AgentMcpSurface = {
   /** Null marks a known-but-not-yet-materialized target (skipped, never written). */
   buildArtifact: ((mcp: McpConfig) => AgentMcpArtifact) | null
   /**
-   * Per-target runtime compatibility diagnostics for otherwise valid config.
-   * Distinct from output validation: these flag risks the syntactic shape
-   * cannot detect (provider-side OAuth client support, etc.). Returns
-   * Diagnostic[] so the renderer never re-parses a string and per-server
-   * detail rides on `source` instead of being baked into the summary. The
-   * input carries only the servers this adapter will actually emit on its
-   * artifact, so a server disabled for one target via `mcp.targets` never
-   * reaches that target's adapter.
+   * Per-target runtime compatibility diagnostics for otherwise valid config:
+   * risks the output validator cannot see (provider-side OAuth client
+   * support, etc.). See AgentMcpDiagnosticInput for what the collector
+   * receives and the pre-filtering contract.
    */
   collectDiagnostics?: AgentMcpDiagnosticCollector
 }

@@ -97,9 +97,8 @@ function buildOpencodeMcpArtifact(mcp: McpConfig): OpencodeMcpArtifact {
  * (`oauth !== false`) fired for every remote server because `undefined`
  * passed the check.
  *
- * The input is pre-filtered by the planner to servers that will actually
- * emit on opencode's artifact, so there is no second `server.enabled` or
- * target-membership check here.
+ * `input.servers` is already the set that will emit on opencode's artifact
+ * (see AgentMcpDiagnosticInput), so this only narrows by transport + OAuth.
  */
 function collectOpencodeMcpDiagnostics(
   input: AgentMcpDiagnosticInput,
@@ -107,9 +106,7 @@ function collectOpencodeMcpDiagnostics(
   return input.servers
     .filter(
       ({ server }) =>
-        server.enabled &&
-        server.type === 'remote' &&
-        hasOAuthDeclared(server.oauth),
+        server.type === 'remote' && hasOAuthDeclared(server.oauth),
     )
     .map(({ name }) => ({
       severity: 'warning' as const,

@@ -19,6 +19,7 @@ import {
   buildMcpMaterializationPlan,
   isAgentId,
   resolveTargetPreference,
+  type McpArtifactStatus,
   type McpExistingArtifact,
   type McpMaterializationPlan,
   type McpPlannedArtifact,
@@ -840,7 +841,11 @@ function collectAgentMcpDiagnostics(
   // 'emit' plans but ends at status 'skip' (no file written), so a server
   // there would otherwise draw a compatibility warning for a config that was
   // never created. 'remove' likewise writes nothing.
-  const materializingStatuses = new Set(['write', 'update', 'unchanged'])
+  const materializingStatuses = new Set<McpArtifactStatus>([
+    'write',
+    'update',
+    'unchanged',
+  ])
   const enabledTargets = new Map(
     plan.targets
       .filter(
