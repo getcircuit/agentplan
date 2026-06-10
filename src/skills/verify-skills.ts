@@ -19,24 +19,24 @@ import {
   sourceKey,
   sourceOwner,
   type SkillContext,
-  type SourceExposure,
-} from './skill-helpers.ts'
+  type SourceExposure
+  } from './skill-helpers.ts'
 import {
   concreteSkillSourcePattern,
   parseSkillReference,
   shortSkillReference,
-  skillReferenceAliases,
-} from './skill-references.ts'
+  skillReferenceAliases
+  } from './skill-references.ts'
 import {
   skillPreferenceKeyPatternSource,
-  userConfigAllowedKeys,
-} from '../user-config-contract.ts'
+  userConfigAllowedKeys
+  } from '../user-config-contract.ts'
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import {
   type Diagnostic,
   error as diagError,
-  warning as diagWarning,
-} from '../diagnostics.ts'
+  warning as diagWarning
+  } from '../diagnostics.ts'
 
 /** Options for validating a workspace root other than the default checkout. */
 type ValidatorOptions = {
@@ -92,7 +92,7 @@ type LockSkill = {
 
 /**
  * Output from skill verification. Internal accumulators stay split as
- * `errors: string[]` and `warnings: string[]` for the dozens of emit sites;
+ * `diagnostics: Diagnostic[]` and `warnings: string[]` for the dozens of emit sites;
  * the public boundary projects them into the shared Diagnostic shape so the
  * CLI uses one renderer and one exit-code rule for every check.
  */
@@ -180,19 +180,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function readOptionalJsonc<T>({
   ctx,
-  errors,
+  diagnostics,
   filePath,
-  label,
-  warnings,
-}: {
+  label
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   filePath: string
   label: string
-  warnings: string[]
 }): T | null {
   if (!fs.existsSync(filePath)) {
-    warnings.push(`missing ${label}: ${relativePath(ctx, filePath)}`)
+    diagnostics.push(diagWarning('skills-config-missing', `missing ${label}: ${relativePath(ctx, filePath)}`))
     return null
   }
 
@@ -200,26 +198,24 @@ function readOptionalJsonc<T>({
     return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    errors.push(`invalid JSONC in ${relativePath(ctx, filePath)}: ${message}`)
+    diagnostics.push(diagError('skills-config-malformed-jsonc', `invalid JSONC in ${relativePath(ctx, filePath)}: ${message}`))
     return null
   }
 }
 
 function readOptionalJson<T>({
   ctx,
-  errors,
+  diagnostics,
   filePath,
-  label,
-  warnings,
-}: {
+  label
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   filePath: string
   label: string
-  warnings: string[]
 }): T | null {
   if (!fs.existsSync(filePath)) {
-    warnings.push(`missing ${label}: ${relativePath(ctx, filePath)}`)
+    diagnostics.push(diagWarning('skills-lock-or-schema-missing', `missing ${label}: ${relativePath(ctx, filePath)}`))
     return null
   }
 
@@ -227,7 +223,7 @@ function readOptionalJson<T>({
     return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    errors.push(`invalid JSON in ${relativePath(ctx, filePath)}: ${message}`)
+    diagnostics.push(diagError('skills-config-malformed-json', `invalid JSON in ${relativePath(ctx, filePath)}: ${message}`))
     return null
   }
 }
@@ -242,14 +238,14 @@ function parseSourceKey(
 
   return {
     namespace: reference.repoName,
-    relativePath: reference.value,
+    relativePath: reference.value
   }
 }
 
 function preferenceKeyForSkill({
   namespace,
-  skillName,
-}: {
+  skillName
+  }: {
   namespace: string
   skillName: string
 }): string {
@@ -262,7 +258,7 @@ function preferenceKeyForSource(source: SkillSource): string {
   )
   return preferenceKeyForSkill({
     namespace: source.namespace,
-    skillName: parsed.name || path.basename(source.skillDir),
+    skillName: parsed.name || path.basename(source.skillDir)
   })
 }
 
@@ -273,7 +269,7 @@ function preferenceKeysForSource(source: SkillSource): string[] {
   return skillReferenceAliases({
     relativePath: parseSourceKey(source.source)?.relativePath || source.source,
     repoName: source.namespace,
-    skillName: parsed.name || path.basename(source.skillDir),
+    skillName: parsed.name || path.basename(source.skillDir)
   })
 }
 
@@ -283,8 +279,8 @@ function skillSource({
   sourcePath,
   resolvedSourcePath,
   skillDir,
-  source,
-}: {
+  source
+  }: {
   exposure: SourceExposure
   namespace: string
   sourcePath: string
@@ -303,7 +299,7 @@ function skillSource({
     resolvedSourcePath,
     skillDir,
     skillsets: parsed.skillsets,
-    source,
+    source
   }
 }
 
@@ -324,8 +320,8 @@ function expectedLockDecision({
   skillName,
   skillsets,
   preferenceKeys,
-  sourceKeys,
-}: {
+  sourceKeys
+  }: {
   policy: WorkspacePolicy
   preferenceKeys: string[]
   sourceKeys: string[]
@@ -345,24 +341,24 @@ function expectedLockDecision({
     enabled: policyMatch
       ? preferenceValueToBoolean(policyMatch.enabled)
       : false,
-    matchedBy: policyMatch ? `manifest:${policyMatch.pattern}` : null,
+    matchedBy: policyMatch ? `manifest:${policyMatch.pattern}` : null
   }
 }
 
 function validateNoExtraKeys({
   allowedKeys,
-  errors,
+  diagnostics,
   label,
-  value,
-}: {
+  value
+  }: {
   allowedKeys: string[]
-  errors: string[]
+  diagnostics: Diagnostic[]
   label: string
   value: Record<string, unknown>
 }): void {
   for (const key of Object.keys(value)) {
     if (!allowedKeys.includes(key)) {
-      errors.push(`${label} has unknown key: ${key}`)
+      diagnostics.push(diagError('skills-config-unknown-key', `${label} has unknown key: ${key}`))
     }
   }
 }
@@ -372,51 +368,51 @@ function validateNoExtraKeys({
  */
 function validatePolicy({
   ctx,
-  errors,
+  diagnostics,
   policy,
-  label = configLabel(ctx),
-}: {
+  label = configLabel(ctx)
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   policy: unknown
   label?: string
 }): void {
   if (!isPlainObject(policy)) {
-    errors.push(`${label} must contain an object`)
+    diagnostics.push(diagError('skills-policy-shape-root', `${label} must contain an object`))
     return
   }
 
   validateNoExtraKeys({
     allowedKeys: [...userConfigAllowedKeys],
-    errors,
+    diagnostics,
     label,
-    value: policy,
+    value: policy
   })
 
   validateSourcesObject({
-    errors,
+    diagnostics,
     label: `${label} sources`,
-    value: policy.sources,
+    value: policy.sources
   })
   validateSkillPreferenceObject({
-    errors,
+    diagnostics,
     allowedValues: ['state'],
     keyPattern: defaultSkillPreferencePattern,
     keyPatternDescription:
       'a skill name, skillset:name, namespace:skill-name key, or wildcard',
     label: `${label} skills`,
     required: true,
-    value: policy.skills,
+    value: policy.skills
   })
 }
 
 /** Validates both supported sources shapes: full agentplan { instructions, skills } and standalone { global, scoped }. */
 function validateSourcesObject({
-  errors,
+  diagnostics,
   label,
-  value,
-}: {
-  errors: string[]
+  value
+  }: {
+  diagnostics: Diagnostic[]
   label: string
   value: unknown
 }): void {
@@ -424,63 +420,63 @@ function validateSourcesObject({
     return
   }
   if (!isPlainObject(value)) {
-    errors.push(`${label} must be an object`)
+    diagnostics.push(diagError('skills-policy-sources-shape', `${label} must be an object`))
     return
   }
 
   if ('instructions' in value || 'skills' in value) {
     validateNoExtraKeys({
       allowedKeys: ['instructions', 'skills'],
-      errors,
+      diagnostics,
       label,
-      value,
-    })
+      value
+  })
     validateStringArray({
-      errors,
+      diagnostics,
       label: `${label}.instructions`,
       pattern: /^[^\s]+$/,
       patternDescription: 'source path string',
-      value: value.instructions,
-    })
+      value: value.instructions
+  })
     validateSourcesObject({
-      errors,
+      diagnostics,
       label: `${label}.skills`,
-      value: value.skills,
-    })
+      value: value.skills
+  })
     return
   }
 
   validateNoExtraKeys({
     allowedKeys: ['global', 'scoped'],
-    errors,
+    diagnostics,
     label,
-    value,
+    value
   })
   validateStringArray({
-    errors,
+    diagnostics,
     label: `${label}.global`,
     pattern: /^[^\s]+$/,
     patternDescription: 'source path string',
-    value: value.global,
+    value: value.global
   })
   validateStringArray({
-    errors,
+    diagnostics,
     label: `${label}.scoped`,
     pattern: /^[^\s]+$/,
     patternDescription: 'source path string',
-    value: value.scoped,
+    value: value.scoped
   })
 }
 
 /** Validates string arrays such as `sources.global` while preserving all errors. */
 function validateStringArray({
-  errors,
+  diagnostics,
   label,
   pattern,
   patternDescription,
-  value,
-}: {
-  errors: string[]
+  value
+  }: {
+  diagnostics: Diagnostic[]
   label: string
   pattern: RegExp
   patternDescription: string
@@ -490,18 +486,18 @@ function validateStringArray({
     return
   }
   if (!Array.isArray(value)) {
-    errors.push(`${label} must be an array`)
+    diagnostics.push(diagError('skills-policy-string-array-shape', `${label} must be an array`))
     return
   }
 
   const seen = new Set()
   for (const [index, item] of value.entries()) {
     if (typeof item !== 'string' || !pattern.test(item)) {
-      errors.push(`${label}[${index}] must be a ${patternDescription}`)
+      diagnostics.push(diagError('skills-policy-string-array-item', `${label}[${index}] must be a ${patternDescription}`))
       continue
     }
     if (seen.has(item)) {
-      errors.push(`${label} contains duplicate entry: ${item}`)
+      diagnostics.push(diagError('skills-policy-string-array-duplicate', `${label} contains duplicate entry: ${item}`))
     }
     seen.add(item)
   }
@@ -529,15 +525,15 @@ function extractFilePreferences(
 /** Validates a preference map and explains both bad keys and bad state values. */
 function validateSkillPreferenceObject({
   allowedValues = ['state'],
-  errors,
+  diagnostics,
   keyPattern,
   keyPatternDescription,
   label,
   required,
-  value,
-}: {
+  value
+  }: {
   allowedValues?: Array<'boolean' | 'file' | 'state'>
-  errors: string[]
+  diagnostics: Diagnostic[]
   keyPattern: RegExp
   keyPatternDescription: string
   label: string
@@ -546,12 +542,12 @@ function validateSkillPreferenceObject({
 }): void {
   if (value === undefined) {
     if (required) {
-      errors.push(`${label} must be an object`)
+      diagnostics.push(diagError('skills-policy-preference-required', `${label} must be an object`))
     }
     return
   }
   if (!isPlainObject(value)) {
-    errors.push(`${label} must be an object`)
+    diagnostics.push(diagError('skills-policy-preference-shape', `${label} must be an object`))
     return
   }
 
@@ -566,7 +562,7 @@ function validateSkillPreferenceObject({
 
   for (const [key, enabled] of Object.entries(value)) {
     if (!keyPattern.test(key)) {
-      errors.push(`${label}.${key} must be ${keyPatternDescription}`)
+      diagnostics.push(diagError('skills-policy-preference-key', `${label}.${key} must be ${keyPatternDescription}`))
     }
     const isValid =
       (allowedValues.includes('boolean') && typeof enabled === 'boolean') ||
@@ -576,7 +572,7 @@ function validateSkillPreferenceObject({
         typeof enabled === 'string' &&
         enabled.startsWith('file:'))
     if (!isValid) {
-      errors.push(`${label}.${key} must be ${valueDescription}`)
+      diagnostics.push(diagError('skills-policy-preference-value', `${label}.${key} must be ${valueDescription}`))
     }
 
     // Mirror generator-side restrictions for file: preferences.
@@ -587,18 +583,12 @@ function validateSkillPreferenceObject({
     ) {
       const filePath = enabled.slice('file:'.length)
       if (!filePath.trim()) {
-        errors.push(
-          `${label}.${key}: file:<path> must include a non-empty path`,
-        )
+        diagnostics.push(diagError('skills-policy-file-empty-path', `${label}.${key}: file:<path> must include a non-empty path`))
       } else if (filePath.startsWith('//')) {
-        errors.push(
-          `${label}.${key}: file:// URLs are not supported — use file:relative/path or file:/absolute/path`,
-        )
+        diagnostics.push(diagError('skills-policy-file-url', `${label}.${key}: file:// URLs are not supported — use file:relative/path or file:/absolute/path`))
       }
       if (key.includes(':') || key.includes('*')) {
-        errors.push(
-          `${label}.${key}: file:<path> can only be used with a plain skill name, not selectors or wildcards`,
-        )
+        diagnostics.push(diagError('skills-policy-file-selector', `${label}.${key}: file:<path> can only be used with a plain skill name, not selectors or wildcards`))
       }
     }
   }
@@ -607,51 +597,51 @@ function validateSkillPreferenceObject({
 /** Validates the root config against the shared contract. */
 function validateUserSkills({
   ctx,
-  errors,
+  diagnostics,
   label,
-  value,
-}: {
+  value
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   label: string
   value: unknown
 }): void {
   if (!isPlainObject(value)) {
-    errors.push(`${label} must contain an object`)
+    diagnostics.push(diagError('skills-policy-user-shape', `${label} must contain an object`))
     return
   }
 
   validateNoExtraKeys({
     allowedKeys: [...userConfigAllowedKeys],
-    errors,
+    diagnostics,
     label,
-    value,
+    value
   })
   validateSourcesObject({
-    errors,
+    diagnostics,
     label: `${label} sources`,
-    value: value.sources,
+    value: value.sources
   })
   validateSkillPreferenceObject({
     allowedValues: ['state', 'file'],
-    errors,
+    diagnostics,
     keyPattern: userSkillPreferencePattern,
     keyPatternDescription:
       'a skill name, namespace:skill-name key, namespace:path source key, skillset:name, or wildcard',
     label: `${label} skills`,
     required: true,
-    value: value.skills,
+    value: value.skills
   })
 }
 
 /** Resolves `extends` exactly like generation so stale locks are caught. */
 function resolvePolicy({
   ctx,
-  errors,
-  userSkills,
-}: {
+  diagnostics,
+  userSkills
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   userSkills: Record<string, unknown> | null
 }): WorkspacePolicy {
   const extendsValue = userSkills?.extends
@@ -671,17 +661,16 @@ function resolvePolicy({
     const absolutePath = path.resolve(ctx.rootDir, extendsPath)
     const base = readOptionalJson<WorkspacePolicy>({
       ctx,
-      errors,
+      diagnostics,
       filePath: absolutePath,
       label: `workspace skill base config ${extendsPath}`,
-      warnings: [],
     })
 
     if (!isPlainObject(base)) {
       continue
     }
 
-    validatePolicy({ ctx, errors, policy: base, label: extendsPath })
+    validatePolicy({ ctx, diagnostics, policy: base, label: extendsPath })
 
     merged.sources = mergeSources(
       normalizeSources(merged.sources),
@@ -716,28 +705,28 @@ function resolvePolicy({
 
   return {
     sources: mergedSources,
-    skills: mergedSkills,
+    skills: mergedSkills
   }
 }
 
 function validateBasicSchema({
-  errors,
+  diagnostics,
   label,
-  value,
-}: {
-  errors: string[]
+  value
+  }: {
+  diagnostics: Diagnostic[]
   label: string
   value: unknown
 }): void {
   if (!isPlainObject(value)) {
-    errors.push(`${label} must contain an object`)
+    diagnostics.push(diagError('skills-schema-shape-root', `${label} must contain an object`))
     return
   }
   if (value.$schema !== 'https://json-schema.org/draft/2020-12/schema') {
-    errors.push(`${label} must declare JSON Schema draft 2020-12`)
+    diagnostics.push(diagError('skills-schema-draft-version', `${label} must declare JSON Schema draft 2020-12`))
   }
   if (value.type !== 'object') {
-    errors.push(`${label} must validate a JSON object`)
+    diagnostics.push(diagError('skills-schema-type-mismatch', `${label} must validate a JSON object`))
   }
 }
 
@@ -748,8 +737,8 @@ function validateBasicSchema({
  */
 function discoverSources({
   ctx,
-  policy,
-}: {
+  policy
+  }: {
   ctx: ValidatorContext
   policy: WorkspacePolicy
 }): Map<string, SkillSource> {
@@ -788,8 +777,8 @@ function discoverSources({
                 path.relative(ctx.rootDir, resolvedDir),
               ),
               source: key,
-              skillDir,
-            }),
+              skillDir
+  }),
           )
         }
       }
@@ -805,14 +794,14 @@ function discoverSources({
  */
 function validateUserSchemaAgainstLock({
   ctx,
-  errors,
+  diagnostics,
   filePreferences,
   lock,
   sources,
-  userSchema,
-}: {
+  userSchema
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   filePreferences: Set<string>
   lock: SkillLock
   sources: Map<string, SkillSource>
@@ -825,7 +814,7 @@ function validateUserSchemaAgainstLock({
   const schema = userSchema as UserSkillSchema
   const skillsSchema = schema.properties?.skills
   if (!isPlainObject(skillsSchema)) {
-    errors.push(`${schemaLabel(ctx)} must define properties.skills`)
+    diagnostics.push(diagError('skills-schema-missing-skills-property', `${schemaLabel(ctx)} must define properties.skills`))
     return
   }
 
@@ -833,14 +822,12 @@ function validateUserSchemaAgainstLock({
   if (
     preferenceSchema.propertyNames?.pattern !== skillPreferenceKeyPatternSource
   ) {
-    errors.push(`${schemaLabel(ctx)} must constrain skill preference keys`)
+    diagnostics.push(diagError('skills-schema-missing-constraints', `${schemaLabel(ctx)} must constrain skill preference keys`))
   }
 
   const properties = preferenceSchema.properties || {}
   if (!isPlainObject(properties)) {
-    errors.push(
-      `${schemaLabel(ctx)} properties.skills.properties must be an object`,
-    )
+    diagnostics.push(diagError('skills-schema-properties-shape', `${schemaLabel(ctx)} properties.skills.properties must be an object`))
     return
   }
 
@@ -853,9 +840,7 @@ function validateUserSchemaAgainstLock({
     if (filePreferences.has(skill.name)) {
       const property = properties[skill.name]
       if (!isUserPreferenceSchemaProperty(property)) {
-        errors.push(
-          `${schemaLabel(ctx)} is missing preference autocomplete for ${skill.name}`,
-        )
+        diagnostics.push(diagError('skills-schema-missing-skill-autocomplete', `${schemaLabel(ctx)} is missing preference autocomplete for ${skill.name}`))
       }
       continue
     }
@@ -864,9 +849,7 @@ function validateUserSchemaAgainstLock({
     const preferenceKey = source ? preferenceKeyForSource(source) : null
     const property = preferenceKey ? properties[preferenceKey] : undefined
     if (!isUserPreferenceSchemaProperty(property)) {
-      errors.push(
-        `${schemaLabel(ctx)} is missing preference autocomplete for ${preferenceKey || skill.source}`,
-      )
+      diagnostics.push(diagError('skills-schema-missing-preference-autocomplete', `${schemaLabel(ctx)} is missing preference autocomplete for ${preferenceKey || skill.source}`))
     }
   }
 
@@ -884,9 +867,7 @@ function validateUserSchemaAgainstLock({
   for (const wildcard of expectedWildcards) {
     const property = properties[wildcard]
     if (!isUserPreferenceSchemaProperty(property)) {
-      errors.push(
-        `${schemaLabel(ctx)} is missing wildcard preference autocomplete for ${wildcard}`,
-      )
+      diagnostics.push(diagError('skills-schema-missing-wildcard-autocomplete', `${schemaLabel(ctx)} is missing wildcard preference autocomplete for ${wildcard}`))
     }
   }
 }
@@ -897,11 +878,11 @@ function validateUserSchemaAgainstLock({
  */
 function validateSourceSkill({
   ctx,
-  errors,
-  source,
-}: {
+  diagnostics,
+  source
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   source: SkillSource
 }): SkillSource & { name: string } {
   const skillFile = path.join(source.skillDir, 'SKILL.md')
@@ -912,27 +893,59 @@ function validateSourceSkill({
       ? sourceSkillName
       : publicNameForFolderScopedSkill(source.namespace, sourceSkillName)
 
+  // Frontmatter problems read here are *drift warnings*: the lock was valid
+  // when written, the on-disk SKILL.md has changed since. They never block
+  // verification (the lock can still be regenerated), and reads from
+  // validateLockCoversSources rely on this severity to keep status 0 when
+  // the only finding is drifted frontmatter.
+  const fixHint = {
+    kind: 'edit' as const,
+    path: relativePath(ctx, skillFile),
+    instruction: 'fix the SKILL.md frontmatter then rerun agentplan skills generate',
+  }
   if (!parsed.name) {
-    errors.push(`${relativePath(ctx, skillFile)} must declare frontmatter name`)
+    diagnostics.push(
+      diagWarning(
+        'skills-frontmatter-missing-name',
+        `${relativePath(ctx, skillFile)} must declare frontmatter name`,
+        { source: relativePath(ctx, skillFile), fix: fixHint },
+      ),
+    )
   } else if (!skillNamePattern.test(parsed.name)) {
-    errors.push(
-      `${relativePath(ctx, skillFile)} frontmatter name must be a skill name`,
+    diagnostics.push(
+      diagWarning(
+        'skills-frontmatter-invalid-name',
+        `${relativePath(ctx, skillFile)} frontmatter name must be a skill name`,
+        { source: relativePath(ctx, skillFile), fix: fixHint },
+      ),
     )
   }
 
   if (!parsed.description) {
-    errors.push(
-      `${relativePath(ctx, skillFile)} must declare frontmatter description`,
+    diagnostics.push(
+      diagWarning(
+        'skills-frontmatter-missing-description',
+        `${relativePath(ctx, skillFile)} must declare frontmatter description`,
+        { source: relativePath(ctx, skillFile), fix: fixHint },
+      ),
     )
   } else if (typeof parsed.description !== 'string') {
-    errors.push(
-      `${relativePath(ctx, skillFile)} frontmatter description must be a string`,
+    diagnostics.push(
+      diagWarning(
+        'skills-frontmatter-invalid-description',
+        `${relativePath(ctx, skillFile)} frontmatter description must be a string`,
+        { source: relativePath(ctx, skillFile), fix: fixHint },
+      ),
     )
   }
 
   if (!parsed.body.trim()) {
-    errors.push(
-      `${relativePath(ctx, skillFile)} must contain body instructions`,
+    diagnostics.push(
+      diagWarning(
+        'skills-frontmatter-missing-body',
+        `${relativePath(ctx, skillFile)} must contain body instructions`,
+        { source: relativePath(ctx, skillFile), fix: fixHint },
+      ),
     )
   }
 
@@ -942,16 +955,16 @@ function validateSourceSkill({
 /** Validates one lock entry and returns its source key when usable for coverage checks. */
 function validateLockEntry({
   ctx,
-  errors,
+  diagnostics,
   index,
   policy,
   seen,
   skill,
   sources,
-  userSkills,
-}: {
+  userSkills
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   index: number
   policy: WorkspacePolicy
   seen: { names: Set<string>; previousName: string; sources: Set<string> }
@@ -961,7 +974,7 @@ function validateLockEntry({
 }): string | null {
   const label = `${lockLabel(ctx)} skills[${index}]`
   if (!isPlainObject(skill)) {
-    errors.push(`${label} must be an object`)
+    diagnostics.push(diagError('skills-lock-entry-shape', `${label} must be an object`))
     return null
   }
 
@@ -976,20 +989,20 @@ function validateLockEntry({
       'skillsets',
       'note',
     ],
-    errors,
+    diagnostics,
     label,
-    value: skill,
+    value: skill
   })
-  validateLockEntryName({ ctx, errors, label, seen, skill })
-  validateLockEntrySource({ ctx, errors, label, seen, skill })
-  validateLockEntryFields({ errors, label, skill })
+  validateLockEntryName({ ctx, diagnostics, label, seen, skill })
+  validateLockEntrySource({ ctx, diagnostics, label, seen, skill })
+  validateLockEntryFields({ diagnostics, label, skill })
   validateLockEntryDecision({
-    errors,
+    diagnostics,
     label,
     policy,
     skill,
     sources,
-    userSkills,
+    userSkills
   })
 
   return typeof skill.source === 'string' &&
@@ -1001,31 +1014,29 @@ function validateLockEntry({
 /** Checks public name syntax, uniqueness, and lock sorting guarantees. */
 function validateLockEntryName({
   ctx,
-  errors,
+  diagnostics,
   label,
   seen,
-  skill,
-}: {
+  skill
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   label: string
   seen: { names: Set<string>; previousName: string }
   skill: LockSkill
 }): void {
   if (typeof skill.name !== 'string' || !skillNamePattern.test(skill.name)) {
-    errors.push(`${label}.name must be a skill name`)
+    diagnostics.push(diagError('skills-lock-invalid-name', `${label}.name must be a skill name`))
     return
   }
 
   if (seen.names.has(skill.name)) {
-    errors.push(
-      `${lockLabel(ctx)} contains duplicate skill name: ${skill.name}`,
-    )
+    diagnostics.push(diagError('skills-lock-duplicate-name', `${lockLabel(ctx)} contains duplicate skill name: ${skill.name}`))
   }
   seen.names.add(skill.name)
 
   if (seen.previousName && skill.name.localeCompare(seen.previousName) < 0) {
-    errors.push(`${lockLabel(ctx)} skills must be sorted by name`)
+    diagnostics.push(diagError('skills-lock-sort-order', `${lockLabel(ctx)} skills must be sorted by name`))
   }
   seen.previousName = skill.name
 }
@@ -1033,13 +1044,13 @@ function validateLockEntryName({
 /** Checks that source identity is concrete and unique across the lock. */
 function validateLockEntrySource({
   ctx,
-  errors,
+  diagnostics,
   label,
   seen,
-  skill,
-}: {
+  skill
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   label: string
   seen: { sources: Set<string> }
   skill: LockSkill
@@ -1048,57 +1059,57 @@ function validateLockEntrySource({
     typeof skill.source !== 'string' ||
     !concreteSourcePattern.test(skill.source)
   ) {
-    errors.push(`${label}.source must be a concrete namespace:path string`)
+    diagnostics.push(diagError('skills-lock-source-shape', `${label}.source must be a concrete namespace:path string`))
     return
   }
 
   if (seen.sources.has(skill.source)) {
-    errors.push(`${lockLabel(ctx)} contains duplicate source: ${skill.source}`)
+    diagnostics.push(diagError('skills-lock-duplicate-source', `${lockLabel(ctx)} contains duplicate source: ${skill.source}`))
   }
   seen.sources.add(skill.source)
 }
 
 /** Validates simple scalar fields that should not require discovery context. */
 function validateLockEntryFields({
-  errors,
+  diagnostics,
   label,
-  skill,
-}: {
-  errors: string[]
+  skill
+  }: {
+  diagnostics: Diagnostic[]
   label: string
   skill: LockSkill
 }): void {
   if (typeof skill.enabled !== 'boolean') {
-    errors.push(`${label}.enabled must be boolean`)
+    diagnostics.push(diagError('skills-lock-enabled-shape', `${label}.enabled must be boolean`))
   }
   if (skill.matchedBy !== undefined && typeof skill.matchedBy !== 'string') {
-    errors.push(`${label}.matchedBy must be a string`)
+    diagnostics.push(diagError('skills-lock-matched-by-shape', `${label}.matchedBy must be a string`))
   }
   if (skill.sourcePath !== undefined && typeof skill.sourcePath !== 'string') {
-    errors.push(`${label}.sourcePath must be a string`)
+    diagnostics.push(diagError('skills-lock-source-path-shape', `${label}.sourcePath must be a string`))
   }
   if (
     skill.materialization !== undefined &&
     skill.materialization !== 'linked' &&
     skill.materialization !== 'proxied'
   ) {
-    errors.push(`${label}.materialization must be linked or proxied`)
+    diagnostics.push(diagError('skills-lock-materialization-shape', `${label}.materialization must be linked or proxied`))
   }
   if (skill.note !== undefined && typeof skill.note !== 'string') {
-    errors.push(`${label}.note must be a string`)
+    diagnostics.push(diagError('skills-lock-note-shape', `${label}.note must be a string`))
   }
 }
 
 /** Ensures lock enablement and `matchedBy` still match current policy resolution. */
 function validateLockEntryDecision({
-  errors,
+  diagnostics,
   label,
   policy,
   skill,
   sources,
-  userSkills,
-}: {
-  errors: string[]
+  userSkills
+  }: {
+  diagnostics: Diagnostic[]
   label: string
   policy: WorkspacePolicy
   skill: LockSkill
@@ -1122,9 +1133,7 @@ function validateLockEntryDecision({
     source.exposure,
   )
   if (skill.materialization !== expectedMaterialization) {
-    errors.push(
-      `${label}.materialization must be ${expectedMaterialization} for ${skill.source}`,
-    )
+    diagnostics.push(diagError('skills-lock-materialization-mismatch', `${label}.materialization must be ${expectedMaterialization} for ${skill.source}`))
   }
 
   const preferenceKeys = preferenceKeysForSource(source)
@@ -1136,53 +1145,49 @@ function validateLockEntryDecision({
     sourceKeys,
     skillName: skill.name,
     skillsets,
-    userSkills,
+    userSkills
   })
   if (skill.enabled !== expectedDecision.enabled) {
-    errors.push(`${label}.enabled must be ${expectedDecision.enabled}`)
+    diagnostics.push(diagError('skills-lock-decision-enabled', `${label}.enabled must be ${expectedDecision.enabled}`))
   }
   if (
     source &&
     expectedDecision.matchedBy &&
     skill.matchedBy !== expectedDecision.matchedBy
   ) {
-    errors.push(`${label}.matchedBy must be ${expectedDecision.matchedBy}`)
+    diagnostics.push(diagError('skills-lock-decision-matched-by', `${label}.matchedBy must be ${expectedDecision.matchedBy}`))
   }
   if (source && !expectedDecision.matchedBy && skill.matchedBy !== undefined) {
-    errors.push(`${label}.matchedBy must be omitted`)
+    diagnostics.push(diagError('skills-lock-decision-matched-by-omitted', `${label}.matchedBy must be omitted`))
   }
 }
 
 /** Compares discovered sources against lock coverage and reports drift as warnings. */
 function validateLockCoversSources({
   ctx,
+  diagnostics,
   filePreferences,
   lockBySource,
   sources,
-  warnings,
 }: {
   ctx: ValidatorContext
+  diagnostics: Diagnostic[]
   filePreferences: Set<string>
   lockBySource: Map<string, LockSkill>
   sources: Map<string, SkillSource>
-  warnings: string[]
 }): void {
   for (const [sourceKeyValue, source] of sources.entries()) {
-    const expected = validateSourceSkill({ ctx, errors: warnings, source })
+    const expected = validateSourceSkill({ ctx, diagnostics, source })
     const locked = lockBySource.get(sourceKeyValue)
     if (!locked) {
       // A file: preference intentionally replaces the discovered source in the
       // lock, so its absence is expected rather than a drift warning.
       if (filePreferences.has(expected.name)) continue
-      warnings.push(
-        `${lockLabel(ctx)} is missing discovered source: ${sourceKeyValue}`,
-      )
+      diagnostics.push(diagWarning('skills-lock-source-missing', `${lockLabel(ctx)} is missing discovered source: ${sourceKeyValue}`))
       continue
     }
     if (locked.name !== expected.name) {
-      warnings.push(
-        `${lockLabel(ctx)} source ${sourceKeyValue} has name ${locked.name}, expected ${expected.name}`,
-      )
+      diagnostics.push(diagWarning('skills-lock-source-name-mismatch', `${lockLabel(ctx)} source ${sourceKeyValue} has name ${locked.name}, expected ${expected.name}`))
     }
   }
 
@@ -1191,9 +1196,7 @@ function validateLockCoversSources({
       // Lock entries from file: preferences won't appear in discovered sources.
       if (typeof locked.name === 'string' && filePreferences.has(locked.name))
         continue
-      warnings.push(
-        `${lockLabel(ctx)} contains unknown source: ${sourceKeyValue}`,
-      )
+      diagnostics.push(diagWarning('skills-lock-source-unknown', `${lockLabel(ctx)} contains unknown source: ${sourceKeyValue}`))
     }
   }
 }
@@ -1205,25 +1208,23 @@ function validateLockCoversSources({
  */
 function validateLock({
   ctx,
-  errors,
+  diagnostics,
   filePreferences,
   lock,
   policy,
   sources,
-  userSkills,
-  warnings,
-}: {
+  userSkills
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   filePreferences: Set<string>
   lock: unknown
   policy: WorkspacePolicy
   sources: Map<string, SkillSource>
   userSkills: Record<string, unknown> | null
-  warnings: string[]
 }): Map<string, LockSkill> {
   if (!isPlainObject(lock)) {
-    errors.push(`${lockLabel(ctx)} must contain an object`)
+    diagnostics.push(diagError('skills-lock-root-shape', `${lockLabel(ctx)} must contain an object`))
     return new Map()
   }
 
@@ -1241,20 +1242,16 @@ function validateLock({
   ]
   for (const key of Object.keys(lock)) {
     if (!lockAllowedKeys.includes(key)) {
-      warnings.push(
-        `${lockLabel(ctx)} has unknown key: ${key}; it was likely written by a different agentplan version, rerun agentplan generate`,
-      )
+      diagnostics.push(diagWarning('skills-lock-unknown-key', `${lockLabel(ctx)} has unknown key: ${key}; it was likely written by a different agentplan version, rerun agentplan generate`))
     }
   }
 
   if (lock.schemaVersion !== 1) {
-    warnings.push(
-      `${lockLabel(ctx)} schemaVersion is not 1; it was likely written by a different agentplan version, rerun agentplan generate`,
-    )
+    diagnostics.push(diagWarning('skills-lock-schema-version', `${lockLabel(ctx)} schemaVersion is not 1; it was likely written by a different agentplan version, rerun agentplan generate`))
     return new Map()
   }
   if (!Array.isArray(lock.skills)) {
-    errors.push(`${lockLabel(ctx)} skills must be an array`)
+    diagnostics.push(diagError('skills-lock-skills-shape', `${lockLabel(ctx)} skills must be an array`))
     return new Map()
   }
 
@@ -1262,20 +1259,20 @@ function validateLock({
   const seen = {
     names: new Set<string>(),
     sources: new Set<string>(),
-    previousName: '',
+    previousName: ''
   }
 
   for (const [index, skill] of lock.skills.entries()) {
     const source = validateLockEntry({
       ctx,
-      errors,
+      diagnostics,
       index,
       policy,
       seen,
       skill,
       sources,
-      userSkills,
-    })
+      userSkills
+  })
     if (!source) {
       continue
     }
@@ -1284,10 +1281,10 @@ function validateLock({
 
   validateLockCoversSources({
     ctx,
+    diagnostics,
     filePreferences,
     lockBySource,
     sources,
-    warnings,
   })
 
   return lockBySource
@@ -1302,16 +1299,14 @@ function validateLock({
  */
 function validateManagedRuntimeSkills({
   ctx,
-  errors,
+  diagnostics,
   lock,
-  sources,
-  warnings,
-}: {
+  sources
+  }: {
   ctx: ValidatorContext
-  errors: string[]
+  diagnostics: Diagnostic[]
   lock: Record<string, unknown>
   sources: Map<string, SkillSource>
-  warnings: string[]
 }): void {
   if (!Array.isArray(lock.skills)) {
     return
@@ -1332,9 +1327,7 @@ function validateManagedRuntimeSkills({
     if (!ownedIds.has(`skill:${runtimeName}`)) {
       // Pre-ledger runtimes (or a lock rewritten by an older version) lack
       // ownership records; the next generate adopts and records them.
-      warnings.push(
-        `${lockLabel(ctx)} has no ownership record for skill ${skill.name}; rerun agentplan generate`,
-      )
+      diagnostics.push(diagWarning('skills-runtime-missing-ownership', `${lockLabel(ctx)} has no ownership record for skill ${skill.name}; rerun agentplan generate`))
       continue
     }
 
@@ -1351,9 +1344,7 @@ function validateManagedRuntimeSkills({
       }
       for (const entry of entries) {
         if (entry !== 'SKILL.md') {
-          errors.push(
-            `${relativePath(ctx, path.join(runtimeDir, entry))} is not expected in a generated proxy skill package`,
-          )
+          diagnostics.push(diagError('skills-runtime-proxy-unexpected-entry', `${relativePath(ctx, path.join(runtimeDir, entry))} is not expected in a generated proxy skill package`))
         }
       }
     }
@@ -1371,60 +1362,57 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
     paths: {
       userSkills: configPath,
       userSchema: siblingGeneratedPath(configPath, 'schema.json'),
-      lock: siblingGeneratedPath(configPath, 'lock.json'),
-    },
+      lock: siblingGeneratedPath(configPath, 'lock.json')
+  }
   }
 
-  const errors: string[] = []
+  const diagnostics: Diagnostic[] = []
   const warnings: string[] = []
   const userSkills =
     options.preloadedConfig !== undefined
       ? options.preloadedConfig
       : readOptionalJsonc<Record<string, unknown>>({
           ctx,
-          errors,
+          diagnostics,
           filePath: ctx.paths.userSkills,
-          label: `root ${configLabel(ctx)}`,
-          warnings,
-        })
+          label: `root ${configLabel(ctx)}`
+  })
   const userSchema =
     options.preloadedSchema !== undefined
       ? options.preloadedSchema
       : readOptionalJson<Record<string, unknown>>({
           ctx,
-          errors,
+          diagnostics,
           filePath: ctx.paths.userSchema,
-          label: `generated root ${schemaLabel(ctx)}`,
-          warnings,
-        })
+          label: `generated root ${schemaLabel(ctx)}`
+  })
   const lock =
     options.preloadedLock !== undefined
       ? options.preloadedLock
       : readOptionalJson<Record<string, unknown>>({
           ctx,
-          errors,
+          diagnostics,
           filePath: ctx.paths.lock,
-          label: lockLabel(ctx),
-          warnings,
-        })
+          label: lockLabel(ctx)
+  })
 
   if (userSchema) {
     validateBasicSchema({
-      errors,
+      diagnostics,
       label: schemaLabel(ctx),
-      value: userSchema,
-    })
+      value: userSchema
+  })
   }
   if (userSkills) {
     validateUserSkills({
       ctx,
-      errors,
+      diagnostics,
       label: configLabel(ctx),
-      value: userSkills,
-    })
+      value: userSkills
+  })
   }
 
-  const policy = userSkills ? resolvePolicy({ ctx, errors, userSkills }) : null
+  const policy = userSkills ? resolvePolicy({ ctx, diagnostics, userSkills }) : null
   const sources = policy
     ? discoverSources({ ctx, policy })
     : new Map<string, SkillSource>()
@@ -1436,21 +1424,20 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
   if (policy && lock) {
     validateLock({
       ctx,
-      errors,
+      diagnostics,
       filePreferences,
       lock,
       policy,
       sources,
       userSkills,
-      warnings,
     })
-    validateManagedRuntimeSkills({ ctx, errors, lock, sources, warnings })
+    validateManagedRuntimeSkills({ ctx, diagnostics, lock, sources })
   }
 
   if (userSchema && lock) {
     validateUserSchemaAgainstLock({
       ctx,
-      errors: warnings,
+      diagnostics,
       filePreferences,
       lock,
       sources,
@@ -1458,27 +1445,7 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
     })
   }
 
-  return { diagnostics: toDiagnostics(errors, warnings) }
-}
-
-/**
- * Boundary mapping from the legacy `errors`/`warnings` string arrays into
- * the unified Diagnostic channel. Code prefix groups all skill verify
- * findings under `verify-skills`; the renderer drives label and color from
- * `severity`, and `Fix:` flows from the structured `fix` data.
- */
-function toDiagnostics(
-  errors: string[],
-  warnings: string[],
-): Diagnostic[] {
-  return [
-    ...errors.map((message) =>
-      diagError('verify-skills', message, {
-        fix: { kind: 'run', command: 'agentplan skills generate' },
-      }),
-    ),
-    ...warnings.map((message) => diagWarning('verify-skills', message)),
-  ]
+  return { diagnostics }
 }
 
 export { verifySkills }

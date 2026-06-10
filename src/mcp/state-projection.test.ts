@@ -82,6 +82,7 @@ test('projects verify severity and copy for key MCP artifact states', () => {
   ).toEqual([
     {
       severity: 'error',
+      code: 'artifact-missing',
       message:
         'missing managed MCP artifact opencode.json; rerun agentplan generate',
     },
@@ -98,6 +99,7 @@ test('projects verify severity and copy for key MCP artifact states', () => {
     messages: [
       {
         severity: 'warning',
+        code: 'artifact-user-owned-preserved',
         message:
           'user-owned MCP artifact preserved: opencode.json; Agentplan will leave it untouched; remove it before regenerating if Agentplan should own it',
       },
@@ -113,6 +115,7 @@ test('projects verify severity and copy for key MCP artifact states', () => {
   ).toEqual([
     {
       severity: 'error',
+      code: 'artifact-diverged',
       message:
         'diverged managed MCP artifact opencode.json; Agentplan will not overwrite it automatically; restore the lock-owned content or remove it before regenerating',
     },
@@ -148,6 +151,7 @@ test('hashless missing cleanup records remain inactive but hashed ones are missi
   ).toEqual([
     {
       severity: 'error',
+      code: 'artifact-missing',
       message:
         'missing managed MCP artifact opencode.json; rerun agentplan generate',
     },

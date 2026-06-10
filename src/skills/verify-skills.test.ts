@@ -134,14 +134,27 @@ test('validator warns about invalid source skill frontmatter', () => {
     root: repoRoot,
   })
 
-  const result = captureValidation({ configPath })
-  expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).toMatch(
-    /frontend\/\.agents\/skills\/vercel-react-best-practices\/SKILL\.md frontmatter name must be a skill name/,
-  )
-  expect(result.messages.join('\n')).toMatch(
-    /frontend\/\.agents\/skills\/vercel-react-best-practices\/SKILL\.md must contain body instructions/,
-  )
+  const { diagnostics } = verifySkills({ configPath })
+
+  // Bad frontmatter is reported as warnings: the lock was valid at write
+  // time, the on-disk SKILL.md has drifted. Each finding carries its own
+  // code so tests assert structure, not prose.
+  expect(
+    diagnostics.find(
+      (d) =>
+        d.code === 'skills-frontmatter-invalid-name' &&
+        d.source ===
+          'frontend/.agents/skills/vercel-react-best-practices/SKILL.md',
+    ),
+  ).toBeDefined()
+  expect(
+    diagnostics.find(
+      (d) =>
+        d.code === 'skills-frontmatter-missing-body' &&
+        d.source ===
+          'frontend/.agents/skills/vercel-react-best-practices/SKILL.md',
+    ),
+  ).toBeDefined()
 })
 
 test('validator warns about stale lock entries for unknown sources', () => {
@@ -164,11 +177,17 @@ test('validator warns about stale lock entries for unknown sources', () => {
   lock.skills.sort((left, right) => left.name.localeCompare(right.name))
   writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
 
-  const result = captureValidation({ configPath })
-  expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json contains unknown source: frontend:\.agents\/skills\/removed/,
-  )
+  const { diagnostics } = verifySkills({ configPath })
+
+  // Lock entries pointing at undiscovered sources are drift warnings, not
+  // hard errors: the lock can still be regenerated.
+  expect(
+    diagnostics.find(
+      (d) =>
+        d.code === 'skills-lock-source-unknown' &&
+        d.summary.includes('frontend:.agents/skills/removed'),
+    ),
+  ).toBeDefined()
 })
 
 test('validator treats unknown top-level lock keys as a stale lock, not an error', () => {

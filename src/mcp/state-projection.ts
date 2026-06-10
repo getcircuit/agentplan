@@ -20,6 +20,17 @@ type McpListArtifactState =
 
 type McpVerifyMessage = {
   severity: 'error' | 'warning'
+  /**
+   * Stable identifier per check, used to suffix the verify diagnostic's
+   * `code` field. Distinct codes per check so tests assert by code instead
+   * of by prose.
+   */
+  code:
+    | 'artifact-missing'
+    | 'artifact-stale'
+    | 'artifact-user-owned-preserved'
+    | 'artifact-diverged'
+    | 'target-unsupported-shape'
   message: string
 }
 
@@ -109,22 +120,26 @@ function projectMcpVerifyState({
   if (target.status === 'write') {
     messages.push({
       severity: 'error',
+      code: 'artifact-missing',
       message: `missing managed MCP artifact ${relPath}; rerun agentplan generate`,
     })
   } else if (target.status === 'update' || target.status === 'remove') {
     messages.push({
       severity: 'error',
+      code: 'artifact-stale',
       message: `stale managed MCP artifact ${relPath}; rerun agentplan generate`,
     })
   } else if (target.status === 'preserve') {
     if (userOwned) {
       messages.push({
         severity: 'warning',
+        code: 'artifact-user-owned-preserved',
         message: `user-owned MCP artifact preserved: ${relPath}; Agentplan will leave it untouched; remove it before regenerating if Agentplan should own it`,
       })
     } else {
       messages.push({
         severity: 'error',
+        code: 'artifact-diverged',
         message: `diverged managed MCP artifact ${relPath}; Agentplan will not overwrite it automatically; restore the lock-owned content or remove it before regenerating`,
       })
     }
@@ -134,11 +149,13 @@ function projectMcpVerifyState({
   ) {
     messages.push({
       severity: 'error',
+      code: 'artifact-missing',
       message: `missing managed MCP artifact ${relPath}; rerun agentplan generate`,
     })
   } else if (target.reason === 'unsupported-server-shape') {
     messages.push({
       severity: 'warning',
+      code: 'target-unsupported-shape',
       message: `skipped detected MCP target ${target.targetId}: ${relPath} cannot represent a declared server shape; explicitly enable it in mcp.targets to require it`,
     })
   }

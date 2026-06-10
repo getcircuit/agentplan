@@ -37,8 +37,13 @@ function runVerify(configPath: string) {
   const status = result.diagnostics.some((d) => d.severity === 'error')
     ? 1
     : 0
-  const messages = result.diagnostics.map((d) => d.summary)
-  return { status, messages }
+  // Tests substring-match against the full visible diagnostic prose: summary,
+  // detail, and source all reach the user, so the assertion surface mirrors
+  // that. Tests that want stable contract matching should grep `d.code`.
+  const messages = result.diagnostics.map((d) =>
+    [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+  )
+  return { status, messages, diagnostics: result.diagnostics }
 }
 
 function generateToFs(configPath: string): void {
@@ -656,14 +661,20 @@ test('verify reports owned artifacts from every surface through one ledger', () 
     `${fs.readFileSync('/workspace/CLAUDE.md', 'utf8')}\nedited\n`,
   )
 
-  const { status, messages } = runVerify(configPath)
-  const text = messages.join('\n')
+  const { status, diagnostics: diags } = runVerify(configPath)
 
   expect(status).toBe(1)
-  expect(text).toContain(
-    'missing managed artifact .claude/skills; rerun agentplan generate',
-  )
-  expect(text).toContain('diverged managed artifact CLAUDE.md')
+  expect(
+    diags.find(
+      (d) =>
+        d.code === 'owned-artifact-missing' && d.source === '.claude/skills',
+    ),
+  ).toBeDefined()
+  expect(
+    diags.find(
+      (d) => d.code === 'owned-artifact-diverged' && d.source === 'CLAUDE.md',
+    ),
+  ).toBeDefined()
 })
 
 test('verify reports stale instruction copies when the config moved on', () => {
@@ -681,10 +692,12 @@ test('verify reports stale instruction copies when the config moved on', () => {
   // ledger (not user-edited), but no longer matches what the config produces.
   fs.writeFileSync('/workspace/doc.md', '# Two\n')
 
-  const { status, messages } = runVerify(configPath)
+  const { status, diagnostics: diags } = runVerify(configPath)
 
   expect(status).toBe(1)
-  expect(messages.join('\n')).toContain(
-    'stale managed artifact CLAUDE.md; rerun agentplan generate',
-  )
+  expect(
+    diags.find(
+      (d) => d.code === 'owned-artifact-stale' && d.source === 'CLAUDE.md',
+    ),
+  ).toBeDefined()
 })
