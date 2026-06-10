@@ -209,24 +209,51 @@ function outputFormat(format?: 'json' | 'text'): 'json' | 'text' {
   return format || (process.stdout.isTTY ? 'text' : 'json')
 }
 
-function formatInstructionListText(result: ListResult): string {
-  const { harnesses, sources } = result
+/**
+ * MCP list states that are problems worth an individual row. Anything else
+ * managed is collapsed into the in-sync summary; inactive targets never appear.
+ */
+const MCP_EXCEPTION_STATES = new Set([
+  'managed-drifted',
+  'stale-managed',
+  'user-owned-preserved',
+])
+
+/** True when the workspace was invoked through its `make` wrapper, where `make skills` exists. */
+function isWorkspaceMakeWrapped(): boolean {
+  // make exports MAKELEVEL to every recipe it runs, so its presence means the
+  // CLI was launched via `make agentplan`/`make skills` rather than a bare
+  // `node cli.ts`. The wrapper-only `make skills` hint is safe only then.
+  return Boolean(process.env.MAKELEVEL)
+}
+
+/** The command that opens the full skills tree, adapted to how the CLI was launched. */
+function skillsTreeHintCommand(): string {
+  return isWorkspaceMakeWrapped() ? 'make skills' : 'agentplan skills list'
+}
+
+/** Renders the Sources section, dropping the all-empty MATCHED BY column. */
+function appendSourcesSection(lines: string[], result: ListResult): void {
+  const { sources } = result
   const pathW = Math.max(
     4,
     ...sources.map((source) => String(source.path).length),
   )
   const originW = 6
-  const lines = [
+  const anyMatchedBy = sources.some((source) => Boolean(source.matchedBy))
+
+  const header = anyMatchedBy
+    ? `  ${'PATH'.padEnd(pathW)}  ${'ORIGIN'.padEnd(originW)}  MATCHED BY`
+    : `  ${'PATH'.padEnd(pathW)}  ORIGIN`
+  const divider = anyMatchedBy
+    ? `  ${'-'.repeat(pathW)}  ${'-'.repeat(originW)}  ${'-'.repeat(20)}`
+    : `  ${'-'.repeat(pathW)}  ${'-'.repeat(originW)}`
+
+  lines.push(
     stdoutColor('Sources:', 'bold'),
-    stdoutColor(
-      `  ${'PATH'.padEnd(pathW)}  ${'ORIGIN'.padEnd(originW)}  MATCHED BY`,
-      'bold',
-    ),
-    stdoutColor(
-      `  ${'-'.repeat(pathW)}  ${'-'.repeat(originW)}  ${'-'.repeat(20)}`,
-      'dim',
-    ),
-  ]
+    stdoutColor(header, 'bold'),
+    stdoutColor(divider, 'dim'),
+  )
 
   for (const source of sources) {
     const sourcePath = String(source.path).padEnd(pathW)
@@ -235,80 +262,223 @@ function formatInstructionListText(result: ListResult): string {
       source.origin === 'base'
         ? stdoutColor(origin, 'blue')
         : stdoutColor(origin, 'green')
+    if (!anyMatchedBy) {
+      lines.push(`  ${sourcePath}  ${originColored}`)
+      continue
+    }
     const matchedBy = source.matchedBy
       ? stdoutColor(source.matchedBy, 'cyan')
       : '-'
     lines.push(`  ${sourcePath}  ${originColored}  ${matchedBy}`)
   }
+}
 
+/** Renders the one-line Harnesses summary: active names inline, inactive collapsed to a dim count. */
+function appendHarnessesSection(lines: string[], result: ListResult): void {
+  const activeNames = Object.entries(result.harnesses)
+    .filter(([, harness]) => harness.active)
+    .map(([name]) => name)
+  const inactiveCount = Object.values(result.harnesses).filter(
+    (harness) => !harness.active,
+  ).length
+
+  const active = activeNames.length > 0 ? activeNames.join(', ') : 'none'
+  const inactiveNote =
+    inactiveCount > 0
+      ? ` ${stdoutColor(`(+${inactiveCount} inactive)`, 'dim')}`
+      : ''
+  lines.push(`${stdoutColor('Harnesses:', 'bold')} ${active}${inactiveNote}`)
+}
+
+/** Renders one line per declared MCP server: `name -> targets` or `name (disabled)`. */
+function appendMcpServerLines(lines: string[], result: ListResult): void {
+  for (const server of result.mcp.servers) {
+    if (!server.enabled) {
+      lines.push(`  ${server.name} ${stdoutColor('(disabled)', 'dim')}`)
+      continue
+    }
+    const targets = server.materializedTargets.join(', ')
+    lines.push(`  ${server.name} -> ${targets}`)
+  }
+}
+
+/**
+ * Renders the MCP target status by exception: only drifted, stale, or
+ * user-owned targets get rows; the in-sync remainder collapses to one summary
+ * line. Inactive targets are dropped entirely. A NEXT hint follows any
+ * exception, mirroring the skills view.
+ */
+function appendMcpTargetStatus(lines: string[], result: ListResult): void {
+  const managedTargets = result.mcp.targets.filter(
+    (target) => target.artifactState !== 'inactive-target',
+  )
+  const inactiveCount = result.mcp.targets.length - managedTargets.length
+  const inactiveNote =
+    inactiveCount > 0
+      ? ` ${stdoutColor(`(+${inactiveCount} inactive)`, 'dim')}`
+      : ''
+
+  const exceptions = managedTargets.filter((target) =>
+    MCP_EXCEPTION_STATES.has(target.artifactState),
+  )
+  const inSyncCount = managedTargets.length - exceptions.length
+
+  if (exceptions.length === 0) {
+    lines.push(
+      `  ${inSyncCount} targets managed, in sync${inactiveNote}`,
+    )
+    return
+  }
+
+  const stateW = Math.max(
+    5,
+    ...exceptions.map((target) => target.artifactState.length),
+  )
+  const targetW = Math.max(
+    6,
+    ...exceptions.map((target) => target.targetId.length),
+  )
+  for (const target of exceptions) {
+    lines.push(
+      `  ${stdoutColor(target.artifactState.padEnd(stateW), 'yellow')}  ${target.targetId.padEnd(targetW)}  ${target.artifactPath}`,
+    )
+  }
+  lines.push(`  ${inSyncCount} targets managed, in sync${inactiveNote}`)
+  for (const warning of result.mcp.warnings) {
+    lines.push(`  ${stdoutColor(warning, 'dim')}`)
+  }
+  lines.push(`  ${stdoutColor('NEXT: agentplan generate', 'bold')}`)
+}
+
+/** Renders the MCP section, or nothing when no servers are declared. */
+function appendMcpSectionText(lines: string[], result: ListResult): void {
+  if (result.mcp.servers.length === 0) {
+    return
+  }
+
+  lines.push('', stdoutColor('MCP:', 'bold'))
+  appendMcpServerLines(lines, result)
+  appendMcpTargetStatus(lines, result)
+}
+
+/** The first three names from an alphabetically sorted list, then `+n more`. */
+function summarizeNames(names: string[]): string {
+  const sorted = [...names].sort((left, right) => left.localeCompare(right))
+  const shown = sorted.slice(0, 3)
+  const remaining = sorted.length - shown.length
+  if (remaining <= 0) {
+    return shown.join(', ')
+  }
+  return `${shown.join(', ')}, +${remaining} more`
+}
+
+/**
+ * Groups enabled scoped skills by their repo prefix and renders the top three
+ * repos by count as `repo (count)`, then `+n more repos`. A scoped skill's
+ * repo is the namespace before the first `:` in its source.
+ */
+function summarizeScopedRepos(scopedSkills: { source?: string }[]): string {
+  const countsByRepo = new Map<string, number>()
+  for (const skill of scopedSkills) {
+    const repo =
+      typeof skill.source === 'string' ? skill.source.split(':')[0] : ''
+    if (!repo) continue
+    countsByRepo.set(repo, (countsByRepo.get(repo) ?? 0) + 1)
+  }
+
+  const sorted = [...countsByRepo.entries()].sort(([leftRepo, leftCount], [
+    rightRepo,
+    rightCount,
+  ]) =>
+    rightCount !== leftCount
+      ? rightCount - leftCount
+      : leftRepo.localeCompare(rightRepo),
+  )
+  const shown = sorted.slice(0, 3).map(([repo, count]) => `${repo} (${count})`)
+  const remaining = sorted.length - shown.length
+  if (remaining <= 0) {
+    return shown.join(', ')
+  }
+  return `${shown.join(', ')}, +${remaining} more repos`
+}
+
+/**
+ * Renders the Skills section from the summary in ListResult plus, when
+ * available, the full inventory used only to name a few representative skills.
+ * Disabled skills are counted, never named. Degrades to a dim note when the
+ * skills lock was missing or unreadable.
+ */
+function appendSkillsSection(
+  lines: string[],
+  result: ListResult,
+  detail: ListSkillsResult | null,
+): void {
+  lines.push('')
+
+  if (!result.skills) {
+    lines.push(
+      stdoutColor(
+        'Skills: not generated yet (run agentplan skills generate)',
+        'dim',
+      ),
+    )
+    return
+  }
+
+  const { disabled, enabled, problems, status } = result.skills
+  const statusText =
+    status === 'synced'
+      ? stdoutColor('synced', 'green')
+      : stdoutColor('out of sync', 'yellow')
+  lines.push(
+    `${stdoutColor('Skills:', 'bold')} ${enabled} enabled, ${disabled} disabled, ${statusText}`,
+  )
+
+  // The representative-name breakdown needs the per-skill inventory. When it is
+  // unavailable, the count header above still stands on its own.
+  if (detail) {
+    const enabledSkills = detail.skills.filter((skill) => skill.enabled)
+    const standaloneNames = enabledSkills
+      .filter((skill) => skill.materialization !== 'proxied')
+      .map((skill) => String(skill.name))
+    const scopedSkills = enabledSkills.filter(
+      (skill) => skill.materialization === 'proxied',
+    )
+
+    if (standaloneNames.length > 0) {
+      lines.push(`  standalone: ${summarizeNames(standaloneNames)}`)
+    }
+    if (scopedSkills.length > 0) {
+      lines.push(`  scoped: ${summarizeScopedRepos(scopedSkills)}`)
+    }
+  }
+
+  if (status !== 'synced') {
+    lines.push(stdoutColor('NEXT: agentplan skills generate', 'bold'))
+    if (problems.length > 0) {
+      lines.push(`  ${problems[0]}`)
+    }
+  }
+}
+
+function formatInstructionListText(
+  result: ListResult,
+  skillsDetail: ListSkillsResult | null,
+): string {
+  const lines = [`${stdoutColor('Config:', 'bold')} ${result.configPath}`, '']
+
+  appendSourcesSection(lines, result)
+  lines.push('')
+  appendHarnessesSection(lines, result)
+  appendMcpSectionText(lines, result)
+  appendSkillsSection(lines, result, skillsDetail)
+
+  // This formatter is the text path only, so the make-skills hint always
+  // prints here; JSON output never reaches this function.
   lines.push(
     '',
-    stdoutColor(`${sources.length} sources`, 'bold'),
-    '',
-    stdoutColor('Harnesses:', 'bold'),
+    stdoutColor(`Full skills tree: ${skillsTreeHintCommand()}`, 'dim'),
   )
-
-  const activeHarnesses = Object.entries(harnesses).filter(
-    ([, harness]) => harness.active,
-  )
-  const inactiveHarnesses = Object.entries(harnesses).filter(
-    ([, harness]) => !harness.active,
-  )
-
-  for (const [name, harness] of activeHarnesses) {
-    lines.push(
-      `  ${stdoutColor('active', 'green')}   ${name} (${stdoutColor(harness.reason || 'unknown', 'dim')})`,
-    )
-  }
-
-  for (const [name, harness] of inactiveHarnesses) {
-    lines.push(
-      `  ${stdoutColor('inactive', 'dim')} ${name} (${stdoutColor(harness.reason || 'unknown', 'dim')})`,
-    )
-  }
-
-  lines.push('', stdoutColor('MCP:', 'bold'), `  Config: ${result.configPath}`)
-
-  if (result.mcp.targets.length === 0) {
-    lines.push('  No MCP targets configured.')
-  } else {
-    const targetW = Math.max(
-      6,
-      ...result.mcp.targets.map((target) => target.targetId.length),
-    )
-    const stateW = Math.max(
-      5,
-      ...result.mcp.targets.map((target) => target.artifactState.length),
-    )
-    lines.push('  Targets:')
-    for (const target of result.mcp.targets) {
-      lines.push(
-        `    ${target.artifactState.padEnd(stateW)}  ${target.targetId.padEnd(targetW)}  ${target.artifactPath}`,
-      )
-    }
-  }
-
-  if (result.mcp.servers.length === 0) {
-    lines.push('  Servers: none')
-  } else {
-    const serverW = Math.max(
-      6,
-      ...result.mcp.servers.map((server) => server.name.length),
-    )
-    lines.push('  Servers:')
-    for (const server of result.mcp.servers) {
-      const state = server.enabled ? 'enabled' : 'disabled'
-      const materialized = server.materializedTargets.length
-        ? server.materializedTargets.join(',')
-        : '-'
-      const omitted = server.omittedTargets.length
-        ? ` omitted:${server.omittedTargets.join(',')}`
-        : ''
-      lines.push(
-        `    ${state.padEnd(8)}  ${server.name.padEnd(serverW)}  materialized:${materialized}${omitted}`,
-      )
-    }
-  }
 
   return lines.join('\n')
 }
@@ -445,8 +615,21 @@ function emitInstructionList(
     return 0
   }
 
-  console.log(formatInstructionListText(result))
+  // The text view names a few representative skills, which needs the per-skill
+  // inventory the lean summary intentionally omits. Fetched only here, in the
+  // text path; a missing or unreadable skills lock degrades to counts alone.
+  const skillsDetail = readSkillsDetail(configPath)
+  console.log(formatInstructionListText(result, skillsDetail))
   return 0
+}
+
+/** Reads the per-skill inventory for the text overview, tolerating a missing or unreadable lock. */
+function readSkillsDetail(configPath: string): ListSkillsResult | null {
+  try {
+    return listSkills({ configPath })
+  } catch {
+    return null
+  }
 }
 
 function emitSkillsList(

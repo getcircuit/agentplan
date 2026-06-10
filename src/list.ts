@@ -9,6 +9,7 @@ import {
   type McpListArtifactState,
 } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
+import { listSkills } from './skills/index.ts'
 
 type ListOptions = {
   configPath: string
@@ -47,12 +48,52 @@ type McpListResult = {
   warnings: string[]
 }
 
+/**
+ * Lean skills summary for the status overview. The full per-skill array is
+ * owned by the `skills list` command; this carries only the counts and sync
+ * state the overview needs, plus the problem reasons that drive the text view.
+ * Null when the skills lock is absent or unreadable while the instruction lock
+ * exists, so a half-generated workspace still reports what it knows.
+ */
+type ListSkillsSummary = {
+  enabled: number
+  disabled: number
+  total: number
+  status: 'out-of-sync' | 'synced'
+  problems: string[]
+} | null
+
 /** Resolved instruction sources and harness status from the lock file. */
 type ListResult = {
   configPath: string
   sources: ResolvedInstructionSource[]
   harnesses: Record<string, { active: boolean; reason: string }>
   mcp: McpListResult
+  skills: ListSkillsSummary
+}
+
+/**
+ * Builds the lean skills summary from the skill inventory. Returns null when
+ * the inventory is unavailable (missing or unreadable skills lock), so the
+ * overview degrades to a "not generated yet" note instead of failing.
+ */
+function buildSkillsSummary(configPath: string): ListSkillsSummary {
+  try {
+    const skills = listSkills({ configPath })
+    if (!skills) {
+      return null
+    }
+
+    return {
+      enabled: skills.enabled,
+      disabled: skills.disabled,
+      total: skills.total,
+      status: skills.status,
+      problems: skills.problems,
+    }
+  } catch {
+    return null
+  }
 }
 
 function buildMcpListResult(
@@ -168,7 +209,8 @@ function list({
       configPath,
       planMcpCapabilities({ configPath: path.resolve(configPath) }),
     ),
+    skills: buildSkillsSummary(configPath),
   }
 }
 
-export { list, type ListResult }
+export { list, type ListResult, type ListSkillsSummary }

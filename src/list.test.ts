@@ -176,6 +176,33 @@ test('list reports preserved user-owned MCP artifacts', () => {
   )
 })
 
+test('list attaches a lean skills summary without the per-skill array', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+      harnesses: { claude: true },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  executeGenerateResult(configPath, generate({ configPath }))
+
+  const result = list({ configPath })
+
+  expect(result?.skills).toMatchObject({
+    enabled: expect.any(Number),
+    disabled: expect.any(Number),
+    total: expect.any(Number),
+    status: expect.stringMatching(/^(synced|out-of-sync)$/),
+    problems: expect.any(Array),
+  })
+  // The heavy per-skill array is not embedded in the overview summary.
+  expect(
+    (result?.skills as Record<string, unknown> | null)?.skills,
+  ).toBeUndefined()
+})
+
 test('list returns null when explicit lock is null', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {

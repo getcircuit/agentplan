@@ -85,18 +85,29 @@ function runAgentplan(workspaceRoot: string, args: string[]) {
   )
 }
 
-test('list reports MCP targets and servers in text output', () => {
+test('list collapses a healthy workspace to summary lines with no inactive rows', () => {
   const workspaceRoot = makeTempWorkspace()
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
   const result = runAgentplan(workspaceRoot, ['list', '--text'])
 
   expect(result.status).toBe(0)
+  // Config moves to the top, printed once.
   expect(result.stdout).toContain(
     `Config: ${realPath.join(workspaceRoot, 'agentplan.jsonc')}`,
   )
-  expect(result.stdout).toMatch(/managed-in-sync\s+opencode\s+opencode\.json/)
-  expect(result.stdout).toMatch(/enabled\s+docs\s+materialized:opencode/)
+  // A declared server renders one line with its materialized targets.
+  expect(result.stdout).toMatch(/docs -> opencode/)
+  // All managed targets are in sync, so the block collapses to a summary line.
+  expect(result.stdout).toMatch(/\d+ targets managed, in sync/)
+  // Inactive targets collapse to a dim count, never individual rows.
+  expect(result.stdout).toContain('inactive)')
+  expect(result.stdout).not.toContain('inactive-target')
+  // No per-target rows in the healthy path.
+  expect(result.stdout).not.toMatch(/managed-in-sync\s+opencode/)
+  // The skills summary and the full-tree hint both appear.
+  expect(result.stdout).toMatch(/Skills: \d+ enabled, \d+ disabled, synced/)
+  expect(result.stdout).toContain('Full skills tree:')
 })
 
 test('list and verify distinguish mixed MCP states in CLI output', () => {
@@ -121,15 +132,16 @@ test('list and verify distinguish mixed MCP states in CLI output', () => {
 
   const textList = runAgentplan(workspaceRoot, ['list', '--text'])
   expect(textList.status).toBe(0)
-  expect(textList.stdout).toMatch(/managed-in-sync\s+opencode\s+opencode\.json/)
-  expect(textList.stdout).toMatch(/managed-in-sync\s+claudeCode\s+\.mcp\.json/)
-  expect(textList.stdout).toMatch(
-    /inactive-target\s+junie\s+\.junie\/mcp\/mcp\.json/,
-  )
-  expect(textList.stdout).toMatch(
-    /disabled\s+archived\s+materialized:opencode\s+omitted:claudeCode/,
-  )
-  expect(textList.stdout).toMatch(/enabled\s+docs\s+materialized:opencode/)
+  // Two managed targets in sync, the rest collapsed; no per-target rows.
+  expect(textList.stdout).toMatch(/2 targets managed, in sync/)
+  expect(textList.stdout).not.toMatch(/managed-in-sync\s+opencode/)
+  // The inactive junie target never appears as a row.
+  expect(textList.stdout).not.toContain('inactive-target')
+  expect(textList.stdout).not.toContain('.junie/mcp/mcp.json')
+  // A declared-but-disabled server renders without an arrow.
+  expect(textList.stdout).toMatch(/archived \(disabled\)/)
+  // The enabled server renders with its materialized targets.
+  expect(textList.stdout).toMatch(/docs -> opencode/)
 
   const jsonList = runAgentplan(workspaceRoot, ['list', '--json'])
   expect(jsonList.status).toBe(0)
@@ -204,4 +216,123 @@ test('list JSON exposes MCP artifact status collections', () => {
       }),
     ]),
   )
+})
+
+test('list JSON carries a lean skills summary without the full per-skill array', () => {
+  const workspaceRoot = makeTempWorkspace()
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+
+  const result = runAgentplan(workspaceRoot, ['list', '--json'])
+
+  expect(result.status).toBe(0)
+  const output = JSON.parse(result.stdout)
+  // The summary carries counts, status, and problem reasons only.
+  expect(output.skills).toMatchObject({
+    enabled: expect.any(Number),
+    disabled: expect.any(Number),
+    total: expect.any(Number),
+    status: expect.stringMatching(/^(synced|out-of-sync)$/),
+    problems: expect.any(Array),
+  })
+  // The heavy per-skill array stays owned by the skills list command.
+  expect(output.skills.skills).toBeUndefined()
+})
+
+test('list text surfaces a drifted MCP target as a row with a fix hint', () => {
+  const workspaceRoot = makeTempWorkspace()
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+  // Editing the generated artifact after generate leaves it managed-drifted:
+  // Agentplan will not silently overwrite a changed managed file.
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, 'opencode.json'),
+    '{"mcpServers":{"docs":{"command":"node","args":["tampered.js"]}}}\n',
+  )
+
+  const result = runAgentplan(workspaceRoot, ['list', '--text'])
+
+  expect(result.status).toBe(0)
+  // The exceptional target gets its own row with state, id, and path.
+  expect(result.stdout).toMatch(/managed-drifted\s+opencode\s+opencode\.json/)
+  // The MCP block ends with the generate fix hint.
+  expect(result.stdout).toContain('NEXT: agentplan generate')
+})
+
+test('list skills summary truncates standalone names and scoped repos', () => {
+  const workspaceRoot = makeTempWorkspace()
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+
+  // Overwrite the lock's skill inventory with a crafted set: more than three
+  // enabled standalone skills and more than three enabled scoped repos, plus a
+  // disabled skill that must never be named. Runtime entries are absent, so the
+  // status will read out of sync; truncation rendering is driven by the lock
+  // names regardless of runtime health.
+  const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
+  const lock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
+  const standalone = ['alpha', 'bravo', 'charlie', 'delta', 'echo'].map(
+    (name) => ({
+      name,
+      source: `knowledge:skills/${name}`,
+      enabled: true,
+      materialization: 'linked',
+    }),
+  )
+  const scoped = [
+    ['android-client', 4],
+    ['ios-client', 3],
+    ['frontend', 2],
+    ['web-packages', 1],
+    ['domain', 1],
+  ].flatMap(([repo, count]) =>
+    Array.from({ length: Number(count) }, (_, index) => ({
+      name: `${repo}-skill-${index}`,
+      source: `${repo}:.agents/skills/skill-${index}`,
+      enabled: true,
+      materialization: 'proxied',
+    })),
+  )
+  lock.skills = [
+    ...standalone,
+    ...scoped,
+    {
+      name: 'secret-disabled-skill',
+      source: 'knowledge:skills/secret-disabled-skill',
+      enabled: false,
+      materialization: 'linked',
+    },
+  ]
+  realFs.writeFileSync(lockPath, JSON.stringify(lock))
+
+  const result = runAgentplan(workspaceRoot, ['list', '--text'])
+
+  expect(result.status).toBe(0)
+  // First three standalone names alphabetically, then the remaining count.
+  expect(result.stdout).toMatch(
+    /standalone: alpha, bravo, charlie, \+2 more/,
+  )
+  // Top three repos by count as repo (count), then the remaining repo count.
+  expect(result.stdout).toMatch(
+    /scoped: android-client \(4\), ios-client \(3\), frontend \(2\), \+2 more repos/,
+  )
+  // Disabled skills are counted but never named.
+  expect(result.stdout).not.toContain('secret-disabled-skill')
+})
+
+test('list degrades to a dim note when the skills inventory cannot be read', () => {
+  const workspaceRoot = makeTempWorkspace()
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+  // The instruction lock exists, but the skills runtime directory is replaced
+  // by a regular file, so the skills inventory read throws. The list must keep
+  // rendering everything it knows and only the skills summary degrades.
+  const runtimeDir = realPath.join(workspaceRoot, '.agents/skills')
+  realFs.rmSync(runtimeDir, { force: true, recursive: true })
+  realFs.mkdirSync(realPath.dirname(runtimeDir), { recursive: true })
+  realFs.writeFileSync(runtimeDir, 'not a directory')
+
+  const result = runAgentplan(workspaceRoot, ['list', '--text'])
+
+  expect(result.status).toBe(0)
+  // The MCP block still renders, proving the whole list did not fail.
+  expect(result.stdout).toMatch(/targets managed, in sync/)
+  // The skills section degrades to the dim not-generated note.
+  expect(result.stdout).toContain('Skills: not generated yet')
 })
