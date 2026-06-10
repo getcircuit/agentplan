@@ -40,4 +40,40 @@ type Diagnostic = {
   fix?: DiagnosticFix
 }
 
+/**
+ * Tight constructors keep emit sites readable when a function reports many
+ * diagnostics. The `code` argument is the stable identifier (lowercase
+ * kebab-case, e.g. `skill-invalid-frontmatter`) used by tests, scripts, and
+ * the JSON output to identify a diagnostic without depending on its prose.
+ */
+function error(
+  code: string,
+  summary: string,
+  rest?: Omit<Diagnostic, 'severity' | 'code' | 'summary'>,
+): Diagnostic {
+  return { severity: 'error', code, summary, ...rest }
+}
+
+function warning(
+  code: string,
+  summary: string,
+  rest?: Omit<Diagnostic, 'severity' | 'code' | 'summary'>,
+): Diagnostic {
+  return { severity: 'warning', code, summary, ...rest }
+}
+
+function notice(
+  code: string,
+  summary: string,
+  rest?: Omit<Diagnostic, 'severity' | 'code' | 'summary'>,
+): Diagnostic {
+  return { severity: 'notice', code, summary, ...rest }
+}
+
+/** True when any diagnostic in the list is an error. Drives exit codes. */
+function hasErrors(diagnostics: Diagnostic[]): boolean {
+  return diagnostics.some((d) => d.severity === 'error')
+}
+
+export { error, hasErrors, notice, warning }
 export type { Diagnostic, DiagnosticFix, DiagnosticSeverity }

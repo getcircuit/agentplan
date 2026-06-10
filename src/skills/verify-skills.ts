@@ -32,6 +32,11 @@ import {
   userConfigAllowedKeys,
 } from '../user-config-contract.ts'
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
+import {
+  type Diagnostic,
+  error as diagError,
+  warning as diagWarning,
+} from '../diagnostics.ts'
 
 /** Options for validating a workspace root other than the default checkout. */
 type ValidatorOptions = {
@@ -85,10 +90,14 @@ type LockSkill = {
   sourcePath?: string
 }
 
-/** Collected errors and warnings from skill verification. */
+/**
+ * Output from skill verification. Internal accumulators stay split as
+ * `errors: string[]` and `warnings: string[]` for the dozens of emit sites;
+ * the public boundary projects them into the shared Diagnostic shape so the
+ * CLI uses one renderer and one exit-code rule for every check.
+ */
 type VerifySkillsResult = {
-  errors: string[]
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }
 
 /** Parsed lockfile shape before per-entry validation. */
@@ -1449,7 +1458,27 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
     })
   }
 
-  return { errors, warnings }
+  return { diagnostics: toDiagnostics(errors, warnings) }
+}
+
+/**
+ * Boundary mapping from the legacy `errors`/`warnings` string arrays into
+ * the unified Diagnostic channel. Code prefix groups all skill verify
+ * findings under `verify-skills`; the renderer drives label and color from
+ * `severity`, and `Fix:` flows from the structured `fix` data.
+ */
+function toDiagnostics(
+  errors: string[],
+  warnings: string[],
+): Diagnostic[] {
+  return [
+    ...errors.map((message) =>
+      diagError('verify-skills', message, {
+        fix: { kind: 'run', command: 'agentplan skills generate' },
+      }),
+    ),
+    ...warnings.map((message) => diagWarning('verify-skills', message)),
+  ]
 }
 
 export { verifySkills }

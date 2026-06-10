@@ -135,7 +135,7 @@ test('warns on missing source file', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.warnings.join('\n')).toContain('missing.md')
+  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toContain('missing.md')
 })
 
 // Extends and merging
@@ -297,7 +297,7 @@ test('missing literal source covered by a glob does not warn', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.warnings.join('\n')).not.toContain('AGENTS.role.md')
+  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).not.toContain('AGENTS.role.md')
 })
 
 test('missing non-overlay literal source covered by a glob still warns', () => {
@@ -312,7 +312,7 @@ test('missing non-overlay literal source covered by a glob still warns', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.warnings.join('\n')).toContain('doc.md')
+  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toContain('doc.md')
 })
 
 test('generate does not refresh AGENTS.role.md from workspace knowledge sources', () => {
@@ -371,7 +371,7 @@ test('missing literal source without glob coverage still warns', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.warnings.join('\n')).toContain('AGENTS.role.md')
+  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toContain('AGENTS.role.md')
 })
 
 // Harness resolution
@@ -698,9 +698,12 @@ test('preserves existing user-owned opencode.json', () => {
   expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(
     '{"theme":"user"}\n',
   )
-  expect(result.warnings.join('\n')).toContain(
-    'preserving existing opencode.json because it is not managed by agentplan.lock.json',
-  )
+  expect(
+    result.diagnostics.find(
+      (d) =>
+        d.code === 'mcp-preserve-user-owned' && d.source === 'opencode.json',
+    ),
+  ).toBeDefined()
   // Preserved user-owned targets get no ledger entry; their state is recomputed live.
   expect(
     result.lock?.mcp.targets.map((target) => target.targetId),
@@ -785,7 +788,7 @@ test('updates lock-owned opencode.json when current hash still matches lock', ()
   const result = generate({ configPath })
   executeGenerateResult(configPath, result)
 
-  expect(result.warnings).toEqual([])
+  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
   expect(
     result.lock?.mcp.targets.find((target) => target.targetId === 'opencode'),
   ).toEqual(
@@ -836,9 +839,11 @@ test('preserves diverged lock-owned opencode.json', () => {
   expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(
     '{"theme":"manual-edit"}\n',
   )
-  expect(result.warnings.join('\n')).toContain(
-    'preserving existing opencode.json because it changed since Agentplan last wrote it',
-  )
+  expect(
+    result.diagnostics.find(
+      (d) => d.code === 'mcp-preserve-drifted' && d.source === 'opencode.json',
+    ),
+  ).toBeDefined()
   // Drift-preserved targets get no ledger entry; their state is recomputed live.
   expect(
     result.lock?.mcp.targets.map((target) => target.targetId),
@@ -1021,9 +1026,11 @@ test('a user-edited instruction copy is preserved with a warning, not clobbered'
   const result = generateToFs(configPath)
 
   expect(fs.readFileSync('/workspace/CLAUDE.md', 'utf8')).toBe(edited)
-  expect(result.warnings.join('\n')).toContain(
-    'preserving existing CLAUDE.md because it changed since Agentplan last wrote it',
-  )
+  expect(
+    result.diagnostics.find(
+      (d) => d.code === 'bridge-preserve-drifted' && d.source === 'CLAUDE.md',
+    ),
+  ).toBeDefined()
   // Ownership is dropped: no ledger entry until the user removes the file.
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
     'instructions:claude',
@@ -1100,7 +1107,7 @@ test('harness ownership survives a lock rewritten by another agentplan version',
   expect(
     (result.lock?.artifacts ?? []).map((entry) => entry.id).sort(),
   ).toEqual(['instructions:claude', 'skills-bridge:claude'])
-  expect(result.warnings.join('\n')).not.toContain(
+  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).not.toContain(
     'preserving existing CLAUDE.md',
   )
 })

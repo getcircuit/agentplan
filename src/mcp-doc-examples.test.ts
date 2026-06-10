@@ -210,7 +210,7 @@ test('documented local MCP example materializes to opencode command arrays', () 
     },
   })
   expect(list({ configPath })?.mcp.materializedTargets).toEqual(['opencode'])
-  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
 })
 
 test('documented remote MCP example preserves headers in opencode output', () => {
@@ -228,7 +228,7 @@ test('documented remote MCP example preserves headers in opencode output', () =>
     },
     enabled: true,
   })
-  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
 })
 
 test('documented disabled MCP example emits pure opencode disabled stubs', () => {
@@ -246,7 +246,7 @@ test('documented disabled MCP example emits pure opencode disabled stubs', () =>
       name: 'github',
     }),
   )
-  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
 })
 
 test('documented multi-target MCP example materializes supported targets', () => {
@@ -298,8 +298,8 @@ test('documented multi-target MCP example materializes supported targets', () =>
   )
 
   const verification = verify({ configPath })
-  expect(verification.errors).toEqual([])
-  expect(verification.warnings).toEqual([])
+  expect(verification.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+  expect(verification.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
 })
 
 test('Claude Code materializes a remote server as a type http entry', () => {
@@ -325,7 +325,7 @@ test('Claude Code materializes a remote server as a type http entry', () => {
       },
     },
   })
-  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
 })
 
 test('documented Codex MCP example materializes TOML with disabled entries', () => {
@@ -362,7 +362,7 @@ DOCS_TOKEN = "\${DOCS_TOKEN}"
     skippedUserOwnedArtifacts: [],
     staleManagedArtifacts: [],
   })
-  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
 })
 
 test('documented Cursor MCP example materializes common mcpServers JSON', () => {
@@ -401,7 +401,7 @@ test('documented Cursor MCP example materializes common mcpServers JSON', () => 
       }),
     ]),
   )
-  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
 })
 
 test('documented Junie MCP example materializes common mcpServers JSON', () => {
@@ -440,5 +440,5 @@ test('documented Junie MCP example materializes common mcpServers JSON', () => {
       }),
     ]),
   )
-  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
 })

@@ -198,8 +198,12 @@ test('list reports preserved user-owned MCP artifacts', () => {
     }),
   )
   expect(result?.mcp.skippedUserOwnedArtifacts).toEqual(['opencode'])
-  expect(result?.mcp.warnings.join('\n')).toContain(
-    'preserving existing opencode.json because it is not managed by agentplan.lock.json',
+  expect(
+    result?.mcp.diagnostics
+      .map((d) => [d.summary, d.detail || '', d.source || ''].join(' '))
+      .join('\n'),
+  ).toContain(
+    'opencode.json because it is not managed by agentplan.lock.json',
   )
 })
 

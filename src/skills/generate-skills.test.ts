@@ -196,7 +196,7 @@ test('missing optional sources do not block generated skill state', () => {
   const result = generateSkills(options)
   executePlans(result)
 
-  expect(result.warnings).toEqual([])
+  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
   expect(result.lock).toEqual([])
   // With no skills, the plan still ensures the runtime root directory.
   expect(result.runtime.operations.ensureDirs).toEqual(['.agents/skills'])
@@ -260,7 +260,9 @@ test('worktree shadow skips surface as discovery notices', () => {
 
   const result = generateSkills(options)
 
-  expect(result.notices).toEqual([
+  expect(
+    result.diagnostics.filter((d) => d.severity === 'notice'),
+  ).toEqual([
     {
       severity: 'notice',
       code: 'worktree-shadow-skipped',
@@ -294,7 +296,7 @@ test('empty sources produce no source skills', () => {
   executePlans(result)
   executePlans(result)
 
-  expect(result.warnings).toEqual([])
+  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
   expect(result.lock.map((e: SkillLockEntry) => e.name)).toEqual([])
 })
 
@@ -323,7 +325,7 @@ test('duplicate public skill names keep the first source and skip later sources'
   executePlans(result)
   executePlans(result)
 
-  expect(result.warnings.join('\n')).toMatch(
+  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toMatch(
     /Skipping duplicate public skill name `frontend-routing`/,
   )
   expect(result.lock).toEqual([
@@ -357,7 +359,7 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
   executePlans(result)
   executePlans(result)
 
-  expect(result.warnings).toEqual([])
+  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
   const entry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'my-knowledge',
   )
@@ -394,7 +396,7 @@ test('file preference selects specific source for a duplicate skill', () => {
   const result = generateSkills(options)
   executePlans(result)
 
-  expect(result.warnings).toEqual([])
+  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
   const entry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'my-knowledge',
   )
@@ -479,7 +481,7 @@ test('file preference auto-discovers without a separate sources entry', () => {
   const result = generateSkills(options)
   executePlans(result)
 
-  expect(result.warnings).toEqual([])
+  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
   expect(result.lock).toEqual([
     expect.objectContaining({
       name: 'my-knowledge',
@@ -594,9 +596,11 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
   const result = generateSkills(options)
   executePlans(result)
 
-  expect(result.warnings.join('\n')).toMatch(
-    /pinned by an exact `file:` preference/,
-  )
+  expect(
+    result.diagnostics.find(
+      (d) => d.code === 'skill-selector-overrides-file-pin',
+    ),
+  ).toBeDefined()
 
   expect(result.lock).toEqual([
     expect.objectContaining({
@@ -628,7 +632,7 @@ test('both duplicates enabled without from preference still warns', () => {
   const result = generateSkills(options)
   executePlans(result)
 
-  expect(result.warnings.join('\n')).toMatch(
+  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toMatch(
     /Skipping duplicate public skill name `my-knowledge`/,
   )
 })
@@ -786,7 +790,7 @@ test('user * wildcard overrides base skill preferences entirely', () => {
 
   const result = generateSkills(options)
   executePlans(result)
-  expect(result.warnings).toEqual([])
+  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
 
   const prEntry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'frontend-pr',

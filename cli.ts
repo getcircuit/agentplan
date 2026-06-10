@@ -27,6 +27,7 @@ import {
   type Diagnostic,
   type DiagnosticFix,
   type DiagnosticSeverity,
+  hasErrors,
 } from './src/diagnostics.ts'
 import { parseJsonc } from './src/jsonc.ts'
 import { list, type ListResult } from './src/list.ts'
@@ -129,69 +130,17 @@ function stdoutColor(text: string, code: StyleTextStyle): string {
   return styleText(code, text, { validateStream: false })
 }
 
-function formatDetailLine(detail: string): string {
-  const labelMatch = detail.match(/^([^:]+):(.*)$/)
-  if (!labelMatch) {
-    return detail
-  }
-
-  const label = stderrColor(
-    `${labelMatch[1]}:`,
-    labelMatch[1] === 'Next' ? ['bold', 'yellow'] : ['bold', 'cyan'],
-  )
-  return `${label}${labelMatch[2]}`
-}
-
-function formatUserFacingBlocks(
-  kind: 'Error' | 'Warning',
-  style: StyleTextStyle,
-  message: string,
-): string {
-  return message
-    .split('\n\n')
-    .map((block) => {
-      const [summary, ...details] = block.split('\n')
-      const lines = [
-        `${stderrColor(`${kind}:`, style)} ${stderrColor(summary, 'bold')}`,
-      ]
-
-      for (const detail of details) {
-        lines.push(`  ${formatDetailLine(detail)}`)
-      }
-
-      return lines.join('\n')
-    })
-    .join('\n\n')
-}
-
-function emitSkillWarnings(warnings: string[]): void {
-  if (warnings.length === 0) {
-    return
-  }
-
-  console.error(
-    formatUserFacingBlocks(
-      'Warning',
-      ['bold', 'yellow'],
-      warnings.join('\n\n'),
-    ),
-  )
-}
-
-function formatWarning(message: string): string {
-  return formatUserFacingBlocks('Warning', ['bold', 'yellow'], message)
-}
-
+/**
+ * Wraps a UserFacingError thrown out of the generator into a one-line bold
+ * error block on stderr. The unified Diagnostic pipeline carries every
+ * structured signal; this is the catch handler for hard failures that
+ * never reached the diagnostic accumulator (config-parse errors, etc.).
+ */
 function formatUserFacingError(message: string): string {
-  return formatUserFacingBlocks('Error', ['bold', 'red'], message)
-}
-
-function formatVerificationMessage(
-  label: string,
-  styles: StyleTextStyle,
-  message: string,
-): string {
-  return `${stderrColor(`${label}:`, styles)} ${message}`
+  const summary = message.split('\n')[0]
+  const tail = message.split('\n').slice(1).join('\n')
+  const head = `${stderrColor('Error:', ['bold', 'red'])} ${stderrColor(summary, 'bold')}`
+  return tail ? `${head}\n${tail}` : head
 }
 
 const SEVERITY_LABEL: Record<DiagnosticSeverity, string> = {
@@ -256,21 +205,9 @@ function emitDiagnostics(diagnostics: Diagnostic[]): void {
   }
 }
 
-function emitVerificationResult(result: {
-  errors: string[]
-  warnings: string[]
-}): number {
-  for (const error of result.errors) {
-    console.error(formatVerificationMessage('Error', ['bold', 'red'], error))
-  }
-
-  for (const warning of result.warnings) {
-    console.error(
-      formatVerificationMessage('Warning', ['bold', 'yellow'], warning),
-    )
-  }
-
-  return result.errors.length > 0 ? 1 : 0
+function emitVerificationResult(result: { diagnostics: Diagnostic[] }): number {
+  emitDiagnostics(result.diagnostics)
+  return hasErrors(result.diagnostics) ? 1 : 0
 }
 
 function outputFormat(format?: 'json' | 'text'): 'json' | 'text' {
@@ -463,8 +400,12 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
     )
   }
   lines.push(`  ${inSyncCount} targets managed, in sync${inactiveNote}`)
-  for (const warning of result.mcp.warnings) {
-    lines.push(`  ${stdoutColor(warning, 'dim')}`)
+  // The MCP block surfaces only the MCP-domain warnings here as dim inline
+  // hints; the full diagnostics array still reaches the global emitter via
+  // emitDiagnostics on stderr.
+  for (const diagnostic of result.mcp.diagnostics) {
+    if (diagnostic.severity !== 'warning') continue
+    lines.push(`  ${stdoutColor(diagnostic.summary, 'dim')}`)
   }
 }
 
@@ -1250,11 +1191,15 @@ function tryReadJsonc(
       fs.readFileSync(filePath, 'utf8'),
     )
   } catch (error) {
-    console.error(
-      formatWarning(
-        `Failed to parse ${path.basename(filePath)}: ${error instanceof Error ? error.message : String(error)}`,
-      ),
-    )
+    emitDiagnostics([
+      {
+        severity: 'warning',
+        code: 'cli-config-read-failed',
+        summary: `Failed to parse ${path.basename(filePath)}`,
+        detail: error instanceof Error ? error.message : String(error),
+        source: filePath,
+      },
+    ])
     return undefined
   }
 }
@@ -1267,11 +1212,15 @@ function tryReadJson(
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
-    console.error(
-      formatWarning(
-        `Failed to parse ${path.basename(filePath)}: ${error instanceof Error ? error.message : String(error)}`,
-      ),
-    )
+    emitDiagnostics([
+      {
+        severity: 'warning',
+        code: 'cli-config-read-failed',
+        summary: `Failed to parse ${path.basename(filePath)}`,
+        detail: error instanceof Error ? error.message : String(error),
+        source: filePath,
+      },
+    ])
     return undefined
   }
 }
@@ -1324,7 +1273,7 @@ function runSkillsCommand(parsed: CliOptions): number {
         dryRun: parsed.dryRun,
       })
       const result = generateSkills(skillOptions)
-      emitSkillWarnings(result.warnings)
+      emitDiagnostics(result.diagnostics)
 
       if (!result.dryRun) {
         applySkillOutputs(configPath, result)
@@ -1470,18 +1419,14 @@ function main(argv = process.argv.slice(2)): number {
       }
     }
 
-    // Emit warnings from both phases, then structured diagnostics (notices
-    // from skill discovery, MCP runtime-compatibility warnings from adapters).
-    // String channels still produce the bold yellow `Warning:` blocks; the
-    // unified renderer drives the Diagnostic flow alongside them until the
-    // string channels migrate.
-    for (const warning of result.warnings) {
-      console.error(formatWarning(warning))
-    }
-    emitDiagnostics(result.mcpDiagnostics)
+    // One channel, one renderer. The instruction phase merged warnings,
+    // MCP runtime warnings, and harness diagnostics into result.diagnostics;
+    // the skill phase merged its discovery notices and validation warnings
+    // into skillResult.diagnostics. emitDiagnostics drives label, color,
+    // detail, fix, and code from the structured items.
+    emitDiagnostics(result.diagnostics)
     if (skillResult) {
-      emitSkillWarnings(skillResult.warnings)
-      emitDiagnostics(skillResult.notices)
+      emitDiagnostics(skillResult.diagnostics)
     }
 
     // Apply all writes through the engine transaction now that both phases

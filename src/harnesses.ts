@@ -8,6 +8,10 @@ import {
   type ArtifactOperations,
 } from './artifacts/materialize.ts'
 import { type OwnedArtifact } from './artifacts/ledger.ts'
+import {
+  type Diagnostic,
+  warning as diagWarning,
+} from './diagnostics.ts'
 import { hashText } from './validation.ts'
 
 /**
@@ -123,11 +127,11 @@ function planHarnessArtifacts({
 }): {
   operations: ArtifactOperations
   ledger: OwnedArtifact[]
-  warnings: string[]
+  diagnostics: Diagnostic[]
 } {
   const operations = emptyOperations()
   const ledger: OwnedArtifact[] = []
-  const warnings: string[] = []
+  const diagnostics: Diagnostic[] = []
   const previousById = new Map(
     previousArtifacts.map((entry) => [entry.id, entry]),
   )
@@ -146,7 +150,7 @@ function planHarnessArtifacts({
         relativePath: surface.instructions,
         name,
         rootDir,
-        warnings,
+        diagnostics,
       })
     }
 
@@ -164,7 +168,7 @@ function planHarnessArtifacts({
     }
   }
 
-  return { operations, ledger, warnings }
+  return { operations, ledger, diagnostics }
 }
 
 function planInstructionCopy({
@@ -176,7 +180,7 @@ function planInstructionCopy({
   previous,
   relativePath,
   rootDir,
-  warnings,
+  diagnostics,
 }: {
   active: boolean
   agentsContent: string
@@ -186,7 +190,7 @@ function planInstructionCopy({
   previous: OwnedArtifact | undefined
   relativePath: string
   rootDir: string
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }): void {
   const absolutePath = path.join(rootDir, relativePath)
   const existing = readFileIfPresent(absolutePath)
@@ -224,8 +228,18 @@ function planInstructionCopy({
         ledger.push(ownedEntry)
         return
       }
-      warnings.push(
-        `preserving existing ${relativePath} because it changed since Agentplan last wrote it; remove it before regenerating if Agentplan should own it`,
+      diagnostics.push(
+        diagWarning(
+          'bridge-preserve-drifted',
+          `Preserving existing ${relativePath} because it changed since Agentplan last wrote it`,
+          {
+            source: relativePath,
+            fix: {
+              kind: 'note',
+              text: 'Remove the file before regenerating if Agentplan should own it.',
+            },
+          },
+        ),
       )
       return
     }

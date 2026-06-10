@@ -5,7 +5,11 @@ import path from 'node:path'
 
 import { normalizedRelativePath } from '../paths.ts'
 import { type OwnedArtifact } from '../artifacts/ledger.ts'
-import { type Diagnostic } from '../diagnostics.ts'
+import {
+  type Diagnostic,
+  warning as diagWarning,
+  notice as diagNotice,
+} from '../diagnostics.ts'
 import {
   emptySkillRuntimePlan,
   planSkillRuntimeArtifacts,
@@ -154,15 +158,13 @@ type GeneratorContext = SkillContext & {
 /** Structured output from skill generation for the CLI to write and execute. */
 type GenerateResult = {
   dryRun: boolean
-  warnings: string[]
   /**
-   * Informational diagnostics from the run (severity `notice`). Distinct from
-   * `warnings`: a notice is intended behavior surfaced once for transparency
-   * (worktree shadow skipped, etc.), not a problem the user has to fix.
-   * Warnings remain stringly-typed for now and migrate to Diagnostic in a
-   * follow-up phase.
+   * Every signal this run produces, in one channel. Severity, code, summary,
+   * source, and fix all live on the item. Notices (worktree shadow skipped)
+   * and warnings (invalid frontmatter, duplicate name) flow through the same
+   * shape; the CLI renders via `emitDiagnostics`.
    */
-  notices: Diagnostic[]
+  diagnostics: Diagnostic[]
   /** Structured lock entries for the orchestrator to write. Empty on dry run. */
   lock: SkillLockEntry[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
@@ -193,7 +195,7 @@ function pathFromFilePreference(value: FilePreference): string {
 /** Warns when broader selectors overlap a skill name pinned by an exact file: preference. */
 function appendFilePreferenceSelectorWarnings(
   skills: Record<string, UserSkillPreferenceValue> | undefined,
-  warnings: string[],
+  diagnostics: Diagnostic[],
 ): void {
   if (!skills) return
 
@@ -216,8 +218,20 @@ function appendFilePreferenceSelectorWarnings(
 
     const skillNamePart = key.slice(colonIndex + 1)
     if (filePreferenceNames.has(skillNamePart)) {
-      warnings.push(
-        `Selector \`${key}\` also matches \`${skillNamePart}\`, but that skill is pinned by an exact \`file:\` preference\nUsing: \`${skillNamePart}\`'s \`file:\` value\nNext: remove \`${key}\` from your agentplan config if you want to avoid redundant or confusing config.`,
+      diagnostics.push(
+        diagWarning(
+          'skill-selector-overrides-file-pin',
+          `Selector \`${key}\` overlaps a skill pinned by a \`file:\` preference`,
+          {
+            source: key,
+            detail: `\`${skillNamePart}\`'s \`file:\` value wins; \`${key}\` is redundant.`,
+            fix: {
+              kind: 'edit',
+              path: 'agentplan.jsonc',
+              instruction: `remove \`${key}\` from skills`,
+            },
+          },
+        ),
       )
     }
   }
@@ -305,11 +319,11 @@ function sourcePriority(entry: DiscoveredSkill): number {
 function discoverSourceSkills({
   ctx,
   policy,
-  notices,
+  diagnostics,
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
-  notices: Diagnostic[]
+  diagnostics: Diagnostic[]
 }): DiscoveredSkill[] {
   const discovered: DiscoveredSkill[] = []
   const discoveredSources = new Set<string>()
@@ -335,12 +349,13 @@ function discoverSourceSkills({
       for (const shadow of shadowSink) {
         if (seenShadowPaths.has(shadow.path)) continue
         seenShadowPaths.add(shadow.path)
-        notices.push({
-          severity: 'notice',
-          code: 'worktree-shadow-skipped',
-          summary: `Skipped worktree shadow (canonical ${shadow.canonical})`,
-          source: shadow.path,
-        })
+        diagnostics.push(
+          diagNotice(
+            'worktree-shadow-skipped',
+            `Skipped worktree shadow (canonical ${shadow.canonical})`,
+            { source: shadow.path },
+          ),
+        )
       }
       if (resolvedDirs.length === 0) {
         continue
@@ -381,13 +396,13 @@ function discoverSourceSkills({
 function discoverSkills({
   ctx,
   policy,
-  notices,
+  diagnostics,
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
-  notices: Diagnostic[]
+  diagnostics: Diagnostic[]
 }): DiscoveredSkill[] {
-  return discoverSourceSkills({ ctx, policy, notices })
+  return discoverSourceSkills({ ctx, policy, diagnostics })
 }
 
 /**
@@ -397,11 +412,11 @@ function discoverSkills({
 function resolveSkillEntries({
   ctx,
   discovered,
-  warnings,
+  diagnostics,
 }: {
   ctx: GeneratorContext
   discovered: DiscoveredSkill[]
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }): SkillEntry[] {
   return discovered.flatMap((entry) => {
     const parsed = parseSkillFile(
@@ -410,8 +425,26 @@ function resolveSkillEntries({
     const source = sourceKey(entry.namespace, entry.relativePath)
     const issues = generationSkillIssues(parsed)
     if (issues.length > 0) {
-      warnings.push(
-        `Skipping invalid skill \`${source}\`\nIssue: ${issues.join('; ')}\nNext: fix ${normalizedRelativePath(path.relative(ctx.rootDir, path.join(entry.sourcePath, 'SKILL.md')))} and rerun agentplan skills generate.`,
+      const skillMdPath = normalizedRelativePath(
+        path.relative(
+          ctx.rootDir,
+          path.join(entry.sourcePath, 'SKILL.md'),
+        ),
+      )
+      diagnostics.push(
+        diagWarning(
+          'skill-invalid-frontmatter',
+          `Skipping invalid skill \`${source}\``,
+          {
+            source,
+            detail: issues.join('; '),
+            fix: {
+              kind: 'edit',
+              path: skillMdPath,
+              instruction: 'fix frontmatter then rerun agentplan skills generate',
+            },
+          },
+        ),
       )
       return []
     }
@@ -599,12 +632,12 @@ function filterUniqueSkillNames({
   ctx,
   entries,
   policy,
-  warnings,
+  diagnostics,
 }: {
   ctx: GeneratorContext
   entries: SkillEntry[]
   policy: WorkspacePolicy
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }): SkillEntry[] {
   const sourceByName = new Map<string, string>()
   const entryByName = new Map<string, SkillEntry>()
@@ -655,8 +688,19 @@ function filterUniqueSkillNames({
       // Otherwise keep first-seen: skip the later duplicate silently when
       // it's disabled, or warn when both are enabled.
       if (currentEnabled && existingEnabled) {
-        warnings.push(
-          `Skipping duplicate public skill name \`${entry.publicName}\`\nUsing: ${existingSource}\nSkipped: ${currentSource}\nNext: reorder sources or rename one of the skills if this was not intended.`,
+        diagnostics.push(
+          diagWarning(
+            'skill-duplicate-name',
+            `Skipping duplicate public skill name \`${entry.publicName}\``,
+            {
+              source: currentSource,
+              detail: `Using: ${existingSource}; Skipped: ${currentSource}`,
+              fix: {
+                kind: 'note',
+                text: 'Reorder sources or rename one of the skills if this was not intended.',
+              },
+            },
+          ),
         )
       }
       continue
@@ -1170,24 +1214,23 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
       'skills',
     ),
   }
-  const warnings: string[] = []
-  const notices: Diagnostic[] = []
+  const diagnostics: Diagnostic[] = []
 
   validateSkillPreferences(options.skills)
-  appendFilePreferenceSelectorWarnings(options.skills, warnings)
+  appendFilePreferenceSelectorWarnings(options.skills, diagnostics)
   const policy = resolvePolicy(ctx, options)
   const previousRuntimeEntries = previousManagedRuntimeEntries(
     ctx,
     options.previousLockSkills,
   )
-  const discovered = discoverSkills({ ctx, policy, notices })
-  const sourceEntries = resolveSkillEntries({ ctx, discovered, warnings })
+  const discovered = discoverSkills({ ctx, policy, diagnostics })
+  const sourceEntries = resolveSkillEntries({ ctx, discovered, diagnostics })
   validatePathPreferences(ctx, sourceEntries, policy)
   const entries = filterUniqueSkillNames({
     ctx,
     entries: sourceEntries,
     policy,
-    warnings,
+    diagnostics,
   }).sort((left, right) => left.publicName.localeCompare(right.publicName))
 
   const resolvedEntries = effectiveEntries({ entries, policy })
@@ -1195,8 +1238,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
   if (options.dryRun) {
     return {
       dryRun: true,
-      warnings,
-      notices,
+      diagnostics,
       lock: [],
       schema: null,
       runtime: emptySkillRuntimePlan(),
@@ -1241,8 +1283,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
 
   return {
     dryRun: false,
-    warnings,
-    notices,
+    diagnostics,
     lock: lockEntries,
     schema,
     runtime,

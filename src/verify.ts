@@ -6,6 +6,11 @@ import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import { verifyOwnedArtifactsOnDisk } from './artifacts/verify.ts'
 import { hashText } from './validation.ts'
 import {
+  type Diagnostic,
+  error as diagError,
+  warning as diagWarning,
+} from './diagnostics.ts'
+import {
   UserFacingError,
   expectedContent,
   planMcpCapabilities,
@@ -35,10 +40,14 @@ type VerifyContext = {
   agentsPath: string
 }
 
-/** Collected errors and warnings from instruction verification. */
+/**
+ * Output from instruction verification. Internal accumulators stay split as
+ * `errors: string[]` and `warnings: string[]` for the hundred-plus emit
+ * sites; the public boundary projects them into the shared Diagnostic shape
+ * so the CLI uses one renderer and one exit-code rule for every check.
+ */
 type VerifyResult = {
-  errors: string[]
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -547,7 +556,29 @@ function verify(options: ValidatorOptions): VerifyResult {
     validateMcpState(ctx, errors, warnings)
   }
 
-  return { errors, warnings }
+  return { diagnostics: toDiagnostics(errors, warnings) }
+}
+
+/**
+ * Boundary mapping from the legacy `errors`/`warnings` string arrays into
+ * the unified Diagnostic channel. The code prefix groups all instruction
+ * verify findings under `verify-instructions`; finer codes can be added at
+ * specific emit sites later without changing the public shape.
+ */
+function toDiagnostics(
+  errors: string[],
+  warnings: string[],
+): Diagnostic[] {
+  return [
+    ...errors.map((message) =>
+      diagError('verify-instructions', message, {
+        fix: { kind: 'run', command: 'agentplan generate' },
+      }),
+    ),
+    ...warnings.map((message) =>
+      diagWarning('verify-instructions', message),
+    ),
+  ]
 }
 
 export { verify }

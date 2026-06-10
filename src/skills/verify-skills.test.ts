@@ -46,8 +46,10 @@ type GenerateSkillOptions = Parameters<typeof generateSkills>[0]
 
 function captureValidation({ configPath }: { configPath: string }) {
   const result = verifySkills({ configPath })
-  const status = result.errors.length > 0 ? 1 : 0
-  const messages = [...result.errors, ...result.warnings]
+  const status = result.diagnostics.some((d) => d.severity === 'error')
+    ? 1
+    : 0
+  const messages = result.diagnostics.map((d) => d.summary)
 
   return { status, messages }
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { AGENTS } from './agents/index.ts'
+import { type Diagnostic } from './diagnostics.ts'
 import { planMcpCapabilities, type McpCapabilityPlan } from './generate.ts'
 import { isAgentInstalled } from './harnesses.ts'
 import { type Lock, type ResolvedInstructionSource } from './lock.ts'
@@ -47,7 +48,7 @@ type McpListResult = {
   skippedUserOwnedArtifacts: string[]
   divergedManagedArtifacts: string[]
   staleManagedArtifacts: string[]
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }
 
 /**
@@ -203,7 +204,7 @@ function buildMcpListResult(
     staleManagedArtifacts: targetEntries
       .filter((target) => target.artifactState === 'stale-managed')
       .map((target) => target.targetId),
-    warnings: result.warnings,
+    diagnostics: result.diagnostics,
   }
 }
 

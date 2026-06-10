@@ -190,8 +190,8 @@ test('package MCP metadata stays visible in lock list verify and secret-safe pro
     )?.contentHash,
   ).toMatch(/^[a-f0-9]{64}$/)
 
-  expect(verifyResult.errors).toEqual([])
-  expect(verifyResult.warnings).toEqual([])
+  expect(verifyResult.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
+  expect(verifyResult.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
 
   const projectedText = [
     JSON.stringify(lock),

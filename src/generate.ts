@@ -10,7 +10,11 @@ import {
   type HarnessResolution,
 } from './harnesses.ts'
 import { AGENTS, type AgentId } from './agents/index.ts'
-import { type Diagnostic } from './diagnostics.ts'
+import {
+  type Diagnostic,
+  error as diagError,
+  warning as diagWarning,
+} from './diagnostics.ts'
 import { parseJsonc } from './jsonc.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { type McpArtifact } from './mcp/materialize.ts'
@@ -67,8 +71,8 @@ type PackageCapabilityPlan = {
   detectedTargets: Set<AgentId>
   /** Detection-defaulted targets whose builder rejected a declared server shape. */
   degradedTargets: Set<AgentId>
-  /** Warnings raised while degrading detection-defaulted targets. */
-  mcpWarnings: string[]
+  /** Diagnostics raised while degrading detection-defaulted targets. */
+  mcpDiagnostics: Diagnostic[]
 }
 
 /** Outcome of building MCP artifacts: produced artifacts plus any degraded targets. */
@@ -76,7 +80,7 @@ type McpArtifactBuildResult = {
   artifacts: McpArtifact[]
   /** Detection-defaulted targets that degraded to a skip because the builder threw. */
   degradedTargets: Set<AgentId>
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }
 
 type McpCapabilityPlan = {
@@ -84,20 +88,19 @@ type McpCapabilityPlan = {
   mcp: McpConfig
   mcpPlan: McpMaterializationPlan
   mcpArtifacts: McpArtifact[]
-  warnings: string[]
+  diagnostics: Diagnostic[]
 }
 
 /** Structured output from instruction generation for the CLI to write. */
 type GenerateResult = {
   dryRun: boolean
-  warnings: string[]
   /**
-   * Structured diagnostics collected from agent-MCP adapters. Distinct from
-   * `warnings`: each entry carries its own severity, fix command, and source
-   * server, so the CLI renders without re-parsing strings. Warnings stay as
-   * string[] for the older channels until their migration phases land.
+   * Every signal this run produces, in one structured channel. Severity,
+   * code, summary, source, and fix all live on the item. The CLI renders
+   * via `emitDiagnostics`, exit codes derive from `hasErrors`, and the JSON
+   * shape stays full-fidelity for downstream consumers.
    */
-  mcpDiagnostics: Diagnostic[]
+  diagnostics: Diagnostic[]
   /** AGENTS.md content. Null on dry run. */
   agentsContent: string | null
   /** Lock data. Null on dry run. */
@@ -269,7 +272,7 @@ function buildPackageCapabilityPlan(
     mcpArtifacts: build.artifacts,
     detectedTargets,
     degradedTargets: build.degradedTargets,
-    mcpWarnings: build.warnings,
+    mcpDiagnostics: build.diagnostics,
   }
 }
 
@@ -366,7 +369,7 @@ function isOptionalAgentsOverlay(pathValue: string): boolean {
 function resolveAllSources(
   ctx: GeneratorContext,
   patterns: string[],
-  warnings: string[],
+  diagnostics: Diagnostic[],
 ): Array<{ path: string; matchedBy?: string }> {
   const resolvedEntries: Array<{ path: string; matchedBy?: string }> = []
   const missingLiteralPatterns: string[] = []
@@ -395,12 +398,20 @@ function resolveAllSources(
         otherPattern.includes('*') && patternMatchesPath(otherPattern, pattern),
     )
     if (!coveredByGlob || !isOptionalAgentsOverlay(pattern)) {
-      warnings.push(`Source file not found: ${pattern}`)
+      diagnostics.push(
+        diagWarning('source-file-not-found', 'Source file not found', {
+          source: pattern,
+        }),
+      )
     }
   }
 
   for (const pattern of invalidLiteralPatterns) {
-    warnings.push(`Source path is not a file: ${pattern}`)
+    diagnostics.push(
+      diagWarning('source-not-a-file', 'Source path is not a file', {
+        source: pattern,
+      }),
+    )
   }
 
   const result: Array<{ path: string; matchedBy?: string }> = []
@@ -530,12 +541,12 @@ function buildMcpArtifacts(
 ): McpArtifactBuildResult {
   const hasServers = Object.keys(mcp.servers).length > 0
   if (!hasServers) {
-    return { artifacts: [], degradedTargets: new Set(), warnings: [] }
+    return { artifacts: [], degradedTargets: new Set(), diagnostics: [] }
   }
 
   const artifacts: McpArtifact[] = []
   const degradedTargets = new Set<AgentId>()
-  const warnings: string[] = []
+  const diagnostics: Diagnostic[] = []
 
   for (const agent of AGENTS) {
     const mcpSurface = agent.mcp
@@ -575,13 +586,25 @@ function buildMcpArtifacts(
       // materialize and the run succeeds.
       degradedTargets.add(targetId)
       const trimmedDetail = detail.replace(/\.$/, '')
-      warnings.push(
-        `skipping detected MCP target ${targetId}: ${trimmedDetail}; explicitly enable it in mcp.targets to require it`,
+      diagnostics.push(
+        diagWarning(
+          'mcp-target-degraded',
+          `Skipping detected MCP target ${targetId}`,
+          {
+            detail: trimmedDetail,
+            source: targetId,
+            fix: {
+              kind: 'edit',
+              path: 'agentplan.jsonc',
+              instruction: `set mcp.targets.${targetId} = "enabled" to require it`,
+            },
+          },
+        ),
       )
     }
   }
 
-  return { artifacts, degradedTargets, warnings }
+  return { artifacts, degradedTargets, diagnostics }
 }
 
 function desiredMcpArtifacts(
@@ -757,21 +780,41 @@ function isArtifactPathBlocked(rootDir: string, artifactPath: string): boolean {
   return false
 }
 
-function addMcpPlanWarnings(
+function addMcpPlanDiagnostics(
   plan: McpMaterializationPlan,
-  warnings: string[],
+  diagnostics: Diagnostic[],
 ): void {
   for (const target of plan.targets) {
     if (target.status !== 'preserve') continue
 
     if (target.reason === 'user-owned-artifact') {
-      warnings.push(
-        `preserving existing ${target.rootRelativePath} because it is not managed by agentplan.lock.json; remove it before regenerating if Agentplan should own it`,
+      diagnostics.push(
+        diagWarning(
+          'mcp-preserve-user-owned',
+          `Preserving existing ${target.rootRelativePath} because it is not managed by agentplan.lock.json`,
+          {
+            source: target.rootRelativePath,
+            fix: {
+              kind: 'note',
+              text: 'Remove the file before regenerating if Agentplan should own it.',
+            },
+          },
+        ),
       )
     }
     if (target.reason === 'content-drifted') {
-      warnings.push(
-        `preserving existing ${target.rootRelativePath} because it changed since Agentplan last wrote it; restore the lock-owned content or remove it before regenerating`,
+      diagnostics.push(
+        diagWarning(
+          'mcp-preserve-drifted',
+          `Preserving existing ${target.rootRelativePath} because it changed since Agentplan last wrote it`,
+          {
+            source: target.rootRelativePath,
+            fix: {
+              kind: 'note',
+              text: 'Restore the lock-owned content or remove it before regenerating.',
+            },
+          },
+        ),
       )
     }
   }
@@ -1051,7 +1094,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     rootDir: path.dirname(path.resolve(options.configPath)),
     userConfigPath: path.resolve(options.configPath),
   }
-  const warnings: string[] = []
+  const diagnostics: Diagnostic[] = []
   const defaultConfigContent = defaultUserConfigTemplate()
   const existingConfig = readJsonc<UserConfig>(ctx, ctx.userConfigPath)
   const configCreated = !existingConfig
@@ -1074,7 +1117,7 @@ function generate(options: GeneratorOptions): GenerateResult {
   const resolvedSources = resolveAllSources(
     ctx,
     resolved.instructionSources,
-    warnings,
+    diagnostics,
   )
   const classifiedSources = classifySources(
     resolvedSources,
@@ -1085,7 +1128,7 @@ function generate(options: GeneratorOptions): GenerateResult {
   const packagePlan = buildPackageCapabilityPlan(resolved)
   const harnesses = packagePlan.harnesses
   const mcpArtifacts = packagePlan.mcpArtifacts
-  warnings.push(...packagePlan.mcpWarnings)
+  diagnostics.push(...packagePlan.mcpDiagnostics)
   const { current: previousMcpTargets, orphaned: orphanedMcpArtifacts } =
     readPreviousMcpTargets(ctx)
   const existingMcpArtifacts = readExistingMcpArtifacts(ctx, [
@@ -1100,8 +1143,8 @@ function generate(options: GeneratorOptions): GenerateResult {
     detectedTargets: packagePlan.detectedTargets,
     degradedTargets: packagePlan.degradedTargets,
   })
-  addMcpPlanWarnings(mcpPlan, warnings)
-  const mcpDiagnostics = collectAgentMcpDiagnostics(mcpPlan, resolved.mcp)
+  addMcpPlanDiagnostics(mcpPlan, diagnostics)
+  diagnostics.push(...collectAgentMcpDiagnostics(mcpPlan, resolved.mcp))
   const agentsContent = assembleContent(ctx, resolvedSources)
   const previousOwnedArtifacts = readPreviousOwnedArtifacts(ctx)
   const harnessPlan = planHarnessArtifacts({
@@ -1110,7 +1153,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     harnesses,
     previousArtifacts: previousOwnedArtifacts,
   })
-  warnings.push(...harnessPlan.warnings)
+  diagnostics.push(...harnessPlan.diagnostics)
   const lock = buildLock(
     classifiedSources,
     harnesses,
@@ -1122,8 +1165,7 @@ function generate(options: GeneratorOptions): GenerateResult {
   if (options.dryRun) {
     return {
       dryRun: true,
-      warnings,
-      mcpDiagnostics,
+      diagnostics,
       agentsContent: null,
       lock: null,
       schema: null,
@@ -1139,8 +1181,7 @@ function generate(options: GeneratorOptions): GenerateResult {
 
   return {
     dryRun: false,
-    warnings,
-    mcpDiagnostics,
+    diagnostics,
     agentsContent,
     lock,
     schema,
@@ -1160,21 +1201,21 @@ function generate(options: GeneratorOptions): GenerateResult {
  */
 function expectedContent(configPath: string): {
   content: string
-  warnings: string[]
+  diagnostics: Diagnostic[]
 } {
   const ctx: GeneratorContext = {
     rootDir: path.dirname(path.resolve(configPath)),
     userConfigPath: path.resolve(configPath),
   }
-  const warnings: string[] = []
+  const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
   const resolved = resolveConfig(ctx, userConfig)
   const resolvedSources = resolveAllSources(
     ctx,
     resolved.instructionSources,
-    warnings,
+    diagnostics,
   )
-  return { content: assembleContent(ctx, resolvedSources), warnings }
+  return { content: assembleContent(ctx, resolvedSources), diagnostics }
 }
 
 function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
@@ -1184,7 +1225,7 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
     mcp: result.mcp,
     mcpPlan: result.mcpPlan,
     mcpArtifacts: result.mcpArtifacts,
-    warnings: result.warnings,
+    diagnostics: result.diagnostics,
   }
 }
 
