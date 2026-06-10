@@ -37,6 +37,15 @@ type ApplyResult = {
   mcpOutcomes: ArtifactOutcome[]
   /** Outcomes for harness surfaces (instruction copies, bridge symlinks). */
   harnessOutcomes: ArtifactOutcome[]
+  /** Outcomes for the skills runtime (package symlinks, proxies, cleanup). */
+  skillOutcomes: ArtifactOutcome[]
+  /**
+   * What happened to AGENTS.md: 'updated' when written or rewritten,
+   * 'unchanged' when the desired content was already on disk, null when this
+   * run produced no AGENTS.md content. AGENTS.md is not ledger-owned, so this
+   * is a plain discriminated value rather than an ArtifactOutcome.
+   */
+  agentsOutcome: 'updated' | 'unchanged' | null
 }
 
 /**
@@ -67,8 +76,20 @@ function applyGenerateOutputs({
     fs.writeFileSync(configPath, result.defaultConfigContent)
   }
 
+  let agentsOutcome: 'updated' | 'unchanged' | null = null
   if (result.agentsContent !== null) {
-    fs.writeFileSync(path.join(rootDir, 'AGENTS.md'), result.agentsContent)
+    const agentsPath = path.join(rootDir, 'AGENTS.md')
+    const previousContent = fs.existsSync(agentsPath)
+      ? fs.readFileSync(agentsPath, 'utf8')
+      : null
+    // Write only when the content actually changed so the reported outcome and
+    // the file's mtime both stay truthful.
+    if (previousContent === result.agentsContent) {
+      agentsOutcome = 'unchanged'
+    } else {
+      fs.writeFileSync(agentsPath, result.agentsContent)
+      agentsOutcome = 'updated'
+    }
   }
 
   const mcpOutcomes = materializeMcpArtifacts({
@@ -109,11 +130,12 @@ function applyGenerateOutputs({
     )
   }
 
-  if (skillOutputs && !skillOutputs.dryRun) {
-    applySkillRuntime(rootDir, skillOutputs.runtime)
-  }
+  const skillOutcomes =
+    skillOutputs && !skillOutputs.dryRun
+      ? applySkillRuntime(rootDir, skillOutputs.runtime)
+      : []
 
-  return { mcpOutcomes, harnessOutcomes }
+  return { mcpOutcomes, harnessOutcomes, skillOutcomes, agentsOutcome }
 }
 
 /**
@@ -211,10 +233,30 @@ function withSkillsSchemaProperty(
   }
 }
 
-/** Executes the skills runtime plan: legacy package cleanup, then the ops. */
-function applySkillRuntime(rootDir: string, runtime: SkillRuntimePlan): void {
-  removeLegacySkillPackages(rootDir, runtime.legacyRemovals)
-  materializeArtifacts({ operations: runtime.operations, rootDir })
+/**
+ * Executes the skills runtime plan: legacy package cleanup, then the ops.
+ * Returns one outcome per change so the generate report can describe the
+ * skills runtime symmetrically with the other surfaces. Legacy package
+ * removals are surfaced as applied 'remove' outcomes.
+ */
+function applySkillRuntime(
+  rootDir: string,
+  runtime: SkillRuntimePlan,
+): ArtifactOutcome[] {
+  const legacyRemoved = removeLegacySkillPackages(
+    rootDir,
+    runtime.legacyRemovals,
+  )
+  const legacyOutcomes: ArtifactOutcome[] = legacyRemoved.map((path) => ({
+    rootRelativePath: path,
+    operation: 'remove',
+    result: 'applied',
+  }))
+  const runtimeOutcomes = materializeArtifacts({
+    operations: runtime.operations,
+    rootDir,
+  })
+  return [...legacyOutcomes, ...runtimeOutcomes]
 }
 
 /**

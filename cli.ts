@@ -18,7 +18,10 @@ import {
   readLockOwnedArtifacts,
   readLockSkills,
 } from './src/apply.ts'
-import { type ArtifactOutcome } from './src/artifacts/materialize.ts'
+import {
+  type ArtifactOperations,
+  type ArtifactOutcome,
+} from './src/artifacts/materialize.ts'
 import { parseJsonc } from './src/jsonc.ts'
 import { list, type ListResult } from './src/list.ts'
 import {
@@ -71,11 +74,32 @@ type GenerateMcpArtifactReport = {
   outputFamily: string
 }
 
+/**
+ * One materialized (or, on a dry run, planned) change on a non-MCP surface,
+ * with the verb already projected into the report's vocabulary. `state` is
+ * 'written' | 'removed' | 'linked' | 'unlinked' | 'preserved'.
+ */
+type GenerateSurfaceRow = {
+  state: string
+  artifactPath: string
+}
+
 type GenerateReport = {
   configPath: string
   dryRun: boolean
+  /** True when nothing changed on any surface this run. */
   noOp: boolean
+  /**
+   * What happened to AGENTS.md: 'updated' when written or rewritten,
+   * 'unchanged' when already current, null when this run produced no
+   * AGENTS.md content (e.g. a dry run, or a workspace with no sources).
+   */
+  agents: 'updated' | 'unchanged' | null
   mcpArtifacts: GenerateMcpArtifactReport[]
+  /** Harness surface rows: instruction file copies and bridge symlinks. */
+  harnessArtifacts: GenerateSurfaceRow[]
+  /** Skills runtime rows: package symlinks, proxy packages, legacy cleanup. */
+  skillArtifacts: GenerateSurfaceRow[]
 }
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url))
@@ -448,10 +472,29 @@ function emitSkillsList(
   return 0
 }
 
+/** What the transaction reported about every surface besides MCP. */
+type GenerateApplyOutcomes = {
+  harnessOutcomes: ArtifactOutcome[]
+  skillOutcomes: ArtifactOutcome[]
+  agentsOutcome: 'updated' | 'unchanged' | null
+}
+
+/**
+ * What the dry run planned for every surface besides MCP. Dry runs do not
+ * touch disk, so the report shows the planned operations instead of executed
+ * outcomes. The skill runtime plan's operations come from the in-scope skill
+ * generation result in the CLI.
+ */
+type GenerateDryRunPlans = {
+  skillOperations: ArtifactOperations
+}
+
 function buildGenerateReport(
   configPath: string,
   result: GenerateResult,
   mcpOutcomes?: ArtifactOutcome[],
+  applyOutcomes?: GenerateApplyOutcomes,
+  dryRunPlans?: GenerateDryRunPlans,
 ): GenerateReport {
   // Dry runs report the plan; real runs report what the executor did, so a
   // write declined at the last moment shows up as preserved, not created.
@@ -471,47 +514,200 @@ function buildGenerateReport(
     preferenceSource: target.preferenceSource,
     outputFamily: target.outputFamily,
   }))
-  const noOp = mcpArtifacts.every((artifact) =>
-    ['unchanged', 'skipped-inactive'].includes(artifact.state),
+
+  // On a real run, harness and skill rows come from the executor's outcomes,
+  // already filtered to what actually changed. On a dry run there are no
+  // outcomes, so both sections are derived from the planned operations.
+  const harnessArtifacts = result.dryRun
+    ? planRowsFromOperations(result.harnessOperations)
+    : outcomeRows(applyOutcomes?.harnessOutcomes ?? [])
+  const skillArtifacts = result.dryRun
+    ? planRowsFromOperations(
+        dryRunPlans?.skillOperations ?? emptyArtifactOperations(),
+      )
+    : outcomeRows(applyOutcomes?.skillOutcomes ?? [])
+
+  const agents = applyOutcomes?.agentsOutcome ?? null
+
+  const mcpChanged = mcpArtifacts.some(
+    (artifact) =>
+      !['unchanged', 'skipped-inactive'].includes(artifact.state),
   )
+  const harnessChanged = harnessArtifacts.some(
+    (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
+  )
+  const skillsChanged = skillArtifacts.some(
+    (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
+  )
+  const noOp =
+    agents !== 'updated' && !mcpChanged && !harnessChanged && !skillsChanged
 
   return {
     configPath: path.resolve(configPath),
     dryRun: result.dryRun,
     noOp,
+    agents,
     mcpArtifacts,
+    harnessArtifacts,
+    skillArtifacts,
   }
 }
 
+/** An empty operations record, used when no skill plan reached the report. */
+function emptyArtifactOperations(): ArtifactOperations {
+  return {
+    ensureDirs: [],
+    writes: [],
+    removals: [],
+    linkWrites: [],
+    linkRemovals: [],
+  }
+}
+
+/** The report verb for one executed outcome. */
+function surfaceStateFromOutcome(outcome: ArtifactOutcome): string {
+  // Ownership could not be proven, so the file was left untouched. Worth
+  // surfacing so the user knows Agentplan deferred to their copy.
+  if (outcome.result === 'declined') return 'preserved'
+  // The path already matched the plan, so nothing was written. The text report
+  // hides these; JSON keeps them so machines see the full picture.
+  if (outcome.result === 'unchanged') return 'unchanged'
+  switch (outcome.operation) {
+    case 'write':
+      return 'written'
+    case 'remove':
+      return 'removed'
+    case 'link':
+      return 'linked'
+    case 'unlink':
+      return 'unlinked'
+  }
+}
+
+/**
+ * The surface states the text report hides: 'unchanged' rows describe paths
+ * that already matched the plan, which is noise in the human view but kept in
+ * JSON so machines get every row.
+ */
+const HIDDEN_TEXT_SURFACE_STATES = new Set(['unchanged'])
+
+/**
+ * Projects executor outcomes into report rows. 'missing' (a removal found
+ * nothing to remove) is a genuine non-event and produces no row at all;
+ * 'unchanged' rows are kept so the JSON report is complete and are filtered out
+ * of the text report at render time.
+ */
+function outcomeRows(outcomes: ArtifactOutcome[]): GenerateSurfaceRow[] {
+  const rows: GenerateSurfaceRow[] = []
+  for (const outcome of outcomes) {
+    if (outcome.result === 'missing') continue
+    rows.push({
+      state: surfaceStateFromOutcome(outcome),
+      artifactPath: outcome.rootRelativePath,
+    })
+  }
+  return rows
+}
+
+/**
+ * Derives planned pseudo-rows from artifact operations for the dry-run report,
+ * using the same vocabulary as executed outcomes. There are no ownership
+ * decisions at plan time, so every planned operation becomes a row.
+ */
+function planRowsFromOperations(
+  operations: ArtifactOperations,
+): GenerateSurfaceRow[] {
+  const rows: GenerateSurfaceRow[] = []
+  for (const removal of operations.removals) {
+    rows.push({ state: 'removed', artifactPath: removal.rootRelativePath })
+  }
+  for (const removal of operations.linkRemovals) {
+    rows.push({ state: 'unlinked', artifactPath: removal.rootRelativePath })
+  }
+  for (const write of operations.writes) {
+    rows.push({ state: 'written', artifactPath: write.rootRelativePath })
+  }
+  for (const write of operations.linkWrites) {
+    rows.push({ state: 'linked', artifactPath: write.rootRelativePath })
+  }
+  return rows
+}
+
 function formatGenerateReportText(report: GenerateReport): string {
-  const targetW = Math.max(
-    6,
-    ...report.mcpArtifacts.map((artifact) => artifact.targetId.length),
-  )
-  const stateW = Math.max(
-    5,
-    ...report.mcpArtifacts.map((artifact) => artifact.state.length),
-  )
   const lines = [
     report.dryRun
       ? 'Dry run complete. No files were written.'
       : 'Generate complete.',
     `Config: ${report.configPath}`,
-    '',
-    'MCP artifacts:',
   ]
 
-  for (const artifact of report.mcpArtifacts) {
+  // Nothing touched any surface: a single line, no section headers.
+  if (report.noOp) {
+    lines.push('', 'No changes.')
+    return lines.join('\n')
+  }
+
+  if (report.agents === 'updated') {
+    lines.push('', 'AGENTS.md updated')
+  }
+
+  appendSurfaceSection(lines, 'Harness surfaces:', report.harnessArtifacts)
+  appendSurfaceSection(lines, 'Skills runtime:', report.skillArtifacts)
+  appendMcpSection(lines, report.mcpArtifacts)
+
+  return lines.join('\n')
+}
+
+/**
+ * Appends the MCP section, keeping its target-id column and dropping the
+ * skipped-inactive rows that describe targets Agentplan never materializes.
+ */
+function appendMcpSection(
+  lines: string[],
+  artifacts: GenerateMcpArtifactReport[],
+): void {
+  const activeArtifacts = artifacts.filter(
+    (artifact) => artifact.state !== 'skipped-inactive',
+  )
+  if (activeArtifacts.length === 0) return
+
+  const targetW = Math.max(
+    6,
+    ...activeArtifacts.map((artifact) => artifact.targetId.length),
+  )
+  const stateW = Math.max(
+    5,
+    ...activeArtifacts.map((artifact) => artifact.state.length),
+  )
+  lines.push('', 'MCP artifacts:')
+  for (const artifact of activeArtifacts) {
     lines.push(
       `  ${artifact.state.padEnd(stateW)}  ${artifact.targetId.padEnd(targetW)}  ${artifact.artifactPath}`,
     )
   }
+}
 
-  if (report.noOp) {
-    lines.push('', 'No MCP artifact changes.')
+/**
+ * Appends a non-MCP surface section, padding the state column to the widest
+ * state within that section. Rows whose state the text view hides (unchanged
+ * paths) are dropped first; the section is suppressed when nothing visible
+ * remains.
+ */
+function appendSurfaceSection(
+  lines: string[],
+  header: string,
+  rows: GenerateSurfaceRow[],
+): void {
+  const visibleRows = rows.filter(
+    (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
+  )
+  if (visibleRows.length === 0) return
+
+  const stateW = Math.max(...visibleRows.map((row) => row.state.length))
+  lines.push('', header)
+  for (const row of visibleRows) {
+    lines.push(`  ${row.state.padEnd(stateW)}  ${row.artifactPath}`)
   }
-
-  return lines.join('\n')
 }
 
 function emitGenerateReport(
@@ -519,8 +715,16 @@ function emitGenerateReport(
   result: GenerateResult,
   format: 'json' | 'text' | undefined,
   mcpOutcomes?: ArtifactOutcome[],
+  applyOutcomes?: GenerateApplyOutcomes,
+  dryRunPlans?: GenerateDryRunPlans,
 ): void {
-  const report = buildGenerateReport(configPath, result, mcpOutcomes)
+  const report = buildGenerateReport(
+    configPath,
+    result,
+    mcpOutcomes,
+    applyOutcomes,
+    dryRunPlans,
+  )
 
   if (format === 'json') {
     console.log(JSON.stringify(report, null, 2))
@@ -925,15 +1129,37 @@ function main(argv = process.argv.slice(2)): number {
     // Apply all writes through the engine transaction now that both phases
     // succeeded; the CLI only formats what came back.
     let mcpOutcomes
-    if (!result.dryRun) {
-      ;({ mcpOutcomes } = applyGenerateOutputs({
+    let applyOutcomes
+    let dryRunPlans
+    if (result.dryRun) {
+      // Dry runs touch nothing, so the report shows the planned skill runtime
+      // operations alongside the planned harness operations.
+      dryRunPlans = {
+        skillOperations:
+          skillResult?.runtime.operations ?? emptyArtifactOperations(),
+      }
+    } else {
+      const applied = applyGenerateOutputs({
         configPath: parsed.configPath,
         result,
         skillOutputs: skillResult,
-      }))
+      })
+      mcpOutcomes = applied.mcpOutcomes
+      applyOutcomes = {
+        harnessOutcomes: applied.harnessOutcomes,
+        skillOutcomes: applied.skillOutcomes,
+        agentsOutcome: applied.agentsOutcome,
+      }
     }
 
-    emitGenerateReport(parsed.configPath, result, parsed.format, mcpOutcomes)
+    emitGenerateReport(
+      parsed.configPath,
+      result,
+      parsed.format,
+      mcpOutcomes,
+      applyOutcomes,
+      dryRunPlans,
+    )
 
     return 0
   }

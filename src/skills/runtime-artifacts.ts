@@ -518,16 +518,21 @@ function classifyRuntimeDir(runtimeDir: string): RuntimeDirState {
  * Removes deprecated `.agentplan-owned` marker packages wholesale. The marker
  * is re-verified at removal time, mirroring how the executor re-proves
  * hashes: a directory that lost its marker since planning is left alone.
+ * Returns the root-relative paths actually removed so reports can surface
+ * legacy cleanup alongside the file-granular outcomes.
  */
 function removeLegacySkillPackages(
   rootDir: string,
   legacyRemovals: string[],
-): void {
+): string[] {
+  const removed: string[] = []
   for (const relativePath of legacyRemovals) {
     const absolutePath = path.join(rootDir, relativePath)
     if (!fs.existsSync(path.join(absolutePath, MANAGED_MARKER))) continue
     fs.rmSync(absolutePath, { force: true, recursive: true })
+    removed.push(relativePath)
   }
+  return removed
 }
 
 function emptySkillRuntimePlan(): SkillRuntimePlan {

@@ -69,16 +69,17 @@ type ArtifactOperations = {
 
 /**
  * What actually happened to one operation, as opposed to what the plan
- * intended. 'applied' means the filesystem now matches the plan (including
- * an already-correct symlink); 'declined' means ownership could not be
- * proven at write time and the path was left untouched; 'missing' means a
- * removal found nothing to remove, which is the desired end state arrived at
- * another way.
+ * intended. 'applied' means the filesystem was changed to match the plan;
+ * 'unchanged' means the path already matched (a symlink pointing where it
+ * would be pointed, or a file whose bytes are already identical) so nothing
+ * was written; 'declined' means ownership could not be proven at write time
+ * and the path was left untouched; 'missing' means a removal found nothing to
+ * remove, which is the desired end state arrived at another way.
  */
 type ArtifactOutcome = {
   rootRelativePath: string
   operation: 'write' | 'remove' | 'link' | 'unlink'
-  result: 'applied' | 'declined' | 'missing'
+  result: 'applied' | 'unchanged' | 'declined' | 'missing'
 }
 
 function emptyOperations(): ArtifactOperations {
@@ -175,6 +176,18 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
     return outcome('declined')
   }
 
+  // The path is ours to write, but the desired bytes may already be on disk
+  // (a second generate of unchanged sources). Skip the write so the outcome
+  // and the file's mtime both stay truthful. Ownership was already re-proven
+  // above; this check only narrows an otherwise-overwriting write.
+  if (
+    fs.existsSync(absolutePath) &&
+    fs.statSync(absolutePath).isFile() &&
+    fs.readFileSync(absolutePath, 'utf8') === write.content
+  ) {
+    return outcome('unchanged')
+  }
+
   fs.mkdirSync(parentDir, { recursive: true })
   fs.writeFileSync(absolutePath, write.content)
   return outcome('applied')
@@ -193,9 +206,10 @@ function executeLinkWrite(
 
   const currentTarget = readLinkTarget(absolutePath)
   if (currentTarget !== null) {
-    // Already pointing where we would point it: adopt the link as-is.
+    // Already pointing where we would point it: adopt the link as-is without
+    // touching the filesystem.
     if (currentTarget === write.target) {
-      return outcome('applied')
+      return outcome('unchanged')
     }
     // A managed spelling from the ledger or a legacy version: ours to retarget.
     if (write.acceptedTargets.includes(currentTarget)) {

@@ -77,6 +77,30 @@ function writeWorkspaceMcpConfig(
   )
 }
 
+/**
+ * Writes a config with the given harness bridges forced on or off, no MCP
+ * servers, and no skill sources. Lets harness-surface tests run independently
+ * of which harnesses happen to be auto-detected from the fake home.
+ */
+function writeWorkspaceHarnessConfig(
+  workspaceRoot: string,
+  harnesses: Record<string, boolean>,
+): void {
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, 'agentplan.jsonc'),
+    `${JSON.stringify(
+      {
+        $schema: './agentplan.schema.json',
+        sources: { instructions: [] },
+        harnesses,
+        skills: {},
+      },
+      null,
+      2,
+    )}\n`,
+  )
+}
+
 function writeWorkspaceNoMcpConfig(workspaceRoot: string): void {
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -138,9 +162,24 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
     `Config: ${realPath.join(workspaceRoot, 'agentplan.jsonc')}`,
   )
   expect(result.stdout).toMatch(/created\s+opencode\s+opencode\.json/)
-  expect(result.stdout).toMatch(/skipped-inactive\s+claudeCode\s+\.mcp\.json/)
-  expect(result.stdout).toMatch(
-    /skipped-inactive\s+junie\s+\.junie\/mcp\/mcp\.json/,
+  // Inactive targets are projected in JSON but suppressed from the text report
+  // so a fresh workspace does not drown the active rows in noise.
+  expect(result.stdout).not.toContain('skipped-inactive')
+  const jsonRun = runGenerate(workspaceRoot, ['--json'])
+  const jsonReport = JSON.parse(jsonRun.stdout)
+  expect(jsonReport.mcpArtifacts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        targetId: 'claudeCode',
+        artifactPath: '.mcp.json',
+        state: 'skipped-inactive',
+      }),
+      expect.objectContaining({
+        targetId: 'junie',
+        artifactPath: '.junie/mcp/mcp.json',
+        state: 'skipped-inactive',
+      }),
+    ]),
   )
   expect(realFs.existsSync(realPath.join(workspaceRoot, '.mcp.json'))).toBe(
     false,
@@ -214,8 +253,10 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
   )
   const noOpResult = runGenerate(workspaceRoot, ['--text'])
   expect(noOpResult.status).toBe(0)
-  expect(noOpResult.stdout).toMatch(/unchanged\s+opencode\s+opencode\.json/)
-  expect(noOpResult.stdout).toContain('No MCP artifact changes.')
+  // A run that changes nothing on any surface collapses to a single line and
+  // suppresses every section header, including the unchanged MCP rows.
+  expect(noOpResult.stdout).toContain('No changes.')
+  expect(noOpResult.stdout).not.toContain('MCP artifacts:')
   expect(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   ).toBe(generatedOpencodeContent)
@@ -355,18 +396,36 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
     userCursorConfig,
   )
 
-  const firstRun = runGenerate(workspaceRoot, ['--text'])
+  const firstRun = runGenerate(workspaceRoot, ['--json'])
   expect(firstRun.status).toBe(0)
-  expect(firstRun.stdout).toMatch(
-    /skipped-inactive\s+cursor\s+\.cursor\/mcp\.json/,
+  expect(JSON.parse(firstRun.stdout).mcpArtifacts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        targetId: 'cursor',
+        artifactPath: '.cursor/mcp.json',
+        state: 'skipped-inactive',
+      }),
+    ]),
   )
 
-  const secondRun = runGenerate(workspaceRoot, ['--text'])
+  const secondRun = runGenerate(workspaceRoot, ['--json'])
   expect(secondRun.status).toBe(0)
-  expect(secondRun.stdout).toMatch(
-    /skipped-inactive\s+cursor\s+\.cursor\/mcp\.json/,
+  const secondArtifacts = JSON.parse(secondRun.stdout).mcpArtifacts
+  expect(secondArtifacts).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        targetId: 'cursor',
+        artifactPath: '.cursor/mcp.json',
+        state: 'skipped-inactive',
+      }),
+    ]),
   )
-  expect(secondRun.stdout).not.toMatch(/removed\s+cursor/)
+  // The user's cursor file is never planned as a managed removal.
+  const cursorRemoved = secondArtifacts.some(
+    (artifact: { targetId: string; state: string }) =>
+      artifact.targetId === 'cursor' && artifact.state === 'removed',
+  )
+  expect(cursorRemoved).toBe(false)
   expect(
     realFs.readFileSync(
       realPath.join(workspaceRoot, '.cursor/mcp.json'),
@@ -404,7 +463,10 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
 
   const readoptResult = runGenerate(workspaceRoot, ['--text'])
   expect(readoptResult.status).toBe(0)
-  expect(readoptResult.stdout).toMatch(/unchanged\s+opencode\s+opencode\.json/)
+  // The artifact is re-adopted as managed without any byte change, so the run
+  // is a no-op: it collapses to "No changes." instead of an unchanged row.
+  expect(readoptResult.stdout).toContain('No changes.')
+  expect(readoptResult.stdout).not.toContain('MCP artifacts:')
   expect(readoptResult.stdout).not.toMatch(/preserved-user-owned/)
   expect(readoptResult.stderr).not.toContain('preserving existing')
 
@@ -664,9 +726,9 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
 
   const settledResult = runGenerate(workspaceRoot, ['--text'])
   expect(settledResult.status).toBe(0)
-  expect(settledResult.stdout).toMatch(
-    /unchanged\s+codex\s+\.codex\/config\.toml/,
-  )
+  // Nothing changed on any surface, so the settled run collapses to one line.
+  expect(settledResult.stdout).toContain('No changes.')
+  expect(settledResult.stdout).not.toContain('MCP artifacts:')
   expect(runAgentplan(workspaceRoot, ['verify']).status).toBe(0)
 
   realFs.writeFileSync(codexPath, `${codexContent}# user drift\n`)
@@ -753,8 +815,8 @@ test('generate reports Codex dry-run update and stale list states', () => {
 
   const noOpResult = runGenerate(workspaceRoot, ['--text'])
   expect(noOpResult.status).toBe(0)
-  expect(noOpResult.stdout).toMatch(/unchanged\s+codex\s+\.codex\/config\.toml/)
-  expect(noOpResult.stdout).toContain('No MCP artifact changes.')
+  expect(noOpResult.stdout).toContain('No changes.')
+  expect(noOpResult.stdout).not.toContain('MCP artifacts:')
   expect(realFs.readFileSync(codexPath, 'utf8')).toBe(initialContent)
 
   writeWorkspaceMcpConfig(workspaceRoot, {
@@ -955,9 +1017,10 @@ describe.each(mcpServersLifecycleCases)(
 
       const settledResult = runGenerate(workspaceRoot, ['--text'])
       expect(settledResult.status).toBe(0)
-      expect(settledResult.stdout).toMatch(
-        mcpLifecycleLine('unchanged', label, artifactPath),
-      )
+      // Nothing changed on any surface, so the settled run collapses to one
+      // line instead of showing the artifact as an unchanged row.
+      expect(settledResult.stdout).toContain('No changes.')
+      expect(settledResult.stdout).not.toContain('MCP artifacts:')
       expect(runAgentplan(workspaceRoot, ['verify']).status).toBe(0)
 
       writeWorkspaceMcpConfig(workspaceRoot, {
@@ -1107,7 +1170,11 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
 
   const generateResult = runGenerate(workspaceRoot, ['--text'])
   expect(generateResult.status).toBe(0)
-  expect(generateResult.stdout).toContain('No MCP artifact changes.')
+  // The first generate of a no-MCP workspace still creates AGENTS.md, so it is
+  // not a no-op: the report names the AGENTS.md change and shows no MCP rows.
+  expect(generateResult.stdout).toContain('AGENTS.md updated')
+  expect(generateResult.stdout).not.toContain('No changes.')
+  expect(generateResult.stdout).not.toContain('MCP artifacts:')
   expect(realFs.existsSync(realPath.join(workspaceRoot, 'AGENTS.md'))).toBe(
     true,
   )
@@ -1138,7 +1205,7 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
 
   const repeatResult = runGenerate(workspaceRoot, ['--text'])
   expect(repeatResult.status).toBe(0)
-  expect(repeatResult.stdout).toContain('No MCP artifact changes.')
+  expect(repeatResult.stdout).toContain('No changes.')
   expect(
     realFs.readFileSync(realPath.join(workspaceRoot, 'AGENTS.md'), 'utf8'),
   ).toBe(generatedAgents)
@@ -1153,7 +1220,7 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
 
   const secondRepeatResult = runGenerate(workspaceRoot, ['--text'])
   expect(secondRepeatResult.status).toBe(0)
-  expect(secondRepeatResult.stdout).toContain('No MCP artifact changes.')
+  expect(secondRepeatResult.stdout).toContain('No changes.')
   expect(
     realFs.readFileSync(realPath.join(workspaceRoot, 'AGENTS.md'), 'utf8'),
   ).toBe(generatedAgents)
@@ -1172,8 +1239,46 @@ test('generate says when MCP artifacts are already unchanged', () => {
   const result = runGenerate(workspaceRoot, ['--text'])
 
   expect(result.status).toBe(0)
-  expect(result.stdout).toMatch(/unchanged\s+opencode\s+opencode\.json/)
-  expect(result.stdout).toContain('No MCP artifact changes.')
+  expect(result.stdout).toContain('No changes.')
+  expect(result.stdout).not.toContain('MCP artifacts:')
+})
+
+test('generate lists harness surface and skill bridge changes under their sections', () => {
+  const workspaceRoot = makeTempWorkspace()
+  writeWorkspaceHarnessConfig(workspaceRoot, { claude: true, opencode: false })
+
+  const result = runGenerate(workspaceRoot, ['--text'])
+
+  expect(result.status).toBe(0)
+  // The first generate writes AGENTS.md, copies it to CLAUDE.md, and links the
+  // Claude skills bridge: each change appears under the right section.
+  expect(result.stdout).toContain('AGENTS.md updated')
+  expect(result.stdout).toContain('Harness surfaces:')
+  expect(result.stdout).toMatch(/written\s+CLAUDE\.md/)
+  expect(result.stdout).toMatch(/linked\s+\.claude\/skills/)
+  expect(result.stdout).not.toContain('No changes.')
+  expect(realFs.existsSync(realPath.join(workspaceRoot, 'CLAUDE.md'))).toBe(true)
+  expect(
+    realFs
+      .lstatSync(realPath.join(workspaceRoot, '.claude/skills'))
+      .isSymbolicLink(),
+  ).toBe(true)
+
+  // A second run changes nothing on any surface and collapses to one line: the
+  // already-correct copy and link report 'unchanged' and produce no text rows.
+  const settledResult = runGenerate(workspaceRoot, ['--text'])
+  expect(settledResult.status).toBe(0)
+  expect(settledResult.stdout).toContain('No changes.')
+  expect(settledResult.stdout).not.toContain('Harness surfaces:')
+
+  // The JSON report carries the unified no-op signal and the per-surface
+  // outcomes. The harness planner adopts byte-identical content at plan time,
+  // so a settled run emits no harness operations at all.
+  const settledJson = JSON.parse(runGenerate(workspaceRoot, ['--json']).stdout)
+  expect(settledJson.noOp).toBe(true)
+  expect(settledJson.agents).toBe('unchanged')
+  expect(settledJson.harnessArtifacts).toEqual([])
+  expect(settledJson.skillArtifacts).toEqual([])
 })
 
 test('generate preserves user-owned opencode.json across CLI surfaces', () => {
@@ -1484,7 +1589,9 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
 
   const repeatResult = runGenerate(workspaceRoot, ['--text'])
   expect(repeatResult.status).toBe(0)
-  expect(repeatResult.stdout).toMatch(/unchanged\s+opencode\s+opencode\.json/)
+  // The settled run changes nothing, so it collapses to a single line.
+  expect(repeatResult.stdout).toContain('No changes.')
+  expect(repeatResult.stdout).not.toContain('MCP artifacts:')
   expect(realFs.readFileSync(opencodePath, 'utf8')).toBe(opencodeText)
   const settledLockText = realFs.readFileSync(lockPath, 'utf8')
   // Unchanged targets stay in the ledger with their ownership proof.
@@ -1973,7 +2080,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   writeWorkspaceMcpConfig(workspaceRoot, { servers: {} })
   const noMcpResult = runGenerate(workspaceRoot, ['--text'])
   expect(noMcpResult.status).toBe(0)
-  expect(noMcpResult.stdout).toContain('No MCP artifact changes.')
+  expect(noMcpResult.stdout).toContain('No changes.')
   expect(realFs.existsSync(realPath.join(workspaceRoot, 'opencode.json'))).toBe(
     false,
   )
