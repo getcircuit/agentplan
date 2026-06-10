@@ -274,44 +274,29 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
 }
 
 /**
- * Renders the agents block: one line for harnesses that get a generated bridge,
- * one line for agents that read AGENTS.md natively. Inactive entries collapse
- * to a dim count on each line so the names that matter stay readable.
+ * Renders the agents block: one line for bridge harnesses (those that get a
+ * generated instruction/skill bridge), one line for universal agents that
+ * consume AGENTS.md natively. Inactive or undetected names are dimmed in
+ * place rather than hidden, so the reader sees the full menu of agents the
+ * workspace supports.
  */
 function appendHarnessesSection(lines: string[], result: ListResult): void {
-  const activeBridges = Object.entries(result.harnesses)
-    .filter(([, harness]) => harness.active)
-    .map(([name]) => name)
-  const inactiveBridges = Object.values(result.harnesses).filter(
-    (harness) => !harness.active,
-  ).length
-
-  const bridges = activeBridges.length > 0 ? activeBridges.join(', ') : 'none'
-  const bridgesInactive =
-    inactiveBridges > 0
-      ? ` ${stdoutColor(`(+${inactiveBridges} inactive)`, 'dim')}`
-      : ''
-  lines.push(`${stdoutColor('Bridges:', 'bold')} ${bridges}${bridgesInactive}`)
-
-  const detectedUniversal = result.universalAgents
-    .filter((agent) => agent.detected)
-    .map((agent) => agent.id)
-  const undetectedUniversal = result.universalAgents.filter(
-    (agent) => !agent.detected,
-  ).length
-  if (detectedUniversal.length === 0 && undetectedUniversal === 0) {
-    return
+  const bridgeEntries = Object.entries(result.harnesses).map(
+    ([name, harness]) =>
+      harness.active ? name : stdoutColor(name, 'dim'),
+  )
+  if (bridgeEntries.length > 0) {
+    lines.push(`${stdoutColor('Bridges:', 'bold')} ${bridgeEntries.join(', ')}`)
   }
 
-  const universal =
-    detectedUniversal.length > 0 ? detectedUniversal.join(', ') : 'none'
-  const universalInactive =
-    undetectedUniversal > 0
-      ? ` ${stdoutColor(`(+${undetectedUniversal} not detected)`, 'dim')}`
-      : ''
-  lines.push(
-    `${stdoutColor('Universal:', 'bold')} ${universal}${universalInactive} ${stdoutColor('(AGENTS.md)', 'dim')}`,
+  const universalEntries = result.universalAgents.map((agent) =>
+    agent.detected ? agent.id : stdoutColor(agent.id, 'dim'),
   )
+  if (universalEntries.length > 0) {
+    lines.push(
+      `${stdoutColor('Universal:', 'bold')} ${universalEntries.join(', ')}`,
+    )
+  }
 }
 
 /** Renders one line per declared MCP server: `name -> targets` or `name (disabled)`. */
@@ -336,10 +321,15 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
   const managedTargets = result.mcp.targets.filter(
     (target) => target.artifactState !== 'inactive-target',
   )
-  const inactiveCount = result.mcp.targets.length - managedTargets.length
+  const inactiveTargets = result.mcp.targets.filter(
+    (target) => target.artifactState === 'inactive-target',
+  )
   const inactiveNote =
-    inactiveCount > 0
-      ? ` ${stdoutColor(`(+${inactiveCount} inactive)`, 'dim')}`
+    inactiveTargets.length > 0
+      ? ` ${stdoutColor(
+          `(inactive: ${inactiveTargets.map((target) => target.targetId).join(', ')})`,
+          'dim',
+        )}`
       : ''
 
   const exceptions = managedTargets.filter((target) =>
