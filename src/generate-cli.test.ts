@@ -122,8 +122,12 @@ function runGenerate(workspaceRoot: string, args: string[] = []) {
 }
 
 function runAgentplan(workspaceRoot: string, args: string[]) {
+  // process.execPath is the absolute path to the Node binary already running
+  // vitest. Spawning it directly bypasses the `node` PATH lookup (a Volta
+  // shim on this machine) that re-resolves a binary per invocation and races
+  // when many subprocess tests run concurrently.
   return childProcess.spawnSync(
-    'node',
+    process.execPath,
     [
       realPath.join(
         realWorkspaceRoot,
@@ -352,7 +356,7 @@ test('generate preserves user-owned Claude Code MCP artifacts', () => {
     /preserved-user-owned\s+claudeCode\s+\.mcp\.json/,
   )
   expect(generateResult.stderr).toContain(
-    'preserving existing .mcp.json because it is not managed by agentplan.lock.json',
+    'Preserving existing .mcp.json because it is not managed by agentplan.lock.json',
   )
   expect(
     realFs.readFileSync(realPath.join(workspaceRoot, '.mcp.json'), 'utf8'),
@@ -468,7 +472,7 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
   expect(readoptResult.stdout).toContain('No changes.')
   expect(readoptResult.stdout).not.toContain('MCP artifacts:')
   expect(readoptResult.stdout).not.toMatch(/preserved-user-owned/)
-  expect(readoptResult.stderr).not.toContain('preserving existing')
+  expect(readoptResult.stderr).not.toMatch(/[Pp]reserving existing/)
 
   const readoptedLock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
   // Re-adoption restores the ownership ledger entry for the unchanged artifact.
@@ -1296,7 +1300,7 @@ test('generate preserves user-owned opencode.json across CLI surfaces', () => {
     /preserved-user-owned\s+opencode\s+opencode\.json/,
   )
   expect(generateResult.stderr).toContain(
-    'preserving existing opencode.json because it is not managed by agentplan.lock.json',
+    'Preserving existing opencode.json because it is not managed by agentplan.lock.json',
   )
   expect(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
@@ -2146,7 +2150,7 @@ test('generate preserves blocked MCP artifact paths without claiming ownership',
     /preserved-user-owned\s+opencode\s+opencode\.json/,
   )
   expect(generateResult.stderr).toContain(
-    'preserving existing opencode.json because it is not managed by agentplan.lock.json',
+    'Preserving existing opencode.json because it is not managed by agentplan.lock.json',
   )
   expect(
     realFs

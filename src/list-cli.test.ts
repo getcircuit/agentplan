@@ -62,8 +62,12 @@ function writeMcpConfig(
 }
 
 function runAgentplan(workspaceRoot: string, args: string[]) {
+  // process.execPath is the absolute path to the Node binary already running
+  // vitest. Spawning it directly bypasses the `node` PATH lookup (a Volta
+  // shim on this machine) that re-resolves a binary per invocation and races
+  // when many subprocess tests run concurrently.
   return childProcess.spawnSync(
-    'node',
+    process.execPath,
     [
       realPath.join(
         realWorkspaceRoot,
@@ -100,8 +104,9 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
   expect(result.stdout).toMatch(/docs -> opencode/)
   // All managed targets are in sync, so the block collapses to a summary line.
   expect(result.stdout).toMatch(/\d+ targets managed, in sync/)
-  // Inactive targets collapse to a dim count, never individual rows.
-  expect(result.stdout).toContain('inactive)')
+  // Inactive targets are named inline on the summary line, never as their
+  // own rows. The reason (no detected config dir) rides alongside the name.
+  expect(result.stdout).toMatch(/\(inactive: [^)]+\)/)
   expect(result.stdout).not.toContain('inactive-target')
   // No per-target rows in the healthy path.
   expect(result.stdout).not.toMatch(/managed-in-sync\s+opencode/)

@@ -138,8 +138,12 @@ function writeManagedRuntimeSkill(
 
 function runListSkills(workspaceRoot: string, args: string[] = []) {
   const { NO_COLOR: _, ...env } = process.env
+  // process.execPath is the absolute path to the Node binary already running
+  // vitest. Spawning it directly bypasses the `node` PATH lookup (a Volta
+  // shim on this machine) that re-resolves a binary per invocation and races
+  // when many subprocess tests run concurrently.
   return childProcess.spawnSync(
-    'node',
+    process.execPath,
     [
       realPath.join(
         realWorkspaceRoot,
