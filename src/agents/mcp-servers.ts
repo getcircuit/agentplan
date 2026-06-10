@@ -19,6 +19,11 @@ type McpServersLocalEntry = {
 }
 
 type McpServersRemoteEntry = {
+  // Claude Code's project `.mcp.json` tags remote HTTP entries with
+  // `type: "http"` (verified against https://code.claude.com/docs/en/mcp on
+  // 2026-06-10). Cursor and Junie omit the field: their official JSON examples
+  // carry no transport marker. The option below selects which shape is emitted.
+  type?: 'http'
   url: string
   headers?: Record<string, string>
 }
@@ -38,8 +43,18 @@ type McpServersOutputValidationResult =
   | { ok: true; errors: [] }
   | { ok: false; errors: string[] }
 
-function buildMcpServersArtifact(mcp: McpConfig): McpServersArtifact {
-  const config = mapMcpToMcpServersConfig(mcp)
+// Per-harness rendering knobs. `remoteTransportType` is set only for Claude
+// Code, whose `.mcp.json` requires a transport `type` on remote HTTP entries;
+// Cursor and Junie leave it unset so their entries stay url-only.
+type McpServersBuildOptions = {
+  remoteTransportType?: 'http'
+}
+
+function buildMcpServersArtifact(
+  mcp: McpConfig,
+  options: McpServersBuildOptions = {},
+): McpServersArtifact {
+  const config = mapMcpToMcpServersConfig(mcp, options)
   const result = validateMcpServersOutput(config)
   if (!result.ok) {
     throw new Error(
@@ -55,13 +70,16 @@ function buildMcpServersArtifact(mcp: McpConfig): McpServersArtifact {
   }
 }
 
-function mapMcpToMcpServersConfig(mcp: McpConfig): McpServersConfig {
+function mapMcpToMcpServersConfig(
+  mcp: McpConfig,
+  options: McpServersBuildOptions = {},
+): McpServersConfig {
   return {
     mcpServers: Object.fromEntries(
       Object.entries(mcp.servers)
         .filter(([, server]) => server.enabled)
         .sort(([left], [right]) => left.localeCompare(right))
-        .map(([name, server]) => [name, mapMcpServersEntry(server)]),
+        .map(([name, server]) => [name, mapMcpServersEntry(server, options)]),
     ),
   }
 }
@@ -72,6 +90,7 @@ function mapMcpToMcpServersConfig(mcp: McpConfig): McpServersConfig {
 // See docs/agentplan/output-families.md for the per-family field matrix.
 function mapMcpServersEntry(
   server: McpConfig['servers'][string],
+  options: McpServersBuildOptions,
 ): McpServersEntry {
   if (!server.enabled) {
     throw new Error('disabled MCP servers must be omitted before mapping')
@@ -81,7 +100,11 @@ function mapMcpServersEntry(
     if (!server.url) {
       throw new Error('enabled remote MCP servers require a URL')
     }
-    const entry: McpServersRemoteEntry = { url: server.url }
+    // `type` is written first so the harness reads the transport before the URL,
+    // matching Claude Code's documented entry ordering.
+    const entry: McpServersRemoteEntry = options.remoteTransportType
+      ? { type: options.remoteTransportType, url: server.url }
+      : { url: server.url }
     if (server.headers) {
       entry.headers = server.headers
     }
@@ -122,6 +145,11 @@ function validateMcpServersOutput(
     }
 
     if (server.url !== undefined) {
+      // Remote entries may carry an optional transport type. Claude Code emits
+      // 'http'; Cursor and Junie omit it. Any other value is invalid.
+      if (server.type !== undefined && server.type !== 'http') {
+        errors.push(`${serverPath}.type must be "http" when present`)
+      }
       if (typeof server.url !== 'string' || !/^https?:\/\//.test(server.url)) {
         errors.push(`${serverPath}.url must be an http(s) URL`)
       }
@@ -135,6 +163,10 @@ function validateMcpServersOutput(
       continue
     }
 
+    // Local entries never carry a transport type; it belongs to remote entries.
+    if (server.type !== undefined) {
+      errors.push(`${serverPath}.type is not valid on local servers`)
+    }
     if (typeof server.command !== 'string' || server.command.length === 0) {
       errors.push(`${serverPath}.command must be a non-empty string`)
     }
@@ -174,4 +206,9 @@ export {
   mapMcpToMcpServersConfig,
   validateMcpServersOutput,
 }
-export type { McpServersArtifact, McpServersConfig, McpServersEntry }
+export type {
+  McpServersArtifact,
+  McpServersBuildOptions,
+  McpServersConfig,
+  McpServersEntry,
+}

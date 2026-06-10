@@ -10,8 +10,8 @@ import {
   type McpTargetPreference,
 } from './validator.ts'
 
-// 'detected' marks a target enabled by the default rule (harness installed plus
-// user MCP opt-in), distinct from 'explicit' (named in mcp.targets) and
+// 'detected' marks a target enabled by the default rule (servers declared plus
+// harness installed), distinct from 'explicit' (named in mcp.targets) and
 // 'default' (the disabled fallback).
 type McpPreferenceSource = 'explicit' | 'detected' | 'default'
 type McpArtifactStatus =
@@ -96,12 +96,6 @@ type McpMaterializationPlanOptions = {
    */
   detectedTargets?: Set<AgentId>
   /**
-   * Whether the user config (not the extended base) opted into MCP by declaring
-   * an `mcp` key. Required for any detection default to apply: the shared base
-   * config must never auto-materialize MCP servers onto a machine.
-   */
-  userMcpOptIn?: boolean
-  /**
    * Detection-defaulted targets whose builder could not represent a declared
    * server shape. They degrade to a skip instead of aborting the whole run.
    */
@@ -138,7 +132,6 @@ function buildMcpMaterializationPlan(
 ): McpMaterializationPlan {
   const hasServers = Object.keys(mcp.servers).length > 0
   const detectedTargets = options.detectedTargets || new Set<AgentId>()
-  const userMcpOptIn = options.userMcpOptIn || false
   const degradedTargets = options.degradedTargets || new Set<AgentId>()
   const previousTargetsById = new Map(
     (options.previousTargets || []).map((target) => [target.targetId, target]),
@@ -152,7 +145,6 @@ function buildMcpMaterializationPlan(
         mcp.targets,
         hasServers,
         detectedTargets.has(target.targetId),
-        userMcpOptIn,
       )
       const serverPlans = buildServerPlans(target, mcp.servers)
       const desiredArtifact = options.desiredArtifacts?.[target.targetId]
@@ -190,27 +182,30 @@ function buildMcpMaterializationPlan(
 // by buildMcpArtifacts so the two never drift:
 //
 //  1. An explicit mcp.targets entry always wins, in both directions.
-//  2. Otherwise a target defaults on only when ALL hold: servers are declared,
-//     the user config opted into MCP, and the target's harness is detected as
-//     installed. This is uniform across targets (opencode is no longer special).
+//  2. Otherwise a target defaults on when servers are declared and the target's
+//     harness is detected as installed. This is uniform across targets (opencode
+//     is no longer special).
 //  3. Otherwise the target stays off.
 //
-// Guard 2 (user MCP opt-in) is a supply-chain guard: MCP servers run commands,
-// so the shared checked-in base config must never auto-materialize them onto a
-// machine; only the user's own gitignored config opting into MCP does.
+// There is no separate opt-in gate. Extending the shared base config is the
+// opt-in: a user who pulls in the workspace's tooling has accepted its declared
+// servers, so base-declared servers materialize onto detected harnesses by
+// default. The control surface is the user's own config: disable a target with
+// mcp.targets (e.g. { claudeCode: "disabled" }), disable a single server with a
+// per-server override (e.g. { figma: { enabled: false } }), or declare new
+// servers of their own.
 function resolveTargetPreference(
   target: { targetId: AgentId },
   preferences: Record<string, McpTargetPreference>,
   hasServers: boolean,
   detected: boolean,
-  userMcpOptIn: boolean,
 ): { value: McpTargetPreference; source: McpPreferenceSource } {
   const explicitPreference = preferences[target.targetId]
   if (explicitPreference) {
     return { value: explicitPreference, source: 'explicit' }
   }
 
-  if (hasServers && userMcpOptIn && detected) {
+  if (hasServers && detected) {
     return { value: 'enabled', source: 'detected' }
   }
 

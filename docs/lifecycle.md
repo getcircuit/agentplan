@@ -48,7 +48,7 @@ Each `agentplan generate` run passes through these steps in order. Module names 
 4. **Build artifacts** (`generate.ts` `buildMcpArtifacts`). For every Agent in `AGENTS` that has an `mcp.buildArtifact`, call the target-specific builder when the target is enabled. Each builder renders the output-family content (JSON or TOML) and returns `{ content, contentHash }`. If a builder throws for an explicitly enabled target, the error is wrapped in a `UserFacingError`; a detection-defaulted target degrades to a skip with a warning instead (see the failure model).
 
 5. **Plan** (`mcp/targets.ts` `buildMcpMaterializationPlan`). For every entry in `MCP_TARGETS` (derived from the same `AGENTS` registry), compute an `McpTargetPlan` that combines:
-   - `resolveTargetPreference`: determines whether the target is `enabled` or `disabled` and whether that preference came from an `explicit` config entry, from `detected` (servers declared, user config opted into MCP, tool detected installed), or from the `default` disabled fallback.
+   - `resolveTargetPreference`: determines whether the target is `enabled` or `disabled` and whether that preference came from an `explicit` config entry, from `detected` (servers declared and tool detected installed), or from the `default` disabled fallback.
    - `resolveTargetStatus`: the full status x reason state machine (see table below).
    - `buildServerPlans`: for each server, decide `emit` or `omit-disabled` based on `server.enabled` and `target.supportsDisabledEntries`.
    - The returned `McpMaterializationPlan` also carries `orphanedArtifacts`: lock entries whose recorded `artifactPath` no longer matches the target's current registry path.
@@ -288,7 +288,7 @@ The `emit` vs `omit-disabled` status is visible in `agentplan list` output so en
 
 ## Failure model
 
-**Per-target build errors.** If a target's `buildArtifact` throws (for example, when a Claude Code remote server has no verified transport mapping), the outcome depends on how the target was enabled. An explicitly enabled target re-throws as `UserFacingError` before any file is written:
+**Per-target build errors.** If a target's `buildArtifact` throws (for example, a target whose output family cannot represent a declared server shape), the outcome depends on how the target was enabled. An explicitly enabled target re-throws as `UserFacingError` before any file is written:
 
 ```
 Cannot materialize MCP for claudeCode: <reason>

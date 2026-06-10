@@ -4,20 +4,12 @@ import {
 } from './mcp-servers.ts'
 import { type McpConfig } from '../mcp/validator.ts'
 
+// Claude Code's project `.mcp.json` tags remote HTTP entries with
+// `type: "http"` (verified against https://code.claude.com/docs/en/mcp on
+// 2026-06-10). Cursor and Junie omit the field, so the transport type is opted
+// in here rather than baked into the shared family builder.
 function buildClaudeCodeMcpArtifact(mcp: McpConfig): McpServersArtifact {
-  const remoteServerNames = Object.entries(mcp.servers)
-    .filter(([, server]) => server.enabled && server.type === 'remote')
-    .map(([name]) => name)
-
-  if (remoteServerNames.length > 0) {
-    throw new Error(
-      `Claude Code MCP materialization does not support remote servers yet: ${remoteServerNames.join(
-        ', ',
-      )}. Claude remote entries require a verified transport type mapping.`,
-    )
-  }
-
-  return buildMcpServersArtifact(mcp)
+  return buildMcpServersArtifact(mcp, { remoteTransportType: 'http' })
 }
 
 export { buildClaudeCodeMcpArtifact }

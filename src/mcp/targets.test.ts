@@ -50,7 +50,7 @@ test('projects MCP target metadata from harness packages', () => {
   )
 })
 
-test('default-enables only detected targets when servers exist and the user opted into MCP', () => {
+test('default-enables only detected targets when servers exist', () => {
   const plan = buildMcpMaterializationPlan(
     {
       targets: {},
@@ -60,7 +60,6 @@ test('default-enables only detected targets when servers exist and the user opte
     },
     {
       detectedTargets: new Set(['opencode']),
-      userMcpOptIn: true,
     },
   )
 
@@ -92,7 +91,6 @@ test('detection-defaults every installed target uniformly, not just opencode', (
     },
     {
       detectedTargets: new Set(['claudeCode', 'codex']),
-      userMcpOptIn: true,
     },
   )
 
@@ -115,7 +113,6 @@ test('skips all targets when no harness is detected even with servers declared',
     },
     {
       detectedTargets: new Set(),
-      userMcpOptIn: true,
     },
   )
 
@@ -128,27 +125,6 @@ test('skips all targets when no harness is detected even with servers declared',
   }
 })
 
-test('skips detection defaults when the user config did not opt into MCP', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      targets: {},
-      servers: { docs: buildTestLocalServer() },
-    },
-    {
-      detectedTargets: new Set(['opencode']),
-      userMcpOptIn: false,
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({
-    preference: 'disabled',
-    preferenceSource: 'default',
-    status: 'skip',
-  })
-})
-
 test('explicit disabled beats detection', () => {
   const plan = buildMcpMaterializationPlan(
     {
@@ -157,7 +133,6 @@ test('explicit disabled beats detection', () => {
     },
     {
       detectedTargets: new Set(['opencode']),
-      userMcpOptIn: true,
     },
   )
 
@@ -179,7 +154,6 @@ test('explicit enabled beats a missing detection', () => {
     },
     {
       detectedTargets: new Set(),
-      userMcpOptIn: false,
     },
   )
 
@@ -201,7 +175,6 @@ test('degrades a detection-defaulted target to a skip with the unsupported-serve
     },
     {
       detectedTargets: new Set(['claudeCode']),
-      userMcpOptIn: true,
       degradedTargets: new Set(['claudeCode']),
     },
   )
@@ -307,7 +280,6 @@ test('preserves existing artifacts as user-owned when no previous lock proves ow
       desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
       existingArtifacts: { 'opencode.json': { contentHash: 'existing-hash' } },
       detectedTargets: new Set(['opencode']),
-      userMcpOptIn: true,
     },
   )
 
@@ -339,7 +311,6 @@ test('preserves locked artifacts when current content has drifted', () => {
         },
       ],
       detectedTargets: new Set(['opencode']),
-      userMcpOptIn: true,
     },
   )
 
@@ -363,7 +334,6 @@ test('adopts byte-identical existing artifacts even without a lock record', () =
       desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
       existingArtifacts: { 'opencode.json': { contentHash: 'desired-hash' } },
       detectedTargets: new Set(['opencode']),
-      userMcpOptIn: true,
     },
   )
 
@@ -394,7 +364,6 @@ test('adopts byte-identical existing artifacts when the lock hash is stale', () 
         },
       ],
       detectedTargets: new Set(['opencode']),
-      userMcpOptIn: true,
     },
   )
 
@@ -422,7 +391,6 @@ test('updates locked artifacts when only desired content changed', () => {
         },
       ],
       detectedTargets: new Set(['opencode']),
-      userMcpOptIn: true,
     },
   )
 

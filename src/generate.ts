@@ -252,13 +252,9 @@ function resolveConfig(
 
 function buildPackageCapabilityPlan(
   resolved: ResolvedConfig,
-  userMcpOptIn: boolean,
 ): PackageCapabilityPlan {
   const detectedTargets = detectInstalledTargets()
-  const build = buildMcpArtifacts(resolved.mcp, {
-    detectedTargets,
-    userMcpOptIn,
-  })
+  const build = buildMcpArtifacts(resolved.mcp, { detectedTargets })
 
   return {
     harnesses: resolveHarnesses(resolved.harnesses),
@@ -282,15 +278,6 @@ function detectInstalledTargets(): Set<AgentId> {
     }
   }
   return detected
-}
-
-/**
- * Whether the user config (not the extended base) declares an `mcp` key. This
- * is the supply-chain opt-in: only the user's own config can switch on
- * detection-defaulted MCP materialization.
- */
-function userConfigOptsIntoMcp(userConfig: UserConfig): boolean {
-  return 'mcp' in userConfig
 }
 
 // Source resolution (globs)
@@ -531,10 +518,7 @@ function isLockOwnedTargetStatus(status: string): boolean {
 
 function buildMcpArtifacts(
   mcp: McpConfig,
-  {
-    detectedTargets,
-    userMcpOptIn,
-  }: { detectedTargets: Set<AgentId>; userMcpOptIn: boolean },
+  { detectedTargets }: { detectedTargets: Set<AgentId> },
 ): McpArtifactBuildResult {
   const hasServers = Object.keys(mcp.servers).length > 0
   if (!hasServers) {
@@ -555,7 +539,6 @@ function buildMcpArtifacts(
       mcp.targets,
       hasServers,
       detectedTargets.has(targetId),
-      userMcpOptIn,
     )
     if (preference.value !== 'enabled') continue
 
@@ -1052,8 +1035,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     userConfig.sources?.instructions || [],
   )
 
-  const userMcpOptIn = userConfigOptsIntoMcp(userConfig)
-  const packagePlan = buildPackageCapabilityPlan(resolved, userMcpOptIn)
+  const packagePlan = buildPackageCapabilityPlan(resolved)
   const harnesses = packagePlan.harnesses
   const mcpArtifacts = packagePlan.mcpArtifacts
   warnings.push(...packagePlan.mcpWarnings)
@@ -1069,7 +1051,6 @@ function generate(options: GeneratorOptions): GenerateResult {
     previousTargets: previousMcpTargets,
     orphanedArtifacts: orphanedMcpArtifacts,
     detectedTargets: packagePlan.detectedTargets,
-    userMcpOptIn,
     degradedTargets: packagePlan.degradedTargets,
   })
   addMcpPlanWarnings(mcpPlan, warnings)

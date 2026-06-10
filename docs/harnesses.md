@@ -172,11 +172,12 @@ The header keeps being written into every managed copy as a human courtesy ("do 
 
 ### How MCP targets default
 
-Detection drives MCP target defaults the same way it drives bridges, with one extra guard because an MCP config file is a behavioral commitment: it makes the tool launch server processes. A target defaults to enabled only when all three hold:
+Detection drives MCP target defaults the same way it drives bridges. An MCP config file is a behavioral commitment (it makes the tool launch server processes), so a target defaults to enabled only when both hold:
 
 1. The merged config declares at least one server.
-2. The user's own `agentplan.jsonc` contains the `mcp` key. This is the intent gate and a supply-chain guard: servers inherited from the shared, checked-in base config alone never materialize anything.
-3. The tool is detected installed via its `globalConfigPaths`.
+2. The tool is detected installed via its `globalConfigPaths`.
+
+Base-declared servers count here: extending the shared base config is itself the opt-in, since pulling in the base tooling is the act of accepting its declared servers. The user keeps control through their own config: disable a target with `mcp.targets.<id>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare their own servers.
 
 Explicit `mcp.targets.<id>` overrides the default in either direction, and an explicitly enabled target whose family cannot represent a declared server hard-fails generation, while a detection-defaulted one degrades to a skip with a warning. See [usage.md](usage.md) for recipes.
 
@@ -196,7 +197,7 @@ Start by adding or updating one entry in `AGENTS`. Do not edit `generate.ts`, `l
 
 **Output family choice:**
 
-- Use `mcpServers` if the artifact is a JSON file with a `mcpServers` root key and the common local/remote shapes. Point `buildArtifact` at `buildMcpServersArtifact` from `agents/mcp-servers.ts` and add a thin per-agent wrapper only if the tool needs to reject specific server types (as `buildClaudeCodeMcpArtifact` does for remote servers).
+- Use `mcpServers` if the artifact is a JSON file with a `mcpServers` root key and the common local/remote shapes. Point `buildArtifact` at `buildMcpServersArtifact` from `agents/mcp-servers.ts` and add a thin per-agent wrapper only if the tool needs a per-harness rendering knob (as `buildClaudeCodeMcpArtifact` does, passing `remoteTransportType: 'http'` for Claude Code's remote entries).
 - Use `opencode` only for the opencode agent itself. Do not reuse it for other tools.
 - Use `codexToml` only for the Codex TOML family. TOML format requires a no-dependency writer/parser; do not use a third-party TOML library.
 
@@ -216,6 +217,6 @@ Update [output-families.md](output-families.md) if you add a new output family, 
 
 - [lifecycle.md](lifecycle.md): full generate/materialize pipeline
 - [output-families.md](output-families.md): `opencode`, `mcpServers`, `codexToml` families in detail
-- [usage.md](usage.md): `agentplan.jsonc` configuration, harness bridge enable/disable, and MCP target opt-in
+- [usage.md](usage.md): `agentplan.jsonc` configuration, harness bridge enable/disable, and MCP target control
 - [../agentplan-harness-packages.md](../agentplan-harness-packages.md): architecture contract and migration history
 - [../mcp-harness-support.md](../mcp-harness-support.md): verified MCP schema families and support evidence per tool

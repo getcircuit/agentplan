@@ -302,6 +302,32 @@ test('documented multi-target MCP example materializes supported targets', () =>
   expect(verification.warnings).toEqual([])
 })
 
+test('Claude Code materializes a remote server as a type http entry', () => {
+  const { configPath } = generateExample({
+    mcp: {
+      targets: { opencode: 'disabled', claudeCode: 'enabled' },
+      servers: {
+        figma: {
+          type: 'remote',
+          url: 'https://mcp.figma.com/mcp',
+          headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+        },
+      },
+    },
+  })
+
+  expect(JSON.parse(fs.readFileSync('/workspace/.mcp.json', 'utf8'))).toEqual({
+    mcpServers: {
+      figma: {
+        type: 'http',
+        url: 'https://mcp.figma.com/mcp',
+        headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+      },
+    },
+  })
+  expect(verify({ configPath })).toEqual({ errors: [], warnings: [] })
+})
+
 test('documented Codex MCP example materializes TOML with disabled entries', () => {
   const { configPath } = generateExample(documentedCodexExample)
 

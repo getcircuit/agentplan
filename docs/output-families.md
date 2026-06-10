@@ -14,7 +14,7 @@ The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists three entries:
 | `codexToml`  | TOML (subset) | `codex`                         |
 | `opencode`   | JSON          | `opencode`                      |
 
-`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is completely separate because it uses TOML, has no shared serializer with JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, and Junie all accept the same JSON root key with the same local and remote entry shapes.
+`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is completely separate because it uses TOML, has no shared serializer with JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, and Junie all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The one difference within the family is the remote transport marker: Claude Code emits `type: "http"` on remote entries while Cursor and Junie omit it. A per-build option selects which shape is rendered, so the family stays one builder.
 
 Each family entry holds:
 
@@ -95,7 +95,7 @@ Canonical config input:
 }
 ```
 
-Generated artifact:
+Generated artifact (Cursor and Junie, url-only):
 
 ```json
 {
@@ -110,7 +110,23 @@ Generated artifact:
 }
 ```
 
-The canonical `oauth` object is dropped entirely. The `url` and `headers` fields are written as-is. Both Cursor and Junie authorize OAuth servers at runtime (Cursor via dynamic OAuth registration; Junie via its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
+Generated artifact (Claude Code, with the http transport type):
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `buildClaudeCodeMcpArtifact` builds with `remoteTransportType: 'http'`. The `type` is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. Either way the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
 
 ### Disabled servers
 
@@ -128,8 +144,10 @@ Disabled servers are filtered out before mapping in `mapMcpToMcpServersConfig`:
 
 - Root is an object with an `mcpServers` object.
 - Each entry is an object.
-- Remote entries: `url` must be an `http(s)` string; `headers` when present must be a string record.
-- Local entries: `command` must be a non-empty string; `args` when present must be a string array; `env` when present must be a string record.
+- Remote entries: `url` must be an `http(s)` string; `headers` when present must be a string record; `type` when present must be `"http"` (the Claude Code shape). A remote entry with no `type` is also valid (the Cursor and Junie shape).
+- Local entries: `command` must be a non-empty string; `args` when present must be a string array; `env` when present must be a string record. A `type` is rejected on local entries.
+
+Verify runs this validator against artifacts from all three `mcpServers` harnesses, so it must accept both the with-type (Claude Code) and without-type (Cursor and Junie) remote shapes.
 
 The same function is re-run after serialization so mapper drift between the two hand-rolled schemas is caught immediately.
 
@@ -390,25 +408,21 @@ Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested
 
 `McpOAuthConfig` is typed at the config boundary as `boolean | { resource?: string; scopes?: string[] }`. `validateOptionalOAuth` in `validator.ts` parses the raw input, rejects unknown keys (such as `clientSecret`), and type-checks `resource` and `scopes` before the value reaches any family. Families receive a typed value and do not re-validate it.
 
-| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote |
-| ------------ | --------------------------------------------- | ------------------------- | ------------------ |
-| `mcpServers` | Dropped entirely                              | Written as-is             | Rejected at build  |
-| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | Passes through     |
-| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | Passes through     |
+| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport |
+| ------------ | --------------------------------------------- | ------------------------- | ---------------------------- |
+| `mcpServers` | Dropped entirely                              | Written as-is             | `type: "http"` for Claude Code; omitted for Cursor and Junie |
+| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                          |
+| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                          |
 
-Claude Code remote rejection is enforced in `buildClaudeCodeMcpArtifact` (`claude-code.ts`), before the family builder runs:
+Within the `mcpServers` family, Claude Code is the only harness that tags remote entries with a transport type. `buildClaudeCodeMcpArtifact` (`claude-code.ts`) opts in by passing the build option:
 
 ```ts
-if (remoteServerNames.length > 0) {
-  throw new Error(
-    `Claude Code MCP materialization does not support remote servers yet: ${remoteServerNames.join(', ')}. Claude remote entries require a verified transport type mapping.`,
-  )
+function buildClaudeCodeMcpArtifact(mcp: McpConfig): McpServersArtifact {
+  return buildMcpServersArtifact(mcp, { remoteTransportType: 'http' })
 }
 ```
 
-This is a hard error, not a silent skip. The error surfaces as a `UserFacingError` before any file is written.
-
-Cursor and Junie pass straight through `buildMcpServersArtifact` with no remote guard. The `oauth` object is simply absent from the `McpServersEntry` type, so it is structurally dropped by the mapper.
+Cursor and Junie call `buildMcpServersArtifact(mcp)` with no option, so their remote entries stay url-only. The `oauth` object is absent from the `McpServersEntry` type across the whole family, so it is structurally dropped by the mapper regardless of harness.
 
 ## Secret safety and `finalizeArtifactContent`
 
@@ -446,19 +460,11 @@ function buildCursorMcpArtifact(mcp: McpConfig): McpServersArtifact {
 ```ts
 // claude-code.ts
 function buildClaudeCodeMcpArtifact(mcp: McpConfig): McpServersArtifact {
-  const remoteServerNames = Object.entries(mcp.servers)
-    .filter(([, server]) => server.enabled && server.type === 'remote')
-    .map(([name]) => name)
-  if (remoteServerNames.length > 0) {
-    throw new Error(
-      `Claude Code MCP materialization does not support remote servers yet: ...`,
-    )
-  }
-  return buildMcpServersArtifact(mcp)
+  return buildMcpServersArtifact(mcp, { remoteTransportType: 'http' })
 }
 ```
 
-The per-agent file is the place for target-specific guards (like Claude's remote rejection). The family builder holds the shared rendering logic. The shared `validateMcpServersOutput` function is used by every harness on the `mcpServers` family rather than reimplemented per package.
+The per-agent file is the place for target-specific rendering knobs (like Claude Code's `type: "http"` remote transport). The family builder holds the shared rendering logic and exposes per-harness differences through build options rather than separate code paths. The shared `validateMcpServersOutput` function is used by every harness on the `mcpServers` family rather than reimplemented per package.
 
 ### Adding a new family
 

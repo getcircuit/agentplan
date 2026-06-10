@@ -33,20 +33,58 @@ describe('Claude Code MCP package', () => {
     expect(artifact.content).not.toContain('archived')
   })
 
-  test('rejects remote servers until Claude transport type mapping is implemented', () => {
-    expect(() =>
-      buildClaudeCodeMcpArtifact({
-        targets: {},
-        servers: {
-          remote: {
-            type: 'remote',
-            url: 'https://mcp.example.com/sse',
-            enabled: true,
-          },
+  test('renders remote servers with the http transport type and passes headers through', () => {
+    const artifact = buildClaudeCodeMcpArtifact({
+      targets: {},
+      servers: {
+        figma: {
+          type: 'remote',
+          url: 'https://mcp.figma.com/mcp',
+          headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+          enabled: true,
         },
-      }),
-    ).toThrow(
-      'Claude Code MCP materialization does not support remote servers yet: remote',
+      },
+    })
+
+    expect(artifact.config).toEqual({
+      mcpServers: {
+        figma: {
+          type: 'http',
+          url: 'https://mcp.figma.com/mcp',
+          headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+        },
+      },
+    })
+    // `type` is written before `url` so the harness reads the transport first.
+    expect(artifact.content.indexOf('"type"')).toBeLessThan(
+      artifact.content.indexOf('"url"'),
     )
+  })
+
+  test('drops oauth and timeoutMs from remote servers silently', () => {
+    const artifact = buildClaudeCodeMcpArtifact({
+      targets: {},
+      servers: {
+        figma: {
+          type: 'remote',
+          url: 'https://mcp.figma.com/mcp',
+          oauth: { scopes: ['files:read'], resource: 'https://mcp.figma.com' },
+          timeoutMs: 15000,
+          enabled: true,
+        },
+      },
+    })
+
+    expect(artifact.config).toEqual({
+      mcpServers: {
+        figma: {
+          type: 'http',
+          url: 'https://mcp.figma.com/mcp',
+        },
+      },
+    })
+    expect(artifact.content).not.toContain('oauth')
+    expect(artifact.content).not.toContain('scopes')
+    expect(artifact.content).not.toContain('timeout')
   })
 })

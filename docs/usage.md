@@ -219,7 +219,7 @@ All five targets share one default rule: a target is enabled when servers are de
 | Target id    | Artifact              | Notes                                                                                                                                  |
 | ------------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `opencode`   | `opencode.json`       | Detected via `~/.config/opencode`                                                                                                      |
-| `claudeCode` | `.mcp.json`           | Local servers only; a declared remote server degrades a detection-defaulted target to a skip, and hard-fails an explicitly enabled one |
+| `claudeCode` | `.mcp.json`           | Local stdio and remote http servers; remote entries are written as `{ "type": "http", "url": ... }`                                    |
 | `cursor`     | `.cursor/mcp.json`    | Detected via `~/.cursor`                                                                                                               |
 | `junie`      | `.junie/mcp/mcp.json` | Detected via `~/.junie`                                                                                                                |
 | `codex`      | `.codex/config.toml`  | Detected via `~/.codex`                                                                                                                |
@@ -244,7 +244,7 @@ Merge rules for `mcp`:
 
 Harness bridges (instruction file copies and skill symlinks, such as `CLAUDE.md` and `.claude/skills`) activate automatically when the corresponding tool is detected installed on the system. Detection checks each Agent's declared `globalConfigPaths` under the user's home directory. The `agentplan.jsonc` `harnesses.<id>: true/false` key overrides detection for any harness.
 
-MCP targets follow the same detection model, with one extra guard because MCP config launches server processes: a target defaults to enabled only when servers are declared, the user config itself contains the `mcp` key (declaring servers in your own config is the opt-in; the shared base config alone never triggers materialization), and the tool is detected installed. Explicit `mcp.targets.<id>` always wins.
+MCP targets follow the same detection model: a target defaults to enabled when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. To stay in control, disable a target with `mcp.targets.<id>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers. Explicit `mcp.targets.<id>` always wins.
 
 ### Enable one local server (detection picks the targets)
 
@@ -283,7 +283,7 @@ MCP artifacts:
 
 ### Enable the Claude Code project `.mcp.json`
 
-Set `mcp.targets.claudeCode` to `"enabled"`. Only local servers are materialized; remote servers are deferred until a verified transport type mapping is available.
+Set `mcp.targets.claudeCode` to `"enabled"`. Both local stdio and remote http servers are materialized; remote entries are written as `{ "type": "http", "url": ..., "headers"? }` (transport verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10). The `type` field is emitted for Claude Code only; Cursor and Junie keep their url-only remote shape.
 
 ```jsonc
 {
@@ -526,11 +526,11 @@ These are deliberate, reviewed decisions. They should not be re-litigated withou
 
 **Materialize by default.** Agentplan writes the per-target file rather than only previewing it. Lock ownership plus drift preservation make a wrong write non-destructive (files are preserved and warnings emitted, never silently clobbered). `agentplan generate --dry-run` provides a describe-only path. A blanket describe-only default would regress the core value for a narrow risk the ownership model already mitigates.
 
-**Detection-gated MCP defaults.** Detection (checking each Agent's `globalConfigPaths` under the user's home directory) automatically activates harness bridges, and it feeds the MCP default rule. Because writing an MCP file is a behavioral commitment that causes a tool to launch server processes, detection alone is not enough: a target defaults to enabled only when servers are declared, the user's own `agentplan.jsonc` contains the `mcp` key (the intent gate; base-declared servers alone never materialize), and the tool is detected installed. Explicit `mcp.targets.<id>` overrides the default in either direction.
+**Detection-gated MCP defaults.** Detection (checking each Agent's `globalConfigPaths` under the user's home directory) automatically activates harness bridges, and it feeds the MCP default rule. Writing an MCP file is a behavioral commitment that causes a tool to launch server processes, so a target defaults to enabled only when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. Stay in control through your own config (disable a target with `mcp.targets`, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers). Explicit `mcp.targets.<id>` overrides the default in either direction.
 
 **Junie stays a writer.** The known Junie CLI-vs-IDE on-disk format split is resolved upstream. Agentplan writes the documented IDE-readable shape, and lock ownership protects any user-maintained file. Revisit only if a user reports the Junie CLI rejecting the generated file.
 
-**OAuth on the `mcpServers` family.** Cursor and Junie remote servers that require OAuth are written as plain `url`/`headers`; both tools authorize interactively at runtime. There is no OAuth config field to map and they are not rejected. Claude Code remote servers are a genuine gap (no verified transport-type mapping): an explicitly enabled claudeCode target fails fast with a clean `UserFacingError`, while a detection-defaulted one degrades to a skip with a warning.
+**OAuth on the `mcpServers` family.** Cursor and Junie remote servers that require OAuth are written as plain `url`/`headers`; both tools authorize interactively at runtime. There is no OAuth config field to map and they are not rejected. Claude Code remote servers are written as `type: "http"` `url`/`headers` and authorize at runtime the same way, so the `oauth` object is dropped there too.
 
 **Output validators are an intentional cross-check.** Each output family re-validates generated content even though the input validator already guarantees the canonical shape. This catches mapper drift between the two hand-rolled schemas. The mapper throws on impossible states for the same reason.
 
@@ -564,7 +564,6 @@ To add coverage for a new scenario: check the behavior matrix in [Agentplan MCP 
 | `verify` reports `stale managed MCP artifact <path>`                                                | The config changed but the file was not regenerated. Run `agentplan generate`.                                                                                                                                                              |
 | `verify` reports `diverged managed MCP artifact <path>`                                             | You edited a file Agentplan owns. It will not be overwritten. To return to managed content, delete the file (or restore the lock-owned content) and run `agentplan generate`; to keep your edits, leave it (Agentplan keeps preserving it). |
 | My edits to an MCP file are ignored / it is "preserved"                                             | The file is drifted or user-owned, so Agentplan preserves it. Edit `agentplan.jsonc` instead, then regenerate. See [lifecycle.md](lifecycle.md#ownership-and-the-state-machine).                                                            |
-| `generate` errors with `Cannot materialize MCP for claudeCode: ... does not support remote servers` | Claude Code has no verified remote-transport mapping. Use a local server for `.mcp.json`, or route the remote server to opencode/cursor/junie.                                                                                              |
 | A declared server does not appear in a tool's file                                                  | Either the target is not enabled (not detected installed and not explicitly enabled), or the server is disabled and that family omits disabled servers. See [output-families.md](output-families.md).                                       |
 | A tool's MCP file is not written even though the tool is detected/installed                         | Detection defaults require the `mcp` key in your own `agentplan.jsonc` (servers inherited from the base config alone never materialize). Add `mcp` to your config, or enable the target explicitly with `mcp.targets.<id>: "enabled"`.      |
 | A `.cursor/` or `.junie/mcp/` directory lingers after removal                                       | It should not; Agentplan prunes empty managed directories on removal. If files remain, they are not lock-owned (you created or edited them).                                                                                                |
