@@ -23,6 +23,11 @@ import {
   type ArtifactOutcome,
 } from './src/artifacts/materialize.ts'
 import { AGENTS, type AgentId } from './src/agents/index.ts'
+import {
+  type Diagnostic,
+  type DiagnosticFix,
+  type DiagnosticSeverity,
+} from './src/diagnostics.ts'
 import { parseJsonc } from './src/jsonc.ts'
 import { list, type ListResult } from './src/list.ts'
 import {
@@ -34,7 +39,6 @@ import { verify } from './src/verify.ts'
 
 import {
   UserFacingError as SkillUserFacingError,
-  type SkillDiscoveryNotice,
   type SkillGeneratorOptions,
   generateSkills,
   listSkills,
@@ -174,25 +178,6 @@ function emitSkillWarnings(warnings: string[]): void {
   )
 }
 
-/**
- * Renders discovery notices as dim stderr lines. Notices are intentional skips
- * (worktree shadows, etc.) that the reader benefits from seeing once but that
- * are not problems they need to fix; the dim render keeps them from competing
- * with real warnings.
- */
-function emitSkillNotices(notices: SkillDiscoveryNotice[]): void {
-  for (const notice of notices) {
-    if (notice.kind === 'worktree-shadow-skipped') {
-      console.error(
-        stderrColor(
-          `Skipped worktree shadow: ${notice.path} (canonical ${notice.canonical})`,
-          'dim',
-        ),
-      )
-    }
-  }
-}
-
 function formatWarning(message: string): string {
   return formatUserFacingBlocks('Warning', ['bold', 'yellow'], message)
 }
@@ -207,6 +192,68 @@ function formatVerificationMessage(
   message: string,
 ): string {
   return `${stderrColor(`${label}:`, styles)} ${message}`
+}
+
+const SEVERITY_LABEL: Record<DiagnosticSeverity, string> = {
+  error: 'Error',
+  warning: 'Warning',
+  notice: 'Note',
+}
+
+const SEVERITY_STYLE: Record<DiagnosticSeverity, StyleTextStyle> = {
+  error: ['bold', 'red'],
+  warning: ['bold', 'yellow'],
+  notice: 'dim',
+}
+
+/**
+ * Renders one diagnostic. Severity drives label and color; structured fix
+ * data drives the `Fix:` line at render time so producers never embed it in
+ * the summary. Notices render dim because they are informational, not
+ * actionable on their own.
+ */
+function formatDiagnostic(diagnostic: Diagnostic): string {
+  const { code, detail, fix, severity, source, summary } = diagnostic
+  const label = SEVERITY_LABEL[severity]
+  const style = SEVERITY_STYLE[severity]
+
+  if (severity === 'notice') {
+    const sourceTail = source ? ` ${source}` : ''
+    return stderrColor(`${label}: ${summary}${sourceTail}`, style)
+  }
+
+  const lines = [
+    `${stderrColor(`${label}:`, style)} ${stderrColor(summary, 'bold')}${
+      source ? ` ${stderrColor(`(${source})`, 'dim')}` : ''
+    }`,
+  ]
+  if (detail) {
+    for (const detailLine of detail.split('\n')) {
+      lines.push(`  ${detailLine}`)
+    }
+  }
+  if (fix) {
+    lines.push(`  ${formatDiagnosticFix(fix)}`)
+  }
+  lines.push(`  ${stderrColor(`Code: ${code}`, 'dim')}`)
+  return lines.join('\n')
+}
+
+function formatDiagnosticFix(fix: DiagnosticFix): string {
+  const label = stderrColor('Fix:', ['bold', 'cyan'])
+  if (fix.kind === 'run') {
+    return `${label} ${fix.command}`
+  }
+  if (fix.kind === 'edit') {
+    return `${label} edit ${fix.path} (${fix.instruction})`
+  }
+  return `${label} ${fix.text}`
+}
+
+function emitDiagnostics(diagnostics: Diagnostic[]): void {
+  for (const diagnostic of diagnostics) {
+    console.error(formatDiagnostic(diagnostic))
+  }
 }
 
 function emitVerificationResult(result: {
@@ -1429,7 +1476,7 @@ function main(argv = process.argv.slice(2)): number {
     }
     if (skillResult) {
       emitSkillWarnings(skillResult.warnings)
-      emitSkillNotices(skillResult.notices)
+      emitDiagnostics(skillResult.notices)
     }
 
     // Apply all writes through the engine transaction now that both phases

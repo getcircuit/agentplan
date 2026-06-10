@@ -5,6 +5,7 @@ import path from 'node:path'
 
 import { normalizedRelativePath } from '../paths.ts'
 import { type OwnedArtifact } from '../artifacts/ledger.ts'
+import { type Diagnostic } from '../diagnostics.ts'
 import {
   emptySkillRuntimePlan,
   planSkillRuntimeArtifacts,
@@ -150,26 +151,18 @@ type GeneratorContext = SkillContext & {
   runtimeSkillsRoot: string
 }
 
-/**
- * One informational notice from skill discovery. Distinct from warnings: the
- * skip is intended behavior, not a problem the user has to fix. The CLI
- * renders these as dim lines so the shadow rule documents itself in the
- * output.
- */
-type SkillDiscoveryNotice = {
-  kind: 'worktree-shadow-skipped'
-  /** Relative path of the dropped sibling. */
-  path: string
-  /** Canonical sibling whose presence triggered the skip. */
-  canonical: string
-}
-
 /** Structured output from skill generation for the CLI to write and execute. */
 type GenerateResult = {
   dryRun: boolean
   warnings: string[]
-  /** Discovery-time skip notices, surfaced in the generate report's text view. */
-  notices: SkillDiscoveryNotice[]
+  /**
+   * Informational diagnostics from the run (severity `notice`). Distinct from
+   * `warnings`: a notice is intended behavior surfaced once for transparency
+   * (worktree shadow skipped, etc.), not a problem the user has to fix.
+   * Warnings remain stringly-typed for now and migrate to Diagnostic in a
+   * follow-up phase.
+   */
+  notices: Diagnostic[]
   /** Structured lock entries for the orchestrator to write. Empty on dry run. */
   lock: SkillLockEntry[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
@@ -316,7 +309,7 @@ function discoverSourceSkills({
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
-  notices: SkillDiscoveryNotice[]
+  notices: Diagnostic[]
 }): DiscoveredSkill[] {
   const discovered: DiscoveredSkill[] = []
   const discoveredSources = new Set<string>()
@@ -343,9 +336,10 @@ function discoverSourceSkills({
         if (seenShadowPaths.has(shadow.path)) continue
         seenShadowPaths.add(shadow.path)
         notices.push({
-          kind: 'worktree-shadow-skipped',
-          path: shadow.path,
-          canonical: shadow.canonical,
+          severity: 'notice',
+          code: 'worktree-shadow-skipped',
+          summary: `Skipped worktree shadow (canonical ${shadow.canonical})`,
+          source: shadow.path,
         })
       }
       if (resolvedDirs.length === 0) {
@@ -391,7 +385,7 @@ function discoverSkills({
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
-  notices: SkillDiscoveryNotice[]
+  notices: Diagnostic[]
 }): DiscoveredSkill[] {
   return discoverSourceSkills({ ctx, policy, notices })
 }
@@ -1177,7 +1171,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     ),
   }
   const warnings: string[] = []
-  const notices: SkillDiscoveryNotice[] = []
+  const notices: Diagnostic[] = []
 
   validateSkillPreferences(options.skills)
   appendFilePreferenceSelectorWarnings(options.skills, warnings)
@@ -1257,7 +1251,6 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
 
 export {
   type GeneratorOptions as SkillGeneratorOptions,
-  type SkillDiscoveryNotice,
   UserFacingError,
   generateSkills,
   resolvedSourcesFromConfig,

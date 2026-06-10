@@ -245,6 +245,10 @@ function resolveSourcePath(
       continue
     }
 
+    if (!entry.isDirectory() || !globRegex.test(entry.name)) {
+      continue
+    }
+
     const dotIndex = entry.name.indexOf('.')
     if (dotIndex !== -1) {
       const canonicalName = entry.name.slice(0, dotIndex)
@@ -258,10 +262,6 @@ function resolveSourcePath(
         })
         continue
       }
-    }
-
-    if (!entry.isDirectory() || !globRegex.test(entry.name)) {
-      continue
     }
 
     const candidatePath = path.join(

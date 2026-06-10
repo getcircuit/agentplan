@@ -262,9 +262,10 @@ test('worktree shadow skips surface as discovery notices', () => {
 
   expect(result.notices).toEqual([
     {
-      kind: 'worktree-shadow-skipped',
-      path: 'frontend.worktrees-feature-x',
-      canonical: 'frontend',
+      severity: 'notice',
+      code: 'worktree-shadow-skipped',
+      summary: 'Skipped worktree shadow (canonical frontend)',
+      source: 'frontend.worktrees-feature-x',
     },
   ])
   // The shadow's skill never reaches the lock.
