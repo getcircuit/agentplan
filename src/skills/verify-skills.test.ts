@@ -190,6 +190,38 @@ test('validator warns about stale lock entries for unknown sources', () => {
   ).toBeDefined()
 })
 
+test('a drifted generated schema warns but does not fail verification', () => {
+  // A stale/partial agentplan.schema.json (missing preference autocomplete)
+  // is regenerable state. Pre-unification these checks were aliased to the
+  // warnings accumulator (exit 0); the unified pipeline must keep them as
+  // warnings so `agentplan verify` does not start blocking CI on schema drift.
+  const { options, repoRoot } = createSkillWorkspace()
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  // Strip the per-skill autocomplete properties from the generated schema so
+  // the lock no longer matches it.
+  const schemaPath = '/workspace/agentplan.schema.json'
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+  schema.properties.skills.properties = {}
+  writeJson({ data: schema, filePath: schemaPath })
+
+  const { diagnostics } = verifySkills({ configPath })
+
+  const schemaFindings = diagnostics.filter((d) =>
+    d.code.startsWith('skills-schema-missing'),
+  )
+  expect(schemaFindings.length).toBeGreaterThan(0)
+  // The regression guard: every schema-drift finding is a warning, never an
+  // error, so verify still exits 0.
+  expect(schemaFindings.every((d) => d.severity === 'warning')).toBe(true)
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
+})
+
 test('validator treats unknown top-level lock keys as a stale lock, not an error', () => {
   // A lock written by a newer agentplan version (e.g. after a branch switch)
   // carries sections this version does not know. The lock is regenerable

@@ -12,7 +12,6 @@ import {
 import { AGENTS, type AgentId } from './agents/index.ts'
 import {
   type Diagnostic,
-  error as diagError,
   warning as diagWarning,
 } from './diagnostics.ts'
 import { parseJsonc } from './jsonc.ts'
@@ -839,9 +838,19 @@ function collectAgentMcpDiagnostics(
   plan: McpMaterializationPlan,
   mcp: McpConfig,
 ): Diagnostic[] {
+  // Only targets that actually materialize a managed artifact get runtime
+  // diagnostics. A degraded target keeps preference 'enabled' and per-server
+  // 'emit' plans but ends at status 'skip' (no file written), so a server
+  // there would otherwise draw a compatibility warning for a config that was
+  // never created. 'remove' likewise writes nothing.
+  const materializingStatuses = new Set(['write', 'update', 'unchanged'])
   const enabledTargets = new Map(
     plan.targets
-      .filter((target) => target.preference === 'enabled')
+      .filter(
+        (target) =>
+          target.preference === 'enabled' &&
+          materializingStatuses.has(target.status),
+      )
       .map((target) => [target.targetId, target]),
   )
 

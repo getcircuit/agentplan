@@ -91,10 +91,10 @@ type LockSkill = {
 }
 
 /**
- * Output from skill verification. Internal accumulators stay split as
- * `diagnostics: Diagnostic[]` and `warnings: string[]` for the dozens of emit sites;
- * the public boundary projects them into the shared Diagnostic shape so the
- * CLI uses one renderer and one exit-code rule for every check.
+ * Output from skill verification. Every check pushes into one shared
+ * `diagnostics: Diagnostic[]`; severity, code, source, and fix live on the
+ * item, so the CLI uses one renderer and one exit-code rule (`hasErrors`)
+ * for every finding.
  */
 type VerifySkillsResult = {
   diagnostics: Diagnostic[]
@@ -811,10 +811,25 @@ function validateUserSchemaAgainstLock({
     return
   }
 
+  // A drifted or partial generated schema is a regeneration prompt, not a
+  // verification failure: the lock can still be regenerated, so these are
+  // warnings (exit 0). Pre-refactor this was encoded by aliasing the
+  // function's `errors` accumulator onto the warnings array at the call site;
+  // the unified pipeline makes the severity explicit here instead.
+  const schemaFix = {
+    kind: 'run' as const,
+    command: 'agentplan skills generate',
+  }
   const schema = userSchema as UserSkillSchema
   const skillsSchema = schema.properties?.skills
   if (!isPlainObject(skillsSchema)) {
-    diagnostics.push(diagError('skills-schema-missing-skills-property', `${schemaLabel(ctx)} must define properties.skills`))
+    diagnostics.push(
+      diagWarning(
+        'skills-schema-missing-skills-property',
+        `${schemaLabel(ctx)} must define properties.skills`,
+        { fix: schemaFix },
+      ),
+    )
     return
   }
 
@@ -822,12 +837,24 @@ function validateUserSchemaAgainstLock({
   if (
     preferenceSchema.propertyNames?.pattern !== skillPreferenceKeyPatternSource
   ) {
-    diagnostics.push(diagError('skills-schema-missing-constraints', `${schemaLabel(ctx)} must constrain skill preference keys`))
+    diagnostics.push(
+      diagWarning(
+        'skills-schema-missing-constraints',
+        `${schemaLabel(ctx)} must constrain skill preference keys`,
+        { fix: schemaFix },
+      ),
+    )
   }
 
   const properties = preferenceSchema.properties || {}
   if (!isPlainObject(properties)) {
-    diagnostics.push(diagError('skills-schema-properties-shape', `${schemaLabel(ctx)} properties.skills.properties must be an object`))
+    diagnostics.push(
+      diagWarning(
+        'skills-schema-properties-shape',
+        `${schemaLabel(ctx)} properties.skills.properties must be an object`,
+        { fix: schemaFix },
+      ),
+    )
     return
   }
 
@@ -840,16 +867,30 @@ function validateUserSchemaAgainstLock({
     if (filePreferences.has(skill.name)) {
       const property = properties[skill.name]
       if (!isUserPreferenceSchemaProperty(property)) {
-        diagnostics.push(diagError('skills-schema-missing-skill-autocomplete', `${schemaLabel(ctx)} is missing preference autocomplete for ${skill.name}`))
+        diagnostics.push(
+          diagWarning(
+            'skills-schema-missing-skill-autocomplete',
+            `${schemaLabel(ctx)} is missing preference autocomplete for ${skill.name}`,
+            { source: skill.name, fix: schemaFix },
+          ),
+        )
       }
       continue
     }
-    const source =
-      typeof skill.source === 'string' ? sources.get(skill.source) : undefined
+    const sourceKeyText =
+      typeof skill.source === 'string' ? skill.source : undefined
+    const source = sourceKeyText ? sources.get(sourceKeyText) : undefined
     const preferenceKey = source ? preferenceKeyForSource(source) : null
     const property = preferenceKey ? properties[preferenceKey] : undefined
     if (!isUserPreferenceSchemaProperty(property)) {
-      diagnostics.push(diagError('skills-schema-missing-preference-autocomplete', `${schemaLabel(ctx)} is missing preference autocomplete for ${preferenceKey || skill.source}`))
+      const label = preferenceKey || sourceKeyText
+      diagnostics.push(
+        diagWarning(
+          'skills-schema-missing-preference-autocomplete',
+          `${schemaLabel(ctx)} is missing preference autocomplete for ${label}`,
+          { source: label, fix: schemaFix },
+        ),
+      )
     }
   }
 
@@ -867,7 +908,13 @@ function validateUserSchemaAgainstLock({
   for (const wildcard of expectedWildcards) {
     const property = properties[wildcard]
     if (!isUserPreferenceSchemaProperty(property)) {
-      diagnostics.push(diagError('skills-schema-missing-wildcard-autocomplete', `${schemaLabel(ctx)} is missing wildcard preference autocomplete for ${wildcard}`))
+      diagnostics.push(
+        diagWarning(
+          'skills-schema-missing-wildcard-autocomplete',
+          `${schemaLabel(ctx)} is missing wildcard preference autocomplete for ${wildcard}`,
+          { source: wildcard, fix: schemaFix },
+        ),
+      )
     }
   }
 }
@@ -1367,7 +1414,6 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
   }
 
   const diagnostics: Diagnostic[] = []
-  const warnings: string[] = []
   const userSkills =
     options.preloadedConfig !== undefined
       ? options.preloadedConfig
