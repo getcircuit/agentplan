@@ -568,6 +568,13 @@ function appendStatusFooter(lines: string[], result: ListResult): void {
         'Action needed: user-owned MCP artifacts (see MCP block).',
         ['bold', 'cyan'],
       ),
+      // Surfacing the actionable next step here so a fresh reader sees the
+      // canonical recovery path (declare the missing servers in user config)
+      // alongside the verdict, not buried under each preserved row.
+      stdoutColor(
+        '  tip: declare any missing servers in agentplan.jsonc mcp.servers so Agentplan can merge and own them.',
+        'dim',
+      ),
     )
   } else {
     lines.push(stdoutColor('Healthy.', 'green'))

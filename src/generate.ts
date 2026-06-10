@@ -794,9 +794,16 @@ function addMcpPlanDiagnostics(
           `Preserving existing ${target.rootRelativePath} because it is not managed by agentplan.lock.json`,
           {
             source: target.rootRelativePath,
+            // Most users hit this because another tool (Claude Code, opencode)
+            // wrote an extra server directly into the artifact. Declaring the
+            // missing servers in `agentplan.jsonc` lets the next generate
+            // adopt and merge them; removing the file falls back to managed
+            // ownership only.
             fix: {
-              kind: 'note',
-              text: 'Remove the file before regenerating if Agentplan should own it.',
+              kind: 'edit',
+              path: 'agentplan.jsonc',
+              instruction:
+                'add the missing servers under mcp.servers so Agentplan can merge and own them (or remove the file before regenerating to revert to managed-only ownership)',
             },
           },
         ),
