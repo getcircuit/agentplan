@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { AGENTS } from './agents/index.ts'
 import { planMcpCapabilities, type McpCapabilityPlan } from './generate.ts'
+import { isAgentInstalled } from './harnesses.ts'
 import { type Lock, type ResolvedInstructionSource } from './lock.ts'
 import {
   isMcpListManagedArtifactState,
@@ -63,13 +65,39 @@ type ListSkillsSummary = {
   problems: string[]
 } | null
 
+/**
+ * A detected agent that reads the canonical AGENTS.md and `.agents/skills/`
+ * surfaces natively, with no bridge file generated for it. Agents that need a
+ * bridge (CLAUDE.md, .junie/...) are tracked in `harnesses` instead.
+ */
+type UniversalAgentListEntry = {
+  id: string
+  detected: boolean
+}
+
 /** Resolved instruction sources and harness status from the lock file. */
 type ListResult = {
   configPath: string
   sources: ResolvedInstructionSource[]
   harnesses: Record<string, { active: boolean; reason: string }>
+  /** Agents that read AGENTS.md natively (no bridge generated). */
+  universalAgents: UniversalAgentListEntry[]
   mcp: McpListResult
   skills: ListSkillsSummary
+}
+
+/**
+ * Agents with no `harnessConfigId` read the root AGENTS.md directly and never
+ * appear in the lock's `harnesses` map; surface them here so the overview can
+ * acknowledge tools the workspace silently supports.
+ */
+function buildUniversalAgents(): UniversalAgentListEntry[] {
+  return AGENTS.filter((agent) => agent.harnessConfigId === null).map(
+    (agent) => ({
+      id: agent.id,
+      detected: isAgentInstalled(agent.detection),
+    }),
+  )
 }
 
 /**
@@ -205,6 +233,7 @@ function list({
     configPath: path.resolve(configPath),
     sources: lock.instructions?.sources || [],
     harnesses: lock.harnesses || {},
+    universalAgents: buildUniversalAgents(),
     mcp: buildMcpListResult(
       configPath,
       planMcpCapabilities({ configPath: path.resolve(configPath) }),
@@ -213,4 +242,9 @@ function list({
   }
 }
 
-export { list, type ListResult, type ListSkillsSummary }
+export {
+  list,
+  type ListResult,
+  type ListSkillsSummary,
+  type UniversalAgentListEntry,
+}

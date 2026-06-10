@@ -62,6 +62,31 @@ test('list returns sources and harnesses from disk', () => {
   expect(result?.harnesses.claude).toMatchObject({ active: true })
 })
 
+test('list surfaces universal agents with detection status', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  executeGenerateResult(configPath, generate({ configPath }))
+
+  const result = list({ configPath })
+
+  expect(result).not.toBeNull()
+  // opencode marker is in the fake home (beforeEach); codex and cursor are not.
+  const opencode = result?.universalAgents.find((agent) => agent.id === 'opencode')
+  const codex = result?.universalAgents.find((agent) => agent.id === 'codex')
+  expect(opencode).toEqual({ id: 'opencode', detected: true })
+  expect(codex).toEqual({ id: 'codex', detected: false })
+  // claudeCode and junie are bridge agents, not universal.
+  expect(
+    result?.universalAgents.some((agent) => agent.id === 'claudeCode'),
+  ).toBe(false)
+})
+
 test('list reports managed MCP artifacts and server materialization', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {

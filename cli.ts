@@ -273,21 +273,45 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
   }
 }
 
-/** Renders the one-line Harnesses summary: active names inline, inactive collapsed to a dim count. */
+/**
+ * Renders the agents block: one line for harnesses that get a generated bridge,
+ * one line for agents that read AGENTS.md natively. Inactive entries collapse
+ * to a dim count on each line so the names that matter stay readable.
+ */
 function appendHarnessesSection(lines: string[], result: ListResult): void {
-  const activeNames = Object.entries(result.harnesses)
+  const activeBridges = Object.entries(result.harnesses)
     .filter(([, harness]) => harness.active)
     .map(([name]) => name)
-  const inactiveCount = Object.values(result.harnesses).filter(
+  const inactiveBridges = Object.values(result.harnesses).filter(
     (harness) => !harness.active,
   ).length
 
-  const active = activeNames.length > 0 ? activeNames.join(', ') : 'none'
-  const inactiveNote =
-    inactiveCount > 0
-      ? ` ${stdoutColor(`(+${inactiveCount} inactive)`, 'dim')}`
+  const bridges = activeBridges.length > 0 ? activeBridges.join(', ') : 'none'
+  const bridgesInactive =
+    inactiveBridges > 0
+      ? ` ${stdoutColor(`(+${inactiveBridges} inactive)`, 'dim')}`
       : ''
-  lines.push(`${stdoutColor('Harnesses:', 'bold')} ${active}${inactiveNote}`)
+  lines.push(`${stdoutColor('Bridges:', 'bold')} ${bridges}${bridgesInactive}`)
+
+  const detectedUniversal = result.universalAgents
+    .filter((agent) => agent.detected)
+    .map((agent) => agent.id)
+  const undetectedUniversal = result.universalAgents.filter(
+    (agent) => !agent.detected,
+  ).length
+  if (detectedUniversal.length === 0 && undetectedUniversal === 0) {
+    return
+  }
+
+  const universal =
+    detectedUniversal.length > 0 ? detectedUniversal.join(', ') : 'none'
+  const universalInactive =
+    undetectedUniversal > 0
+      ? ` ${stdoutColor(`(+${undetectedUniversal} not detected)`, 'dim')}`
+      : ''
+  lines.push(
+    `${stdoutColor('Universal:', 'bold')} ${universal}${universalInactive} ${stdoutColor('(AGENTS.md)', 'dim')}`,
+  )
 }
 
 /** Renders one line per declared MCP server: `name -> targets` or `name (disabled)`. */
