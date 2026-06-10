@@ -26,14 +26,158 @@ type DiagnosticFix =
 type DiagnosticSeverity = 'error' | 'warning' | 'notice'
 
 /**
- * One emitted diagnostic. `code` is the stable identifier that tests and
- * scripts grep against. `summary` is the one-line headline. `detail` is the
- * optional supporting paragraph. `source` names the path or identifier the
- * diagnostic is about, when one applies. `fix` is the structured remedy.
+ * Per-target MCP verify findings, projected by `mcp/state-projection.ts`. Kept
+ * here (not in that module) so the `mcp-` family of `DiagnosticCode` can be
+ * derived from it as a template type: the projection and the diagnostic code
+ * space cannot drift, because adding a member here is the only way to widen
+ * both. The verify layer re-namespaces each into `mcp-<code>`.
+ */
+type McpVerifyCode =
+  | 'artifact-missing'
+  | 'artifact-stale'
+  | 'artifact-user-owned-preserved'
+  | 'artifact-diverged'
+  | 'target-unsupported-shape'
+
+/**
+ * The closed set of stable diagnostic identifiers. Every emit site and every
+ * test asserts against a member of this union, so the compiler rejects a
+ * typo on either the producer or the consumer side. Grouped by the surface
+ * that raises them. This is the contract `code` was always meant to be; until
+ * it was a union, `code: string` let a mistyped identifier compile silently on
+ * both sides.
+ */
+type DiagnosticCode =
+  // CLI-level (cli.ts)
+  | 'cli-config-read-failed'
+  // Instruction verify: user config (verify.ts)
+  | 'config-malformed-json'
+  | 'config-malformed-jsonc'
+  | 'config-missing-file'
+  | 'config-not-loaded'
+  | 'config-shape-extends'
+  | 'config-shape-harness-value'
+  | 'config-shape-harnesses'
+  | 'config-shape-root'
+  | 'config-shape-sources'
+  | 'config-shape-sources-instructions'
+  | 'config-shape-sources-skills'
+  | 'config-unknown-key'
+  // Instruction verify: lock (verify.ts)
+  | 'lock-not-loaded'
+  | 'lock-schema-version'
+  | 'lock-shape-harnesses'
+  | 'lock-shape-instructions'
+  | 'lock-shape-instructions-source-entry'
+  | 'lock-shape-instructions-source-origin'
+  | 'lock-shape-instructions-source-path'
+  | 'lock-shape-instructions-sources'
+  | 'lock-shape-root'
+  // Instruction verify: schema (verify.ts)
+  | 'schema-not-loaded'
+  | 'schema-shape-draft'
+  | 'schema-shape-root'
+  | 'schema-shape-type'
+  // Instruction verify: AGENTS.md (verify.ts)
+  | 'agents-drift'
+  | 'agents-missing'
+  | 'agents-not-managed'
+  // Owned-artifact ledger (verify.ts)
+  | 'owned-artifact-diverged'
+  | 'owned-artifact-missing'
+  | 'owned-artifact-stale'
+  | 'owned-symlink-retargeted'
+  // Harness bridges (verify.ts, harnesses.ts, generate.ts)
+  | 'bridge-instruction-missing'
+  | 'bridge-preserve-drifted'
+  | 'bridge-skills-missing'
+  // MCP, fixed codes (verify.ts, generate.ts)
+  | 'mcp-artifact-malformed'
+  | 'mcp-config-invalid'
+  | 'mcp-preserve-drifted'
+  | 'mcp-preserve-user-owned'
+  | 'mcp-target-degraded'
+  // MCP, per-target verify states, derived from McpVerifyCode (verify.ts)
+  | `mcp-${McpVerifyCode}`
+  // Instruction generate: source resolution (generate.ts)
+  | 'source-file-not-found'
+  | 'source-not-a-file'
+  // Skill generate (generate-skills.ts)
+  | 'skill-duplicate-name'
+  | 'skill-invalid-frontmatter'
+  | 'skill-selector-overrides-file-pin'
+  | 'worktree-shadow-skipped'
+  // Skill verify: config + lock + schema + frontmatter + runtime
+  // (verify-skills.ts)
+  | 'skills-config-malformed-json'
+  | 'skills-config-malformed-jsonc'
+  | 'skills-config-missing'
+  | 'skills-config-unknown-key'
+  | 'skills-frontmatter-invalid-description'
+  | 'skills-frontmatter-invalid-name'
+  | 'skills-frontmatter-missing-body'
+  | 'skills-frontmatter-missing-description'
+  | 'skills-frontmatter-missing-name'
+  | 'skills-lock-decision-enabled'
+  | 'skills-lock-decision-matched-by'
+  | 'skills-lock-decision-matched-by-omitted'
+  | 'skills-lock-duplicate-name'
+  | 'skills-lock-duplicate-source'
+  | 'skills-lock-enabled-shape'
+  | 'skills-lock-entry-shape'
+  | 'skills-lock-invalid-name'
+  | 'skills-lock-matched-by-shape'
+  | 'skills-lock-materialization-mismatch'
+  | 'skills-lock-materialization-shape'
+  | 'skills-lock-note-shape'
+  | 'skills-lock-or-schema-missing'
+  | 'skills-lock-root-shape'
+  | 'skills-lock-schema-version'
+  | 'skills-lock-skills-shape'
+  | 'skills-lock-sort-order'
+  | 'skills-lock-source-missing'
+  | 'skills-lock-source-name-mismatch'
+  | 'skills-lock-source-path-shape'
+  | 'skills-lock-source-shape'
+  | 'skills-lock-source-unknown'
+  | 'skills-lock-unknown-key'
+  | 'skills-policy-file-empty-path'
+  | 'skills-policy-file-selector'
+  | 'skills-policy-file-url'
+  | 'skills-policy-preference-key'
+  | 'skills-policy-preference-required'
+  | 'skills-policy-preference-shape'
+  | 'skills-policy-preference-value'
+  | 'skills-policy-shape-root'
+  | 'skills-policy-sources-shape'
+  | 'skills-policy-string-array-duplicate'
+  | 'skills-policy-string-array-item'
+  | 'skills-policy-string-array-shape'
+  | 'skills-policy-user-shape'
+  | 'skills-runtime-missing-ownership'
+  | 'skills-runtime-proxy-unexpected-entry'
+  | 'skills-schema-draft-version'
+  | 'skills-schema-missing-constraints'
+  | 'skills-schema-missing-preference-autocomplete'
+  | 'skills-schema-missing-skill-autocomplete'
+  | 'skills-schema-missing-skills-property'
+  | 'skills-schema-missing-wildcard-autocomplete'
+  | 'skills-schema-properties-shape'
+  | 'skills-schema-shape-root'
+  | 'skills-schema-type-mismatch'
+  // Adapter-owned MCP runtime compatibility (agents/opencode.ts)
+  | 'opencode-remote-oauth-runtime'
+
+/**
+ * One emitted diagnostic. `code` is the stable identifier (a member of the
+ * closed `DiagnosticCode` union) that tests and scripts grep against.
+ * `summary` is the one-line headline. `detail` is the optional supporting
+ * paragraph. `source` names the path or identifier the diagnostic is about,
+ * when one applies. `fix` is the structured remedy.
  */
 type Diagnostic = {
   severity: DiagnosticSeverity
-  code: string
+  code: DiagnosticCode
   summary: string
   detail?: string
   source?: string
@@ -42,12 +186,11 @@ type Diagnostic = {
 
 /**
  * Tight constructors keep emit sites readable when a function reports many
- * diagnostics. The `code` argument is the stable identifier (lowercase
- * kebab-case, e.g. `skill-invalid-frontmatter`) used by tests, scripts, and
- * the JSON output to identify a diagnostic without depending on its prose.
+ * diagnostics. The `code` argument is constrained to `DiagnosticCode`, so a
+ * mistyped or unregistered identifier fails to compile at the emit site.
  */
 function error(
-  code: string,
+  code: DiagnosticCode,
   summary: string,
   rest?: Omit<Diagnostic, 'severity' | 'code' | 'summary'>,
 ): Diagnostic {
@@ -55,7 +198,7 @@ function error(
 }
 
 function warning(
-  code: string,
+  code: DiagnosticCode,
   summary: string,
   rest?: Omit<Diagnostic, 'severity' | 'code' | 'summary'>,
 ): Diagnostic {
@@ -63,7 +206,7 @@ function warning(
 }
 
 function notice(
-  code: string,
+  code: DiagnosticCode,
   summary: string,
   rest?: Omit<Diagnostic, 'severity' | 'code' | 'summary'>,
 ): Diagnostic {
@@ -76,4 +219,10 @@ function hasErrors(diagnostics: Diagnostic[]): boolean {
 }
 
 export { error, hasErrors, notice, warning }
-export type { Diagnostic, DiagnosticFix, DiagnosticSeverity }
+export type {
+  Diagnostic,
+  DiagnosticCode,
+  DiagnosticFix,
+  DiagnosticSeverity,
+  McpVerifyCode,
+}

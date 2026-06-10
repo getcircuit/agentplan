@@ -310,8 +310,8 @@ function appendHarnessesSection(lines: string[], result: ListResult): void {
   )
   const universalEntries = result.universalAgents.map((agent) => {
     if (agent.detected) return agent.id
-    const firstPath = agent.searchedPaths[0]
-    const label = firstPath ? `${agent.id} (no ~/${firstPath})` : agent.id
+    const reason = inactiveAgentReason(agent.id)
+    const label = reason ? `${agent.id} (${reason})` : agent.id
     return stdoutColor(label, 'dim')
   })
 

@@ -1,4 +1,5 @@
 import { type ArtifactOutcome } from '../artifacts/materialize.ts'
+import { type McpVerifyCode } from '../diagnostics.ts'
 import { type McpTargetPlan } from './targets.ts'
 
 type McpGenerateArtifactState =
@@ -21,16 +22,11 @@ type McpListArtifactState =
 type McpVerifyMessage = {
   severity: 'error' | 'warning'
   /**
-   * Stable identifier per check, used to suffix the verify diagnostic's
-   * `code` field. Distinct codes per check so tests assert by code instead
-   * of by prose.
+   * Stable identifier per check. The verify layer re-namespaces it into the
+   * `mcp-<code>` member of DiagnosticCode, so this union is the single source
+   * the `mcp-` diagnostic family is derived from.
    */
-  code:
-    | 'artifact-missing'
-    | 'artifact-stale'
-    | 'artifact-user-owned-preserved'
-    | 'artifact-diverged'
-    | 'target-unsupported-shape'
+  code: McpVerifyCode
   message: string
 }
 
