@@ -2,8 +2,12 @@ import { buildClaudeCodeMcpArtifact } from './claude-code.ts'
 import { buildCodexMcpArtifact } from './codex/index.ts'
 import { buildCursorMcpArtifact } from './cursor.ts'
 import { buildJunieMcpArtifact } from './junie.ts'
-import { buildOpencodeMcpArtifact } from './opencode.ts'
+import {
+  buildOpencodeMcpArtifact,
+  collectOpencodeMcpDiagnostics,
+} from './opencode.ts'
 import { type McpConfig } from '../mcp/validator.ts'
+import { type AgentMcpDiagnosticCollector } from './mcp-diagnostics.ts'
 
 type AgentId = 'opencode' | 'claudeCode' | 'codex' | 'cursor' | 'junie'
 type AgentMcpOutputFamily = 'codexToml' | 'opencode' | 'mcpServers'
@@ -42,6 +46,17 @@ type AgentMcpSurface = {
   supportsDisabledEntries: boolean
   /** Null marks a known-but-not-yet-materialized target (skipped, never written). */
   buildArtifact: ((mcp: McpConfig) => AgentMcpArtifact) | null
+  /**
+   * Per-target runtime compatibility diagnostics for otherwise valid config.
+   * Distinct from output validation: these flag risks the syntactic shape
+   * cannot detect (provider-side OAuth client support, etc.). Returns
+   * Diagnostic[] so the renderer never re-parses a string and per-server
+   * detail rides on `source` instead of being baked into the summary. The
+   * input carries only the servers this adapter will actually emit on its
+   * artifact, so a server disabled for one target via `mcp.targets` never
+   * reaches that target's adapter.
+   */
+  collectDiagnostics?: AgentMcpDiagnosticCollector
 }
 
 type Agent = {
@@ -69,6 +84,7 @@ const AGENTS: Agent[] = [
       outputFamily: 'opencode',
       supportsDisabledEntries: true,
       buildArtifact: buildOpencodeMcpArtifact,
+      collectDiagnostics: collectOpencodeMcpDiagnostics,
     },
   },
   {
@@ -170,3 +186,7 @@ export type {
   AgentId,
   AgentSkillBridge,
 }
+export type {
+  AgentMcpDiagnosticCollector,
+  AgentMcpDiagnosticInput,
+} from './mcp-diagnostics.ts'

@@ -1470,10 +1470,15 @@ function main(argv = process.argv.slice(2)): number {
       }
     }
 
-    // Emit warnings from both phases.
+    // Emit warnings from both phases, then structured diagnostics (notices
+    // from skill discovery, MCP runtime-compatibility warnings from adapters).
+    // String channels still produce the bold yellow `Warning:` blocks; the
+    // unified renderer drives the Diagnostic flow alongside them until the
+    // string channels migrate.
     for (const warning of result.warnings) {
       console.error(formatWarning(warning))
     }
+    emitDiagnostics(result.mcpDiagnostics)
     if (skillResult) {
       emitSkillWarnings(skillResult.warnings)
       emitDiagnostics(skillResult.notices)

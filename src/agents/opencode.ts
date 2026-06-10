@@ -1,4 +1,6 @@
 import { type McpConfig, type McpOAuthConfig } from '../mcp/validator.ts'
+import { type Diagnostic } from '../diagnostics.ts'
+import { type AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
 import {
   fail,
   finalizeArtifactContent,
@@ -80,6 +82,48 @@ function buildOpencodeMcpArtifact(mcp: McpConfig): OpencodeMcpArtifact {
     config,
     content: finalizeArtifactContent(JSON.stringify(config, null, 2)),
   }
+}
+
+/**
+ * opencode authorizes remote MCP servers at runtime, and not every MCP
+ * provider lists opencode in its supported client set even when the JSON
+ * contract matches. Emit one diagnostic per remote server that declares
+ * OAuth so the user knows which entry to probe with
+ * `opencode mcp debug <server>` before trusting the materialized config.
+ *
+ * The predicate is positive: `oauth === true` or an OAuth options object.
+ * `oauth === false` is an explicit opt-out and `undefined` is the default
+ * (no OAuth), neither of which warrants the warning. The earlier shape
+ * (`oauth !== false`) fired for every remote server because `undefined`
+ * passed the check.
+ *
+ * The input is pre-filtered by the planner to servers that will actually
+ * emit on opencode's artifact, so there is no second `server.enabled` or
+ * target-membership check here.
+ */
+function collectOpencodeMcpDiagnostics(
+  input: AgentMcpDiagnosticInput,
+): Diagnostic[] {
+  return input.servers
+    .filter(({ server }) => server.enabled && server.type === 'remote' && hasOAuthDeclared(server.oauth))
+    .map(({ name }) => ({
+      severity: 'warning' as const,
+      code: 'opencode-remote-oauth-runtime',
+      summary: 'Remote OAuth MCP server may need provider-side client support',
+      detail:
+        'opencode authorizes remote MCP servers at runtime, and provider OAuth compatibility can be client-specific. The generated opencode.json is syntactically valid but the handshake may still fail.',
+      source: name,
+      fix: {
+        kind: 'run' as const,
+        command: `opencode mcp debug ${name}`,
+      },
+    }))
+}
+
+function hasOAuthDeclared(oauth: McpOAuthConfig | undefined): boolean {
+  if (oauth === true) return true
+  if (typeof oauth === 'object' && oauth !== null) return true
+  return false
 }
 
 function mapMcpToOpencodeConfig(mcp: McpConfig): OpencodeMcpConfig {
@@ -344,6 +388,7 @@ function validateTimeout(
 
 export {
   buildOpencodeMcpArtifact,
+  collectOpencodeMcpDiagnostics,
   mapMcpToOpencodeConfig,
   OPENCODE_SCHEMA_URL,
   validateOpencodeMcpOutput,

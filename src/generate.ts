@@ -10,6 +10,7 @@ import {
   type HarnessResolution,
 } from './harnesses.ts'
 import { AGENTS, type AgentId } from './agents/index.ts'
+import { type Diagnostic } from './diagnostics.ts'
 import { parseJsonc } from './jsonc.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { type McpArtifact } from './mcp/materialize.ts'
@@ -90,6 +91,13 @@ type McpCapabilityPlan = {
 type GenerateResult = {
   dryRun: boolean
   warnings: string[]
+  /**
+   * Structured diagnostics collected from agent-MCP adapters. Distinct from
+   * `warnings`: each entry carries its own severity, fix command, and source
+   * server, so the CLI renders without re-parsing strings. Warnings stay as
+   * string[] for the older channels until their migration phases land.
+   */
+  mcpDiagnostics: Diagnostic[]
   /** AGENTS.md content. Null on dry run. */
   agentsContent: string | null
   /** Lock data. Null on dry run. */
@@ -769,6 +777,45 @@ function addMcpPlanWarnings(
   }
 }
 
+/**
+ * Asks each agent adapter for its runtime-compatibility diagnostics, feeding
+ * only the servers that the per-target plan will actually emit on that
+ * adapter's artifact. The adapter never sees a server `mcp.targets` disabled
+ * for its target, never re-derives target membership, and never returns
+ * stringly-typed warnings; the renderer projects the Diagnostic at print
+ * time.
+ */
+function collectAgentMcpDiagnostics(
+  plan: McpMaterializationPlan,
+  mcp: McpConfig,
+): Diagnostic[] {
+  const enabledTargets = new Map(
+    plan.targets
+      .filter((target) => target.preference === 'enabled')
+      .map((target) => [target.targetId, target]),
+  )
+
+  const diagnostics: Diagnostic[] = []
+  for (const agent of AGENTS) {
+    const mcpSurface = agent.mcp
+    if (!mcpSurface?.collectDiagnostics) continue
+    const target = enabledTargets.get(mcpSurface.targetId)
+    if (!target) continue
+
+    const emittedServerNames = new Set(
+      target.serverPlans
+        .filter((plan) => plan.status === 'emit' && plan.enabled)
+        .map((plan) => plan.serverName),
+    )
+    const servers = Object.entries(mcp.servers)
+      .filter(([name]) => emittedServerNames.has(name))
+      .map(([name, server]) => ({ name, server }))
+
+    diagnostics.push(...mcpSurface.collectDiagnostics({ servers }))
+  }
+  return diagnostics
+}
+
 // Schema
 
 /** Generates the agentplan.schema.json contract including harness and skill preference validation. */
@@ -1054,6 +1101,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     degradedTargets: packagePlan.degradedTargets,
   })
   addMcpPlanWarnings(mcpPlan, warnings)
+  const mcpDiagnostics = collectAgentMcpDiagnostics(mcpPlan, resolved.mcp)
   const agentsContent = assembleContent(ctx, resolvedSources)
   const previousOwnedArtifacts = readPreviousOwnedArtifacts(ctx)
   const harnessPlan = planHarnessArtifacts({
@@ -1075,6 +1123,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     return {
       dryRun: true,
       warnings,
+      mcpDiagnostics,
       agentsContent: null,
       lock: null,
       schema: null,
@@ -1091,6 +1140,7 @@ function generate(options: GeneratorOptions): GenerateResult {
   return {
     dryRun: false,
     warnings,
+    mcpDiagnostics,
     agentsContent,
     lock,
     schema,
