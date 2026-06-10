@@ -1261,7 +1261,9 @@ test('generate lists harness surface and skill bridge changes under their sectio
   expect(result.stdout).toMatch(/written\s+CLAUDE\.md/)
   expect(result.stdout).toMatch(/linked\s+\.claude\/skills/)
   expect(result.stdout).not.toContain('No changes.')
-  expect(realFs.existsSync(realPath.join(workspaceRoot, 'CLAUDE.md'))).toBe(true)
+  expect(realFs.existsSync(realPath.join(workspaceRoot, 'CLAUDE.md'))).toBe(
+    true,
+  )
   expect(
     realFs
       .lstatSync(realPath.join(workspaceRoot, '.claude/skills'))

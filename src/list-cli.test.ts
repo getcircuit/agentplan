@@ -311,9 +311,7 @@ test('list skills summary truncates standalone names and scoped repos', () => {
 
   expect(result.status).toBe(0)
   // First three standalone names alphabetically, then the remaining count.
-  expect(result.stdout).toMatch(
-    /standalone: alpha, bravo, charlie, \+2 more/,
-  )
+  expect(result.stdout).toMatch(/standalone: alpha, bravo, charlie, \+2 more/)
   // Top three repos by count as repo (count), then the remaining repo count.
   expect(result.stdout).toMatch(
     /scoped: android-client \(4\), ios-client \(3\), frontend \(2\), \+2 more repos/,

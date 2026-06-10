@@ -254,10 +254,7 @@ function resolveSourcePath(
       const canonicalName = entry.name.slice(0, dotIndex)
       if (canonicalNames.has(canonicalName)) {
         shadowSink?.push({
-          path: path.relative(
-            ctx.rootDir,
-            path.join(parentPath, entry.name),
-          ),
+          path: path.relative(ctx.rootDir, path.join(parentPath, entry.name)),
           canonical: canonicalName,
         })
         continue

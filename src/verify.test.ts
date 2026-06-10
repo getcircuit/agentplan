@@ -34,9 +34,7 @@ import {
 
 function runVerify(configPath: string) {
   const result = verify({ configPath })
-  const status = result.diagnostics.some((d) => d.severity === 'error')
-    ? 1
-    : 0
+  const status = result.diagnostics.some((d) => d.severity === 'error') ? 1 : 0
   // Tests substring-match against the full visible diagnostic prose: summary,
   // detail, and source all reach the user, so the assertion surface mirrors
   // that. Tests that want stable contract matching should grep `d.code`.

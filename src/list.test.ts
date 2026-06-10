@@ -77,7 +77,9 @@ test('list surfaces universal agents with detection status', () => {
 
   expect(result).not.toBeNull()
   // opencode marker is in the fake home (beforeEach); codex and cursor are not.
-  const opencode = result?.universalAgents.find((agent) => agent.id === 'opencode')
+  const opencode = result?.universalAgents.find(
+    (agent) => agent.id === 'opencode',
+  )
   const codex = result?.universalAgents.find((agent) => agent.id === 'codex')
   expect(opencode).toEqual({ id: 'opencode', detected: true })
   expect(codex).toEqual({ id: 'codex', detected: false })
@@ -200,9 +202,7 @@ test('list reports preserved user-owned MCP artifacts', () => {
     result?.mcp.diagnostics
       .map((d) => [d.summary, d.detail || '', d.source || ''].join(' '))
       .join('\n'),
-  ).toContain(
-    'opencode.json because it is not managed by agentplan.lock.json',
-  )
+  ).toContain('opencode.json because it is not managed by agentplan.lock.json')
 })
 
 test('list attaches a lean skills summary without the per-skill array', () => {

@@ -380,9 +380,7 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
   const inSyncCount = managedTargets.length - exceptions.length
 
   if (exceptions.length === 0) {
-    lines.push(
-      `  ${inSyncCount} targets managed, in sync${inactiveNote}`,
-    )
+    lines.push(`  ${inSyncCount} targets managed, in sync${inactiveNote}`)
     return
   }
 
@@ -445,13 +443,11 @@ function summarizeScopedRepos(scopedSkills: { source?: string }[]): string {
     countsByRepo.set(repo, (countsByRepo.get(repo) ?? 0) + 1)
   }
 
-  const sorted = [...countsByRepo.entries()].sort(([leftRepo, leftCount], [
-    rightRepo,
-    rightCount,
-  ]) =>
-    rightCount !== leftCount
-      ? rightCount - leftCount
-      : leftRepo.localeCompare(rightRepo),
+  const sorted = [...countsByRepo.entries()].sort(
+    ([leftRepo, leftCount], [rightRepo, rightCount]) =>
+      rightCount !== leftCount
+        ? rightCount - leftCount
+        : leftRepo.localeCompare(rightRepo),
   )
   const shown = sorted.slice(0, 3).map(([repo, count]) => `${repo} (${count})`)
   const remaining = sorted.length - shown.length
@@ -564,10 +560,10 @@ function appendStatusFooter(lines: string[], result: ListResult): void {
     lines.push(stdoutColor('Next: agentplan generate', ['bold', 'yellow']))
   } else if (userOwnedPresent) {
     lines.push(
-      stdoutColor(
-        'Action needed: user-owned MCP artifacts (see MCP block).',
-        ['bold', 'cyan'],
-      ),
+      stdoutColor('Action needed: user-owned MCP artifacts (see MCP block).', [
+        'bold',
+        'cyan',
+      ]),
       // Surfacing the actionable next step here so a fresh reader sees the
       // canonical recovery path (declare the missing servers in user config)
       // alongside the verdict, not buried under each preserved row.
@@ -811,8 +807,7 @@ function buildGenerateReport(
   const agents = applyOutcomes?.agentsOutcome ?? null
 
   const mcpChanged = mcpArtifacts.some(
-    (artifact) =>
-      !['unchanged', 'skipped-inactive'].includes(artifact.state),
+    (artifact) => !['unchanged', 'skipped-inactive'].includes(artifact.state),
   )
   const harnessChanged = harnessArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),

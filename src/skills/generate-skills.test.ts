@@ -260,9 +260,7 @@ test('worktree shadow skips surface as discovery notices', () => {
 
   const result = generateSkills(options)
 
-  expect(
-    result.diagnostics.filter((d) => d.severity === 'notice'),
-  ).toEqual([
+  expect(result.diagnostics.filter((d) => d.severity === 'notice')).toEqual([
     {
       severity: 'notice',
       code: 'worktree-shadow-skipped',
@@ -325,9 +323,13 @@ test('duplicate public skill names keep the first source and skip later sources'
   executePlans(result)
   executePlans(result)
 
-  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toMatch(
-    /Skipping duplicate public skill name `frontend-routing`/,
-  )
+  expect(
+    result.diagnostics
+      .map((d) =>
+        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+      )
+      .join('\n'),
+  ).toMatch(/Skipping duplicate public skill name `frontend-routing`/)
   expect(result.lock).toEqual([
     expect.objectContaining({
       name: 'frontend-routing',
@@ -632,9 +634,13 @@ test('both duplicates enabled without from preference still warns', () => {
   const result = generateSkills(options)
   executePlans(result)
 
-  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toMatch(
-    /Skipping duplicate public skill name `my-knowledge`/,
-  )
+  expect(
+    result.diagnostics
+      .map((d) =>
+        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+      )
+      .join('\n'),
+  ).toMatch(/Skipping duplicate public skill name `my-knowledge`/)
 })
 
 test('user sources discover skills alongside manifest sources', () => {

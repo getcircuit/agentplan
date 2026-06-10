@@ -135,7 +135,13 @@ test('warns on missing source file', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toContain('missing.md')
+  expect(
+    result.diagnostics
+      .map((d) =>
+        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+      )
+      .join('\n'),
+  ).toContain('missing.md')
 })
 
 // Extends and merging
@@ -297,7 +303,13 @@ test('missing literal source covered by a glob does not warn', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).not.toContain('AGENTS.role.md')
+  expect(
+    result.diagnostics
+      .map((d) =>
+        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+      )
+      .join('\n'),
+  ).not.toContain('AGENTS.role.md')
 })
 
 test('missing non-overlay literal source covered by a glob still warns', () => {
@@ -312,7 +324,13 @@ test('missing non-overlay literal source covered by a glob still warns', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toContain('doc.md')
+  expect(
+    result.diagnostics
+      .map((d) =>
+        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+      )
+      .join('\n'),
+  ).toContain('doc.md')
 })
 
 test('generate does not refresh AGENTS.role.md from workspace knowledge sources', () => {
@@ -371,7 +389,13 @@ test('missing literal source without glob coverage still warns', () => {
   })
 
   const result = generate({ configPath })
-  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).toContain('AGENTS.role.md')
+  expect(
+    result.diagnostics
+      .map((d) =>
+        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+      )
+      .join('\n'),
+  ).toContain('AGENTS.role.md')
 })
 
 // Harness resolution
@@ -1107,9 +1131,13 @@ test('harness ownership survives a lock rewritten by another agentplan version',
   expect(
     (result.lock?.artifacts ?? []).map((entry) => entry.id).sort(),
   ).toEqual(['instructions:claude', 'skills-bridge:claude'])
-  expect(result.diagnostics.map((d) => [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' ')).join('\n')).not.toContain(
-    'preserving existing CLAUDE.md',
-  )
+  expect(
+    result.diagnostics
+      .map((d) =>
+        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
+      )
+      .join('\n'),
+  ).not.toContain('preserving existing CLAUDE.md')
 })
 
 // Dry run

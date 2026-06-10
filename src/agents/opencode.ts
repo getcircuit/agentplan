@@ -105,7 +105,12 @@ function collectOpencodeMcpDiagnostics(
   input: AgentMcpDiagnosticInput,
 ): Diagnostic[] {
   return input.servers
-    .filter(({ server }) => server.enabled && server.type === 'remote' && hasOAuthDeclared(server.oauth))
+    .filter(
+      ({ server }) =>
+        server.enabled &&
+        server.type === 'remote' &&
+        hasOAuthDeclared(server.oauth),
+    )
     .map(({ name }) => ({
       severity: 'warning' as const,
       code: 'opencode-remote-oauth-runtime',

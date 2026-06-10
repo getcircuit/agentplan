@@ -298,8 +298,12 @@ test('documented multi-target MCP example materializes supported targets', () =>
   )
 
   const verification = verify({ configPath })
-  expect(verification.diagnostics.filter((d) => d.severity === 'error')).toEqual([])
-  expect(verification.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
+  expect(
+    verification.diagnostics.filter((d) => d.severity === 'error'),
+  ).toEqual([])
+  expect(
+    verification.diagnostics.filter((d) => d.severity === 'warning'),
+  ).toEqual([])
 })
 
 test('Claude Code materializes a remote server as a type http entry', () => {

@@ -10,10 +10,7 @@ import {
   type HarnessResolution,
 } from './harnesses.ts'
 import { AGENTS, type AgentId } from './agents/index.ts'
-import {
-  type Diagnostic,
-  warning as diagWarning,
-} from './diagnostics.ts'
+import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
 import { parseJsonc } from './jsonc.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { type McpArtifact } from './mcp/materialize.ts'

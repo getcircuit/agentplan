@@ -8,10 +8,7 @@ import {
   type ArtifactOperations,
 } from './artifacts/materialize.ts'
 import { type OwnedArtifact } from './artifacts/ledger.ts'
-import {
-  type Diagnostic,
-  warning as diagWarning,
-} from './diagnostics.ts'
+import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
 import { hashText } from './validation.ts'
 
 /**

@@ -80,14 +80,10 @@ function readJsonFile<T>(
     return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     diagnostics.push(
-      diagError(
-        'config-malformed-json',
-        `invalid JSON in ${relativePath}`,
-        {
-          source: relativePath,
-          detail: error instanceof Error ? error.message : String(error),
-        },
-      ),
+      diagError('config-malformed-json', `invalid JSON in ${relativePath}`, {
+        source: relativePath,
+        detail: error instanceof Error ? error.message : String(error),
+      }),
     )
     return null
   }
@@ -113,14 +109,10 @@ function readJsoncFile<T>(
     return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     diagnostics.push(
-      diagError(
-        'config-malformed-jsonc',
-        `invalid JSONC in ${relativePath}`,
-        {
-          source: relativePath,
-          detail: error instanceof Error ? error.message : String(error),
-        },
-      ),
+      diagError('config-malformed-jsonc', `invalid JSONC in ${relativePath}`, {
+        source: relativePath,
+        detail: error instanceof Error ? error.message : String(error),
+      }),
     )
     return null
   }
@@ -144,10 +136,7 @@ function validateNoExtraKeys(
 }
 
 /** Validates structural rules for agentplan.jsonc: allowed keys, types, and nesting constraints. */
-function validateUserConfig(
-  config: unknown,
-  diagnostics: Diagnostic[],
-): void {
+function validateUserConfig(config: unknown, diagnostics: Diagnostic[]): void {
   if (!isPlainObject(config)) {
     diagnostics.push(
       diagError('config-shape-root', 'agentplan config must contain an object'),
@@ -495,10 +484,7 @@ function readMcpArtifactOutputErrors(
   }
 }
 
-function validateMcpState(
-  ctx: VerifyContext,
-  diagnostics: Diagnostic[],
-): void {
+function validateMcpState(ctx: VerifyContext, diagnostics: Diagnostic[]): void {
   let result: McpCapabilityPlan
   try {
     result = planMcpCapabilities({ configPath: ctx.userConfigFilePath })

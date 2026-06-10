@@ -426,10 +426,7 @@ function resolveSkillEntries({
     const issues = generationSkillIssues(parsed)
     if (issues.length > 0) {
       const skillMdPath = normalizedRelativePath(
-        path.relative(
-          ctx.rootDir,
-          path.join(entry.sourcePath, 'SKILL.md'),
-        ),
+        path.relative(ctx.rootDir, path.join(entry.sourcePath, 'SKILL.md')),
       )
       diagnostics.push(
         diagWarning(
@@ -441,7 +438,8 @@ function resolveSkillEntries({
             fix: {
               kind: 'edit',
               path: skillMdPath,
-              instruction: 'fix frontmatter then rerun agentplan skills generate',
+              instruction:
+                'fix frontmatter then rerun agentplan skills generate',
             },
           },
         ),
