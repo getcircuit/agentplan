@@ -350,6 +350,36 @@ describe('resolveSourcePath', () => {
     const result = resolveSourcePath({ rootDir: root }, 'linked-dir')
     expect(result).toEqual([])
   })
+
+  test('skips worktree shadows of canonical siblings', () => {
+    const root = makeTempDir()
+    fs.mkdirSync(path.join(root, 'frontend', 'skills'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'backend', 'skills'), {
+      recursive: true,
+    })
+    fs.mkdirSync(
+      path.join(root, 'frontend.worktrees-feature-x', 'skills'),
+      { recursive: true },
+    )
+    fs.mkdirSync(
+      path.join(root, 'backend.docs-public-api', 'skills'),
+      { recursive: true },
+    )
+
+    const result = resolveSourcePath({ rootDir: root }, '*/skills')
+    expect(result).toEqual([
+      path.join(root, 'backend', 'skills'),
+      path.join(root, 'frontend', 'skills'),
+    ])
+  })
+
+  test('keeps dotted dir names that have no canonical twin', () => {
+    const root = makeTempDir()
+    fs.mkdirSync(path.join(root, 'some.lib', 'skills'), { recursive: true })
+
+    const result = resolveSourcePath({ rootDir: root }, '*/skills')
+    expect(result).toEqual([path.join(root, 'some.lib', 'skills')])
+  })
 })
 
 // listSkillDirectories (FS-based)

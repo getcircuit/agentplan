@@ -199,8 +199,35 @@ function resolveSourcePath(ctx: SkillContext, sourcePath: string): string[] {
   )
   const matches: string[] = []
 
-  for (const entry of fs.readdirSync(parentPath, { withFileTypes: true })) {
+  const entries = fs.readdirSync(parentPath, { withFileTypes: true })
+
+  // Worktree shadows live next to their canonical repo and reuse its name
+  // as a dotted prefix (e.g. `frontend.worktrees-foo/` next to `frontend/`,
+  // `backend.docs-bar/` next to `backend/`). Their skills
+  // duplicate the canonical scope and the dotted namespace cannot satisfy
+  // the skill-name validator, so the discovery layer drops them up front.
+  // The shadow rule is precise: only entries whose pre-dot prefix is itself
+  // a sibling directory that matched the same glob are skipped, leaving
+  // legitimate dotted directory names (with no canonical twin) alone.
+  const canonicalNames = new Set(
+    entries
+      .filter(
+        (entry) =>
+          !entry.name.startsWith('.') &&
+          !entry.name.includes('.') &&
+          entry.isDirectory() &&
+          globRegex.test(entry.name),
+      )
+      .map((entry) => entry.name),
+  )
+
+  for (const entry of entries) {
     if (entry.name.startsWith('.')) {
+      continue
+    }
+
+    const dotIndex = entry.name.indexOf('.')
+    if (dotIndex !== -1 && canonicalNames.has(entry.name.slice(0, dotIndex))) {
       continue
     }
 
