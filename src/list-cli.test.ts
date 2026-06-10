@@ -253,8 +253,8 @@ test('list text surfaces a drifted MCP target as a row with a fix hint', () => {
   expect(result.status).toBe(0)
   // The exceptional target gets its own row with state, id, and path.
   expect(result.stdout).toMatch(/managed-drifted\s+opencode\s+opencode\.json/)
-  // The MCP block ends with the generate fix hint.
-  expect(result.stdout).toContain('NEXT: agentplan generate')
+  // The trailing footer routes the reader at the next verb.
+  expect(result.stdout).toContain('Next: agentplan generate')
 })
 
 test('list skills summary truncates standalone names and scoped repos', () => {

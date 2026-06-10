@@ -160,10 +160,29 @@ function listSkillDirectories(parentDir: string): string[] {
 // Source resolution
 
 /**
+ * Records one dropped worktree-shadow directory so the generate report can
+ * print it as a dim notice. The notice exists so the shadow rule documents
+ * itself in the output and the next person hitting a related case does not
+ * have to grep the source to learn what was skipped.
+ */
+type ShadowSkip = {
+  /** Relative path of the dropped dir (e.g. `frontend.worktrees-foo`). */
+  path: string
+  /** The canonical sibling whose presence triggered the skip. */
+  canonical: string
+}
+
+/**
  * Resolves one source path, including a single glob segment, into existing
  * directories. Missing sources are ignored so optional folders do not break sync.
+ * Worktree shadows of canonical siblings are dropped; pass `shadowSink` to
+ * receive a record of each skip so callers can surface it in their report.
  */
-function resolveSourcePath(ctx: SkillContext, sourcePath: string): string[] {
+function resolveSourcePath(
+  ctx: SkillContext,
+  sourcePath: string,
+  shadowSink?: ShadowSkip[],
+): string[] {
   const absolutePath = path.resolve(ctx.rootDir, sourcePath)
 
   if (!sourcePath.includes('*')) {
@@ -227,8 +246,18 @@ function resolveSourcePath(ctx: SkillContext, sourcePath: string): string[] {
     }
 
     const dotIndex = entry.name.indexOf('.')
-    if (dotIndex !== -1 && canonicalNames.has(entry.name.slice(0, dotIndex))) {
-      continue
+    if (dotIndex !== -1) {
+      const canonicalName = entry.name.slice(0, dotIndex)
+      if (canonicalNames.has(canonicalName)) {
+        shadowSink?.push({
+          path: path.relative(
+            ctx.rootDir,
+            path.join(parentPath, entry.name),
+          ),
+          canonical: canonicalName,
+        })
+        continue
+      }
     }
 
     if (!entry.isDirectory() || !globRegex.test(entry.name)) {
@@ -551,6 +580,7 @@ export {
   preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
+  type ShadowSkip,
   runtimeDirectoryName,
   sourceKey,
   sourceOwner,

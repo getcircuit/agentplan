@@ -1,5 +1,6 @@
 export {
   UserFacingError,
+  type SkillDiscoveryNotice,
   type SkillGeneratorOptions,
   generateSkills,
   resolvedSourcesFromConfig,

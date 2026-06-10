@@ -22,6 +22,7 @@ import {
   type ArtifactOperations,
   type ArtifactOutcome,
 } from './src/artifacts/materialize.ts'
+import { AGENTS, type AgentId } from './src/agents/index.ts'
 import { parseJsonc } from './src/jsonc.ts'
 import { list, type ListResult } from './src/list.ts'
 import {
@@ -33,6 +34,7 @@ import { verify } from './src/verify.ts'
 
 import {
   UserFacingError as SkillUserFacingError,
+  type SkillDiscoveryNotice,
   type SkillGeneratorOptions,
   generateSkills,
   listSkills,
@@ -172,6 +174,25 @@ function emitSkillWarnings(warnings: string[]): void {
   )
 }
 
+/**
+ * Renders discovery notices as dim stderr lines. Notices are intentional skips
+ * (worktree shadows, etc.) that the reader benefits from seeing once but that
+ * are not problems they need to fix; the dim render keeps them from competing
+ * with real warnings.
+ */
+function emitSkillNotices(notices: SkillDiscoveryNotice[]): void {
+  for (const notice of notices) {
+    if (notice.kind === 'worktree-shadow-skipped') {
+      console.error(
+        stderrColor(
+          `Skipped worktree shadow: ${notice.path} (canonical ${notice.canonical})`,
+          'dim',
+        ),
+      )
+    }
+  }
+}
+
 function formatWarning(message: string): string {
   return formatUserFacingBlocks('Warning', ['bold', 'yellow'], message)
 }
@@ -274,24 +295,56 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
 }
 
 /**
+ * Home-relative detection path reported alongside an undetected agent so the
+ * reader sees what registry detection actually looked for. Returns the first
+ * `globalConfigPaths` entry, prefixed with `~/` to make the home anchor
+ * legible. Null when the agent declares no detection paths.
+ */
+function inactiveAgentReason(agentId: string): string | null {
+  const agent = AGENTS.find((entry) => entry.id === agentId)
+  const firstPath = agent?.detection?.globalConfigPaths?.[0]
+  return firstPath ? `no ~/${firstPath}` : null
+}
+
+/**
  * Renders the agents block: one line for bridge harnesses (those that get a
  * generated instruction/skill bridge), one line for universal agents that
- * consume AGENTS.md natively. Inactive or undetected names are dimmed in
- * place rather than hidden, so the reader sees the full menu of agents the
- * workspace supports.
+ * consume AGENTS.md natively. A dim legend above the block defines the two
+ * categories the first time the reader meets them; inactive or undetected
+ * names are dimmed in place with the searched detection path so the reader
+ * sees both the full menu of agents the workspace supports AND why each
+ * absent entry is absent.
  */
 function appendHarnessesSection(lines: string[], result: ListResult): void {
   const bridgeEntries = Object.entries(result.harnesses).map(
-    ([name, harness]) =>
-      harness.active ? name : stdoutColor(name, 'dim'),
+    ([name, harness]) => {
+      if (harness.active) return name
+      const reason = inactiveAgentReason(name)
+      const label = reason ? `${name} (${reason})` : name
+      return stdoutColor(label, 'dim')
+    },
   )
+  const universalEntries = result.universalAgents.map((agent) => {
+    if (agent.detected) return agent.id
+    const firstPath = agent.searchedPaths[0]
+    const label = firstPath ? `${agent.id} (no ~/${firstPath})` : agent.id
+    return stdoutColor(label, 'dim')
+  })
+
+  if (bridgeEntries.length === 0 && universalEntries.length === 0) {
+    return
+  }
+
+  lines.push(
+    stdoutColor(
+      'Agents: bridges write a per-tool file; universal agents read AGENTS.md.',
+      'dim',
+    ),
+  )
+
   if (bridgeEntries.length > 0) {
     lines.push(`${stdoutColor('Bridges:', 'bold')} ${bridgeEntries.join(', ')}`)
   }
-
-  const universalEntries = result.universalAgents.map((agent) =>
-    agent.detected ? agent.id : stdoutColor(agent.id, 'dim'),
-  )
   if (universalEntries.length > 0) {
     lines.push(
       `${stdoutColor('Universal:', 'bold')} ${universalEntries.join(', ')}`,
@@ -327,7 +380,12 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
   const inactiveNote =
     inactiveTargets.length > 0
       ? ` ${stdoutColor(
-          `(inactive: ${inactiveTargets.map((target) => target.targetId).join(', ')})`,
+          `(inactive: ${inactiveTargets
+            .map((target) => {
+              const reason = inactiveAgentReason(target.targetId)
+              return reason ? `${target.targetId} (${reason})` : target.targetId
+            })
+            .join(', ')})`,
           'dim',
         )}`
       : ''
@@ -361,7 +419,6 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
   for (const warning of result.mcp.warnings) {
     lines.push(`  ${stdoutColor(warning, 'dim')}`)
   }
-  lines.push(`  ${stdoutColor('NEXT: agentplan generate', 'bold')}`)
 }
 
 /** Renders the MCP section, or nothing when no servers are declared. */
@@ -467,11 +524,8 @@ function appendSkillsSection(
     }
   }
 
-  if (status !== 'synced') {
-    lines.push(stdoutColor('NEXT: agentplan skills generate', 'bold'))
-    if (problems.length > 0) {
-      lines.push(`  ${problems[0]}`)
-    }
+  if (status !== 'synced' && problems.length > 0) {
+    lines.push(`  ${stdoutColor(problems[0], 'dim')}`)
   }
 }
 
@@ -486,6 +540,7 @@ function formatInstructionListText(
   appendHarnessesSection(lines, result)
   appendMcpSectionText(lines, result)
   appendSkillsSection(lines, result, skillsDetail)
+  appendStatusFooter(lines, result)
 
   // This formatter is the text path only, so the make-skills hint always
   // prints here; JSON output never reaches this function.
@@ -495,6 +550,40 @@ function formatInstructionListText(
   )
 
   return lines.join('\n')
+}
+
+/**
+ * Single trailing verdict line. The body sections above carry the per-surface
+ * detail; the footer answers "what should I run?" in one sentence. Drift that
+ * a regenerate would settle routes to `agentplan generate`. User-owned MCP
+ * artifacts cannot be repaired by regenerate (the user has to delete or adopt
+ * the file), so they get their own verdict instead of a misleading verb.
+ */
+function appendStatusFooter(lines: string[], result: ListResult): void {
+  const userOwnedPresent = result.mcp.targets.some(
+    (target) => target.artifactState === 'user-owned-preserved',
+  )
+  const regeneratableDrift = result.mcp.targets.some(
+    (target) =>
+      target.artifactState !== 'inactive-target' &&
+      target.artifactState !== 'user-owned-preserved' &&
+      MCP_EXCEPTION_STATES.has(target.artifactState),
+  )
+  const skillsOutOfSync = result.skills?.status === 'out-of-sync'
+
+  lines.push('')
+  if (regeneratableDrift || skillsOutOfSync) {
+    lines.push(stdoutColor('Next: agentplan generate', ['bold', 'yellow']))
+  } else if (userOwnedPresent) {
+    lines.push(
+      stdoutColor(
+        'Action needed: user-owned MCP artifacts (see MCP block).',
+        ['bold', 'cyan'],
+      ),
+    )
+  } else {
+    lines.push(stdoutColor('Healthy.', 'green'))
+  }
 }
 
 function formatSkillsListText(result: ListSkillsResult): string {
@@ -856,6 +945,23 @@ function formatGenerateReportText(report: GenerateReport): string {
 }
 
 /**
+ * Color for a generate-report verb. Constructive verbs (written, updated,
+ * linked, adopted) are green; destructive verbs (removed, unlinked) are
+ * yellow; preserved is cyan because it signals a user-edit that the reader
+ * may want to act on; unchanged is dim because it is the absence of news.
+ */
+function verbColor(state: string): StyleTextStyle {
+  if (PRESERVED_VERBS.has(state)) return 'cyan'
+  if (DESTRUCTIVE_VERBS.has(state)) return 'yellow'
+  if (UNCHANGED_VERBS.has(state)) return 'dim'
+  return 'green'
+}
+
+const PRESERVED_VERBS = new Set(['preserved', 'preserved-user-owned'])
+const DESTRUCTIVE_VERBS = new Set(['removed', 'unlinked'])
+const UNCHANGED_VERBS = new Set(['unchanged'])
+
+/**
  * Appends the MCP section, keeping its target-id column and dropping the
  * skipped-inactive rows that describe targets Agentplan never materializes.
  */
@@ -879,7 +985,7 @@ function appendMcpSection(
   lines.push('', 'MCP artifacts:')
   for (const artifact of activeArtifacts) {
     lines.push(
-      `  ${artifact.state.padEnd(stateW)}  ${artifact.targetId.padEnd(targetW)}  ${artifact.artifactPath}`,
+      `  ${stdoutColor(artifact.state.padEnd(stateW), verbColor(artifact.state))}  ${artifact.targetId.padEnd(targetW)}  ${artifact.artifactPath}`,
     )
   }
 }
@@ -903,7 +1009,9 @@ function appendSurfaceSection(
   const stateW = Math.max(...visibleRows.map((row) => row.state.length))
   lines.push('', header)
   for (const row of visibleRows) {
-    lines.push(`  ${row.state.padEnd(stateW)}  ${row.artifactPath}`)
+    lines.push(
+      `  ${stdoutColor(row.state.padEnd(stateW), verbColor(row.state))}  ${row.artifactPath}`,
+    )
   }
 }
 
@@ -1321,6 +1429,7 @@ function main(argv = process.argv.slice(2)): number {
     }
     if (skillResult) {
       emitSkillWarnings(skillResult.warnings)
+      emitSkillNotices(skillResult.notices)
     }
 
     // Apply all writes through the engine transaction now that both phases

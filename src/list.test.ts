@@ -79,8 +79,10 @@ test('list surfaces universal agents with detection status', () => {
   // opencode marker is in the fake home (beforeEach); codex and cursor are not.
   const opencode = result?.universalAgents.find((agent) => agent.id === 'opencode')
   const codex = result?.universalAgents.find((agent) => agent.id === 'codex')
-  expect(opencode).toEqual({ id: 'opencode', detected: true })
-  expect(codex).toEqual({ id: 'codex', detected: false })
+  expect(opencode).toMatchObject({ id: 'opencode', detected: true })
+  expect(codex).toMatchObject({ id: 'codex', detected: false })
+  expect(opencode?.searchedPaths).toContain('.config/opencode')
+  expect(codex?.searchedPaths).toContain('.codex')
   // claudeCode and junie are bridge agents, not universal.
   expect(
     result?.universalAgents.some((agent) => agent.id === 'claudeCode'),

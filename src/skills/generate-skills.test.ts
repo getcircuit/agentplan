@@ -238,6 +238,41 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
   ).toBe(true)
 })
 
+test('worktree shadow skips surface as discovery notices', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+  // Canonical sibling.
+  writeSkill({
+    name: 'real-skill',
+    relativePath: 'frontend/.agents/skills/real-skill',
+    root: repoRoot,
+  })
+  // Worktree shadow (dotted prefix matches the canonical sibling).
+  writeSkill({
+    name: 'shadow-skill',
+    relativePath: 'frontend.worktrees-feature-x/.agents/skills/shadow-skill',
+    root: repoRoot,
+  })
+
+  const result = generateSkills(options)
+
+  expect(result.notices).toEqual([
+    {
+      kind: 'worktree-shadow-skipped',
+      path: 'frontend.worktrees-feature-x',
+      canonical: 'frontend',
+    },
+  ])
+  // The shadow's skill never reaches the lock.
+  expect(result.lock.map((e: SkillLockEntry) => e.name)).not.toContain(
+    'frontend.worktrees-feature-x-shadow-skill',
+  )
+})
+
 test('empty sources produce no source skills', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {

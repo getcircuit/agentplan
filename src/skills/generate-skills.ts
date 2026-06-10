@@ -26,6 +26,7 @@ import {
   sourceOwner,
   wildcardMatches,
   type ResolvedSources,
+  type ShadowSkip,
   type SkillContext,
   type SkillFrontmatter,
   type SkillSources,
@@ -149,10 +150,26 @@ type GeneratorContext = SkillContext & {
   runtimeSkillsRoot: string
 }
 
+/**
+ * One informational notice from skill discovery. Distinct from warnings: the
+ * skip is intended behavior, not a problem the user has to fix. The CLI
+ * renders these as dim lines so the shadow rule documents itself in the
+ * output.
+ */
+type SkillDiscoveryNotice = {
+  kind: 'worktree-shadow-skipped'
+  /** Relative path of the dropped sibling. */
+  path: string
+  /** Canonical sibling whose presence triggered the skip. */
+  canonical: string
+}
+
 /** Structured output from skill generation for the CLI to write and execute. */
 type GenerateResult = {
   dryRun: boolean
   warnings: string[]
+  /** Discovery-time skip notices, surfaced in the generate report's text view. */
+  notices: SkillDiscoveryNotice[]
   /** Structured lock entries for the orchestrator to write. Empty on dry run. */
   lock: SkillLockEntry[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
@@ -295,9 +312,11 @@ function sourcePriority(entry: DiscoveredSkill): number {
 function discoverSourceSkills({
   ctx,
   policy,
+  notices,
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
+  notices: SkillDiscoveryNotice[]
 }): DiscoveredSkill[] {
   const discovered: DiscoveredSkill[] = []
   const discoveredSources = new Set<string>()
@@ -310,9 +329,25 @@ function discoverSourceSkills({
     { exposure: 'scoped', sourcePaths: configuredSources.scoped },
   ]
 
+  // resolveSourcePath drops worktree shadows of canonical siblings; collect
+  // them per-call and dedupe across glob expansions so the report shows each
+  // shadow once.
+  const shadowSink: ShadowSkip[] = []
+  const seenShadowPaths = new Set<string>()
+
   for (const { exposure, sourcePaths } of sourceGroups) {
     for (const sourceRootPath of sourcePaths) {
-      const resolvedDirs = resolveSourcePath(ctx, sourceRootPath)
+      shadowSink.length = 0
+      const resolvedDirs = resolveSourcePath(ctx, sourceRootPath, shadowSink)
+      for (const shadow of shadowSink) {
+        if (seenShadowPaths.has(shadow.path)) continue
+        seenShadowPaths.add(shadow.path)
+        notices.push({
+          kind: 'worktree-shadow-skipped',
+          path: shadow.path,
+          canonical: shadow.canonical,
+        })
+      }
       if (resolvedDirs.length === 0) {
         continue
       }
@@ -352,11 +387,13 @@ function discoverSourceSkills({
 function discoverSkills({
   ctx,
   policy,
+  notices,
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
+  notices: SkillDiscoveryNotice[]
 }): DiscoveredSkill[] {
-  return discoverSourceSkills({ ctx, policy })
+  return discoverSourceSkills({ ctx, policy, notices })
 }
 
 /**
@@ -1140,6 +1177,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     ),
   }
   const warnings: string[] = []
+  const notices: SkillDiscoveryNotice[] = []
 
   validateSkillPreferences(options.skills)
   appendFilePreferenceSelectorWarnings(options.skills, warnings)
@@ -1148,7 +1186,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     ctx,
     options.previousLockSkills,
   )
-  const discovered = discoverSkills({ ctx, policy })
+  const discovered = discoverSkills({ ctx, policy, notices })
   const sourceEntries = resolveSkillEntries({ ctx, discovered, warnings })
   validatePathPreferences(ctx, sourceEntries, policy)
   const entries = filterUniqueSkillNames({
@@ -1164,6 +1202,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     return {
       dryRun: true,
       warnings,
+      notices,
       lock: [],
       schema: null,
       runtime: emptySkillRuntimePlan(),
@@ -1209,6 +1248,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
   return {
     dryRun: false,
     warnings,
+    notices,
     lock: lockEntries,
     schema,
     runtime,
@@ -1217,6 +1257,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
 
 export {
   type GeneratorOptions as SkillGeneratorOptions,
+  type SkillDiscoveryNotice,
   UserFacingError,
   generateSkills,
   resolvedSourcesFromConfig,

@@ -69,10 +69,15 @@ type ListSkillsSummary = {
  * A detected agent that reads the canonical AGENTS.md and `.agents/skills/`
  * surfaces natively, with no bridge file generated for it. Agents that need a
  * bridge (CLAUDE.md, .junie/...) are tracked in `harnesses` instead.
+ *
+ * `searchedPaths` exposes the home-relative globalConfigPaths the registry
+ * checked, so the overview can answer "why is this inactive" with the same
+ * data detection used, instead of forcing the reader to grep the registry.
  */
 type UniversalAgentListEntry = {
   id: string
   detected: boolean
+  searchedPaths: string[]
 }
 
 /** Resolved instruction sources and harness status from the lock file. */
@@ -96,6 +101,7 @@ function buildUniversalAgents(): UniversalAgentListEntry[] {
     (agent) => ({
       id: agent.id,
       detected: isAgentInstalled(agent.detection),
+      searchedPaths: agent.detection?.globalConfigPaths ?? [],
     }),
   )
 }
