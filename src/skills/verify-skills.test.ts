@@ -64,7 +64,7 @@ function writeUserConfig(
       $schema: './agentplan.schema.json',
       ...(options.extends ? { extends: options.extends } : {}),
       ...(options.sources ? { sources: { skills: options.sources } } : {}),
-      harnesses: {},
+      targets: {},
       skills: options.skills,
     },
     filePath: configPath,

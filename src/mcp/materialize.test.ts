@@ -25,7 +25,8 @@ test('does not remove an artifact that changed after planning', () => {
   fs.writeFileSync(artifactPath, previousContent)
 
   const plan = buildMcpMaterializationPlan(
-    { targets: {}, servers: {} },
+    { servers: {} },
+    {},
     {
       existingArtifacts: {
         'opencode.json': { contentHash: hashText(previousContent) },
@@ -61,7 +62,8 @@ test('tolerates an artifact that vanished between planning and removal', () => {
   fs.writeFileSync(artifactPath, previousContent)
 
   const plan = buildMcpMaterializationPlan(
-    { targets: {}, servers: {} },
+    { servers: {} },
+    {},
     {
       existingArtifacts: {
         'opencode.json': { contentHash: hashText(previousContent) },
@@ -92,7 +94,6 @@ test('does not update an artifact that changed after planning', () => {
 
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: {
         docs: {
           type: 'local',
@@ -102,6 +103,7 @@ test('does not update an artifact that changed after planning', () => {
         },
       },
     },
+    {},
     {
       desiredArtifacts: { opencode: { contentHash: hashText(desiredContent) } },
       existingArtifacts: {
@@ -147,7 +149,8 @@ test('removes lock-owned artifacts and prunes empty directories for every suppor
     fs.writeFileSync(artifactPath, content)
 
     const plan = buildMcpMaterializationPlan(
-      { targets: {}, servers: {} },
+      { servers: {} },
+      {},
       {
         existingArtifacts: { [relPath]: { contentHash: hashText(content) } },
         previousTargets: [
@@ -180,7 +183,8 @@ test('pruning stops at a parent directory the target does not own', () => {
   fs.writeFileSync(siblingPath, 'harness bridge')
 
   const plan = buildMcpMaterializationPlan(
-    { targets: {}, servers: {} },
+    { servers: {} },
+    {},
     {
       existingArtifacts: { [relPath]: { contentHash: hashText(content) } },
       previousTargets: [
@@ -210,7 +214,8 @@ test('removes a lock-owned artifact left at a relocated path', () => {
   fs.writeFileSync(oldPath, content)
 
   const plan = buildMcpMaterializationPlan(
-    { targets: {}, servers: {} },
+    { servers: {} },
+    {},
     {
       orphanedArtifacts: [
         {
@@ -235,7 +240,8 @@ test('preserves a user-modified artifact at a relocated path', () => {
   fs.writeFileSync(oldPath, '{"user":"edit"}\n')
 
   const plan = buildMcpMaterializationPlan(
-    { targets: {}, servers: {} },
+    { servers: {} },
+    {},
     {
       orphanedArtifacts: [
         {

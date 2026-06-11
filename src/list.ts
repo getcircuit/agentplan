@@ -90,12 +90,13 @@ type ListResult = {
 }
 
 /**
- * Agents with no `harnessConfigId` read the root AGENTS.md directly and never
- * appear in the lock's `harnesses` map; surface them here so the overview can
- * acknowledge tools the workspace silently supports.
+ * Agents with no bridge surface (no instruction copy, no skills bridge) read
+ * the root AGENTS.md directly and never appear in the lock's `harnesses` map;
+ * surface them here so the overview can acknowledge tools the workspace silently
+ * supports.
  */
 function buildUniversalAgents(): UniversalAgentListEntry[] {
-  return AGENTS.filter((agent) => agent.harnessConfigId === null).map(
+  return AGENTS.filter((agent) => !agent.instructions && !agent.skills).map(
     (agent) => ({
       id: agent.id,
       detected: isAgentInstalled(agent.detection),

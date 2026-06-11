@@ -6,7 +6,6 @@ import { validateMcpServersOutput } from './mcp-servers.ts'
 describe('Junie MCP package', () => {
   test('builds project mcpServers output for local and remote servers', () => {
     const artifact = buildJunieMcpArtifact({
-      targets: {},
       servers: {
         archived: { enabled: false },
         docs: {
@@ -46,7 +45,6 @@ describe('Junie MCP package', () => {
 
   test('omits disabled servers because Junie has no persisted disabled field', () => {
     const artifact = buildJunieMcpArtifact({
-      targets: {},
       servers: {
         active: { type: 'local', command: 'node', args: [], enabled: true },
         muted: {
@@ -66,7 +64,6 @@ describe('Junie MCP package', () => {
 
   test('materializes OAuth remote servers as url/headers because Junie authorizes at runtime', () => {
     const artifact = buildJunieMcpArtifact({
-      targets: {},
       servers: {
         remote: {
           type: 'remote',

@@ -285,14 +285,11 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
  * `globalConfigPaths` entry, prefixed with `~/` to make the home anchor
  * legible. Null when the agent declares no detection paths.
  *
- * `key` may be an `AgentId` (the universal-agent caller) or a
- * `harnessConfigId` (the bridge caller, whose map is keyed by config id, not
- * agent id), so the lookup matches either identifier space.
+ * `key` is an `AgentId`: both the universal-agent caller and the bridge caller
+ * now key their maps by agent id.
  */
 function inactiveAgentReason(key: string): string | null {
-  const agent = AGENTS.find(
-    (entry) => entry.id === key || entry.harnessConfigId === key,
-  )
+  const agent = AGENTS.find((entry) => entry.id === key)
   const firstPath = agent?.detection?.globalConfigPaths?.[0]
   return firstPath ? `no ~/${firstPath}` : null
 }

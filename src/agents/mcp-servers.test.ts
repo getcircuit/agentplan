@@ -7,7 +7,6 @@ import {
 
 describe('mcpServers family builder', () => {
   const remoteConfig = {
-    targets: {},
     servers: {
       figma: {
         type: 'remote' as const,
@@ -54,7 +53,6 @@ describe('mcpServers family builder', () => {
   test('the option does not add a type to local entries', () => {
     const artifact = buildMcpServersArtifact(
       {
-        targets: {},
         servers: {
           docs: { type: 'local', command: 'node', args: [], enabled: true },
         },

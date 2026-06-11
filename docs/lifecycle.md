@@ -35,15 +35,16 @@ Each `agentplan generate` run passes through these steps in order. Module names 
 1. **Load raw config** (`generate.ts` `generate`). Read `agentplan.jsonc` (user config, JSONC) and load the base config from its `extends` path. Both are parsed as plain unknown values; no assumptions about shape yet.
 
 2. **Merge** (`mcp/config.ts` `resolveMcpConfig`). Call `mergeRawMcpConfig` on the two raw values, then pass the merged result through `validateMcpConfig`. Merge rules:
-   - `mcp.targets` is a keyed shallow map: user values override base values per target id.
-   - `mcp.servers` is a keyed map: user values replace base values per server name. One special case: when the user entry is `{ "enabled": true }` with no other keys and a base entry exists, `mergeRawServers` reconstructs `{ ...baseServer, enabled: true }` so the user can re-enable an inherited server without restating its connection details.
+   - Root `targets` is a keyed shallow map: user values override base values per `AgentId`.
+   - `mcp` is a bare keyed server map: user values replace base values per server name. One special case: when the user entry is `{ "enabled": true }` with no other keys and a base entry exists, `mergeRawServers` reconstructs `{ ...baseServer, enabled: true }` so the user can re-enable an inherited server without restating its connection details.
 
-3. **Validate** (`mcp/validator.ts` `validateMcpConfig`). Parse the merged value into the canonical `McpConfig` model: `{ targets: Record<string, McpTargetPreference>, servers: Record<string, McpServer> }`. The validator:
-   - rejects unknown top-level keys on the `mcp` object
-   - checks that every target id in `mcp.targets` is a known `AGENT_MCP_TARGET_IDS` member; an unrecognised target id is an error, not a warning
-   - validates each server as `DisabledMcpServer | LocalMcpServer | RemoteMcpServer` and produces path-aware error messages like `mcp.servers["my-server"].command: is required for enabled local MCP servers`
-   - returns `ValidationResult<McpConfig>` (ok or fail with error list), never throws
-   - `undefined` input returns an empty `{ targets: {}, servers: {} }` so a config that omits the `mcp` block is always valid
+3. **Validate** (`mcp/validator.ts` `validateMcpConfig`). Parse the merged value into the canonical model: a bare `Record<serverName, McpServer>` for `mcp` plus the separately resolved root `targets: Record<AgentId, McpTargetPreference>`. The validator:
+   - rejects unknown keys and the removed v1 keys (`mcp.servers`, `mcp.targets`, `harnesses`), each with a message naming the v2 replacement
+   - infers each server's local/remote discriminant from `command` vs `url` and rejects an explicit server `type`
+   - checks that every `AgentId` in root `targets` is a known agent; an unrecognised id is an error, not a warning
+   - validates each server as `DisabledMcpServer | LocalMcpServer | RemoteMcpServer` and produces path-aware error messages like `mcp["my-server"].command: is required for enabled local MCP servers`
+   - returns a `ValidationResult` (ok or fail with error list), never throws
+   - an omitted `mcp` block parses to an empty server map, so a config that declares no servers is always valid
 
 4. **Build artifacts** (`generate.ts` `buildMcpArtifacts`). For every Agent in `AGENTS` that has an `mcp.buildArtifact`, call the target-specific builder when the target is enabled. Each builder renders the output-family content (JSON or TOML) and returns `{ content, contentHash }`. If a builder throws for an explicitly enabled target, the error is wrapped in a `UserFacingError`; a detection-defaulted target degrades to a skip with a warning instead (see the failure model).
 
@@ -79,25 +80,25 @@ When no lock entry exists for a path, Agentplan treats any existing file as user
 
 `resolveTargetStatus` and `resolveRemovedTargetStatus` in `mcp/targets.ts` implement this state machine. The input conditions are evaluated top-to-bottom per target.
 
-| Condition                                                                                                    | `status`                                         | `reason`                  |
-| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ------------------------- |
+| Condition                                                                                                    | `status`                                         | `reason`                   |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | -------------------------- |
 | Target was detection-defaulted and its builder rejected a declared server shape (degraded; checked first)    | `skip`                                           | `unsupported-server-shape` |
-| No servers exist AND preference came from `default` (not explicit), and no prior lock entry                  | `skip`                                           | `no-mcp-servers`          |
-| No servers exist AND preference came from `default`, prior lock entry exists, artifact is missing            | `skip`                                           | `locked-artifact-missing` |
-| No servers exist AND preference came from `default`, prior lock entry exists, artifact present, hash drifted | `preserve`                                       | `content-drifted`         |
-| No servers exist AND preference came from `default`, prior lock entry exists, artifact present, hash matches | `remove`                                         | `no-mcp-servers`          |
-| Preference is `disabled`, no prior lock entry                                                                | `skip`                                           | `target-disabled`         |
-| Preference is `disabled`, prior lock entry, artifact missing                                                 | `skip`                                           | `locked-artifact-missing` |
-| Preference is `disabled`, prior lock entry, artifact present, hash drifted                                   | `preserve`                                       | `content-drifted`         |
-| Preference is `disabled`, prior lock entry, artifact present, hash matches                                   | `remove`                                         | `target-disabled`         |
-| Target is enabled, no servers exist (explicit `enabled` preference with empty server map)                    | `remove` or `skip` (same removal rules as above) | `no-mcp-servers`          |
-| Target is enabled, has desired artifact hash, artifact is missing, prior lock entry exists                   | `write`                                          | `locked-artifact-missing` |
-| Target is enabled, has desired artifact hash, artifact is missing, no prior lock entry                       | `write`                                          | `target-enabled`          |
-| Target is enabled, artifact exists, no prior lock `contentHash`                                              | `preserve`                                       | `user-owned-artifact`     |
-| Target is enabled, artifact exists, prior hash exists, on-disk hash differs from prior hash                  | `preserve`                                       | `content-drifted`         |
-| Target is enabled, artifact exists, on-disk hash matches prior hash, on-disk hash matches desired hash       | `unchanged`                                      | `content-matches`         |
-| Target is enabled, artifact exists, on-disk hash matches prior hash, desired hash differs                    | `update`                                         | `content-outdated`        |
-| Target is enabled, no desired artifact yet (build phase not yet run)                                         | `write`                                          | `target-enabled`          |
+| No servers exist AND preference came from `default` (not explicit), and no prior lock entry                  | `skip`                                           | `no-mcp-servers`           |
+| No servers exist AND preference came from `default`, prior lock entry exists, artifact is missing            | `skip`                                           | `locked-artifact-missing`  |
+| No servers exist AND preference came from `default`, prior lock entry exists, artifact present, hash drifted | `preserve`                                       | `content-drifted`          |
+| No servers exist AND preference came from `default`, prior lock entry exists, artifact present, hash matches | `remove`                                         | `no-mcp-servers`           |
+| Preference is `disabled`, no prior lock entry                                                                | `skip`                                           | `target-disabled`          |
+| Preference is `disabled`, prior lock entry, artifact missing                                                 | `skip`                                           | `locked-artifact-missing`  |
+| Preference is `disabled`, prior lock entry, artifact present, hash drifted                                   | `preserve`                                       | `content-drifted`          |
+| Preference is `disabled`, prior lock entry, artifact present, hash matches                                   | `remove`                                         | `target-disabled`          |
+| Target is enabled, no servers exist (explicit `enabled` preference with empty server map)                    | `remove` or `skip` (same removal rules as above) | `no-mcp-servers`           |
+| Target is enabled, has desired artifact hash, artifact is missing, prior lock entry exists                   | `write`                                          | `locked-artifact-missing`  |
+| Target is enabled, has desired artifact hash, artifact is missing, no prior lock entry                       | `write`                                          | `target-enabled`           |
+| Target is enabled, artifact exists, no prior lock `contentHash`                                              | `preserve`                                       | `user-owned-artifact`      |
+| Target is enabled, artifact exists, prior hash exists, on-disk hash differs from prior hash                  | `preserve`                                       | `content-drifted`          |
+| Target is enabled, artifact exists, on-disk hash matches prior hash, on-disk hash matches desired hash       | `unchanged`                                      | `content-matches`          |
+| Target is enabled, artifact exists, on-disk hash matches prior hash, desired hash differs                    | `update`                                         | `content-outdated`         |
+| Target is enabled, no desired artifact yet (build phase not yet run)                                         | `write`                                          | `target-enabled`           |
 
 ### Projection into generate, list, and verify states
 
@@ -300,7 +301,7 @@ A detection-defaulted target instead degrades to `skip` with reason `unsupported
 
 ```
 invalid MCP config in agentplan.jsonc
-mcp.servers["my-server"].command: is required for enabled local MCP servers
+mcp["my-server"].command: is required for enabled local MCP servers
 ```
 
 **Write phase is best-effort.** The materializer does not use temp-file-and-rename. A disk-full or permission error mid-write can leave a partially written artifact with a stale lock. Recovery: delete the partially written file and rerun `agentplan generate`.

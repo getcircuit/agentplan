@@ -87,7 +87,7 @@ function createAgentplanWorkspace(
       data: {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        harnesses: {},
+        targets: {},
       },
       filePath: configPath,
     })

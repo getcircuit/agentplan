@@ -10,10 +10,38 @@ import {
   type McpTargetPreference,
 } from './validator.ts'
 
-// 'detected' marks a target enabled by the default rule (servers declared plus
-// harness installed), distinct from 'explicit' (named in mcp.targets) and
-// 'default' (the disabled fallback).
+// 'explicit' marks a gate set by a root `targets` entry; 'detected' marks one
+// the agent earned by host detection; 'default' marks the disabled fallback for
+// an undetected agent with no explicit entry.
 type McpPreferenceSource = 'explicit' | 'detected' | 'default'
+
+/**
+ * The one shared per-agent gate, resolved once from the root `targets` map and
+ * the detected-agent set. Both the harness-bridge planner and the MCP planner
+ * consume it; each surface then ANDs its own intrinsic precondition (only MCP
+ * has one: servers must be declared). See ADR 0002, Constraint A.
+ *
+ *   gate(agent) = explicit targets[agent] if present, else (detected ? enabled : disabled)
+ */
+type AgentGate = {
+  value: McpTargetPreference
+  source: McpPreferenceSource
+}
+
+function resolveAgentGate(
+  agentId: AgentId,
+  targets: Record<string, McpTargetPreference>,
+  detected: boolean,
+): AgentGate {
+  const explicit = targets[agentId]
+  if (explicit) {
+    return { value: explicit, source: 'explicit' }
+  }
+  if (detected) {
+    return { value: 'enabled', source: 'detected' }
+  }
+  return { value: 'disabled', source: 'default' }
+}
 type McpArtifactStatus =
   | 'write'
   | 'update'
@@ -128,6 +156,7 @@ const MCP_TARGETS: Record<AgentId, McpTargetMetadata> = Object.fromEntries(
 
 function buildMcpMaterializationPlan(
   mcp: McpConfig,
+  targets: Record<string, McpTargetPreference>,
   options: McpMaterializationPlanOptions = {},
 ): McpMaterializationPlan {
   const hasServers = Object.keys(mcp.servers).length > 0
@@ -140,10 +169,9 @@ function buildMcpMaterializationPlan(
   return {
     orphanedArtifacts: options.orphanedArtifacts || [],
     targets: Object.values(MCP_TARGETS).map((target) => {
-      const preference = resolveTargetPreference(
-        target,
-        mcp.targets,
-        hasServers,
+      const preference = resolveAgentGate(
+        target.targetId,
+        targets,
         detectedTargets.has(target.targetId),
       )
       const serverPlans = buildServerPlans(target, mcp.servers)
@@ -176,40 +204,6 @@ function buildMcpMaterializationPlan(
       }
     }),
   }
-}
-
-// The single rule for whether a target is materialized, shared by the plan and
-// by buildMcpArtifacts so the two never drift:
-//
-//  1. An explicit mcp.targets entry always wins, in both directions.
-//  2. Otherwise a target defaults on when servers are declared and the target's
-//     harness is detected as installed. This is uniform across targets (opencode
-//     is no longer special).
-//  3. Otherwise the target stays off.
-//
-// There is no separate opt-in gate. Extending the shared base config is the
-// opt-in: a user who pulls in the workspace's tooling has accepted its declared
-// servers, so base-declared servers materialize onto detected harnesses by
-// default. The control surface is the user's own config: disable a target with
-// mcp.targets (e.g. { claudeCode: "disabled" }), disable a single server with a
-// per-server override (e.g. { figma: { enabled: false } }), or declare new
-// servers of their own.
-function resolveTargetPreference(
-  target: { targetId: AgentId },
-  preferences: Record<string, McpTargetPreference>,
-  hasServers: boolean,
-  detected: boolean,
-): { value: McpTargetPreference; source: McpPreferenceSource } {
-  const explicitPreference = preferences[target.targetId]
-  if (explicitPreference) {
-    return { value: explicitPreference, source: 'explicit' }
-  }
-
-  if (hasServers && detected) {
-    return { value: 'enabled', source: 'detected' }
-  }
-
-  return { value: 'disabled', source: 'default' }
 }
 
 function resolveTargetStatus({
@@ -362,9 +356,10 @@ export {
   MCP_TARGETS,
   buildMcpMaterializationPlan,
   isAgentId,
-  resolveTargetPreference,
+  resolveAgentGate,
 }
 export type {
+  AgentGate,
   McpArtifactReasonCode,
   McpArtifactStatus,
   McpExistingArtifact,

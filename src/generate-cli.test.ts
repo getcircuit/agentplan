@@ -47,27 +47,34 @@ function setFakeHomeMarkers(workspaceRoot: string, markers: string[]): void {
 
 function writeWorkspaceConfig(workspaceRoot: string, args: string[]): void {
   writeWorkspaceMcpConfig(workspaceRoot, {
-    servers: {
-      docs: {
-        type: 'local',
-        command: 'node',
-        args,
-      },
+    docs: {
+      command: 'node',
+      args,
     },
   })
 }
 
+/**
+ * Writes a v2 config. The `config` argument may carry `targets` (the root gate)
+ * and `servers` (a flat server map); both are unwrapped to their v2 positions
+ * so existing call sites can keep passing `{ targets, servers }`.
+ */
 function writeWorkspaceMcpConfig(
   workspaceRoot: string,
-  mcp: Record<string, unknown>,
+  config: Record<string, unknown>,
 ): void {
+  const { targets, servers, ...flatServers } = config
+  const mcp =
+    servers !== undefined && typeof servers === 'object'
+      ? (servers as Record<string, unknown>)
+      : flatServers
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
     `${JSON.stringify(
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        harnesses: {},
+        targets: targets ?? {},
         skills: {},
         mcp,
       },
@@ -78,13 +85,14 @@ function writeWorkspaceMcpConfig(
 }
 
 /**
- * Writes a config with the given harness bridges forced on or off, no MCP
- * servers, and no skill sources. Lets harness-surface tests run independently
- * of which harnesses happen to be auto-detected from the fake home.
+ * Writes a config with the given harness bridges gated via the root `targets`
+ * map, no MCP servers, and no skill sources. Lets harness-surface tests run
+ * independently of which harnesses happen to be auto-detected from the fake
+ * home.
  */
 function writeWorkspaceHarnessConfig(
   workspaceRoot: string,
-  harnesses: Record<string, boolean>,
+  targets: Record<string, 'enabled' | 'disabled'>,
 ): void {
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -92,7 +100,7 @@ function writeWorkspaceHarnessConfig(
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        harnesses,
+        targets,
         skills: {},
       },
       null,
@@ -108,7 +116,7 @@ function writeWorkspaceNoMcpConfig(workspaceRoot: string): void {
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        harnesses: {},
+        targets: {},
         skills: {},
       },
       null,
@@ -336,7 +344,7 @@ test('generate preserves user-owned Claude Code MCP artifacts', () => {
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', claudeCode: 'enabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['docs-server.js'] },
+      docs: { command: 'node', args: ['docs-server.js'] },
     },
   })
   const userMcpServers = `${JSON.stringify(
@@ -505,7 +513,6 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
     targets: { opencode: 'disabled', claudeCode: 'enabled' },
     servers: {
       docs: {
-        type: 'local',
         command: 'node',
         args: ['docs-server.js'],
         env: { DOCS_TOKEN: secret },
@@ -562,7 +569,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', claudeCode: 'enabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['new-docs-server.js'] },
+      docs: { command: 'node', args: ['new-docs-server.js'] },
     },
   })
   const updateResult = runGenerate(workspaceRoot, ['--text'])
@@ -608,7 +615,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', claudeCode: 'disabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['new-docs-server.js'] },
+      docs: { command: 'node', args: ['new-docs-server.js'] },
     },
   })
   const cleanupResult = runGenerate(workspaceRoot, ['--text'])
@@ -629,13 +636,11 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
     targets: { opencode: 'disabled', codex: 'enabled' },
     servers: {
       archived: {
-        type: 'remote',
         enabled: false,
         url: 'https://inactive.example.com/secret',
         headers: { Authorization: 'Bearer inactive-codex-secret' },
       },
       docs: {
-        type: 'local',
         command: 'node',
         args: ['scripts/mcp/docs.js'],
         cwd: '.',
@@ -643,7 +648,6 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
         timeoutMs: 5000,
       },
       search: {
-        type: 'remote',
         url: 'https://mcp.example.com/search',
         headers: { 'X-Acme-Workspace': '${WORKSPACE_ID}' },
         oauth: {
@@ -758,7 +762,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { codex: 'disabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['scripts/mcp/docs.js'] },
+      docs: { command: 'node', args: ['scripts/mcp/docs.js'] },
     },
   })
   const cleanupResult = runGenerate(workspaceRoot, ['--text'])
@@ -773,7 +777,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', codex: 'enabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['scripts/mcp/docs.js'] },
+      docs: { command: 'node', args: ['scripts/mcp/docs.js'] },
     },
   })
   const blockedResult = runGenerate(workspaceRoot, ['--text'])
@@ -790,7 +794,7 @@ test('generate reports Codex dry-run update and stale list states', () => {
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', codex: 'enabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['docs-server.js'] },
+      docs: { command: 'node', args: ['docs-server.js'] },
     },
   })
 
@@ -826,7 +830,7 @@ test('generate reports Codex dry-run update and stale list states', () => {
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', codex: 'enabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['new-docs-server.js'] },
+      docs: { command: 'node', args: ['new-docs-server.js'] },
     },
   })
 
@@ -935,19 +939,16 @@ describe.each(mcpServersLifecycleCases)(
         targets: { opencode: 'disabled', [label]: 'enabled' },
         servers: {
           archived: {
-            type: 'remote',
             enabled: false,
             url: 'https://inactive.example.com/secret',
             headers: { Authorization: `Bearer inactive-${label}-secret` },
           },
           docs: {
-            type: 'local',
             command: 'node',
             args: ['scripts/mcp/docs.js'],
             env: { DOCS_TOKEN: '${DOCS_TOKEN}' },
           },
           search: {
-            type: 'remote',
             url: 'https://mcp.example.com/search',
             headers: { 'X-Acme-Workspace': '${WORKSPACE_ID}' },
           },
@@ -1031,7 +1032,6 @@ describe.each(mcpServersLifecycleCases)(
         targets: { opencode: 'disabled', [label]: 'enabled' },
         servers: {
           docs: {
-            type: 'local',
             command: 'node',
             args: ['new-docs-server.js'],
           },
@@ -1088,7 +1088,6 @@ describe.each(mcpServersLifecycleCases)(
         targets: { [label]: 'disabled' },
         servers: {
           docs: {
-            type: 'local',
             command: 'node',
             args: ['new-docs-server.js'],
           },
@@ -1110,7 +1109,6 @@ describe.each(mcpServersLifecycleCases)(
         targets: { opencode: 'disabled', [label]: 'enabled' },
         servers: {
           auth: {
-            type: 'remote',
             url: 'https://mcp.example.com/auth',
             oauth: { scopes: ['repo'] },
           },
@@ -1249,7 +1247,10 @@ test('generate says when MCP artifacts are already unchanged', () => {
 
 test('generate lists harness surface and skill bridge changes under their sections', () => {
   const workspaceRoot = makeTempWorkspace()
-  writeWorkspaceHarnessConfig(workspaceRoot, { claude: true, opencode: false })
+  writeWorkspaceHarnessConfig(workspaceRoot, {
+    claudeCode: 'enabled',
+    opencode: 'disabled',
+  })
 
   const result = runGenerate(workspaceRoot, ['--text'])
 
@@ -1434,7 +1435,6 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
     targets: { claudeCode: 'enabled' },
     servers: {
       docs: {
-        type: 'local',
         enabled: false,
         command: 'node',
         args: ['disabled-docs-server.js'],
@@ -1495,7 +1495,6 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
     targets: { claudeCode: 'enabled' },
     servers: {
       docs: {
-        type: 'local',
         enabled: true,
         command: 'node',
         args: ['enabled-docs-server.js'],
@@ -1512,7 +1511,6 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   expect(reenabledResult.status).toBe(0)
   expect(reenabledResult.stdout).toMatch(/updated\s+opencode\s+opencode\.json/)
   expect(reenabledOpencode.mcp.docs).toMatchObject({
-    type: 'local',
     command: ['node', 'enabled-docs-server.js'],
     enabled: true,
   })
@@ -1535,13 +1533,11 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
     targets: { claudeCode: 'enabled' },
     servers: {
       archived: {
-        type: 'remote',
         enabled: false,
         url: 'https://inactive.example.com/mcp',
         headers: { Authorization: 'Bearer inactive-secret' },
       },
       docs: {
-        type: 'local',
         command: 'node',
         args: ['docs-server.js'],
       },
@@ -1557,7 +1553,6 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   const lock = JSON.parse(lockText)
 
   expect(opencodeConfig.mcp.docs).toMatchObject({
-    type: 'local',
     command: ['node', 'docs-server.js'],
     enabled: true,
   })
@@ -1627,7 +1622,7 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', claudeCode: 'enabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['docs-server.js'] },
+      docs: { command: 'node', args: ['docs-server.js'] },
     },
   })
   const removalResult = runGenerate(workspaceRoot, ['--text'])
@@ -1644,7 +1639,7 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { claudeCode: 'enabled', junie: 'enabled' },
     servers: {
-      docs: { type: 'local', command: 'node', args: ['docs-server.js'] },
+      docs: { command: 'node', args: ['docs-server.js'] },
     },
   })
 
@@ -1677,7 +1672,7 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   expect(opencodeConfig).toMatchObject({
     $schema: 'https://opencode.ai/config.json',
     mcp: {
-      docs: { type: 'local', command: ['node', 'docs-server.js'] },
+      docs: { command: ['node', 'docs-server.js'] },
     },
   })
   expect(opencodeConfig).not.toHaveProperty('mcpServers')
@@ -1736,17 +1731,14 @@ test('generate materializes representative local MCP server shapes', () => {
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       bunDev: {
-        type: 'local',
         command: 'bunx',
         args: ['tsx', 'scripts/mcp/dev.ts'],
       },
       dotnetTool: {
-        type: 'local',
         command: 'dnx',
         args: ['mcp-server-package', '--option', 'value with spaces'],
       },
       filesystem: {
-        type: 'local',
         command: 'npx',
         args: [
           '-y',
@@ -1758,12 +1750,10 @@ test('generate materializes representative local MCP server shapes', () => {
         timeoutMs: 10000,
       },
       nodeScript: {
-        type: 'local',
         command: 'node',
         args: ['scripts/mcp/docs.js', '--scope', 'support tickets'],
       },
       noArgs: {
-        type: 'local',
         command: 'node',
         args: [],
       },
@@ -1782,7 +1772,6 @@ test('generate materializes representative local MCP server shapes', () => {
   expect(result.status).toBe(0)
   expect(result.stdout).not.toContain('${FILESYSTEM_TOKEN}')
   expect(opencodeConfig.mcp.filesystem).toMatchObject({
-    type: 'local',
     command: [
       'npx',
       '-y',
@@ -1821,7 +1810,6 @@ test('generate materializes representative remote MCP server shapes', () => {
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       oauthObject: {
-        type: 'remote',
         url: 'https://mcp.example.com/oauth',
         oauth: {
           scopes: ['docs:read'],
@@ -1830,11 +1818,9 @@ test('generate materializes representative remote MCP server shapes', () => {
         timeoutMs: 15000,
       },
       plain: {
-        type: 'remote',
         url: 'https://mcp.example.com/plain',
       },
       tokenHeader: {
-        type: 'remote',
         url: 'https://mcp.example.com/authenticated',
         headers: {
           Authorization: 'Bearer ${MCP_REMOTE_TOKEN}',
@@ -1857,12 +1843,10 @@ test('generate materializes representative remote MCP server shapes', () => {
   expect(result.status).toBe(0)
   expect(result.stdout).not.toContain('${MCP_REMOTE_TOKEN}')
   expect(opencodeConfig.mcp.plain).toMatchObject({
-    type: 'remote',
     url: 'https://mcp.example.com/plain',
     enabled: true,
   })
   expect(opencodeConfig.mcp.tokenHeader).toMatchObject({
-    type: 'remote',
     url: 'https://mcp.example.com/authenticated',
     headers: {
       Authorization: 'Bearer ${MCP_REMOTE_TOKEN}',
@@ -1872,7 +1856,6 @@ test('generate materializes representative remote MCP server shapes', () => {
     enabled: true,
   })
   expect(opencodeConfig.mcp.oauthObject).toMatchObject({
-    type: 'remote',
     url: 'https://mcp.example.com/oauth',
     oauth: {
       scopes: ['docs:read'],
@@ -1896,7 +1879,6 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       disabledWithSecrets: {
-        type: 'remote',
         enabled: false,
         url: 'https://disabled.example.com/agentplan-disabled-secret-value',
         headers: {
@@ -1904,13 +1886,11 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
         },
       },
       localSecret: {
-        type: 'local',
         command: 'node',
         args: ['secret-server.js'],
         env: { API_TOKEN: 'agentplan-env-secret-value' },
       },
       remoteSecret: {
-        type: 'remote',
         url: 'https://mcp.example.com/secret',
         headers: {
           Authorization: 'Bearer agentplan-header-secret-value',
@@ -1956,19 +1936,16 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       badEnvSecret: {
-        type: 'local',
         command: 'node',
         env: { API_TOKEN: { value: 'agentplan-env-secret-value' } },
       },
       badHeaderSecret: {
-        type: 'remote',
         url: 'https://mcp.example.com/secret',
         headers: {
           Authorization: { value: 'agentplan-header-secret-value' },
         },
       },
       badOauthSecret: {
-        type: 'remote',
         url: 'https://mcp.example.com/secret',
         oauth: { clientSecret: 'agentplan-env-secret-value' },
       },
@@ -1977,13 +1954,13 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
   const invalidResult = runGenerate(workspaceRoot, ['--text'])
   expect(invalidResult.status).toBe(1)
   expect(invalidResult.stderr).toContain(
-    'mcp.servers.badEnvSecret.env.API_TOKEN: must be a string',
+    'mcp.badEnvSecret.env.API_TOKEN: must be a string',
   )
   expect(invalidResult.stderr).toContain(
-    'mcp.servers.badHeaderSecret.headers.Authorization: must be a string',
+    'mcp.badHeaderSecret.headers.Authorization: must be a string',
   )
   expect(invalidResult.stderr).toContain(
-    'mcp.servers.badOauthSecret.oauth.clientSecret: is not supported',
+    'mcp.badOauthSecret.oauth.clientSecret: is not supported',
   )
   expectNoSentinels(invalidResult.stdout + invalidResult.stderr, sentinels)
 })
@@ -1993,12 +1970,10 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       docs: {
-        type: 'local',
         command: 'node',
         args: ['docs-server.js'],
       },
       search: {
-        type: 'remote',
         url: 'https://mcp.example.com/search',
       },
     },
@@ -2011,7 +1986,6 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       docs: {
-        type: 'local',
         command: 'node',
         args: ['docs-server.js'],
       },
@@ -2046,7 +2020,6 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
     targets: { opencode: 'disabled' },
     servers: {
       docs: {
-        type: 'local',
         command: 'node',
         args: ['docs-server.js'],
       },
@@ -2121,6 +2094,13 @@ test('generate never deletes lock-listed artifacts outside the workspace root', 
         instructions: { sources: [] },
         harnesses: {},
         skills: [],
+        targets: [
+          {
+            targetId: 'opencode',
+            artifactPath: '../victim.json',
+            contentHash: victimHash,
+          },
+        ],
         mcp: {
           targets: [
             {
@@ -2196,42 +2176,32 @@ test('generate preserves blocked MCP artifact paths without claiming ownership',
 test('generate reports path-aware MCP validation errors without partial writes', () => {
   const workspaceRoot = makeTempWorkspace()
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { opencode: 'maybe' },
     servers: {
       'bad/name': {
-        type: 'local',
         command: 'node',
       },
       badEnabled: {
-        type: 'local',
         enabled: 'sometimes',
         command: 'node',
       },
       badEnv: {
-        type: 'local',
         command: 'node',
         env: { TOKEN: 123 },
       },
       badHeader: {
-        type: 'remote',
         url: 'https://mcp.example.com',
         headers: { Authorization: 123 },
       },
       badTimeout: {
-        type: 'local',
         command: 'node',
         timeoutMs: 0,
       },
-      badTransport: {
-        kind: 'stdio',
+      badType: {
+        type: 'local',
         command: 'node',
       },
-      context7: {
-        type: 'local',
-      },
-      remoteDocs: {
-        type: 'remote',
-      },
+      context7: {},
+      remoteDocs: {},
     },
   })
 
@@ -2243,28 +2213,24 @@ test('generate reports path-aware MCP validation errors without partial writes',
     `invalid MCP config in ${realPath.join(workspaceRoot, 'agentplan.jsonc')}`,
   )
   expect(stderr).toContain(
-    'mcp.targets.opencode: must be "enabled" or "disabled"',
+    'mcp["bad/name"]: server name must start with a letter or number',
   )
   expect(stderr).toContain(
-    'mcp.servers["bad/name"]: server name must start with a letter or number',
+    'mcp.context7: an enabled server needs either command (local) or url (remote)',
   )
   expect(stderr).toContain(
-    'mcp.servers.context7.command: is required for enabled local MCP servers',
+    'mcp.remoteDocs: an enabled server needs either command (local) or url (remote)',
+  )
+  expect(stderr).toContain('mcp.badEnabled.enabled: must be a boolean')
+  expect(stderr).toContain(
+    'mcp.badTimeout.timeoutMs: must be a positive number',
+  )
+  expect(stderr).toContain('mcp.badEnv.env.TOKEN: must be a string')
+  expect(stderr).toContain(
+    'mcp.badHeader.headers.Authorization: must be a string',
   )
   expect(stderr).toContain(
-    'mcp.servers.remoteDocs.url: is required for enabled remote MCP servers',
-  )
-  expect(stderr).toContain('mcp.servers.badEnabled.enabled: must be a boolean')
-  expect(stderr).toContain(
-    'mcp.servers.badTimeout.timeoutMs: must be a positive number',
-  )
-  expect(stderr).toContain('mcp.servers.badEnv.env.TOKEN: must be a string')
-  expect(stderr).toContain(
-    'mcp.servers.badHeader.headers.Authorization: must be a string',
-  )
-  expect(stderr).toContain('mcp.servers.badTransport.kind: is not supported')
-  expect(stderr).toContain(
-    'mcp.servers.badTransport.type: must be "local" or "remote"',
+    'mcp.badType.type: type is inferred from command/url and must be removed',
   )
   expect(stderr).not.toContain(' at ')
   expect(realFs.existsSync(realPath.join(workspaceRoot, 'opencode.json'))).toBe(

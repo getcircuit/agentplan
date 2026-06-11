@@ -24,7 +24,6 @@ describe('Agentplan harness package registry', () => {
   test('represents harnesses without instruction or skill bridge surfaces', () => {
     const opencode = getAgent('opencode')
 
-    expect(opencode.harnessConfigId).toBeNull()
     expect(opencode.instructions).toBeNull()
     expect(opencode.skills).toBeNull()
     expect(opencode.mcp).toMatchObject({
@@ -36,7 +35,6 @@ describe('Agentplan harness package registry', () => {
     expect(typeof opencode.mcp?.buildArtifact).toBe('function')
 
     const codex = getAgent('codex')
-    expect(codex.harnessConfigId).toBeNull()
     expect(codex.detection).toEqual({ globalConfigPaths: ['.codex'] })
     expect(codex.instructions).toBeNull()
     expect(codex.skills).toBeNull()
@@ -49,7 +47,6 @@ describe('Agentplan harness package registry', () => {
     expect(typeof codex.mcp?.buildArtifact).toBe('function')
 
     const cursor = getAgent('cursor')
-    expect(cursor.harnessConfigId).toBeNull()
     expect(cursor.detection).toEqual({ globalConfigPaths: ['.cursor'] })
     expect(cursor.instructions).toBeNull()
     expect(cursor.skills).toBeNull()
@@ -64,7 +61,6 @@ describe('Agentplan harness package registry', () => {
 
   test('captures existing instruction and skill bridge paths', () => {
     expect(getAgent('claudeCode')).toMatchObject({
-      harnessConfigId: 'claude',
       instructions: { path: 'CLAUDE.md' },
       skills: { path: '.claude/skills', target: '../.agents/skills' },
       mcp: {
@@ -76,7 +72,6 @@ describe('Agentplan harness package registry', () => {
     expect(typeof getAgent('claudeCode').mcp?.buildArtifact).toBe('function')
 
     expect(getAgent('junie')).toMatchObject({
-      harnessConfigId: 'junie',
       instructions: { path: '.junie/guidelines.md' },
       skills: { path: '.junie/skills', target: '../.agents/skills' },
       mcp: {

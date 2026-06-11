@@ -33,25 +33,19 @@ import {
 
 const documentedLocalExample = {
   mcp: {
-    servers: {
-      docs: {
-        type: 'local',
-        command: 'node',
-        args: ['scripts/mcp/docs-server.js'],
-      },
+    docs: {
+      command: 'node',
+      args: ['scripts/mcp/docs-server.js'],
     },
   },
 }
 
 const documentedRemoteExample = {
   mcp: {
-    servers: {
-      github: {
-        type: 'remote',
-        url: 'https://api.githubcopilot.com/mcp/',
-        headers: {
-          Authorization: 'Bearer ${GITHUB_TOKEN}',
-        },
+    github: {
+      url: 'https://api.githubcopilot.com/mcp/',
+      headers: {
+        Authorization: 'Bearer ${GITHUB_TOKEN}',
       },
     },
   },
@@ -59,119 +53,102 @@ const documentedRemoteExample = {
 
 const documentedDisabledExample = {
   mcp: {
-    servers: {
-      github: {
-        enabled: false,
-      },
+    github: {
+      enabled: false,
     },
   },
 }
 
 const documentedMultiTargetExample = {
+  targets: {
+    claudeCode: 'enabled',
+    junie: 'enabled',
+  },
   mcp: {
-    targets: {
-      claudeCode: 'enabled',
-      junie: 'enabled',
-    },
-    servers: {
-      docs: {
-        type: 'local',
-        command: 'node',
-        args: ['scripts/mcp/docs-server.js'],
-      },
+    docs: {
+      command: 'node',
+      args: ['scripts/mcp/docs-server.js'],
     },
   },
 }
 
 const documentedCodexExample = {
+  targets: {
+    opencode: 'disabled',
+    codex: 'enabled',
+  },
   mcp: {
-    targets: {
-      opencode: 'disabled',
-      codex: 'enabled',
+    'local-docs': {
+      command: 'node',
+      args: ['scripts/mcp/local-docs.js'],
+      cwd: '.',
+      env: {
+        DOCS_TOKEN: '${DOCS_TOKEN}',
+      },
+      timeoutMs: 5000,
     },
-    servers: {
-      'local-docs': {
-        type: 'local',
-        command: 'node',
-        args: ['scripts/mcp/local-docs.js'],
-        cwd: '.',
-        env: {
-          DOCS_TOKEN: '${DOCS_TOKEN}',
-        },
-        timeoutMs: 5000,
+    github: {
+      url: 'https://api.githubcopilot.com/mcp/',
+      headers: {
+        'X-Acme-Workspace': '${WORKSPACE_ID}',
       },
-      github: {
-        type: 'remote',
-        url: 'https://api.githubcopilot.com/mcp/',
-        headers: {
-          'X-Acme-Workspace': '${WORKSPACE_ID}',
-        },
-        oauth: {
-          scopes: ['repo'],
-          resource: 'https://api.githubcopilot.com',
-        },
+      oauth: {
+        scopes: ['repo'],
+        resource: 'https://api.githubcopilot.com',
       },
-      'disabled-upstream': {
-        enabled: false,
-      },
+    },
+    'disabled-upstream': {
+      enabled: false,
     },
   },
 }
 
 const documentedCursorExample = {
+  targets: {
+    opencode: 'disabled',
+    cursor: 'enabled',
+  },
   mcp: {
-    targets: {
-      opencode: 'disabled',
-      cursor: 'enabled',
+    'local-docs': {
+      command: 'node',
+      args: ['scripts/mcp/local-docs.js'],
+      env: {
+        DOCS_TOKEN: '${DOCS_TOKEN}',
+      },
     },
-    servers: {
-      'local-docs': {
-        type: 'local',
-        command: 'node',
-        args: ['scripts/mcp/local-docs.js'],
-        env: {
-          DOCS_TOKEN: '${DOCS_TOKEN}',
-        },
+    search: {
+      url: 'https://mcp.example.com/search',
+      headers: {
+        'X-Acme-Workspace': '${WORKSPACE_ID}',
       },
-      search: {
-        type: 'remote',
-        url: 'https://mcp.example.com/search',
-        headers: {
-          'X-Acme-Workspace': '${WORKSPACE_ID}',
-        },
-      },
-      'disabled-upstream': {
-        enabled: false,
-      },
+    },
+    'disabled-upstream': {
+      enabled: false,
     },
   },
 }
 
 const documentedJunieExample = {
+  targets: {
+    opencode: 'disabled',
+    junie: 'enabled',
+  },
   mcp: {
-    targets: {
-      opencode: 'disabled',
-      junie: 'enabled',
+    'local-docs': {
+      command: 'node',
+      args: ['scripts/mcp/local-docs.js'],
+      env: {
+        DOCS_TOKEN: '${DOCS_TOKEN}',
+      },
     },
-    servers: {
-      'local-docs': {
-        type: 'local',
-        command: 'node',
-        args: ['scripts/mcp/local-docs.js'],
-        env: {
-          DOCS_TOKEN: '${DOCS_TOKEN}',
-        },
+    search: {
+      url: 'https://mcp.example.com/search',
+      headers: {
+        'X-Acme-Workspace': '${WORKSPACE_ID}',
       },
-      search: {
-        type: 'remote',
-        url: 'https://mcp.example.com/search',
-        headers: {
-          'X-Acme-Workspace': '${WORKSPACE_ID}',
-        },
-      },
-      'disabled-upstream': {
-        enabled: false,
-      },
+    },
+    'disabled-upstream': {
+      enabled: false,
     },
   },
 }
@@ -181,7 +158,7 @@ function generateExample(userConfig: Record<string, unknown>) {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      harnesses: {},
+      targets: {},
       skills: {},
       ...userConfig,
     },
@@ -308,14 +285,11 @@ test('documented multi-target MCP example materializes supported targets', () =>
 
 test('Claude Code materializes a remote server as a type http entry', () => {
   const { configPath } = generateExample({
+    targets: { opencode: 'disabled', claudeCode: 'enabled' },
     mcp: {
-      targets: { opencode: 'disabled', claudeCode: 'enabled' },
-      servers: {
-        figma: {
-          type: 'remote',
-          url: 'https://mcp.figma.com/mcp',
-          headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
-        },
+      figma: {
+        url: 'https://mcp.figma.com/mcp',
+        headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
       },
     },
   })

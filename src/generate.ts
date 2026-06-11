@@ -3,7 +3,6 @@ import path from 'node:path'
 
 import {
   GENERATED_HEADER,
-  HARNESSES,
   isAgentInstalled,
   planHarnessArtifacts,
   resolveHarnesses,
@@ -12,13 +11,13 @@ import {
 import { AGENTS, type AgentId } from './agents/index.ts'
 import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
 import { parseJsonc } from './jsonc.ts'
-import { resolveMcpConfig } from './mcp/config.ts'
+import { resolveMcpConfig, resolveRootTargets } from './mcp/config.ts'
 import { type McpArtifact } from './mcp/materialize.ts'
 import {
   MCP_TARGETS,
   buildMcpMaterializationPlan,
   isAgentId,
-  resolveTargetPreference,
+  resolveAgentGate,
   type McpArtifactStatus,
   type McpExistingArtifact,
   type McpMaterializationPlan,
@@ -29,7 +28,10 @@ import {
   type OwnedArtifact,
 } from './artifacts/ledger.ts'
 import { type ArtifactOperations } from './artifacts/materialize.ts'
-import { type McpConfig } from './mcp/validator.ts'
+import {
+  type McpConfig,
+  type McpTargetPreference,
+} from './mcp/validator.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import {
   type Lock,
@@ -57,7 +59,8 @@ type GeneratorContext = {
 
 type ResolvedConfig = {
   instructionSources: string[]
-  harnesses: Record<string, boolean> | undefined
+  /** The unified root gate, keyed by AgentId, validated and merged. */
+  targets: Record<string, McpTargetPreference>
   mcp: McpConfig
 }
 
@@ -133,7 +136,7 @@ type SourcesConfig = {
 type BaseConfig = {
   sources?: SourcesConfig
   skills?: Record<string, string>
-  harnesses?: Record<string, boolean>
+  targets?: unknown
   mcp?: unknown
 }
 
@@ -143,7 +146,7 @@ type UserConfig = {
   extends?: string
   sources?: SourcesConfig
   skills?: Record<string, string>
-  harnesses?: Record<string, boolean>
+  targets?: unknown
   mcp?: unknown
 }
 
@@ -211,61 +214,89 @@ function mergeStringArrays(base: string[], user: string[]): string[] {
 
 /**
  * Merges base and user config. Instruction sources are concatenated and
- * deduplicated. Skill sources are merged per category. Harnesses are merged
- * with user values overriding base values per key.
+ * deduplicated. Skill sources are merged per category. The root `targets` gate
+ * and the `mcp` server map are merged with user values overriding base values
+ * per key, then validated.
  */
 function resolveConfig(
   ctx: GeneratorContext,
   userConfig: UserConfig,
 ): ResolvedConfig {
   let baseInstructions: string[] = []
-  let baseHarnesses: Record<string, boolean> | undefined
+  let baseTargets: unknown
   let baseMcp: unknown
 
   if (userConfig.extends) {
     const base = loadBaseConfig(ctx, userConfig.extends)
     if (base) {
       baseInstructions = base.sources?.instructions || []
-      baseHarnesses = base.harnesses
+      baseTargets = base.targets
       baseMcp = base.mcp
     }
   }
 
   const userInstructions = userConfig.sources?.instructions || []
 
-  const mergedHarnesses =
-    baseHarnesses || userConfig.harnesses
-      ? { ...baseHarnesses, ...userConfig.harnesses }
-      : undefined
+  const targetsResult = resolveRootTargets(baseTargets, userConfig.targets)
+  if (!targetsResult.ok) {
+    throw configResolutionError(
+      ctx,
+      userConfig,
+      targetsResult.source,
+      targetsResult.errors,
+      'targets',
+    )
+  }
   const mcpResult = resolveMcpConfig(baseMcp, userConfig.mcp)
   if (!mcpResult.ok) {
-    const details = mcpResult.errors
-      .map((error) => `${error.path}: ${error.message}`)
-      .join('\n')
-    // Blame the file that actually carries the broken mcp block: a base-only
-    // failure would otherwise send the user hunting through their own config.
-    const sourcePath =
-      mcpResult.source === 'base' && userConfig.extends
-        ? resolveContextPath(ctx, userConfig.extends)
-        : ctx.userConfigPath
-    throw new UserFacingError(`invalid MCP config in ${sourcePath}\n${details}`)
+    throw configResolutionError(
+      ctx,
+      userConfig,
+      mcpResult.source,
+      mcpResult.errors,
+      'MCP config',
+    )
   }
 
   return {
     instructionSources: mergeStringArrays(baseInstructions, userInstructions),
-    harnesses: mergedHarnesses,
+    targets: targetsResult.value,
     mcp: mcpResult.value,
   }
+}
+
+/**
+ * Builds a UserFacingError that blames the file actually carrying the broken
+ * block: a base-only failure would otherwise send the user hunting through
+ * their own config.
+ */
+function configResolutionError(
+  ctx: GeneratorContext,
+  userConfig: UserConfig,
+  source: 'base' | 'merged',
+  errors: { path: string; message: string }[],
+  label: string,
+): UserFacingError {
+  const details = errors
+    .map((error) => `${error.path}: ${error.message}`)
+    .join('\n')
+  const sourcePath =
+    source === 'base' && userConfig.extends
+      ? resolveContextPath(ctx, userConfig.extends)
+      : ctx.userConfigPath
+  return new UserFacingError(`invalid ${label} in ${sourcePath}\n${details}`)
 }
 
 function buildPackageCapabilityPlan(
   resolved: ResolvedConfig,
 ): PackageCapabilityPlan {
   const detectedTargets = detectInstalledTargets()
-  const build = buildMcpArtifacts(resolved.mcp, { detectedTargets })
+  const build = buildMcpArtifacts(resolved.mcp, resolved.targets, {
+    detectedTargets,
+  })
 
   return {
-    harnesses: resolveHarnesses(resolved.harnesses),
+    harnesses: resolveHarnesses(resolved.targets, detectedTargets),
     mcpArtifacts: build.artifacts,
     detectedTargets,
     degradedTargets: build.degradedTargets,
@@ -534,6 +565,7 @@ function isLockOwnedTargetStatus(status: string): boolean {
 
 function buildMcpArtifacts(
   mcp: McpConfig,
+  targets: Record<string, McpTargetPreference>,
   { detectedTargets }: { detectedTargets: Set<AgentId> },
 ): McpArtifactBuildResult {
   const hasServers = Object.keys(mcp.servers).length > 0
@@ -550,10 +582,9 @@ function buildMcpArtifacts(
     if (!mcpSurface?.buildArtifact) continue
 
     const targetId = mcpSurface.targetId
-    const preference = resolveTargetPreference(
-      mcpSurface,
-      mcp.targets,
-      hasServers,
+    const preference = resolveAgentGate(
+      targetId,
+      targets,
       detectedTargets.has(targetId),
     )
     if (preference.value !== 'enabled') continue
@@ -593,7 +624,7 @@ function buildMcpArtifacts(
             fix: {
               kind: 'edit',
               path: 'agentplan.jsonc',
-              instruction: `set mcp.targets.${targetId} = "enabled" to require it`,
+              instruction: `set targets.${targetId} = "enabled" to require it`,
             },
           },
         ),
@@ -879,10 +910,8 @@ function collectAgentMcpDiagnostics(
 
 // Schema
 
-/** Generates the agentplan.schema.json contract including harness and skill preference validation. */
+/** Generates the agentplan.schema.json contract including target and skill preference validation. */
 function buildUserSchema(): Record<string, unknown> {
-  const knownHarnesses = Object.keys(HARNESSES)
-
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     title: 'Agentplan Configuration',
@@ -893,7 +922,7 @@ function buildUserSchema(): Record<string, unknown> {
       extends: {
         type: 'string',
         description:
-          'Path to a base config to extend. Sources, skills, and harnesses from the base are merged with this config. Omit to use this config as the full truth.',
+          'Path to a base config to extend. Sources, skills, targets, and mcp servers from the base are merged with this config. Omit to use this config as the full truth.',
       },
       sources: {
         type: 'object',
@@ -945,18 +974,15 @@ function buildUserSchema(): Record<string, unknown> {
           ],
         },
       },
-      harnesses: {
+      targets: {
         type: 'object',
         description:
-          'Override auto-detection for agent harnesses. Set to true to force enable, false to force disable. Omit for auto-detection.',
+          'Per-agent gate. One entry gates an agent across every surface it owns (instruction bridge, skills bridge, MCP artifact). Values are "enabled" or "disabled". Omit an agent to follow host detection.',
         additionalProperties: false,
         properties: Object.fromEntries(
-          knownHarnesses.map((name) => [
-            name,
-            {
-              type: 'boolean',
-              description: `Force ${name} harness bridge on or off. Omit for auto-detection.`,
-            },
+          Object.keys(MCP_TARGETS).map((agentId) => [
+            agentId,
+            { enum: ['enabled', 'disabled'] },
           ]),
         ),
       },
@@ -968,36 +994,17 @@ function buildUserSchema(): Record<string, unknown> {
 function buildMcpSchema(): Record<string, unknown> {
   return {
     type: 'object',
-    description: 'Canonical MCP server registry and materialization targets.',
-    additionalProperties: false,
-    properties: {
-      targets: {
-        type: 'object',
-        description:
-          'MCP materialization targets. Values are "enabled" or "disabled".',
-        additionalProperties: false,
-        properties: Object.fromEntries(
-          Object.keys(MCP_TARGETS).map((targetId) => [
-            targetId,
-            { enum: ['enabled', 'disabled'] },
-          ]),
-        ),
-      },
-      servers: {
-        type: 'object',
-        description:
-          'Named MCP servers. User entries override base entries by name.',
-        propertyNames: {
-          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$',
-        },
-        additionalProperties: {
-          oneOf: [
-            buildDisabledMcpServerSchema(),
-            buildLocalMcpServerSchema(),
-            buildRemoteMcpServerSchema(),
-          ],
-        },
-      },
+    description:
+      'Bare MCP server map. Every key is a server name, every value a server definition. User entries override base entries by name. The server type is inferred from command (local) or url (remote); an explicit type is rejected.',
+    propertyNames: {
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$',
+    },
+    additionalProperties: {
+      oneOf: [
+        buildDisabledMcpServerSchema(),
+        buildLocalMcpServerSchema(),
+        buildRemoteMcpServerSchema(),
+      ],
     },
   }
 }
@@ -1034,13 +1041,12 @@ function buildLocalMcpServerSchema(): Record<string, unknown> {
     additionalProperties: false,
     properties: {
       ...buildBaseMcpServerProperties(),
-      type: { const: 'local' },
       command: { type: 'string', minLength: 1 },
       args: { type: 'array', items: { type: 'string' }, default: [] },
       env: { type: 'object', additionalProperties: { type: 'string' } },
       cwd: { type: 'string', minLength: 1 },
     },
-    required: ['type', 'command'],
+    required: ['command'],
   }
 }
 
@@ -1050,12 +1056,11 @@ function buildRemoteMcpServerSchema(): Record<string, unknown> {
     additionalProperties: false,
     properties: {
       ...buildBaseMcpServerProperties(),
-      type: { const: 'remote' },
       url: { type: 'string', format: 'uri' },
       headers: { type: 'object', additionalProperties: { type: 'string' } },
       oauth: { oneOf: [{ type: 'boolean' }, { type: 'object' }] },
     },
-    required: ['type', 'url'],
+    required: ['url'],
   }
 }
 
@@ -1073,7 +1078,7 @@ function defaultUserConfigTemplate(): string {
     '    }',
     '  },',
     '  "skills": {},',
-    '  "harnesses": {}',
+    '  "targets": {}',
     '}',
     '',
   ].join('\n')
@@ -1153,7 +1158,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     ...previousMcpTargets,
     ...orphanedMcpArtifacts,
   ])
-  const mcpPlan = buildMcpMaterializationPlan(resolved.mcp, {
+  const mcpPlan = buildMcpMaterializationPlan(resolved.mcp, resolved.targets, {
     desiredArtifacts: desiredMcpArtifacts(mcpArtifacts),
     existingArtifacts: existingMcpArtifacts,
     previousTargets: previousMcpTargets,

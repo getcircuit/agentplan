@@ -1,10 +1,9 @@
 import { expect, test } from 'vitest'
 
 import { validateMcpConfig } from './validator.ts'
-import { AGENT_MCP_TARGET_IDS } from '../agents/index.ts'
 
 function expectValid(value: unknown) {
-  const result = validateMcpConfig(value, AGENT_MCP_TARGET_IDS)
+  const result = validateMcpConfig(value)
   expect(result).toMatchObject({ ok: true })
   if (!result.ok) {
     throw new Error(
@@ -17,7 +16,7 @@ function expectValid(value: unknown) {
 }
 
 function expectInvalid(value: unknown) {
-  const result = validateMcpConfig(value, AGENT_MCP_TARGET_IDS)
+  const result = validateMcpConfig(value)
   expect(result).toMatchObject({ ok: false })
   if (result.ok) {
     throw new Error('expected MCP config to be invalid')
@@ -25,32 +24,27 @@ function expectInvalid(value: unknown) {
   return result.errors
 }
 
-test('normalizes missing MCP config to empty targets and servers', () => {
-  expect(validateMcpConfig(undefined, AGENT_MCP_TARGET_IDS)).toEqual({
+test('normalizes missing MCP config to an empty server map', () => {
+  expect(validateMcpConfig(undefined)).toEqual({
     ok: true,
-    value: { targets: {}, servers: {} },
+    value: { servers: {} },
     errors: [],
   })
 })
 
-test('accepts local and remote servers', () => {
+test('infers local and remote server type from connection fields', () => {
   const config = expectValid({
-    targets: { opencode: 'enabled' },
-    servers: {
-      docs: {
-        type: 'local',
-        command: 'node',
-        args: ['scripts/mcp/docs.js'],
-        env: { DOCS_ROOT: './docs' },
-        cwd: '.',
-        timeoutMs: 5000,
-      },
-      github: {
-        type: 'remote',
-        url: 'https://api.githubcopilot.com/mcp/',
-        headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' },
-        oauth: true,
-      },
+    docs: {
+      command: 'node',
+      args: ['scripts/mcp/docs.js'],
+      env: { DOCS_ROOT: './docs' },
+      cwd: '.',
+      timeoutMs: 5000,
+    },
+    github: {
+      url: 'https://api.githubcopilot.com/mcp/',
+      headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' },
+      oauth: true,
     },
   })
 
@@ -69,161 +63,149 @@ test('accepts local and remote servers', () => {
 
 test('accepts disabled inherited stubs without command or url', () => {
   const config = expectValid({
-    servers: {
-      github: { enabled: false },
-    },
+    github: { enabled: false },
   })
 
   expect(config.servers.github).toEqual({ enabled: false })
 })
 
-test('rejects enabled local servers without valid command', () => {
+test('rejects an enabled server with neither command nor url', () => {
   const errors = expectInvalid({
-    servers: {
-      docs: { type: 'local' },
-    },
+    docs: { timeoutMs: 5000 },
   })
 
   expect(errors).toContainEqual({
-    path: 'mcp.servers.docs.command',
-    message: 'is required for enabled local MCP servers',
+    path: 'mcp.docs',
+    message: 'an enabled server needs either command (local) or url (remote)',
   })
 })
 
-test('rejects enabled remote servers without valid url', () => {
+test('rejects a server that sets both command and url', () => {
   const errors = expectInvalid({
-    servers: {
-      github: { type: 'remote' },
-    },
+    docs: { command: 'node', url: 'https://example.com/mcp' },
   })
 
   expect(errors).toContainEqual({
-    path: 'mcp.servers.github.url',
-    message: 'is required for enabled remote MCP servers',
+    path: 'mcp.docs',
+    message:
+      'a server cannot set both command and url: command is local, url is remote',
   })
 })
 
-test('rejects invalid type and legacy kind fields', () => {
+test('rejects an explicit type field with guidance to remove it', () => {
   const errors = expectInvalid({
-    servers: {
-      docs: { kind: 'local', type: 'stdio', command: 'node' },
-    },
+    docs: { type: 'local', command: 'node' },
   })
 
-  expect(errors).toEqual(
-    expect.arrayContaining([
-      { path: 'mcp.servers.docs.kind', message: 'is not supported' },
-      { path: 'mcp.servers.docs.type', message: 'must be "local" or "remote"' },
-    ]),
-  )
+  expect(errors).toContainEqual({
+    path: 'mcp.docs.type',
+    message: 'type is inferred from command/url and must be removed',
+  })
+})
+
+test('hard-errors the v1 mcp.servers wrapper', () => {
+  const errors = expectInvalid({
+    servers: { docs: { command: 'node' } },
+  })
+
+  expect(errors).toContainEqual({
+    path: 'mcp.servers',
+    message:
+      'mcp.servers is removed in v2: mcp is now a bare server map (move servers up one level)',
+  })
+})
+
+test('hard-errors the v1 mcp.targets key', () => {
+  const errors = expectInvalid({
+    targets: { opencode: 'enabled' },
+  })
+
+  expect(errors).toContainEqual({
+    path: 'mcp.targets',
+    message: 'mcp.targets is removed in v2: use the root "targets" key',
+  })
 })
 
 test('does not cascade invalid enabled values into command or url requirements', () => {
   const errors = expectInvalid({
-    servers: {
-      docs: { type: 'local', enabled: 'no' },
-      github: { type: 'remote', enabled: 'no' },
-    },
+    docs: { command: 'node', enabled: 'no' },
+    github: { url: 'https://example.com/mcp', enabled: 'no' },
   })
 
   expect(errors).toEqual([
-    { path: 'mcp.servers.docs.enabled', message: 'must be a boolean' },
-    { path: 'mcp.servers.github.enabled', message: 'must be a boolean' },
+    { path: 'mcp.docs.enabled', message: 'must be a boolean' },
+    { path: 'mcp.github.enabled', message: 'must be a boolean' },
   ])
 })
 
 test('returns path-aware errors for invalid fields', () => {
   const errors = expectInvalid({
-    extra: true,
-    targets: {
-      opencode: true,
-      future: 'enabled',
+    'bad/name': { enabled: false },
+    docs: {
+      enabled: 'yes',
+      command: '',
+      args: ['ok', 1],
+      env: { TOKEN: 123 },
+      timeoutMs: 0,
     },
-    servers: {
-      'bad/name': { enabled: false },
-      docs: {
-        type: 'local',
-        enabled: 'yes',
-        command: '',
-        args: ['ok', 1],
-        env: { TOKEN: 123 },
-        timeoutMs: 0,
-        url: 'https://example.com/mcp',
-      },
-      github: {
-        type: 'remote',
-        url: 'not a url',
-        headers: { Authorization: 123 },
-        oauth: 'yes',
-        command: 'node',
-      },
+    github: {
+      url: 'not a url',
+      headers: { Authorization: 123 },
+      oauth: 'yes',
     },
   })
 
   expect(errors.map((error) => error.path)).toEqual(
     expect.arrayContaining([
-      'mcp.extra',
-      'mcp.targets.opencode',
-      'mcp.targets.future',
-      'mcp.servers["bad/name"]',
-      'mcp.servers.docs.enabled',
-      'mcp.servers.docs.command',
-      'mcp.servers.docs.args[1]',
-      'mcp.servers.docs.env.TOKEN',
-      'mcp.servers.docs.timeoutMs',
-      'mcp.servers.docs.url',
-      'mcp.servers.github.url',
-      'mcp.servers.github.headers.Authorization',
-      'mcp.servers.github.oauth',
-      'mcp.servers.github.command',
+      'mcp["bad/name"]',
+      'mcp.docs.enabled',
+      'mcp.docs.args[1]',
+      'mcp.docs.env.TOKEN',
+      'mcp.docs.timeoutMs',
+      'mcp.github.url',
+      'mcp.github.headers.Authorization',
+      'mcp.github.oauth',
     ]),
   )
 })
 
 test('parses oauth objects and rejects unknown or mistyped oauth fields', () => {
   expectValid({
-    servers: {
-      github: {
-        type: 'remote',
-        url: 'https://example.com/mcp',
-        oauth: { resource: 'https://auth.example.com', scopes: ['read'] },
-        enabled: true,
-      },
+    github: {
+      url: 'https://example.com/mcp',
+      oauth: { resource: 'https://auth.example.com', scopes: ['read'] },
+      enabled: true,
     },
   })
 
   const errors = expectInvalid({
-    servers: {
-      github: {
-        type: 'remote',
-        url: 'https://example.com/mcp',
-        oauth: { resource: 5, scopes: ['ok', 7], clientSecret: 'secret' },
-        enabled: true,
-      },
+    github: {
+      url: 'https://example.com/mcp',
+      oauth: { resource: 5, scopes: ['ok', 7], clientSecret: 'secret' },
+      enabled: true,
     },
   })
 
   expect(errors.map((error) => error.path)).toEqual(
     expect.arrayContaining([
-      'mcp.servers.github.oauth.clientSecret',
-      'mcp.servers.github.oauth.resource',
-      'mcp.servers.github.oauth.scopes[1]',
+      'mcp.github.oauth.clientSecret',
+      'mcp.github.oauth.resource',
+      'mcp.github.oauth.scopes[1]',
     ]),
   )
 })
 
-test('rejects disabled stubs that mix in connection fields without a type', () => {
-  const errors = expectInvalid({
-    servers: {
-      github: {
-        enabled: false,
-        url: 'https://example.com/mcp',
-      },
+test('types a disabled server with a connection field as local or remote', () => {
+  const config = expectValid({
+    github: {
+      enabled: false,
+      url: 'https://example.com/mcp',
     },
   })
 
-  expect(errors).toContainEqual({
-    path: 'mcp.servers.github.url',
-    message: 'is not valid for this MCP server type',
+  expect(config.servers.github).toMatchObject({
+    type: 'remote',
+    enabled: false,
+    url: 'https://example.com/mcp',
   })
 })

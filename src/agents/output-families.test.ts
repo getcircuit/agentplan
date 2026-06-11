@@ -54,7 +54,6 @@ describe('MCP output families', () => {
 
   test('builds common mcpServers artifacts from canonical MCP config', () => {
     const artifact = buildMcpServersArtifact({
-      targets: {},
       servers: {
         archived: { enabled: false },
         docs: {
@@ -99,7 +98,6 @@ describe('MCP output families', () => {
 
   test('builds Codex TOML artifacts from canonical MCP config', () => {
     const artifact = buildCodexMcpArtifact({
-      targets: {},
       servers: {
         archived: {
           type: 'remote',
@@ -166,7 +164,6 @@ Authorization = "Bearer \${MCP_TOKEN}"
   test('maps Codex entries without empty optional fields', () => {
     expect(
       mapMcpToCodexEntries({
-        targets: {},
         servers: {
           docs: {
             type: 'local',
@@ -218,7 +215,6 @@ args = [1]
 
   test('maps Codex OAuth resource and scopes into TOML fields', () => {
     const artifact = buildCodexMcpArtifact({
-      targets: {},
       servers: {
         remote: {
           type: 'remote',
@@ -242,7 +238,6 @@ args = [1]
     // JSON.stringify leaves DEL literal; TOML forbids unescaped control
     // characters, and Codex's strict parser rejects the whole config file.
     const artifact = buildCodexMcpArtifact({
-      targets: {},
       servers: {
         docs: {
           type: 'local',
@@ -264,7 +259,6 @@ args = [1]
     // writing a config.toml Codex cannot parse.
     expect(() =>
       buildCodexMcpArtifact({
-        targets: {},
         servers: {
           docs: {
             type: 'local',
@@ -281,7 +275,6 @@ args = [1]
   test('omits empty local args and absent env or headers', () => {
     expect(
       mapMcpToMcpServersConfig({
-        targets: {},
         servers: {
           docs: {
             type: 'local',

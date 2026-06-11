@@ -31,12 +31,9 @@ function makeTempWorkspace(): string {
 
 function writeConfig(workspaceRoot: string, args: string[]): void {
   writeMcpConfig(workspaceRoot, {
-    servers: {
-      docs: {
-        type: 'local',
-        command: 'node',
-        args,
-      },
+    docs: {
+      command: 'node',
+      args,
     },
   })
 }
@@ -44,6 +41,7 @@ function writeConfig(workspaceRoot: string, args: string[]): void {
 function writeMcpConfig(
   workspaceRoot: string,
   mcp: Record<string, unknown>,
+  targets: Record<string, string> = {},
 ): void {
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -51,7 +49,7 @@ function writeMcpConfig(
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        harnesses: {},
+        targets,
         skills: {},
         mcp,
       },
@@ -117,22 +115,21 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
 
 test('list and verify distinguish mixed MCP states in CLI output', () => {
   const workspaceRoot = makeTempWorkspace()
-  writeMcpConfig(workspaceRoot, {
-    targets: { claudeCode: 'enabled' },
-    servers: {
+  writeMcpConfig(
+    workspaceRoot,
+    {
       archived: {
-        type: 'local',
         enabled: false,
         command: 'node',
         args: ['archived.js'],
       },
       docs: {
-        type: 'local',
         command: 'node',
         args: ['docs.js'],
       },
     },
-  })
+    { claudeCode: 'enabled' },
+  )
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
   const textList = runAgentplan(workspaceRoot, ['list', '--text'])

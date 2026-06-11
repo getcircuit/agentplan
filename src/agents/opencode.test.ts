@@ -10,7 +10,6 @@ import {
 
 test('maps local MCP servers to opencode command arrays', () => {
   const config = mapMcpToOpencodeConfig({
-    targets: {},
     servers: {
       docs: {
         type: 'local',
@@ -31,7 +30,6 @@ test('maps local MCP servers to opencode command arrays', () => {
 
 test('maps canonical env to opencode environment', () => {
   const config = mapMcpToOpencodeConfig({
-    targets: {},
     servers: {
       docs: {
         type: 'local',
@@ -54,7 +52,6 @@ test('maps canonical env to opencode environment', () => {
 
 test('maps remote MCP servers with headers and oauth false', () => {
   const config = mapMcpToOpencodeConfig({
-    targets: {},
     servers: {
       github: {
         type: 'remote',
@@ -77,7 +74,6 @@ test('maps remote MCP servers with headers and oauth false', () => {
 
 test('maps remote MCP servers with oauth object and timeout', () => {
   const config = mapMcpToOpencodeConfig({
-    targets: {},
     servers: {
       remote: {
         type: 'remote',
@@ -192,7 +188,6 @@ test('stays quiet for local, OAuth-opted-out, and OAuth-undefined remote servers
 
 test('emits disabled stubs for opencode', () => {
   const config = mapMcpToOpencodeConfig({
-    targets: {},
     servers: {
       github: { enabled: false },
     },
@@ -203,7 +198,6 @@ test('emits disabled stubs for opencode', () => {
 
 test('collapses disabled local and remote servers to pure disabled stubs', () => {
   const config = mapMcpToOpencodeConfig({
-    targets: {},
     servers: {
       local: {
         type: 'local',
@@ -230,7 +224,6 @@ test('collapses disabled local and remote servers to pure disabled stubs', () =>
 
 test('builds validated opencode MCP artifact content', () => {
   const artifact = buildOpencodeMcpArtifact({
-    targets: {},
     servers: {
       docs: {
         type: 'local',

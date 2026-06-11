@@ -35,16 +35,13 @@ Canonical config input:
 ```jsonc
 {
   "mcp": {
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-        "env": {
-          "DOCS_TOKEN": "${DOCS_TOKEN}",
-        },
-        "enabled": true,
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
+      "env": {
+        "DOCS_TOKEN": "${DOCS_TOKEN}",
       },
+      "enabled": true,
     },
   },
 }
@@ -80,16 +77,13 @@ Canonical config input:
 ```jsonc
 {
   "mcp": {
-    "servers": {
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "headers": {
-          "Authorization": "Bearer ${GITHUB_TOKEN}",
-        },
-        "oauth": { "scopes": ["repo"] },
-        "enabled": true,
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_TOKEN}",
       },
+      "oauth": { "scopes": ["repo"] },
+      "enabled": true,
     },
   },
 }
@@ -162,17 +156,14 @@ Canonical config input:
 ```jsonc
 {
   "mcp": {
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-        "env": {
-          "DOCS_TOKEN": "${DOCS_TOKEN}",
-        },
-        "timeoutMs": 10000,
-        "enabled": true,
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
+      "env": {
+        "DOCS_TOKEN": "${DOCS_TOKEN}",
       },
+      "timeoutMs": 10000,
+      "enabled": true,
     },
   },
 }
@@ -213,16 +204,13 @@ Canonical config input:
 ```jsonc
 {
   "mcp": {
-    "servers": {
-      "search": {
-        "type": "remote",
-        "url": "https://mcp.example.com/search",
-        "headers": {
-          "X-Acme-Workspace": "${WORKSPACE_ID}",
-        },
-        "oauth": { "scopes": ["read"] },
-        "enabled": true,
+    "search": {
+      "url": "https://mcp.example.com/search",
+      "headers": {
+        "X-Acme-Workspace": "${WORKSPACE_ID}",
       },
+      "oauth": { "scopes": ["read"] },
+      "enabled": true,
     },
   },
 }
@@ -290,18 +278,15 @@ Canonical config input:
 ```jsonc
 {
   "mcp": {
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-        "cwd": ".",
-        "env": {
-          "DOCS_TOKEN": "${DOCS_TOKEN}",
-        },
-        "timeoutMs": 5000,
-        "enabled": true,
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
+      "cwd": ".",
+      "env": {
+        "DOCS_TOKEN": "${DOCS_TOKEN}",
       },
+      "timeoutMs": 5000,
+      "enabled": true,
     },
   },
 }
@@ -337,20 +322,17 @@ Canonical config input:
 ```jsonc
 {
   "mcp": {
-    "servers": {
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "headers": {
-          "Authorization": "Bearer ${GITHUB_TOKEN}",
-        },
-        "oauth": {
-          "scopes": ["repo"],
-          "resource": "https://api.githubcopilot.com",
-        },
-        "timeoutMs": 5000,
-        "enabled": true,
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_TOKEN}",
       },
+      "oauth": {
+        "scopes": ["repo"],
+        "resource": "https://api.githubcopilot.com",
+      },
+      "timeoutMs": 5000,
+      "enabled": true,
     },
   },
 }
@@ -408,11 +390,11 @@ Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested
 
 `McpOAuthConfig` is typed at the config boundary as `boolean | { resource?: string; scopes?: string[] }`. `validateOptionalOAuth` in `validator.ts` parses the raw input, rejects unknown keys (such as `clientSecret`), and type-checks `resource` and `scopes` before the value reaches any family. Families receive a typed value and do not re-validate it.
 
-| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport |
-| ------------ | --------------------------------------------- | ------------------------- | ---------------------------- |
+| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport                                 |
+| ------------ | --------------------------------------------- | ------------------------- | ------------------------------------------------------------ |
 | `mcpServers` | Dropped entirely                              | Written as-is             | `type: "http"` for Claude Code; omitted for Cursor and Junie |
-| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                          |
-| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                          |
+| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                          |
+| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                          |
 
 Within the `mcpServers` family, Claude Code is the only harness that tags remote entries with a transport type. `buildClaudeCodeMcpArtifact` (`claude-code.ts`) opts in by passing the build option:
 

@@ -10,7 +10,7 @@ Agentplan MCP is the part of Agentplan that lets a workspace declare MCP servers
 
 Each agent tool (opencode, Claude Code, Codex, Cursor, Junie) reads MCP server config from a different file in a different format. Without coordination, a workspace that uses more than one of these tools must maintain the same server list in several places, in incompatible shapes, with no way to safely update them in sync or detect when one has drifted.
 
-Agentplan solves this by treating the workspace `agentplan.jsonc` as the canonical server registry (`mcp.servers`) and a separate target-preference map (`mcp.targets`) as the switch for which agent files to write. A single `agentplan generate` run validates the registry, builds each enabled artifact, computes SHA-256 content hashes, and writes only files it can prove it owns. The lock file records the previous hash so subsequent runs can distinguish "file we wrote" from "file the user edited."
+Agentplan solves this by treating the workspace `agentplan.jsonc` as the canonical server registry (the bare `mcp` server map) and a single root `targets` preference map (keyed by `AgentId`) as the switch for which agents to write files for. A single `agentplan generate` run validates the registry, builds each enabled artifact, computes SHA-256 content hashes, and writes only files it can prove it owns. The lock file records the previous hash so subsequent runs can distinguish "file we wrote" from "file the user edited."
 
 ## Quickstart
 
@@ -20,12 +20,9 @@ Declare a server in `agentplan.jsonc` and generate:
 {
   "extends": ".acme-workspace/agentplan.base.json",
   "mcp": {
-    "servers": {
-      "docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/docs-server.js"],
-      },
+    "docs": {
+      "command": "node",
+      "args": ["scripts/mcp/docs-server.js"],
     },
   },
 }
@@ -35,22 +32,22 @@ Declare a server in `agentplan.jsonc` and generate:
 agentplan generate
 ```
 
-With a server declared in your own config and no explicit targets, every tool detected as installed on the machine is materialized: an opencode user gets `opencode.json`, a Claude Code user gets `.mcp.json`, and so on. `mcp.targets.<id>` overrides detection in either direction (see [usage.md](usage.md)). Re-running `generate` is idempotent: Agentplan rewrites only files it owns and preserves any you have edited by hand.
+With a server declared in your own config and no explicit targets, every tool detected as installed on the machine is materialized: an opencode user gets `opencode.json`, a Claude Code user gets `.mcp.json`, and so on. A root `targets.<agentId>` entry overrides detection in either direction (see [usage.md](usage.md)). Re-running `generate` is idempotent: Agentplan rewrites only files it owns and preserves any you have edited by hand.
 
 ## Core Concepts
 
-| Term           | Meaning                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent          | One entry in `AGENTS` describing a tool: its detection, instruction/skill bridges, and MCP surface. An agent may declare any subset of these.                       |
-| Surface        | One capability an agent declares: an instruction bridge, a skill bridge, or an MCP target. Each is an independent nullable field.                                   |
-| Target         | An agent's MCP surface specifically: the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                       |
-| Output family  | The rendering format a target uses (`opencode`, `mcpServers`, or `codexToml`). Multiple targets can share one family.                                               |
-| Materialize    | Write, update, or remove the on-disk artifact for a target according to the plan.                                                                                   |
-| Bridge         | A managed instruction copy (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.      |
-| Harness        | The bridge layer for a specific tool. An agent with instruction or skill bridge surfaces declares a `harnessConfigId`; the bridge is managed via `harnesses.ts`.    |
+| Term           | Meaning                                                                                                                                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent          | One entry in `AGENTS` describing a tool: its detection, instruction/skill bridges, and MCP surface. An agent may declare any subset of these.                                                                         |
+| Surface        | One capability an agent declares: an instruction bridge, a skill bridge, or an MCP target. Each is an independent nullable field.                                                                                     |
+| Target         | An agent's MCP surface specifically: the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                                                                         |
+| Output family  | The rendering format a target uses (`opencode`, `mcpServers`, or `codexToml`). Multiple targets can share one family.                                                                                                 |
+| Materialize    | Write, update, or remove the on-disk artifact for a target according to the plan.                                                                                                                                     |
+| Bridge         | A managed instruction copy (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.                                                        |
+| Harness        | The bridge layer for a specific tool. An agent with instruction or skill bridge surfaces is gated by its `AgentId` under root `targets`; the bridge is managed via `harnesses.ts`.                                    |
 | Lock ownership | Agentplan touches an artifact only when its on-disk state matches the recorded proof in `agentplan.lock.json`: a SHA-256 content hash for files, the exact link target for symlinks. A mismatch means you changed it. |
-| Drift          | A managed file whose current hash differs from the lock. It is preserved, never clobbered.                                                                          |
-| Projection     | Deriving a consumer view (schema, lock, list, verify, materialization plan) from the single `AGENTS` array.                                                         |
+| Drift          | A managed file whose current hash differs from the lock. It is preserved, never clobbered.                                                                                                                            |
+| Projection     | Deriving a consumer view (schema, lock, list, verify, materialization plan) from the single `AGENTS` array.                                                                                                           |
 
 ## Module Architecture
 
@@ -138,13 +135,13 @@ The lock is a ledger, not a report: an entry exists only for owned artifacts and
 
 ### Secret safety
 
-`env`, `headers`, and OAuth values in `mcp.servers` entries are consumed by the generated artifact (so the tool can start the server) but are never copied into `agentplan.lock.json`, `agentplan list` output, `agentplan verify` output, warnings, or validation error messages. The invariant test in `agent-registry-invariants.test.ts` asserts this directly by planting sentinel strings in those fields and verifying they do not appear in lock, list, or verify output.
+`env`, `headers`, and OAuth values in `mcp` server entries are consumed by the generated artifact (so the tool can start the server) but are never copied into `agentplan.lock.json`, `agentplan list` output, `agentplan verify` output, warnings, or validation error messages. The invariant test in `agent-registry-invariants.test.ts` asserts this directly by planting sentinel strings in those fields and verifying they do not appear in lock, list, or verify output.
 
 ### Auto-discovery and the bridge/MCP split
 
-Each `Agent` entry declares `detection.globalConfigPaths`: a list of paths relative to `os.homedir()`. `isAgentInstalled` checks whether any of those paths exist on disk. When a tool is detected as installed, its instruction and skill bridge auto-activates; no manual opt-in is needed. `agentplan.jsonc` `harnesses.<id>` can override this by setting an explicit `true` or `false`.
+Each `Agent` entry declares `detection.globalConfigPaths`: a list of paths relative to `os.homedir()`. `isAgentInstalled` checks whether any of those paths exist on disk. When a tool is detected as installed, its instruction and skill bridge auto-activates; no manual opt-in is needed. A root `targets.<agentId>` preference (`"enabled"` or `"disabled"`) can override this in either direction.
 
-MCP targets use the same detection signal. An MCP config file is a behavioral commitment (it makes the tool launch server processes), so a target defaults to enabled only when servers are declared and the tool is detected installed. Base-declared servers count: extending the shared base config is itself the opt-in, since pulling in the base tooling is the act of accepting its declared servers, and detection then selects which installed tools receive that config. The user keeps control through their own config: disable a target with `mcp.targets.<id>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare their own servers. Explicit `mcp.targets.<id>` overrides detection in either direction.
+A single root `targets` map keyed by `AgentId` gates every surface an agent owns. The bridges have no intrinsic precondition, so the gate alone decides them. The MCP artifact is a behavioral commitment (it makes the tool launch server processes), so it ANDs one intrinsic precondition on top of the gate: servers must be declared. A target therefore defaults to enabled only when servers are declared and the tool is detected installed. Base-declared servers count: extending the shared base config is itself the opt-in, since pulling in the base tooling is the act of accepting its declared servers, and detection then selects which installed tools receive that config. The user keeps control through their own config: disable an agent with `targets.<agentId>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare their own servers. Because the gate composes each surface's own precondition, an agent set to `"enabled"` with no servers still gets its bridges but no empty `.mcp.json`.
 
 An earlier revision kept MCP targets explicit-only (plus an opencode-only default) on the theory that writing server-launching config on mere detection would be surprising. That rule guarded the wrong variable: the opencode exception wrote server config even on machines without opencode installed, while users of every other detected tool got nothing without manual opt-in. The current rule keeps the zero-intent case off entirely and stops writing config for tools that are not present.
 

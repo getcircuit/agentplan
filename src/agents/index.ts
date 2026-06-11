@@ -57,8 +57,6 @@ type AgentMcpSurface = {
 
 type Agent = {
   id: AgentId
-  /** Config key under `harnesses` for bridge activation; differs from `id` only where a legacy key is preserved (e.g. `claude` for `claudeCode`). Null for MCP-only packages with no bridge surfaces. */
-  harnessConfigId: string | null
   detection: AgentDetection | null
   instructions: AgentInstructionSurface | null
   skills: AgentSkillBridge | null
@@ -68,7 +66,6 @@ type Agent = {
 const AGENTS: Agent[] = [
   {
     id: 'opencode',
-    harnessConfigId: null,
     detection: {
       globalConfigPaths: ['.config/opencode'],
     },
@@ -85,7 +82,6 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'claudeCode',
-    harnessConfigId: 'claude',
     detection: {
       globalConfigPaths: ['.claude', '.claude.json'],
     },
@@ -106,7 +102,6 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'codex',
-    harnessConfigId: null,
     detection: {
       globalConfigPaths: ['.codex'],
     },
@@ -122,7 +117,6 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'cursor',
-    harnessConfigId: null,
     detection: {
       globalConfigPaths: ['.cursor'],
     },
@@ -138,7 +132,6 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'junie',
-    harnessConfigId: 'junie',
     detection: {
       globalConfigPaths: ['.junie'],
     },

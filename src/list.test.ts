@@ -43,7 +43,7 @@ test('list returns sources and harnesses from disk', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      harnesses: { claude: true },
+      targets: { claudeCode: 'enabled' },
     },
     sourceFiles: { 'doc.md': '# Doc' },
   })
@@ -59,7 +59,7 @@ test('list returns sources and harnesses from disk', () => {
       path: 'doc.md',
     },
   ])
-  expect(result?.harnesses.claude).toMatchObject({ active: true })
+  expect(result?.harnesses.claudeCode).toMatchObject({ active: true })
 })
 
 test('list surfaces universal agents with detection status', () => {
@@ -94,12 +94,9 @@ test('list reports managed MCP artifacts and server materialization', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: {
-            type: 'local',
-            command: 'node',
-            args: ['docs.js'],
-          },
+        docs: {
+          command: 'node',
+          args: ['docs.js'],
         },
       },
     },
@@ -122,7 +119,6 @@ test('list reports managed MCP artifacts and server materialization', () => {
     expect.objectContaining({
       name: 'docs',
       enabled: true,
-      type: 'local',
       desiredTargets: ['opencode'],
       materializedTargets: ['opencode'],
       omittedTargets: [],
@@ -136,9 +132,7 @@ test('list reports stale managed MCP artifacts from current config state', () =>
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node', args: ['old.js'] },
-        },
+        docs: { command: 'node', args: ['old.js'] },
       },
     },
   })
@@ -148,9 +142,7 @@ test('list reports stale managed MCP artifacts from current config state', () =>
     data: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node', args: ['new.js'] },
-        },
+        docs: { command: 'node', args: ['new.js'] },
       },
     },
   })
@@ -180,9 +172,7 @@ test('list reports preserved user-owned MCP artifacts', () => {
     data: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -210,7 +200,7 @@ test('list attaches a lean skills summary without the per-skill array', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      harnesses: { claude: true },
+      targets: { claudeCode: 'enabled' },
     },
     sourceFiles: { 'doc.md': '# Doc' },
   })

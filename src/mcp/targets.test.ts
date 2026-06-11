@@ -53,11 +53,11 @@ test('projects MCP target metadata from harness packages', () => {
 test('default-enables only detected targets when servers exist', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: {
         docs: buildTestLocalServer({ args: ['scripts/mcp/docs.js'] }),
       },
     },
+    {},
     {
       detectedTargets: new Set(['opencode']),
     },
@@ -86,9 +86,9 @@ test('default-enables only detected targets when servers exist', () => {
 test('detection-defaults every installed target uniformly, not just opencode', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: { docs: buildTestLocalServer() },
     },
+    {},
     {
       detectedTargets: new Set(['claudeCode', 'codex']),
     },
@@ -108,9 +108,9 @@ test('detection-defaults every installed target uniformly, not just opencode', (
 test('skips all targets when no harness is detected even with servers declared', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: { docs: buildTestLocalServer() },
     },
+    {},
     {
       detectedTargets: new Set(),
     },
@@ -128,9 +128,9 @@ test('skips all targets when no harness is detected even with servers declared',
 test('explicit disabled beats detection', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: { opencode: 'disabled' },
       servers: { docs: buildTestLocalServer() },
     },
+    { opencode: 'disabled' },
     {
       detectedTargets: new Set(['opencode']),
     },
@@ -149,9 +149,9 @@ test('explicit disabled beats detection', () => {
 test('explicit enabled beats a missing detection', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: { junie: 'enabled' },
       servers: { docs: buildTestLocalServer() },
     },
+    { junie: 'enabled' },
     {
       detectedTargets: new Set(),
     },
@@ -170,9 +170,9 @@ test('explicit enabled beats a missing detection', () => {
 test('degrades a detection-defaulted target to a skip with the unsupported-server-shape reason', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: { docs: buildTestLocalServer() },
     },
+    {},
     {
       detectedTargets: new Set(['claudeCode']),
       degradedTargets: new Set(['claudeCode']),
@@ -189,13 +189,35 @@ test('degrades a detection-defaulted target to a skip with the unsupported-serve
   })
 })
 
-test('plans an explicitly enabled junie target as a write', () => {
-  const plan = buildMcpMaterializationPlan({
-    targets: { junie: 'enabled' },
-    servers: {
-      docs: buildTestLocalServer(),
-    },
+test('an explicitly enabled target with no servers declared skips its mcp artifact', () => {
+  // Constraint A: gate(agent) = "enabled" forces the agent's gate on, but the
+  // MCP surface still ANDs its own intrinsic precondition (servers declared).
+  // With an empty server map there is nothing to launch, so no .mcp.json is
+  // written; the target is a no-mcp-servers skip, not a write of an empty file.
+  const plan = buildMcpMaterializationPlan(
+    { servers: {} },
+    { junie: 'enabled' },
+  )
+
+  expect(
+    plan.targets.find((target) => target.targetId === 'junie'),
+  ).toMatchObject({
+    preference: 'enabled',
+    preferenceSource: 'explicit',
+    status: 'skip',
+    reason: 'no-mcp-servers',
   })
+})
+
+test('plans an explicitly enabled junie target as a write', () => {
+  const plan = buildMcpMaterializationPlan(
+    {
+      servers: {
+        docs: buildTestLocalServer(),
+      },
+    },
+    { junie: 'enabled' },
+  )
 
   expect(
     plan.targets.find((target) => target.targetId === 'junie'),
@@ -208,12 +230,14 @@ test('plans an explicitly enabled junie target as a write', () => {
 })
 
 test('plans disabled servers as emitted only for targets with disabled-entry support', () => {
-  const plan = buildMcpMaterializationPlan({
-    targets: { claudeCode: 'enabled' },
-    servers: {
-      github: { enabled: false },
+  const plan = buildMcpMaterializationPlan(
+    {
+      servers: {
+        github: { enabled: false },
+      },
     },
-  })
+    { claudeCode: 'enabled' },
+  )
 
   expect(
     plan.targets.find((target) => target.targetId === 'opencode')?.serverPlans,
@@ -271,11 +295,11 @@ test('plans disabled servers as emitted only for targets with disabled-entry sup
 test('preserves existing artifacts as user-owned when no previous lock proves ownership', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: {
         docs: buildTestLocalServer(),
       },
     },
+    {},
     {
       desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
       existingArtifacts: { 'opencode.json': { contentHash: 'existing-hash' } },
@@ -295,11 +319,11 @@ test('preserves existing artifacts as user-owned when no previous lock proves ow
 test('preserves locked artifacts when current content has drifted', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: {
         docs: buildTestLocalServer(),
       },
     },
+    {},
     {
       desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
       existingArtifacts: { 'opencode.json': { contentHash: 'user-edit-hash' } },
@@ -325,11 +349,11 @@ test('adopts byte-identical existing artifacts even without a lock record', () =
   // safe to claim, and claiming it re-records ownership in the next lock.
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: {
         docs: buildTestLocalServer(),
       },
     },
+    {},
     {
       desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
       existingArtifacts: { 'opencode.json': { contentHash: 'desired-hash' } },
@@ -348,11 +372,11 @@ test('adopts byte-identical existing artifacts when the lock hash is stale', () 
   // would write, so it is unchanged, not drifted.
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: {
         docs: buildTestLocalServer(),
       },
     },
+    {},
     {
       desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
       existingArtifacts: { 'opencode.json': { contentHash: 'desired-hash' } },
@@ -375,11 +399,11 @@ test('adopts byte-identical existing artifacts when the lock hash is stale', () 
 test('updates locked artifacts when only desired content changed', () => {
   const plan = buildMcpMaterializationPlan(
     {
-      targets: {},
       servers: {
         docs: buildTestLocalServer(),
       },
     },
+    {},
     {
       desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
       existingArtifacts: { 'opencode.json': { contentHash: 'previous-hash' } },
@@ -403,7 +427,8 @@ test('skips user-owned artifacts at disabled targets even when a hashless lock e
   // Lock entries without a contentHash are reporting records written for
   // skip/preserve/remove statuses; they must not be read back as ownership.
   const plan = buildMcpMaterializationPlan(
-    { targets: {}, servers: {} },
+    { servers: {} },
+    {},
     {
       existingArtifacts: {
         '.cursor/mcp.json': { contentHash: 'user-content-hash' },
@@ -421,7 +446,8 @@ test('skips user-owned artifacts at disabled targets even when a hashless lock e
 
 test('removes stale locked artifacts when servers or targets are removed', () => {
   const plan = buildMcpMaterializationPlan(
-    { targets: {}, servers: {} },
+    { servers: {} },
+    {},
     {
       existingArtifacts: { 'opencode.json': { contentHash: 'previous-hash' } },
       previousTargets: [

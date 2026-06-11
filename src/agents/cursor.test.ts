@@ -5,7 +5,6 @@ import { buildCursorMcpArtifact } from './cursor.ts'
 describe('Cursor MCP package', () => {
   test('builds project mcpServers output for local and remote servers', () => {
     const artifact = buildCursorMcpArtifact({
-      targets: {},
       servers: {
         archived: { enabled: false },
         docs: {
@@ -45,7 +44,6 @@ describe('Cursor MCP package', () => {
 
   test('materializes OAuth remote servers as url/headers because Cursor authorizes at runtime', () => {
     const artifact = buildCursorMcpArtifact({
-      targets: {},
       servers: {
         remote: {
           type: 'remote',

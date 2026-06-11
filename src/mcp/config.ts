@@ -1,4 +1,9 @@
-import { validateMcpConfig, type McpConfig } from './validator.ts'
+import {
+  validateMcpConfig,
+  validateRootTargets,
+  type McpConfig,
+  type McpTargetPreference,
+} from './validator.ts'
 import { AGENT_MCP_TARGET_IDS } from '../agents/index.ts'
 import { isRecord, type ValidationIssue } from '../validation.ts'
 
@@ -10,19 +15,23 @@ type McpConfigResolution =
   | { ok: true; value: McpConfig }
   | { ok: false; errors: ValidationIssue[]; source: 'base' | 'merged' }
 
+type RootTargetsResolution =
+  | { ok: true; value: Record<string, McpTargetPreference> }
+  | { ok: false; errors: ValidationIssue[]; source: 'base' | 'merged' }
+
+// In v2 `mcp` is a bare server map. The merge replaces whole base servers with
+// user servers (with the `{ enabled: true }` re-enable stub), then validates the
+// flattened map. Root `targets` resolves separately (resolveRootTargets).
 function resolveMcpConfig(
   baseValue: unknown,
   userValue: unknown,
 ): McpConfigResolution {
-  const baseResult = validateMcpConfig(baseValue, AGENT_MCP_TARGET_IDS)
+  const baseResult = validateMcpConfig(baseValue)
   if (!baseResult.ok) {
     return { ...baseResult, source: 'base' }
   }
 
-  const mergedResult = validateMcpConfig(
-    mergeRawMcpConfig(baseValue, userValue),
-    AGENT_MCP_TARGET_IDS,
-  )
+  const mergedResult = validateMcpConfig(mergeRawMcpConfig(baseValue, userValue))
   if (!mergedResult.ok) {
     return {
       ok: false,
@@ -37,31 +46,52 @@ function resolveMcpConfig(
   return mergedResult
 }
 
+// Resolves the root `targets` gate, blaming the base config when the broken
+// entry came from base alone (mirrors resolveMcpConfig's source blaming).
+function resolveRootTargets(
+  baseTargets: unknown,
+  userTargets: unknown,
+): RootTargetsResolution {
+  const baseErrors: ValidationIssue[] = []
+  validateRootTargets(baseTargets, AGENT_MCP_TARGET_IDS, baseErrors)
+  if (baseErrors.length > 0) {
+    return { ok: false, errors: baseErrors, source: 'base' }
+  }
+
+  const mergedErrors: ValidationIssue[] = []
+  const value = validateRootTargets(
+    mergeRawTargets(baseTargets, userTargets),
+    AGENT_MCP_TARGET_IDS,
+    mergedErrors,
+  )
+  if (mergedErrors.length > 0) {
+    return { ok: false, errors: mergedErrors, source: 'merged' }
+  }
+  return { ok: true, value }
+}
+
 /**
  * A user override carrying extra fields next to `enabled: true` replaces the
- * whole base entry by design, which then fails validation with a bare type
- * error. Point at the actual mistake instead.
+ * whole base entry by design, which can then fail validation. Point at the
+ * actual mistake: the override dropped the connection field the base carried.
  */
 function withPartialOverrideHints(
   errors: ValidationIssue[],
   baseValue: unknown,
   userValue: unknown,
 ): ValidationIssue[] {
-  const baseServers = isRecord(baseValue) ? baseValue.servers : undefined
-  const userServers = isRecord(userValue) ? userValue.servers : undefined
-  if (!isRecord(baseServers) || !isRecord(userServers)) {
+  if (!isRecord(baseValue) || !isRecord(userValue)) {
     return errors
   }
 
   return errors.map((error) => {
-    const match = /^servers\.([^.]+)\.type$/.exec(error.path)
+    const match = /^mcp\.([^.]+)/.exec(error.path)
     if (!match) return error
     const name = match[1]
-    const userServer = userServers[name]
+    const userServer = userValue[name]
     if (
-      baseServers[name] === undefined ||
+      baseValue[name] === undefined ||
       !isRecord(userServer) ||
-      userServer.type !== undefined ||
       userServer.enabled !== true
     ) {
       return error
@@ -74,25 +104,10 @@ function withPartialOverrideHints(
 }
 
 function mergeRawMcpConfig(baseValue: unknown, userValue: unknown): unknown {
-  if (userValue === undefined) {
-    return baseValue
-  }
-  if (!isRecord(baseValue)) {
-    return userValue
-  }
-  if (!isRecord(userValue)) {
-    return userValue
-  }
-
-  return {
-    ...baseValue,
-    ...userValue,
-    targets: mergeRawMap(baseValue.targets, userValue.targets),
-    servers: mergeRawServers(baseValue.servers, userValue.servers),
-  }
+  return mergeRawServers(baseValue, userValue)
 }
 
-function mergeRawMap(baseValue: unknown, userValue: unknown): unknown {
+function mergeRawTargets(baseValue: unknown, userValue: unknown): unknown {
   if (userValue === undefined) {
     return baseValue
   }
@@ -128,5 +143,5 @@ function isEnabledOnlyServer(value: unknown): boolean {
   )
 }
 
-export { resolveMcpConfig }
-export type { McpConfigResolution }
+export { resolveMcpConfig, resolveRootTargets }
+export type { McpConfigResolution, RootTargetsResolution }

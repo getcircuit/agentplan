@@ -97,7 +97,7 @@ test('verify accepts the forward-compat mcp config key', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      mcp: { servers: {} },
+      mcp: {},
     } as Record<string, unknown>,
   })
 
@@ -106,6 +106,26 @@ test('verify accepts the forward-compat mcp config key', () => {
   const { status, messages } = runVerify(configPath)
   expect(status).toBe(0)
   expect(messages.join('\n')).not.toContain('unknown key')
+})
+
+test('verify rejects the v1 root harnesses key as unknown', () => {
+  // v2 unifies the bridge gate and the MCP gate under the root "targets" map.
+  // The old root "harnesses" gate has no v2 meaning, so it is not in the
+  // allowed key set and verify reports it as an unknown key rather than
+  // silently honoring a stale gate.
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: [] },
+      harnesses: { claude: true },
+    } as Record<string, unknown>,
+  })
+
+  generateToFs(configPath)
+
+  const { status, messages } = runVerify(configPath)
+  expect(status).toBe(1)
+  expect(messages.join('\n')).toContain('unknown key: harnesses')
 })
 
 test('verify warns when lock is missing', () => {
@@ -134,9 +154,7 @@ test('verify reports invalid MCP config with path-aware errors', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local' },
-        },
+        docs: {},
       },
     },
   })
@@ -144,7 +162,9 @@ test('verify reports invalid MCP config with path-aware errors', () => {
   const { status, messages } = runVerify(configPath)
 
   expect(status).toBe(1)
-  expect(messages.join('\n')).toContain('mcp.servers.docs.command: is required')
+  expect(messages.join('\n')).toContain(
+    'mcp.docs: an enabled server needs either command (local) or url (remote)',
+  )
 })
 
 test('verify reports missing managed MCP artifacts', () => {
@@ -152,9 +172,7 @@ test('verify reports missing managed MCP artifacts', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -174,9 +192,7 @@ test('verify reports diverged managed MCP artifacts', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -206,9 +222,7 @@ test('verify warns for preserved user-owned MCP artifacts without suggesting ove
     data: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -226,9 +240,7 @@ test('verify reports stale managed MCP artifacts after config changes', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node', args: ['old.js'] },
-        },
+        docs: { command: 'node', args: ['old.js'] },
       },
     },
   })
@@ -238,9 +250,7 @@ test('verify reports stale managed MCP artifacts after config changes', () => {
     data: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node', args: ['new.js'] },
-        },
+        docs: { command: 'node', args: ['new.js'] },
       },
     },
   })
@@ -258,9 +268,7 @@ test('verify reports stale managed MCP artifacts after MCP removal', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -285,11 +293,9 @@ test('verify passes for a managed junie MCP artifact', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
+      targets: { opencode: 'disabled', junie: 'enabled' },
       mcp: {
-        targets: { opencode: 'disabled', junie: 'enabled' },
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -307,9 +313,7 @@ test('verify reports malformed managed opencode artifacts', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -328,11 +332,9 @@ test('verify reports malformed managed Codex TOML artifacts', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
+      targets: { opencode: 'disabled', codex: 'enabled' },
       mcp: {
-        targets: { opencode: 'disabled', codex: 'enabled' },
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -362,9 +364,7 @@ test('verify preserves truncated managed opencode artifacts', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -388,9 +388,7 @@ test('verify reports unreadable managed opencode artifacts without changing them
     userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -417,7 +415,7 @@ test('verify does not judge the content of user-owned opencode artifacts', () =>
   const userContent = `${JSON.stringify(
     {
       $schema: 'https://opencode.ai/config.json',
-      mcp: { docs: { type: 'local', command: [] } },
+      mcp: { docs: { command: [] } },
     },
     null,
     2,
@@ -428,9 +426,7 @@ test('verify does not judge the content of user-owned opencode artifacts', () =>
     data: {
       $schema: './agentplan.schema.json',
       mcp: {
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -464,11 +460,9 @@ url = "https://mcp.example.com"
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
+      targets: { opencode: 'disabled', codex: 'enabled' },
       mcp: {
-        targets: { opencode: 'disabled', codex: 'enabled' },
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -528,11 +522,9 @@ test('verify does not judge the content of user-owned mcpServers artifacts', () 
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
+      targets: { opencode: 'disabled', claudeCode: 'enabled' },
       mcp: {
-        targets: { opencode: 'disabled', claudeCode: 'enabled' },
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -581,11 +573,9 @@ test('verify accepts valid user-owned local mcpServers command shapes', () => {
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
+      targets: { opencode: 'disabled', claudeCode: 'enabled' },
       mcp: {
-        targets: { opencode: 'disabled', claudeCode: 'enabled' },
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -625,11 +615,9 @@ test('verify accepts valid user-owned remote mcpServers URL and header shapes', 
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
+      targets: { opencode: 'disabled', claudeCode: 'enabled' },
       mcp: {
-        targets: { opencode: 'disabled', claudeCode: 'enabled' },
-        servers: {
-          docs: { type: 'local', command: 'node' },
-        },
+        docs: { command: 'node' },
       },
     },
   })
@@ -646,7 +634,7 @@ test('verify reports owned artifacts from every surface through one ledger', () 
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      harnesses: { claude: true },
+      targets: { claudeCode: 'enabled' },
     },
   })
   generateToFs(configPath)
@@ -680,7 +668,7 @@ test('verify reports stale instruction copies when the config moved on', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      harnesses: { claude: true },
+      targets: { claudeCode: 'enabled' },
     },
     sourceFiles: { 'doc.md': '# One' },
   })

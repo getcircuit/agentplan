@@ -10,14 +10,14 @@ Each supported AI tool is described by a single data object in `AGENTS` (`featur
 
 ```ts
 type Agent = {
-  // Stable internal identity. Used as the MCP target id when the agent has
-  // an mcp surface, and as the basis for lock entries.
+  // Stable internal identity. Used as the root `targets` gate key, the MCP
+  // target id when the agent has an mcp surface, the harness bridge registry
+  // key, and the basis for lock entries.
   id: AgentId
 
-  // Config key under agentplan.jsonc `harnesses` for bridge activation.
-  // Null when the agent has no instruction or skill bridge surfaces.
-  // claudeCode uses 'claude' here for backward compatibility.
-  harnessConfigId: string | null
+  // Whether the agent has instruction or skill bridge surfaces.
+  // Derived from the surfaces below, not a separate config key: an agent has
+  // bridges when `instructions` or `skills` is non-null.
 
   // How to detect the tool is installed. Null means never auto-detected.
   detection: AgentDetection | null
@@ -97,48 +97,43 @@ The invariant test (`features/agentplan/src/agent-registry-invariants.test.ts`) 
 
 ```
 AGENTS
-  ├─ harnessConfigId is non-null  -> key in HARNESSES map      -> agentplan.jsonc schema harnesses.*
-  └─ mcp is non-null              -> key in MCP_TARGETS         -> agentplan.jsonc schema mcp.targets.*
-                                                                   lock mcp.targets[]
-                                                                   list mcp.targets[]
-                                                                   verify mcp.targets
+  ├─ instructions or skills non-null -> key in HARNESSES map    -> bridge gate via root targets[id]
+  └─ mcp is non-null                 -> key in MCP_TARGETS       -> agentplan.jsonc schema targets.*
+                                                                    lock mcp.targets[]
+                                                                    list mcp.targets[]
+                                                                    verify mcp.targets
 ```
 
-The invariant test verifies this concretely:
+Both the bridge gate and the MCP gate read the same root `targets` map keyed by `AgentId`. The schema's `targets` keys span every agent that owns any surface.
+
+The invariant test verifies the projections concretely:
 
 ```ts
-// keys in HARNESSES match agents that have a harnessConfigId
-expect(Object.keys(HARNESSES)).toEqual(harnessConfigIds)
+// keys in HARNESSES match agents that have a bridge surface
+expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
 
 // keys in MCP_TARGETS match AGENT_MCP_TARGET_IDS
 expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
 
-// schema harnesses keys match harnessConfigIds
-expect(Object.keys(schema.properties.harnesses.properties)).toEqual(
-  harnessConfigIds,
-)
-
-// schema mcp.targets keys match MCP target ids
-expect(
-  Object.keys(schema.properties.mcp.properties.targets.properties),
-).toEqual(AGENT_MCP_TARGET_IDS)
+// schema targets keys span every gated agent (bridge or MCP)
+expect(Object.keys(schema.properties.targets.properties)).toEqual(gatedAgentIds)
 ```
 
 Adding an agent to the array is sufficient to register it in the schema, lock, list, and verify pipeline. No hand-edits to those pipelines are required.
 
 ## The five agents
 
-| Agent id     | `harnessConfigId` | Global config paths           | Instructions bridge    | Skills bridge    | MCP artifact          | Output family |
-| ------------ | ----------------- | ----------------------------- | ---------------------- | ---------------- | --------------------- | ------------- |
-| `opencode`   | null              | `~/.config/opencode`          | none                   | none             | `opencode.json`       | `opencode`    |
-| `claudeCode` | `claude`          | `~/.claude`, `~/.claude.json` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`           | `mcpServers`  |
-| `codex`      | null              | `~/.codex`                    | none                   | none             | `.codex/config.toml`  | `codexToml`   |
-| `cursor`     | null              | `~/.cursor`                   | none                   | none             | `.cursor/mcp.json`    | `mcpServers`  |
-| `junie`      | `junie`           | `~/.junie`                    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json` | `mcpServers`  |
+| Agent id     | Global config paths           | Instructions bridge    | Skills bridge    | MCP artifact          | Output family |
+| ------------ | ----------------------------- | ---------------------- | ---------------- | --------------------- | ------------- |
+| `opencode`   | `~/.config/opencode`          | none                   | none             | `opencode.json`       | `opencode`    |
+| `claudeCode` | `~/.claude`, `~/.claude.json` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`           | `mcpServers`  |
+| `codex`      | `~/.codex`                    | none                   | none             | `.codex/config.toml`  | `codexToml`   |
+| `cursor`     | `~/.cursor`                   | none                   | none             | `.cursor/mcp.json`    | `mcpServers`  |
+| `junie`      | `~/.junie`                    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json` | `mcpServers`  |
 
-`opencode`, `codex`, and `cursor` are MCP-only agents. They read `AGENTS.md` natively and have no instruction or skill bridge surfaces. Their `harnessConfigId` is `null`, so they do not appear under `harnesses` in `agentplan.jsonc` and are not subject to bridge detection at all. Their declared `globalConfigPaths` serve only as an installation signal.
+`opencode`, `codex`, and `cursor` are MCP-only agents. They read `AGENTS.md` natively and have no instruction or skill bridge surfaces, so they are not subject to bridge detection at all. Their declared `globalConfigPaths` serve only as an installation signal.
 
-`claudeCode` keeps `harnessConfigId: 'claude'` (not `'claudeCode'`) so that existing `harnesses.claude` configuration in project `agentplan.jsonc` files remains valid after the agent id was stabilized. The internal id and MCP target id remain `claudeCode`.
+Every agent is gated by its `AgentId` under root `targets`: `opencode`, `claudeCode`, `codex`, `cursor`, `junie`. There is no separate `harnessConfigId` and no `claude` alias. The bridge registry, the MCP planner, and the lock ledger all key by `AgentId`, so a single `targets.claudeCode` entry gates Claude Code's instruction bridge, skills bridge, and `.mcp.json` together.
 
 For the broader, source-verified support evidence for all candidate tools (including those not yet registered as agents), [../mcp-harness-support.md](../mcp-harness-support.md) is the authority.
 
@@ -156,14 +151,14 @@ An agent may declare any combination of the four surfaces. Each is independent a
 
 ## Detection and auto-discovery
 
-`resolveHarnesses` (`harnesses.ts`) decides which harness bridges are active:
+The harness bridge planner in `harnesses.ts` decides which bridges are active using the shared root `targets` gate, keyed by `AgentId`:
 
-1. If `agentplan.jsonc` has an explicit `harnesses.<id>` boolean, that value wins.
+1. If `agentplan.jsonc` has an explicit `targets.<agentId>` preference (`"enabled"` or `"disabled"`), that value wins.
 2. Otherwise, `isAgentInstalled` checks the agent's `globalConfigPaths` under `$HOME` and auto-activates the bridge if the tool is installed.
 
-When a tool is detected as installed, its instruction and skill bridge auto-activates automatically. You do not need to opt in via config. `agentplan.jsonc` `harnesses.<id>` overrides detection in either direction.
+A bridge has no intrinsic precondition: the gate alone decides it. When a tool is detected as installed, its instruction and skill bridge auto-activates without any config opt-in. An explicit `targets.<agentId>` overrides detection in either direction. The same `targets` entry also gates the agent's MCP artifact (which ANDs its own "servers declared" precondition on top), so one entry covers every surface the agent owns.
 
-`planHarnessArtifacts` then turns each resolution into engine operations with ownership proofs, executed by the same artifact engine that writes MCP files:
+The bridge ledger ids embed the `AgentId`: Claude Code's bridges are recorded as `instructions:claudeCode` and `skills-bridge:claudeCode`. `planHarnessArtifacts` then turns each resolution into engine operations with ownership proofs, executed by the same artifact engine that writes MCP files:
 
 - **Active bridge:** write the managed instruction copy and ensure the skills symlink. Ownership rules mirror the MCP planner: the `artifacts` ledger entry is the authority (a copy matching its recorded hash is rewritten; one that drifted is preserved with a warning and drops out of the ledger), the generated header and the predecessor script's header act as one-time adoption markers for files with no ledger record, and byte-identical content is always re-adopted. A symlink already pointing at the desired target is adopted; one pointing at a recorded or legacy managed target is retargeted; anything else is the user's.
 - **Inactive bridge:** remove the instruction copy when the ledger hash or an adoption marker proves it is managed; remove the skills symlink when it points at a managed target. User files and user links are never touched.
@@ -177,9 +172,11 @@ Detection drives MCP target defaults the same way it drives bridges. An MCP conf
 1. The merged config declares at least one server.
 2. The tool is detected installed via its `globalConfigPaths`.
 
-Base-declared servers count here: extending the shared base config is itself the opt-in, since pulling in the base tooling is the act of accepting its declared servers. The user keeps control through their own config: disable a target with `mcp.targets.<id>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare their own servers.
+Base-declared servers count here: extending the shared base config is itself the opt-in, since pulling in the base tooling is the act of accepting its declared servers. The user keeps control through their own config: disable an agent with `targets.<agentId>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare their own servers.
 
-Explicit `mcp.targets.<id>` overrides the default in either direction, and an explicitly enabled target whose family cannot represent a declared server hard-fails generation, while a detection-defaulted one degrades to a skip with a warning. See [usage.md](usage.md) for recipes.
+Explicit `targets.<agentId>` overrides the default in either direction, and an explicitly enabled target whose family cannot represent a declared server hard-fails generation, while a detection-defaulted one degrades to a skip with a warning. See [usage.md](usage.md) for recipes.
+
+The "servers declared" precondition is intrinsic to the MCP surface only. An agent set to `targets.<agentId>: "enabled"` with no servers declared still gets its instruction and skills bridges but no empty `.mcp.json`. See the [MCP Contract shared gate](../agentplan-mcp-contract.md#the-shared-gate).
 
 ## Adding a new agent
 
@@ -188,7 +185,7 @@ Start by adding or updating one entry in `AGENTS`. Do not edit `generate.ts`, `l
 **Registry entry checklist:**
 
 - Choose a stable `id`. This becomes the lock target identity and cannot change once written.
-- Set `harnessConfigId` only if the agent needs instruction or skill bridge surfaces. If it is MCP-only, set `harnessConfigId: null`.
+- Declare `instructions` and/or `skills` surfaces only if the agent needs bridges. An MCP-only agent leaves both null; it then has no bridge surfaces but is still gated by its `AgentId` under root `targets`.
 - Declare `detection.globalConfigPaths` from the tool's verified install location under `$HOME`.
 - Declare `instructions.path` and `skills.path`/`skills.target` only if agentplan owns generated bridge files for this tool.
 - For the `mcp` surface, set `buildArtifact: null` until the artifact has a mapper, content validator, ownership behavior, list/verify test coverage, and docs. Ship those in the same PR as the real builder.

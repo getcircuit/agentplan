@@ -1,7 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { GENERATED_HEADER, resolveHarnesses, HARNESSES } from './harnesses.ts'
+import {
+  GENERATED_HEADER,
+  isAgentInstalled,
+  resolveHarnesses,
+  HARNESSES,
+} from './harnesses.ts'
+import { AGENTS, type AgentId } from './agents/index.ts'
+import { type McpTargetPreference } from './mcp/validator.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import { verifyOwnedArtifactsOnDisk } from './artifacts/verify.ts'
 import { hashText } from './validation.ts'
@@ -205,21 +212,21 @@ function validateUserConfig(config: unknown, diagnostics: Diagnostic[]): void {
     }
   }
 
-  if (config.harnesses !== undefined) {
-    if (!isPlainObject(config.harnesses)) {
+  if (config.targets !== undefined) {
+    if (!isPlainObject(config.targets)) {
       diagnostics.push(
         diagError(
-          'config-shape-harnesses',
-          'agentplan config "harnesses" must be an object',
+          'config-shape-targets',
+          'agentplan config "targets" must be an object',
         ),
       )
     } else {
-      for (const [key, value] of Object.entries(config.harnesses)) {
-        if (typeof value !== 'boolean') {
+      for (const [key, value] of Object.entries(config.targets)) {
+        if (value !== 'enabled' && value !== 'disabled') {
           diagnostics.push(
             diagError(
-              'config-shape-harness-value',
-              `agentplan config harnesses.${key} must be a boolean`,
+              'config-shape-target-value',
+              `agentplan config targets.${key} must be "enabled" or "disabled"`,
               { source: key },
             ),
           )
@@ -551,12 +558,16 @@ function validateMcpState(ctx: VerifyContext, diagnostics: Diagnostic[]): void {
   }
 }
 
-/** Merges harness config from base (extends) and user config, mirroring generation. */
-function resolveHarnessConfig(
+/**
+ * Merges the root `targets` gate from base (extends) and user config, mirroring
+ * generation. Structural validation of the values is the config-shape pass's
+ * job; here we only need the merged map to resolve which bridges are active.
+ */
+function resolveTargetsConfig(
   ctx: VerifyContext,
   config: Record<string, unknown>,
-): Record<string, boolean> | undefined {
-  let baseHarnesses: Record<string, boolean> | undefined
+): Record<string, McpTargetPreference> {
+  let baseTargets: Record<string, unknown> | undefined
 
   const extendsPath = typeof config.extends === 'string' ? config.extends : null
   if (extendsPath) {
@@ -564,13 +575,8 @@ function resolveHarnessConfig(
     try {
       const raw = fs.readFileSync(absolutePath, 'utf8')
       const base = JSON.parse(raw)
-      if (
-        base &&
-        typeof base === 'object' &&
-        !Array.isArray(base) &&
-        base.harnesses
-      ) {
-        baseHarnesses = base.harnesses
+      if (isPlainObject(base) && isPlainObject(base.targets)) {
+        baseTargets = base.targets
       }
     } catch {
       // If the base config is unreadable, skip — validation of extends
@@ -578,12 +584,25 @@ function resolveHarnessConfig(
     }
   }
 
-  const userHarnesses = isPlainObject(config.harnesses)
-    ? (config.harnesses as Record<string, boolean>)
-    : undefined
+  const userTargets = isPlainObject(config.targets) ? config.targets : undefined
+  const merged: Record<string, McpTargetPreference> = {}
+  for (const [key, value] of Object.entries({ ...baseTargets, ...userTargets })) {
+    if (value === 'enabled' || value === 'disabled') {
+      merged[key] = value
+    }
+  }
+  return merged
+}
 
-  if (!baseHarnesses && !userHarnesses) return undefined
-  return { ...baseHarnesses, ...userHarnesses }
+/** Builds the set of agents whose tool appears installed on this machine. */
+function detectInstalledAgents(): Set<AgentId> {
+  const detected = new Set<AgentId>()
+  for (const agent of AGENTS) {
+    if (isAgentInstalled(agent.detection)) {
+      detected.add(agent.id)
+    }
+  }
+  return detected
 }
 
 /** Verifies that active harness instruction copies and skills bridge symlinks exist. */
@@ -592,8 +611,8 @@ function validateHarnessBridges(
   config: Record<string, unknown> | null,
   diagnostics: Diagnostic[],
 ): void {
-  const harnessConfig = config ? resolveHarnessConfig(ctx, config) : undefined
-  const resolved = resolveHarnesses(harnessConfig)
+  const targets = config ? resolveTargetsConfig(ctx, config) : {}
+  const resolved = resolveHarnesses(targets, detectInstalledAgents())
 
   for (const [name, resolution] of Object.entries(resolved)) {
     const surface = HARNESSES[name]

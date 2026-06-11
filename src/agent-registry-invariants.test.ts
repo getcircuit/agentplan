@@ -41,12 +41,14 @@ function generateToFs(configPath: string) {
   return result
 }
 
-test('package registry projects to harness config keys MCP targets schema keys and runtime validation', () => {
-  const harnessConfigIds = AGENTS.flatMap((agent) =>
-    agent.harnessConfigId ? [agent.harnessConfigId] : [],
+test('package registry projects to bridge keys MCP targets schema keys and runtime validation', () => {
+  // The bridge registry now keys by AgentId for every agent owning a bridge
+  // surface (instruction copy or skills bridge).
+  const bridgeAgentIds = AGENTS.flatMap((agent) =>
+    agent.instructions || agent.skills ? [agent.id] : [],
   )
 
-  expect(Object.keys(HARNESSES)).toEqual(harnessConfigIds)
+  expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
   expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
 
   // MCP_TARGETS is typed total over AgentId; that holds only while every
@@ -59,41 +61,16 @@ test('package registry projects to harness config keys MCP targets schema keys a
   const targetPreferences = Object.fromEntries(
     AGENT_MCP_TARGET_IDS.map((targetId) => [targetId, 'disabled']),
   )
-  const validMcp = validateMcpConfig(
-    {
-      targets: targetPreferences,
-      servers: {},
-    },
-    AGENT_MCP_TARGET_IDS,
-  )
+  // The flat `mcp` map is the server registry; an empty one is valid.
+  const validMcp = validateMcpConfig({})
   expect(validMcp.ok).toBe(true)
-
-  const invalidMcp = validateMcpConfig(
-    {
-      targets: { futureHarness: 'enabled' },
-      servers: {},
-    },
-    AGENT_MCP_TARGET_IDS,
-  )
-  expect(invalidMcp.ok).toBe(false)
-  if (!invalidMcp.ok) {
-    expect(invalidMcp.errors).toContainEqual({
-      path: 'mcp.targets.futureHarness',
-      message: 'uses an unsupported MCP target',
-    })
-  }
 
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      harnesses: Object.fromEntries(
-        harnessConfigIds.map((harnessConfigId) => [harnessConfigId, false]),
-      ),
-      mcp: {
-        targets: targetPreferences,
-        servers: {},
-      },
+      targets: targetPreferences,
+      mcp: {},
     },
   })
 
@@ -102,12 +79,11 @@ test('package registry projects to harness config keys MCP targets schema keys a
   const schema = JSON.parse(
     fs.readFileSync('/workspace/agentplan.schema.json', 'utf8'),
   )
-  expect(Object.keys(schema.properties.harnesses.properties)).toEqual(
-    harnessConfigIds,
+  expect(Object.keys(schema.properties.targets.properties)).toEqual(
+    AGENT_MCP_TARGET_IDS,
   )
-  expect(
-    Object.keys(schema.properties.mcp.properties.targets.properties),
-  ).toEqual(AGENT_MCP_TARGET_IDS)
+  // mcp is now a bare server map: no nested targets/servers properties.
+  expect(schema.properties.mcp.additionalProperties).toBeDefined()
 })
 
 test('package MCP metadata stays visible in lock list verify and secret-safe projections', () => {
@@ -120,23 +96,18 @@ test('package MCP metadata stays visible in lock list verify and secret-safe pro
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      harnesses: { claude: true },
+      targets: { claudeCode: 'enabled' },
       mcp: {
-        targets: { claudeCode: 'enabled' },
-        servers: {
-          localSecret: {
-            type: 'local',
-            command: 'node',
-            args: ['secret-server.js'],
-            env: { TOKEN: 'agentplan-invariant-env-secret' },
-          },
-          disabledSecret: {
-            type: 'remote',
-            enabled: false,
-            url: 'https://disabled.example.com/agentplan-invariant-disabled-secret',
-            headers: {
-              Authorization: 'Bearer agentplan-invariant-disabled-secret',
-            },
+        localSecret: {
+          command: 'node',
+          args: ['secret-server.js'],
+          env: { TOKEN: 'agentplan-invariant-env-secret' },
+        },
+        disabledSecret: {
+          enabled: false,
+          url: 'https://disabled.example.com/agentplan-invariant-disabled-secret',
+          headers: {
+            Authorization: 'Bearer agentplan-invariant-disabled-secret',
           },
         },
       },
@@ -150,8 +121,8 @@ test('package MCP metadata stays visible in lock list verify and secret-safe pro
   const listResult = list({ configPath })
   const verifyResult = verify({ configPath })
 
-  expect(lock.harnesses.claude).toEqual({ active: true, reason: 'config' })
-  expect(lock.harnesses.claudeCode).toBeUndefined()
+  expect(lock.harnesses.claudeCode).toEqual({ active: true, reason: 'config' })
+  expect(lock.harnesses.claude).toBeUndefined()
 
   expect(result.mcpPlan.targets.map((target) => target.targetId)).toEqual(
     AGENT_MCP_TARGET_IDS,

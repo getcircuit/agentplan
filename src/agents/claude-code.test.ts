@@ -5,7 +5,6 @@ import { buildClaudeCodeMcpArtifact } from './claude-code.ts'
 describe('Claude Code MCP package', () => {
   test('builds project mcpServers output for local servers and omits disabled servers', () => {
     const artifact = buildClaudeCodeMcpArtifact({
-      targets: {},
       servers: {
         archived: { enabled: false },
         docs: {
@@ -35,7 +34,6 @@ describe('Claude Code MCP package', () => {
 
   test('renders remote servers with the http transport type and passes headers through', () => {
     const artifact = buildClaudeCodeMcpArtifact({
-      targets: {},
       servers: {
         figma: {
           type: 'remote',
@@ -63,7 +61,6 @@ describe('Claude Code MCP package', () => {
 
   test('drops oauth and timeoutMs from remote servers silently', () => {
     const artifact = buildClaudeCodeMcpArtifact({
-      targets: {},
       servers: {
         figma: {
           type: 'remote',

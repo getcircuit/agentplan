@@ -123,7 +123,7 @@ Exit codes: `0` when there are no errors (warnings are non-fatal), `1` when any 
 
 ## Config Reference
 
-MCP config lives in the `mcp` top-level key of `agentplan.jsonc`. It is optional: a workspace with no `mcp` key has no MCP targets or servers.
+MCP server config lives in the `mcp` top-level key of `agentplan.jsonc`, a bare map from server name to server definition. It is optional: a workspace with no `mcp` key declares no servers. Which agents receive files is controlled by the separate root `targets` map, keyed by `AgentId`.
 
 The `agentplan.lock.json`, `agentplan.schema.json`, and all generated MCP artifacts (`opencode.json`, `.mcp.json`, `.cursor/mcp.json`, `.junie/mcp/mcp.json`, `.codex/config.toml`) are generated files. Do not hand-edit them.
 
@@ -132,71 +132,72 @@ The `agentplan.lock.json`, `agentplan.schema.json`, and all generated MCP artifa
 ```jsonc
 {
   // Inherits base config from the workspace layer.
-  // mcp.targets and mcp.servers from the base are merged
+  // targets and mcp from the base are merged
   // per the rules below before user values are applied.
   "extends": ".acme-workspace/agentplan.base.json",
 
+  // targets is the single root gate, keyed by AgentId. One entry gates
+  // every surface an agent owns (instruction bridge, skills bridge, MCP
+  // artifact). Values are "enabled" or "disabled".
+  // Entries here override the detection default in either direction.
+  // Without an entry, the bridges follow detection alone, and the MCP
+  // artifact is enabled when servers exist and the tool is detected installed.
+  "targets": {
+    "opencode": "enabled",
+    "claudeCode": "disabled",
+    "cursor": "disabled",
+    "junie": "disabled",
+    "codex": "disabled",
+  },
+
+  // mcp is a bare server map: every key is a server name. There is no
+  // servers wrapper and no type field; local vs remote is inferred from
+  // command vs url.
   "mcp": {
-    // targets controls which per-harness artifact files Agentplan
-    // may write. Values are "enabled" or "disabled".
-    "targets": {
-      // Entries here override the detection default in either direction.
-      // Without an entry, a target is enabled when servers exist, this file
-      // declares the mcp key, and the tool is detected installed.
-      "opencode": "enabled",
-      "claudeCode": "disabled",
-      "cursor": "disabled",
-      "junie": "disabled",
-      "codex": "disabled",
+    // Local server: runs a child process via stdio.
+    // Inferred local because command is present (and url is absent).
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
+      "env": {
+        "DOCS_ROOT": "./docs",
+      },
+      // cwd is resolved relative to the Agentplan root.
+      "cwd": ".",
+      // timeoutMs is expressed in milliseconds.
+      // Target mappers translate units when needed (e.g., Codex uses startup_timeout_ms).
+      "timeoutMs": 5000,
+      // enabled defaults to true; may be omitted.
+      "enabled": true,
     },
 
-    "servers": {
-      // Local server: runs a child process via stdio.
-      // command is required when enabled is true.
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-        "env": {
-          "DOCS_ROOT": "./docs",
-        },
-        // cwd is resolved relative to the Agentplan root.
-        "cwd": ".",
-        // timeoutMs is expressed in milliseconds.
-        // Target mappers translate units when needed (e.g., Codex uses startup_timeout_ms).
-        "timeoutMs": 5000,
-        // enabled defaults to true; may be omitted.
-        "enabled": true,
+    // Remote server: connects via HTTP/HTTPS.
+    // Inferred remote because url is present (and command is absent).
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        // env/headers values are secret-bearing.
+        // They never appear in lock metadata, list output, or verify output.
+        "Authorization": "Bearer ${GITHUB_TOKEN}",
       },
+      // oauth may be true, false, or an object with only two optional
+      // fields: resource (string) and scopes (string[]).
+      // Unknown keys are rejected at validation.
+      // Secrets belong in env or headers, never in oauth.
+      // Cursor and Junie authorize OAuth interactively at runtime,
+      // so the canonical model does not need to specify a flow.
+      "oauth": true,
+      "timeoutMs": 5000,
+      "enabled": true,
+    },
 
-      // Remote server: connects via HTTP/HTTPS.
-      // url is required when enabled is true.
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "headers": {
-          // env/headers values are secret-bearing.
-          // They never appear in lock metadata, list output, or verify output.
-          "Authorization": "Bearer ${GITHUB_TOKEN}",
-        },
-        // oauth may be true, false, or an object with only two optional
-        // fields: resource (string) and scopes (string[]).
-        // Unknown keys are rejected at validation.
-        // Secrets belong in env or headers, never in oauth.
-        // Cursor and Junie authorize OAuth interactively at runtime,
-        // so the canonical model does not need to specify a flow.
-        "oauth": true,
-        "timeoutMs": 5000,
-        "enabled": true,
-      },
-
-      // Disabled stub: marks a server as intentionally absent.
-      // Valid only when the server already exists in the base config
-      // (to suppress an inherited server) or as a forward declaration.
-      // Must not include type, command, args, env, url, headers, or oauth.
-      "internal-search": {
-        "enabled": false,
-      },
+    // Disabled stub: marks a server as intentionally absent.
+    // Valid only when the server already exists in the base config
+    // (to suppress an inherited server) or as a forward declaration.
+    // Must not include command, args, env, url, headers, or oauth.
+    // An explicit type field is rejected anywhere, not just here.
+    "internal-search": {
+      "enabled": false,
     },
   },
 }
@@ -214,15 +215,15 @@ Names that include whitespace, path separators, or control characters are reject
 
 ### Target table
 
-All five targets share one default rule: a target is enabled when servers are declared, the user config itself declares the `mcp` key, and the target's tool is detected installed (its `globalConfigPaths` exist under the home directory). An explicit `mcp.targets.<id>` entry overrides the default in either direction.
+All five targets share one default rule: a target is enabled when servers are declared, the user config itself declares the `mcp` key, and the target's tool is detected installed (its `globalConfigPaths` exist under the home directory). An explicit root `targets.<agentId>` entry overrides the default in either direction.
 
-| Target id    | Artifact              | Notes                                                                                                                                  |
-| ------------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `opencode`   | `opencode.json`       | Detected via `~/.config/opencode`                                                                                                      |
-| `claudeCode` | `.mcp.json`           | Local stdio and remote http servers; remote entries are written as `{ "type": "http", "url": ... }`                                    |
-| `cursor`     | `.cursor/mcp.json`    | Detected via `~/.cursor`                                                                                                               |
-| `junie`      | `.junie/mcp/mcp.json` | Detected via `~/.junie`                                                                                                                |
-| `codex`      | `.codex/config.toml`  | Detected via `~/.codex`                                                                                                                |
+| Target id    | Artifact              | Notes                                                                                               |
+| ------------ | --------------------- | --------------------------------------------------------------------------------------------------- |
+| `opencode`   | `opencode.json`       | Detected via `~/.config/opencode`                                                                   |
+| `claudeCode` | `.mcp.json`           | Local stdio and remote http servers; remote entries are written as `{ "type": "http", "url": ... }` |
+| `cursor`     | `.cursor/mcp.json`    | Detected via `~/.cursor`                                                                            |
+| `junie`      | `.junie/mcp/mcp.json` | Detected via `~/.junie`                                                                             |
+| `codex`      | `.codex/config.toml`  | Detected via `~/.codex`                                                                             |
 
 ### extends and base/user merge
 
@@ -232,34 +233,31 @@ When `extends` points to a base config, Agentplan merges in this order:
 2. Overlay the root `agentplan.jsonc`.
 3. Apply defaults after overlay so defaults never erase local intent.
 
-Merge rules for `mcp`:
+Merge rules for `targets` and `mcp`:
 
-- `mcp.targets` is a keyed map. User values override base values by target id.
-- `mcp.servers` is a keyed map. User values override base values by server name. Overrides are whole-server replacements.
+- Root `targets` is a keyed map. User values override base values by `AgentId`.
+- `mcp` is a keyed server map. User values override base values by server name. Overrides are whole-server replacements.
 - Deep merge of `env`, `headers`, or OAuth objects does not happen. Changing connection details means restating the full server.
 - A user override of `{ "enabled": true }` with no other fields restores the inherited base server (re-enable shorthand).
 - A user override of `{ "enabled": false }` suppresses an inherited server. The disabled stub must not include connection fields.
 
 ## Worked Recipes
 
-Harness bridges (instruction file copies and skill symlinks, such as `CLAUDE.md` and `.claude/skills`) activate automatically when the corresponding tool is detected installed on the system. Detection checks each Agent's declared `globalConfigPaths` under the user's home directory. The `agentplan.jsonc` `harnesses.<id>: true/false` key overrides detection for any harness.
+Harness bridges (instruction file copies and skill symlinks, such as `CLAUDE.md` and `.claude/skills`) activate automatically when the corresponding tool is detected installed on the system. Detection checks each Agent's declared `globalConfigPaths` under the user's home directory. A root `targets.<agentId>: "enabled"/"disabled"` preference overrides detection for any agent. A bridge has no intrinsic precondition, so the gate alone decides it.
 
-MCP targets follow the same detection model: a target defaults to enabled when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. To stay in control, disable a target with `mcp.targets.<id>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers. Explicit `mcp.targets.<id>` always wins.
+The MCP artifact reads the same `targets` gate and ANDs one intrinsic precondition: a target defaults to enabled when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. To stay in control, disable an agent with `targets.<agentId>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers. Explicit `targets.<agentId>` always wins. Because the gate composes each surface's precondition, an agent set to `"enabled"` with no servers still gets its bridges but no empty `.mcp.json`.
 
 ### Enable one local server (detection picks the targets)
 
-Add a server to `mcp.servers`. Every detected tool's target is implicitly enabled. The examples below assume opencode is the installed tool.
+Add a server to `mcp`. Every detected tool's target is implicitly enabled. The examples below assume opencode is the installed tool.
 
 ```jsonc
 {
   "extends": ".acme-workspace/agentplan.base.json",
   "mcp": {
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-      },
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
     },
   },
 }
@@ -283,23 +281,20 @@ MCP artifacts:
 
 ### Enable the Claude Code project `.mcp.json`
 
-Set `mcp.targets.claudeCode` to `"enabled"`. Both local stdio and remote http servers are materialized; remote entries are written as `{ "type": "http", "url": ..., "headers"? }` (transport verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10). The `type` field is emitted for Claude Code only; Cursor and Junie keep their url-only remote shape.
+Set root `targets.claudeCode` to `"enabled"`. Both local stdio and remote http servers are materialized; remote entries are written as `{ "type": "http", "url": ..., "headers"? }` (transport verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10). The `type` field is emitted in Claude Code output only; Cursor and Junie keep their url-only remote shape.
 
 ```jsonc
 {
   "extends": ".acme-workspace/agentplan.base.json",
+  "targets": {
+    "claudeCode": "enabled",
+  },
   "mcp": {
-    "targets": {
-      "claudeCode": "enabled",
-    },
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-        "env": {
-          "DOCS_TOKEN": "${DOCS_TOKEN}",
-        },
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
+      "env": {
+        "DOCS_TOKEN": "${DOCS_TOKEN}",
       },
     },
   },
@@ -327,22 +322,18 @@ Generated `.mcp.json`:
 ```jsonc
 {
   "extends": ".acme-workspace/agentplan.base.json",
+  "targets": {
+    "cursor": "enabled",
+  },
   "mcp": {
-    "targets": {
-      "cursor": "enabled",
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
     },
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-      },
-      "search": {
-        "type": "remote",
-        "url": "https://mcp.example.com/search",
-        "headers": {
-          "X-Acme-Workspace": "${WORKSPACE_ID}",
-        },
+    "search": {
+      "url": "https://mcp.example.com/search",
+      "headers": {
+        "X-Acme-Workspace": "${WORKSPACE_ID}",
       },
     },
   },
@@ -370,21 +361,18 @@ Generated `.cursor/mcp.json` (disabled servers are omitted; remote OAuth servers
 
 ### Enable the Junie project `.junie/mcp/mcp.json`
 
-Set `mcp.targets.junie` to `"enabled"`. The generated file uses the same `mcpServers` root as Cursor; Junie authorizes remote OAuth servers interactively at runtime via `/mcp` Authorize.
+Set root `targets.junie` to `"enabled"`. The generated file uses the same `mcpServers` root as Cursor; Junie authorizes remote OAuth servers interactively at runtime via `/mcp` Authorize.
 
 ```jsonc
 {
   "extends": ".acme-workspace/agentplan.base.json",
+  "targets": {
+    "junie": "enabled",
+  },
   "mcp": {
-    "targets": {
-      "junie": "enabled",
-    },
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-      },
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
     },
   },
 }
@@ -405,36 +393,32 @@ Generated `.junie/mcp/mcp.json`:
 
 ### Enable the Codex project `.codex/config.toml`
 
-Codex uses a TOML output family, not `mcpServers` JSON. Set `mcp.targets.codex` to `"enabled"`. Disabled servers are emitted as pure `enabled = false` entries so Codex can represent them without exposing inactive connection details.
+Codex uses a TOML output family, not `mcpServers` JSON. Set root `targets.codex` to `"enabled"`. Disabled servers are emitted as pure `enabled = false` entries so Codex can represent them without exposing inactive connection details.
 
 ```jsonc
 {
   "extends": ".acme-workspace/agentplan.base.json",
+  "targets": {
+    "codex": "enabled",
+  },
   "mcp": {
-    "targets": {
-      "codex": "enabled",
-    },
-    "servers": {
-      "local-docs": {
-        "type": "local",
-        "command": "node",
-        "args": ["scripts/mcp/local-docs.js"],
-        "cwd": ".",
-        "timeoutMs": 5000,
-        "env": {
-          "DOCS_TOKEN": "${DOCS_TOKEN}",
-        },
+    "local-docs": {
+      "command": "node",
+      "args": ["scripts/mcp/local-docs.js"],
+      "cwd": ".",
+      "timeoutMs": 5000,
+      "env": {
+        "DOCS_TOKEN": "${DOCS_TOKEN}",
       },
-      "github": {
-        "type": "remote",
-        "url": "https://api.githubcopilot.com/mcp/",
-        "headers": {
-          "Authorization": "Bearer ${GITHUB_TOKEN}",
-        },
-        "oauth": {
-          "scopes": ["repo"],
-          "resource": "https://api.githubcopilot.com",
-        },
+    },
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_TOKEN}",
+      },
+      "oauth": {
+        "scopes": ["repo"],
+        "resource": "https://api.githubcopilot.com",
       },
     },
   },
@@ -471,10 +455,8 @@ To suppress an inherited server, add a disabled stub with only `enabled: false`.
 ```jsonc
 {
   "mcp": {
-    "servers": {
-      "github": {
-        "enabled": false,
-      },
+    "github": {
+      "enabled": false,
     },
   },
 }
@@ -482,18 +464,16 @@ To suppress an inherited server, add a disabled stub with only `enabled: false`.
 
 `agentplan list` will show `github` as disabled. opencode emits `{ "enabled": false }` for it; `mcpServers`-family outputs (`claudeCode`, `cursor`, `junie`) omit it entirely; Codex emits a pure disabled table entry.
 
-To remove a server entirely, delete its key from `mcp.servers` and run `agentplan generate`. Agentplan will remove it from all managed artifacts only if the artifact hash still matches the lock.
+To remove a server entirely, delete its key from `mcp` and run `agentplan generate`. Agentplan will remove it from all managed artifacts only if the artifact hash still matches the lock.
 
 ### Disable opencode materialization
 
-Set `mcp.targets.opencode` explicitly to `"disabled"`:
+Set root `targets.opencode` explicitly to `"disabled"`:
 
 ```jsonc
 {
-  "mcp": {
-    "targets": {
-      "opencode": "disabled",
-    },
+  "targets": {
+    "opencode": "disabled",
   },
 }
 ```
@@ -526,7 +506,7 @@ These are deliberate, reviewed decisions. They should not be re-litigated withou
 
 **Materialize by default.** Agentplan writes the per-target file rather than only previewing it. Lock ownership plus drift preservation make a wrong write non-destructive (files are preserved and warnings emitted, never silently clobbered). `agentplan generate --dry-run` provides a describe-only path. A blanket describe-only default would regress the core value for a narrow risk the ownership model already mitigates.
 
-**Detection-gated MCP defaults.** Detection (checking each Agent's `globalConfigPaths` under the user's home directory) automatically activates harness bridges, and it feeds the MCP default rule. Writing an MCP file is a behavioral commitment that causes a tool to launch server processes, so a target defaults to enabled only when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. Stay in control through your own config (disable a target with `mcp.targets`, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers). Explicit `mcp.targets.<id>` overrides the default in either direction.
+**One unified gate, detection-gated MCP defaults.** A single root `targets` map keyed by `AgentId` gates every surface an agent owns. Detection (checking each Agent's `globalConfigPaths` under the user's home directory) defaults the gate on for an omitted agent. The bridges have no intrinsic precondition; the MCP artifact ANDs one, servers must be declared, because writing an MCP file is a behavioral commitment that causes a tool to launch server processes. So a target defaults to enabled only when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. Stay in control through your own config (disable an agent with a root `targets` entry, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers). Explicit `targets.<agentId>` overrides the default in either direction. An agent set to `"enabled"` with no servers still gets its bridges but no empty `.mcp.json`.
 
 **Junie stays a writer.** The known Junie CLI-vs-IDE on-disk format split is resolved upstream. Agentplan writes the documented IDE-readable shape, and lock ownership protects any user-maintained file. Revisit only if a user reports the Junie CLI rejecting the generated file.
 
@@ -559,16 +539,16 @@ To add coverage for a new scenario: check the behavior matrix in [Agentplan MCP 
 
 ## Troubleshooting
 
-| Symptom                                                                                             | Cause and fix                                                                                                                                                                                                                               |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verify` reports `stale managed MCP artifact <path>`                                                | The config changed but the file was not regenerated. Run `agentplan generate`.                                                                                                                                                              |
-| `verify` reports `diverged managed MCP artifact <path>`                                             | You edited a file Agentplan owns. It will not be overwritten. To return to managed content, delete the file (or restore the lock-owned content) and run `agentplan generate`; to keep your edits, leave it (Agentplan keeps preserving it). |
-| My edits to an MCP file are ignored / it is "preserved"                                             | The file is drifted or user-owned, so Agentplan preserves it. Edit `agentplan.jsonc` instead, then regenerate. See [lifecycle.md](lifecycle.md#ownership-and-the-state-machine).                                                            |
-| A declared server does not appear in a tool's file                                                  | Either the target is not enabled (not detected installed and not explicitly enabled), or the server is disabled and that family omits disabled servers. See [output-families.md](output-families.md).                                       |
-| A tool's MCP file is not written even though the tool is detected/installed                         | Detection defaults require the `mcp` key in your own `agentplan.jsonc` (servers inherited from the base config alone never materialize). Add `mcp` to your config, or enable the target explicitly with `mcp.targets.<id>: "enabled"`.      |
-| A `.cursor/` or `.junie/mcp/` directory lingers after removal                                       | It should not; Agentplan prunes empty managed directories on removal. If files remain, they are not lock-owned (you created or edited them).                                                                                                |
-| `list` returns exit code 1                                                                          | No lock file. Run `agentplan generate` first.                                                                                                                                                                                               |
-| Generated file still references an old server after I removed it                                    | A relocated artifact at a stale path is cleaned up only when lock-owned. If you renamed a path by hand, remove the old file manually.                                                                                                       |
+| Symptom                                                                     | Cause and fix                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verify` reports `stale managed MCP artifact <path>`                        | The config changed but the file was not regenerated. Run `agentplan generate`.                                                                                                                                                              |
+| `verify` reports `diverged managed MCP artifact <path>`                     | You edited a file Agentplan owns. It will not be overwritten. To return to managed content, delete the file (or restore the lock-owned content) and run `agentplan generate`; to keep your edits, leave it (Agentplan keeps preserving it). |
+| My edits to an MCP file are ignored / it is "preserved"                     | The file is drifted or user-owned, so Agentplan preserves it. Edit `agentplan.jsonc` instead, then regenerate. See [lifecycle.md](lifecycle.md#ownership-and-the-state-machine).                                                            |
+| A declared server does not appear in a tool's file                          | Either the target is not enabled (not detected installed and not explicitly enabled), or the server is disabled and that family omits disabled servers. See [output-families.md](output-families.md).                                       |
+| A tool's MCP file is not written even though the tool is detected/installed | Detection defaults require the `mcp` key in your own `agentplan.jsonc` (servers inherited from the base config alone never materialize). Add `mcp` to your config, or enable the agent explicitly with `targets.<agentId>: "enabled"`.      |
+| A `.cursor/` or `.junie/mcp/` directory lingers after removal               | It should not; Agentplan prunes empty managed directories on removal. If files remain, they are not lock-owned (you created or edited them).                                                                                                |
+| `list` returns exit code 1                                                  | No lock file. Run `agentplan generate` first.                                                                                                                                                                                               |
+| Generated file still references an old server after I removed it            | A relocated artifact at a stale path is cleaned up only when lock-owned. If you renamed a path by hand, remove the old file manually.                                                                                                       |
 
 ## See Also
 

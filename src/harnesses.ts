@@ -2,13 +2,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { AGENTS, type AgentDetection } from './agents/index.ts'
+import { AGENTS, type AgentDetection, type AgentId } from './agents/index.ts'
 import {
   emptyOperations,
   type ArtifactOperations,
 } from './artifacts/materialize.ts'
 import { type OwnedArtifact } from './artifacts/ledger.ts'
 import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
+import { resolveAgentGate } from './mcp/targets.ts'
+import { type McpTargetPreference } from './mcp/validator.ts'
 import { hashText } from './validation.ts'
 
 /**
@@ -42,16 +44,21 @@ type HarnessSurface = {
   detect: () => boolean
 }
 
-/** Registry of supported harness surfaces, bridge paths, and auto-detection rules. */
+/**
+ * Registry of supported harness surfaces, bridge paths, and auto-detection
+ * rules. Keyed by AgentId for every agent that owns a bridge surface (an
+ * instruction copy or a skills bridge); the same key the root `targets` gate
+ * and the MCP planner use.
+ */
 const HARNESSES: Record<string, HarnessSurface> = Object.fromEntries(
   AGENTS.flatMap((agent) => {
-    if (!agent.harnessConfigId) {
+    if (!agent.instructions && !agent.skills) {
       return []
     }
 
     return [
       [
-        agent.harnessConfigId,
+        agent.id,
         {
           instructions: agent.instructions?.path || null,
           skillsBridge: agent.skills?.path || null,
@@ -70,21 +77,30 @@ type HarnessResolution = {
 }
 
 /**
- * Resolves which harnesses are active. Config overrides auto-detection.
- * Omitted harnesses fall back to auto-detection.
+ * Resolves which harness bridges are active from the unified root `targets`
+ * gate and the detected-agent set. A bridge has no intrinsic precondition, so
+ * it is active exactly when its agent's gate is enabled (see ADR 0002,
+ * Constraint A). An explicit `targets` entry reports reason "config"; an
+ * agent following detection reports "detected".
  */
 function resolveHarnesses(
-  config: Record<string, boolean> | undefined,
+  targets: Record<string, McpTargetPreference>,
+  detectedAgents: Set<AgentId>,
 ): Record<string, HarnessResolution> {
   const result: Record<string, HarnessResolution> = {}
 
-  for (const [name, surface] of Object.entries(HARNESSES)) {
-    const configValue = config?.[name]
-
-    if (configValue !== undefined) {
-      result[name] = { active: configValue, reason: 'config' }
-    } else {
-      result[name] = { active: surface.detect(), reason: 'detected' }
+  for (const agent of AGENTS) {
+    if (!agent.instructions && !agent.skills) {
+      continue
+    }
+    const gate = resolveAgentGate(
+      agent.id,
+      targets,
+      detectedAgents.has(agent.id),
+    )
+    result[agent.id] = {
+      active: gate.value === 'enabled',
+      reason: gate.source === 'explicit' ? 'config' : 'detected',
     }
   }
 

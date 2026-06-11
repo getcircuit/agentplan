@@ -50,15 +50,15 @@ type RemoteMcpServer = BaseMcpServer & {
 type McpServer = DisabledMcpServer | LocalMcpServer | RemoteMcpServer
 
 type McpConfig = {
-  targets: Record<string, McpTargetPreference>
   servers: Record<string, McpServer>
 }
 
-const mcpAllowedKeys = new Set(['targets', 'servers'])
 const targetPreferenceValues = new Set<McpTargetPreference>([
   'enabled',
   'disabled',
 ])
+// `type` is intentionally absent: v2 infers the discriminant from the
+// connection fields and rejects an explicit `type` (see validateServer).
 const serverAllowedKeys = new Set([
   'args',
   'command',
@@ -68,93 +68,45 @@ const serverAllowedKeys = new Set([
   'headers',
   'oauth',
   'timeoutMs',
-  'type',
   'url',
 ])
 const serverNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-// knownTargetIds is injected by the caller (which owns the AGENTS registry) so
-// the validator stays purely structural and never imports agents/, keeping the
-// agents -> validator(type) dependency one-way.
-function validateMcpConfig(
-  value: unknown,
-  knownTargetIds: readonly string[],
-): ValidationResult<McpConfig> {
+// In v2 `mcp` is a bare server map: every own key is a server name and every
+// value a server definition. Both `servers` and `targets` left this object (the
+// former flattened away, the latter moved to the root), so a config that still
+// nests under them is a stale v1 shape and gets a guiding error.
+function validateMcpConfig(value: unknown): ValidationResult<McpConfig> {
   const errors: ValidationIssue[] = []
 
   if (value === undefined) {
-    return ok({ targets: {}, servers: {} })
+    return ok({ servers: {} })
   }
 
   if (!isRecord(value)) {
     return fail([{ path: 'mcp', message: 'must be an object' }])
   }
 
-  rejectUnknownKeys(value, mcpAllowedKeys, 'mcp', errors)
-
-  const targets = validateTargets(value.targets, knownTargetIds, errors)
-  const servers = validateServers(value.servers, errors)
-
+  if ('servers' in value) {
+    errors.push({
+      path: 'mcp.servers',
+      message:
+        'mcp.servers is removed in v2: mcp is now a bare server map (move servers up one level)',
+    })
+  }
+  if ('targets' in value) {
+    errors.push({
+      path: 'mcp.targets',
+      message: 'mcp.targets is removed in v2: use the root "targets" key',
+    })
+  }
   if (errors.length > 0) {
     return fail(errors)
   }
 
-  return ok({ targets, servers })
-}
-
-function validateTargets(
-  value: unknown,
-  knownTargetIdList: readonly string[],
-  errors: ValidationIssue[],
-): Record<string, McpTargetPreference> {
-  if (value === undefined) {
-    return {}
-  }
-
-  if (!isRecord(value)) {
-    errors.push({ path: 'mcp.targets', message: 'must be an object' })
-    return {}
-  }
-
-  const targets: Record<string, McpTargetPreference> = {}
-  const knownTargetIds = new Set<string>(knownTargetIdList)
-  for (const [targetId, preference] of Object.entries(value)) {
-    const path = `mcp.targets.${targetId}`
-    if (!knownTargetIds.has(targetId)) {
-      errors.push({ path, message: 'uses an unsupported MCP target' })
-      continue
-    }
-    const targetPreference = validateEnumValue(
-      preference,
-      targetPreferenceValues,
-      path,
-      errors,
-      'must be "enabled" or "disabled"',
-    )
-    if (!targetPreference) {
-      continue
-    }
-    targets[targetId] = targetPreference
-  }
-  return targets
-}
-
-function validateServers(
-  value: unknown,
-  errors: ValidationIssue[],
-): Record<string, McpServer> {
-  if (value === undefined) {
-    return {}
-  }
-
-  if (!isRecord(value)) {
-    errors.push({ path: 'mcp.servers', message: 'must be an object' })
-    return {}
-  }
-
   const servers: Record<string, McpServer> = {}
   for (const [serverName, serverValue] of Object.entries(value)) {
-    const serverPath = `mcp.servers${formatObjectKey(serverName)}`
+    const serverPath = `mcp${formatObjectKey(serverName)}`
     if (!serverNamePattern.test(serverName)) {
       errors.push({
         path: serverPath,
@@ -169,7 +121,52 @@ function validateServers(
       servers[serverName] = server
     }
   }
-  return servers
+
+  if (errors.length > 0) {
+    return fail(errors)
+  }
+
+  return ok({ servers })
+}
+
+// Validates the root `targets` gate: keys must be known agent ids, values
+// "enabled" or "disabled". knownAgentIds is injected by the caller (which owns
+// the AGENTS registry) so the validator stays purely structural.
+function validateRootTargets(
+  value: unknown,
+  knownAgentIds: readonly string[],
+  errors: ValidationIssue[],
+): Record<string, McpTargetPreference> {
+  if (value === undefined) {
+    return {}
+  }
+
+  if (!isRecord(value)) {
+    errors.push({ path: 'targets', message: 'must be an object' })
+    return {}
+  }
+
+  const targets: Record<string, McpTargetPreference> = {}
+  const knownIds = new Set<string>(knownAgentIds)
+  for (const [agentId, preference] of Object.entries(value)) {
+    const path = `targets.${agentId}`
+    if (!knownIds.has(agentId)) {
+      errors.push({ path, message: 'uses an unsupported agent target' })
+      continue
+    }
+    const targetPreference = validateEnumValue(
+      preference,
+      targetPreferenceValues,
+      path,
+      errors,
+      'must be "enabled" or "disabled"',
+    )
+    if (!targetPreference) {
+      continue
+    }
+    targets[agentId] = targetPreference
+  }
+  return targets
 }
 
 function validateServer(
@@ -182,6 +179,16 @@ function validateServer(
     return null
   }
 
+  // `type` is inferred from the connection fields in v2. Reject an explicit one
+  // with a dedicated message before rejectUnknownKeys would flag it generically.
+  if (value.type !== undefined) {
+    errors.push({
+      path: `${path}.type`,
+      message: 'type is inferred from command/url and must be removed',
+    })
+    return null
+  }
+
   rejectUnknownKeys(value, serverAllowedKeys, path, errors)
 
   const enabled = validateEnabled(value.enabled, `${path}.enabled`, errors)
@@ -190,24 +197,35 @@ function validateServer(
     `${path}.timeoutMs`,
     errors,
   )
-  const serverType = value.type
 
-  if (serverType === undefined && enabled === false) {
-    validateNoConnectionFieldsOnDisabledStub(value, path, errors)
-    return timeoutMs === undefined
-      ? { enabled: false }
-      : { enabled: false, timeoutMs }
-  }
+  const hasCommand = value.command !== undefined
+  const hasUrl = value.url !== undefined
 
-  if (serverType !== 'local' && serverType !== 'remote') {
+  if (hasCommand && hasUrl) {
     errors.push({
-      path: `${path}.type`,
-      message: 'must be "local" or "remote"',
+      path,
+      message: 'a server cannot set both command and url: command is local, url is remote',
     })
     return null
   }
 
-  if (serverType === 'local') {
+  // Neither connection field: a disabled server is the suppression stub; an
+  // enabled one cannot be typed and is an error.
+  if (!hasCommand && !hasUrl) {
+    if (enabled === false) {
+      validateNoConnectionFieldsOnDisabledStub(value, path, errors)
+      return timeoutMs === undefined
+        ? { enabled: false }
+        : { enabled: false, timeoutMs }
+    }
+    errors.push({
+      path,
+      message: 'an enabled server needs either command (local) or url (remote)',
+    })
+    return null
+  }
+
+  if (hasCommand) {
     return validateLocalServer(value, path, enabled, timeoutMs, errors)
   }
 
@@ -366,5 +384,5 @@ function validateNoConnectionFieldsOnDisabledStub(
   )
 }
 
-export { validateMcpConfig }
+export { validateMcpConfig, validateRootTargets }
 export type { McpConfig, McpOAuthConfig, McpServer, McpTargetPreference }

@@ -10,7 +10,7 @@ const userConfigAllowedKeys = [
   'extends',
   'sources',
   'skills',
-  'harnesses',
+  'targets',
   'mcp',
 ] as const
 
