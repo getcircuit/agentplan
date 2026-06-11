@@ -104,7 +104,7 @@ AGENTS
                                                                     verify mcp.targets
 ```
 
-Both the bridge gate and the MCP gate read the same root `targets` map keyed by `AgentId`. The schema's `targets` keys span every agent that owns any surface.
+Both the bridge gate and the MCP gate read the same root `targets` map keyed by `AgentId`. The schema's `targets` keys derive from `AGENT_MCP_TARGET_IDS`, every agent that owns an MCP surface. (Today that coincides with every bridge agent, since all five agents have an MCP surface.)
 
 The invariant test verifies the projections concretely:
 
@@ -115,8 +115,10 @@ expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
 // keys in MCP_TARGETS match AGENT_MCP_TARGET_IDS
 expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
 
-// schema targets keys span every gated agent (bridge or MCP)
-expect(Object.keys(schema.properties.targets.properties)).toEqual(gatedAgentIds)
+// schema targets keys derive from every agent that owns an MCP surface
+expect(Object.keys(schema.properties.targets.properties)).toEqual(
+  AGENT_MCP_TARGET_IDS,
+)
 ```
 
 Adding an agent to the array is sufficient to register it in the schema, lock, list, and verify pipeline. No hand-edits to those pipelines are required.

@@ -115,7 +115,7 @@ The engine modules (`generate.ts`, `list.ts`, `verify.ts`) return plain data str
 The invariant test in `agent-registry-invariants.test.ts` proves this single-source property explicitly:
 
 ```ts
-expect(Object.keys(HARNESSES)).toEqual(harnessConfigIds)
+expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
 expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
 ```
 
