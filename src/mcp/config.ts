@@ -4,7 +4,7 @@ import {
   type McpConfig,
   type McpTargetPreference,
 } from './validator.ts'
-import { AGENT_MCP_TARGET_IDS } from '../agents/index.ts'
+import { AGENT_IDS } from '../agents/index.ts'
 import { isRecord, type ValidationIssue } from '../validation.ts'
 
 /**
@@ -31,7 +31,9 @@ function resolveMcpConfig(
     return { ...baseResult, source: 'base' }
   }
 
-  const mergedResult = validateMcpConfig(mergeRawMcpConfig(baseValue, userValue))
+  const mergedResult = validateMcpConfig(
+    mergeRawMcpConfig(baseValue, userValue),
+  )
   if (!mergedResult.ok) {
     return {
       ok: false,
@@ -53,7 +55,7 @@ function resolveRootTargets(
   userTargets: unknown,
 ): RootTargetsResolution {
   const baseErrors: ValidationIssue[] = []
-  validateRootTargets(baseTargets, AGENT_MCP_TARGET_IDS, baseErrors)
+  validateRootTargets(baseTargets, AGENT_IDS, baseErrors)
   if (baseErrors.length > 0) {
     return { ok: false, errors: baseErrors, source: 'base' }
   }
@@ -61,7 +63,7 @@ function resolveRootTargets(
   const mergedErrors: ValidationIssue[] = []
   const value = validateRootTargets(
     mergeRawTargets(baseTargets, userTargets),
-    AGENT_MCP_TARGET_IDS,
+    AGENT_IDS,
     mergedErrors,
   )
   if (mergedErrors.length > 0) {

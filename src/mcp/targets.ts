@@ -130,29 +130,25 @@ type McpMaterializationPlanOptions = {
   degradedTargets?: Set<AgentId>
 }
 
-// The cast below claims totality over AgentId even though the construction
-// filters agents without an mcp surface. Today every registered agent declares
-// one, and the registry invariants test pins that assumption; revisit this
-// typing (Partial plus narrowing) when an agent ships with mcp: null.
-const MCP_TARGETS: Record<AgentId, McpTargetMetadata> = Object.fromEntries(
-  AGENTS.flatMap((agent) => {
-    if (!agent.mcp) {
-      return []
+// Partial over AgentId: only agents that declare an mcp surface get a target.
+// Every current agent does, but the type stays honest about an agent shipping
+// `mcp: null` (an instruction-only harness), so consumers narrow before use.
+// Built with a typed accumulator rather than `Object.fromEntries(...) as ...`:
+// the keys flow from `agent.mcp.targetId` (already an AgentId), so no cast is
+// needed to prove key membership.
+const MCP_TARGETS: Partial<Record<AgentId, McpTargetMetadata>> = (() => {
+  const targets: Partial<Record<AgentId, McpTargetMetadata>> = {}
+  for (const agent of AGENTS) {
+    if (!agent.mcp) continue
+    targets[agent.mcp.targetId] = {
+      targetId: agent.mcp.targetId,
+      rootRelativePath: agent.mcp.artifactPath,
+      outputFamily: agent.mcp.outputFamily,
+      supportsDisabledEntries: agent.mcp.supportsDisabledEntries,
     }
-
-    return [
-      [
-        agent.mcp.targetId,
-        {
-          targetId: agent.mcp.targetId,
-          rootRelativePath: agent.mcp.artifactPath,
-          outputFamily: agent.mcp.outputFamily,
-          supportsDisabledEntries: agent.mcp.supportsDisabledEntries,
-        },
-      ],
-    ]
-  }),
-) as Record<AgentId, McpTargetMetadata>
+  }
+  return targets
+})()
 
 function buildMcpMaterializationPlan(
   mcp: McpConfig,
@@ -166,9 +162,13 @@ function buildMcpMaterializationPlan(
     (options.previousTargets || []).map((target) => [target.targetId, target]),
   )
 
+  const definedTargets = Object.values(MCP_TARGETS).filter(
+    (target): target is McpTargetMetadata => target !== undefined,
+  )
+
   return {
     orphanedArtifacts: options.orphanedArtifacts || [],
-    targets: Object.values(MCP_TARGETS).map((target) => {
+    targets: definedTargets.map((target) => {
       const preference = resolveAgentGate(
         target.targetId,
         targets,
@@ -347,15 +347,21 @@ function buildServerPlans(
     })
 }
 
-/** Narrows a raw (e.g. lock-file) string to a known MCP target id. */
-function isAgentId(value: string): value is AgentId {
-  return value in MCP_TARGETS
+/**
+ * Narrows a raw (e.g. lock-file) string to a known MCP target id. This is an
+ * MCP-target check, not a general AgentId check: an instruction-only agent
+ * (`mcp: null`) is a valid AgentId but is intentionally not a target here.
+ */
+function isMcpTargetId(value: string): value is AgentId {
+  // Object.hasOwn, not `in`: a lock file can carry any string, and `in` would
+  // also match inherited keys like `toString`.
+  return Object.hasOwn(MCP_TARGETS, value)
 }
 
 export {
   MCP_TARGETS,
   buildMcpMaterializationPlan,
-  isAgentId,
+  isMcpTargetId,
   resolveAgentGate,
 }
 export type {

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { AGENTS } from './agents/index.ts'
+import { AGENTS, agentNeedsBridge } from './agents/index.ts'
 import { type Diagnostic } from './diagnostics.ts'
 import { planMcpCapabilities, type McpCapabilityPlan } from './generate.ts'
 import { isAgentInstalled } from './harnesses.ts'
@@ -96,12 +96,10 @@ type ListResult = {
  * supports.
  */
 function buildUniversalAgents(): UniversalAgentListEntry[] {
-  return AGENTS.filter((agent) => !agent.instructions && !agent.skills).map(
-    (agent) => ({
-      id: agent.id,
-      detected: isAgentInstalled(agent.detection),
-    }),
-  )
+  return AGENTS.filter((agent) => !agentNeedsBridge(agent)).map((agent) => ({
+    id: agent.id,
+    detected: isAgentInstalled(agent.detection),
+  }))
 }
 
 /**

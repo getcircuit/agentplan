@@ -46,6 +46,10 @@ import {
   skillPreferenceValues,
 } from '../user-config-contract.ts'
 import { generatedProxySkillFile } from './runtime-skill-state.ts'
+import {
+  reservedInstructionFileDiagnostics,
+  reservedInstructionFilesInPackage,
+} from './reserved-files.ts'
 
 /** Options for the skill generation pipeline. */
 type GeneratorOptions = {
@@ -419,6 +423,19 @@ function resolveSkillEntries({
   diagnostics: Diagnostic[]
 }): SkillEntry[] {
   return discovered.flatMap((entry) => {
+    const reservedFiles = reservedInstructionFilesInPackage(entry.sourcePath)
+    if (reservedFiles.length > 0) {
+      diagnostics.push(
+        ...reservedInstructionFileDiagnostics({
+          code: 'skill-reserved-instruction-file',
+          packagePath: normalizedRelativePath(
+            path.relative(ctx.rootDir, entry.sourcePath),
+          ),
+          reservedFiles,
+        }),
+      )
+    }
+
     const parsed = parseSkillFile(
       fs.readFileSync(path.join(entry.sourcePath, 'SKILL.md'), 'utf8'),
     )

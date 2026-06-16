@@ -8,7 +8,7 @@ import {
   resolveHarnesses,
   type HarnessResolution,
 } from './harnesses.ts'
-import { AGENTS, type AgentId } from './agents/index.ts'
+import { AGENTS, AGENT_IDS, type AgentId } from './agents/index.ts'
 import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
 import { parseJsonc } from './jsonc.ts'
 import { resolveMcpConfig, resolveRootTargets } from './mcp/config.ts'
@@ -16,7 +16,7 @@ import { type McpArtifact } from './mcp/materialize.ts'
 import {
   MCP_TARGETS,
   buildMcpMaterializationPlan,
-  isAgentId,
+  isMcpTargetId,
   resolveAgentGate,
   type McpArtifactStatus,
   type McpExistingArtifact,
@@ -28,10 +28,7 @@ import {
   type OwnedArtifact,
 } from './artifacts/ledger.ts'
 import { type ArtifactOperations } from './artifacts/materialize.ts'
-import {
-  type McpConfig,
-  type McpTargetPreference,
-} from './mcp/validator.ts'
+import { type McpConfig, type McpTargetPreference } from './mcp/validator.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import {
   type Lock,
@@ -305,15 +302,19 @@ function buildPackageCapabilityPlan(
 }
 
 /**
- * Probes which MCP target harnesses appear installed on this machine. This is
- * the single place generation reads the host filesystem for detection; the
- * registry and the planner stay free of host-fs probing.
+ * Probes which harnesses appear installed on this machine, keyed by agent id.
+ * Detection is per-agent, independent of which surfaces an agent owns: a
+ * harness with only an instruction bridge (Gemini) must be detectable too. The
+ * MCP planner keys off agent.mcp.targetId, which equals the agent id, so the
+ * extra non-MCP entries it ignores are harmless. This is the single place
+ * generation reads the host filesystem for detection; the registry and the
+ * planner stay free of host-fs probing.
  */
 function detectInstalledTargets(): Set<AgentId> {
   const detected = new Set<AgentId>()
   for (const agent of AGENTS) {
-    if (agent.mcp && isAgentInstalled(agent.detection)) {
-      detected.add(agent.mcp.targetId)
+    if (isAgentInstalled(agent.detection)) {
+      detected.add(agent.id)
     }
   }
   return detected
@@ -719,7 +720,7 @@ function readPreviousMcpTargets(ctx: GeneratorContext): {
     for (const target of lock.mcp.targets) {
       if (!isRecord(target)) continue
       if (typeof target.targetId !== 'string') continue
-      if (!isAgentId(target.targetId)) continue
+      if (!isMcpTargetId(target.targetId)) continue
       if (typeof target.artifactPath !== 'string') continue
       // The lock arrives from disk and can carry any path (e.g. via a pulled
       // branch); the materializer joins and unlinks these, so refuse paths
@@ -735,7 +736,10 @@ function readPreviousMcpTargets(ctx: GeneratorContext): {
         artifactPath: target.artifactPath,
         contentHash: target.contentHash,
       }
-      if (target.artifactPath === MCP_TARGETS[targetId].rootRelativePath) {
+      // A lock entry whose target no longer declares an mcp surface, or whose
+      // path no longer matches the target's current path, is orphaned cleanup.
+      const meta = MCP_TARGETS[targetId]
+      if (meta && target.artifactPath === meta.rootRelativePath) {
         current.push(entry)
       } else {
         orphaned.push(entry)
@@ -762,7 +766,9 @@ function readExistingMcpArtifacts(
   previousTargets: ArtifactLedgerRecord[],
 ): Record<string, McpExistingArtifact> {
   const artifactPaths = new Set([
-    ...Object.values(MCP_TARGETS).map((target) => target.rootRelativePath),
+    ...Object.values(MCP_TARGETS).flatMap((target) =>
+      target ? [target.rootRelativePath] : [],
+    ),
     ...previousTargets.map((target) => target.artifactPath),
   ])
   const artifacts: Record<string, McpExistingArtifact> = {}
@@ -980,7 +986,7 @@ function buildUserSchema(): Record<string, unknown> {
           'Per-agent gate. One entry gates an agent across every surface it owns (instruction bridge, skills bridge, MCP artifact). Values are "enabled" or "disabled". Omit an agent to follow host detection.',
         additionalProperties: false,
         properties: Object.fromEntries(
-          Object.keys(MCP_TARGETS).map((agentId) => [
+          AGENT_IDS.map((agentId) => [
             agentId,
             { enum: ['enabled', 'disabled'] },
           ]),

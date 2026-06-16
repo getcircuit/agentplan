@@ -37,6 +37,10 @@ import {
   error as diagError,
   warning as diagWarning,
 } from '../diagnostics.ts'
+import {
+  reservedInstructionFileDiagnostics,
+  reservedInstructionFilesInPackage,
+} from './reserved-files.ts'
 
 /** Options for validating a workspace root other than the default checkout. */
 type ValidatorOptions = {
@@ -1022,6 +1026,19 @@ function validateSourceSkill({
   diagnostics: Diagnostic[]
   source: SkillSource
 }): SkillSource & { name: string } {
+  const reservedFiles = reservedInstructionFilesInPackage(source.skillDir)
+  if (reservedFiles.length > 0) {
+    diagnostics.push(
+      ...reservedInstructionFileDiagnostics({
+        code: 'skills-reserved-instruction-file',
+        packagePath: normalizedRelativePath(
+          path.relative(ctx.rootDir, source.skillDir),
+        ),
+        reservedFiles,
+      }),
+    )
+  }
+
   const skillFile = path.join(source.skillDir, 'SKILL.md')
   const parsed = parseSkillFile(fs.readFileSync(skillFile, 'utf8'))
   const sourceSkillName = parsed.name || path.basename(source.skillDir)

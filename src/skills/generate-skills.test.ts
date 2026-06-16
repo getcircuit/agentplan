@@ -23,6 +23,7 @@ import {
   executePlans,
   writeJson,
   writeSkill,
+  writeText,
 } from '#test/utils/skill-fixtures.ts'
 
 type SkillLockEntry = {
@@ -66,6 +67,43 @@ test('repo-scoped skills are proxied by convention', () => {
     enabled: true,
     materialization: 'proxied',
   })
+})
+
+test('warns when a skill package ships a reserved AGENTS.md', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: { '*': 'enabled' },
+  })
+  writeSkill({
+    name: 'vercel-react-best-practices',
+    relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
+    root: repoRoot,
+  })
+  writeText({
+    filePath: path.posix.join(
+      repoRoot,
+      'frontend/.agents/skills/vercel-react-best-practices/AGENTS.md',
+    ),
+    text: '# The whole monolith that Cursor force-loads as a rule\n',
+  })
+
+  const result = generateSkills(options)
+
+  const reserved = result.diagnostics.filter(
+    (diagnostic) => diagnostic.code === 'skill-reserved-instruction-file',
+  )
+  expect(reserved).toHaveLength(1)
+  expect(reserved[0]).toMatchObject({
+    severity: 'warning',
+    source: 'frontend/.agents/skills/vercel-react-best-practices/AGENTS.md',
+  })
+
+  // The skill itself still generates and stays enabled; the file is the only issue.
+  expect(
+    result.lock.find(
+      (entry: SkillLockEntry) =>
+        entry.name === 'frontend-vercel-react-best-practices',
+    )?.enabled,
+  ).toBe(true)
 })
 
 test('folder skills sources install as standalone skills before agent wrappers', () => {

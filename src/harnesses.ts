@@ -2,7 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { AGENTS, type AgentDetection, type AgentId } from './agents/index.ts'
+import {
+  AGENTS,
+  agentBridgeInstructionPath,
+  agentNeedsBridge,
+  type AgentDetection,
+  type AgentId,
+} from './agents/index.ts'
 import {
   emptyOperations,
   type ArtifactOperations,
@@ -52,7 +58,7 @@ type HarnessSurface = {
  */
 const HARNESSES: Record<string, HarnessSurface> = Object.fromEntries(
   AGENTS.flatMap((agent) => {
-    if (!agent.instructions && !agent.skills) {
+    if (!agentNeedsBridge(agent)) {
       return []
     }
 
@@ -60,7 +66,7 @@ const HARNESSES: Record<string, HarnessSurface> = Object.fromEntries(
       [
         agent.id,
         {
-          instructions: agent.instructions?.path || null,
+          instructions: agentBridgeInstructionPath(agent),
           skillsBridge: agent.skills?.path || null,
           skillsBridgeTarget: agent.skills?.target || null,
           detect: () => isAgentInstalled(agent.detection),
@@ -90,7 +96,7 @@ function resolveHarnesses(
   const result: Record<string, HarnessResolution> = {}
 
   for (const agent of AGENTS) {
-    if (!agent.instructions && !agent.skills) {
+    if (!agentNeedsBridge(agent)) {
       continue
     }
     const gate = resolveAgentGate(

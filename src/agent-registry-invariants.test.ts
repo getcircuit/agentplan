@@ -24,7 +24,14 @@ beforeEach(() => {
 })
 
 import { generate } from './generate.ts'
-import { AGENTS, AGENT_MCP_TARGET_IDS } from './agents/index.ts'
+import {
+  AGENTS,
+  AGENT_IDS,
+  AGENT_MCP_TARGET_IDS,
+  CANONICAL_AGENTS_FILENAME,
+  agentNeedsBridge,
+  reservedInstructionBasenames,
+} from './agents/index.ts'
 import { HARNESSES } from './harnesses.ts'
 import { list } from './list.ts'
 import { MCP_TARGETS } from './mcp/targets.ts'
@@ -42,21 +49,25 @@ function generateToFs(configPath: string) {
 }
 
 test('package registry projects to bridge keys MCP targets schema keys and runtime validation', () => {
-  // The bridge registry now keys by AgentId for every agent owning a bridge
-  // surface (instruction copy or skills bridge).
+  // The bridge registry keys by AgentId for every agent owning a bridge surface
+  // (a non-canonical instruction copy or a skills bridge).
   const bridgeAgentIds = AGENTS.flatMap((agent) =>
-    agent.instructions || agent.skills ? [agent.id] : [],
+    agentNeedsBridge(agent) ? [agent.id] : [],
   )
 
   expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
   expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
 
-  // MCP_TARGETS is typed total over AgentId; that holds only while every
-  // registered agent declares an mcp surface whose targetId equals its id.
+  // An mcp surface is optional in the type (MCP_TARGETS is Partial over
+  // AgentId); when present, its targetId must equal the agent id so the
+  // registries stay keyed consistently. MCP target ids are a subset of all
+  // agent ids.
   for (const agent of AGENTS) {
-    expect(agent.mcp).not.toBeNull()
-    expect(agent.mcp?.targetId).toBe(agent.id)
+    if (agent.mcp) {
+      expect(agent.mcp.targetId).toBe(agent.id)
+    }
   }
+  expect(AGENT_MCP_TARGET_IDS.every((id) => AGENT_IDS.includes(id))).toBe(true)
 
   const targetPreferences = Object.fromEntries(
     AGENT_MCP_TARGET_IDS.map((targetId) => [targetId, 'disabled']),
@@ -79,11 +90,48 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
   const schema = JSON.parse(
     fs.readFileSync('/workspace/agentplan.schema.json', 'utf8'),
   )
-  expect(Object.keys(schema.properties.targets.properties)).toEqual(
-    AGENT_MCP_TARGET_IDS,
-  )
+  // The gate spans every surface an agent owns, so the schema enumerates all
+  // agent ids, not just the MCP-target subset.
+  expect(Object.keys(schema.properties.targets.properties)).toEqual(AGENT_IDS)
   // mcp is now a bare server map: no nested targets/servers properties.
   expect(schema.properties.mcp.additionalProperties).toBeDefined()
+})
+
+test('no agent declares more than one bridge instruction surface', () => {
+  // agentBridgeInstructionPath returns the FIRST non-canonical instruction, and
+  // the harness planner writes exactly one bridge per agent. The instructions[]
+  // shape structurally permits a second non-canonical surface, which would be
+  // silently dropped. Pin the assumption so a future second surface fails here
+  // loudly instead of leaking a missing bridge.
+  for (const agent of AGENTS) {
+    const bridgeSurfaces = agent.instructions.filter(
+      (surface) => surface.path !== CANONICAL_AGENTS_FILENAME,
+    )
+    expect(bridgeSurfaces.length).toBeLessThanOrEqual(1)
+  }
+})
+
+test('reserved instruction basenames derive from the registry ambient surfaces', () => {
+  // The skill-package guard must cover every ambient instruction file the
+  // registry knows about, with no separate hardcoded list. Recompute the set
+  // independently here so a new ambient harness that is not picked up fails.
+  const expected = [
+    ...new Set(
+      AGENTS.flatMap((agent) =>
+        agent.instructions
+          .filter((surface) => surface.ambient)
+          .map((surface) => surface.path.split('/').pop()),
+      ),
+    ),
+  ].sort()
+
+  expect(reservedInstructionBasenames()).toEqual(expected)
+  // The three AGENTS-convention basenames are the live coverage today.
+  expect(reservedInstructionBasenames()).toEqual([
+    'AGENTS.md',
+    'CLAUDE.md',
+    'GEMINI.md',
+  ])
 })
 
 test('package MCP metadata stays visible in lock list verify and secret-safe projections', () => {

@@ -1,8 +1,21 @@
 import { expect, test } from 'vitest'
 
-import { getAgent } from '../agents/index.ts'
-import { buildMcpMaterializationPlan, MCP_TARGETS } from './targets.ts'
+import { AGENT_MCP_TARGET_IDS, getAgent } from '../agents/index.ts'
+import {
+  buildMcpMaterializationPlan,
+  isMcpTargetId,
+  MCP_TARGETS,
+} from './targets.ts'
 import { buildTestLocalServer } from '#test/utils/agentplan-fixtures.ts'
+
+test('isMcpTargetId accepts real targets and rejects inherited object keys', () => {
+  expect(isMcpTargetId('opencode')).toBe(true)
+  expect(isMcpTargetId('gemini')).toBe(true)
+  // A lock file can carry any string; inherited keys must not pass the guard.
+  expect(isMcpTargetId('toString')).toBe(false)
+  expect(isMcpTargetId('constructor')).toBe(false)
+  expect(isMcpTargetId('nope')).toBe(false)
+})
 
 test('represents MCP targets independently from instruction harnesses', () => {
   expect(MCP_TARGETS.opencode).toMatchObject({
@@ -30,23 +43,31 @@ test('represents MCP targets independently from instruction harnesses', () => {
     outputFamily: 'mcpServers',
     supportsDisabledEntries: false,
   })
+  expect(MCP_TARGETS.gemini).toMatchObject({
+    rootRelativePath: '.gemini/settings.json',
+    outputFamily: 'mcpServers',
+    supportsDisabledEntries: false,
+  })
 })
 
 test('projects MCP target metadata from harness packages', () => {
-  expect(MCP_TARGETS.opencode.rootRelativePath).toBe(
+  expect(MCP_TARGETS.opencode?.rootRelativePath).toBe(
     getAgent('opencode').mcp?.artifactPath,
   )
-  expect(MCP_TARGETS.claudeCode.rootRelativePath).toBe(
+  expect(MCP_TARGETS.claudeCode?.rootRelativePath).toBe(
     getAgent('claudeCode').mcp?.artifactPath,
   )
-  expect(MCP_TARGETS.codex.rootRelativePath).toBe(
+  expect(MCP_TARGETS.codex?.rootRelativePath).toBe(
     getAgent('codex').mcp?.artifactPath,
   )
-  expect(MCP_TARGETS.cursor.rootRelativePath).toBe(
+  expect(MCP_TARGETS.cursor?.rootRelativePath).toBe(
     getAgent('cursor').mcp?.artifactPath,
   )
-  expect(MCP_TARGETS.junie.rootRelativePath).toBe(
+  expect(MCP_TARGETS.junie?.rootRelativePath).toBe(
     getAgent('junie').mcp?.artifactPath,
+  )
+  expect(MCP_TARGETS.gemini?.rootRelativePath).toBe(
+    getAgent('gemini').mcp?.artifactPath,
   )
 })
 
@@ -71,7 +92,13 @@ test('default-enables only detected targets when servers exist', () => {
     status: 'write',
     reason: 'target-enabled',
   })
-  for (const undetected of ['claudeCode', 'codex', 'cursor', 'junie']) {
+  // Derive the undetected set from the registry so a newly added MCP target
+  // (e.g. gemini) is covered automatically instead of silently skipped.
+  const undetectedTargets = AGENT_MCP_TARGET_IDS.filter(
+    (targetId) => targetId !== 'opencode',
+  )
+  expect(undetectedTargets).toContain('gemini')
+  for (const undetected of undetectedTargets) {
     expect(
       plan.targets.find((target) => target.targetId === undetected),
     ).toMatchObject({

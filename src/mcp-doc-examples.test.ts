@@ -153,6 +153,31 @@ const documentedJunieExample = {
   },
 }
 
+const documentedGeminiExample = {
+  targets: {
+    opencode: 'disabled',
+    gemini: 'enabled',
+  },
+  mcp: {
+    'local-docs': {
+      command: 'node',
+      args: ['scripts/mcp/local-docs.js'],
+      env: {
+        DOCS_TOKEN: '${DOCS_TOKEN}',
+      },
+    },
+    search: {
+      url: 'https://mcp.example.com/search',
+      headers: {
+        'X-Acme-Workspace': '${WORKSPACE_ID}',
+      },
+    },
+    'disabled-upstream': {
+      enabled: false,
+    },
+  },
+}
+
 function generateExample(userConfig: Record<string, unknown>) {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
@@ -415,6 +440,48 @@ test('documented Junie MCP example materializes common mcpServers JSON', () => {
       expect.objectContaining({
         name: 'local-docs',
         materializedTargets: ['junie'],
+      }),
+    ]),
+  )
+  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+})
+
+test('documented Gemini MCP example tags remote servers with type http', () => {
+  const { configPath } = generateExample(documentedGeminiExample)
+
+  expect(fs.existsSync('/workspace/opencode.json')).toBe(false)
+  expect(
+    JSON.parse(fs.readFileSync('/workspace/.gemini/settings.json', 'utf8')),
+  ).toEqual({
+    mcpServers: {
+      'local-docs': {
+        command: 'node',
+        args: ['scripts/mcp/local-docs.js'],
+        env: {
+          DOCS_TOKEN: '${DOCS_TOKEN}',
+        },
+      },
+      // Gemini's modern Streamable HTTP remote is url + type, not the
+      // deprecated httpUrl.
+      search: {
+        type: 'http',
+        url: 'https://mcp.example.com/search',
+        headers: {
+          'X-Acme-Workspace': '${WORKSPACE_ID}',
+        },
+      },
+    },
+  })
+  expect(list({ configPath })?.mcp.servers).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        name: 'disabled-upstream',
+        enabled: false,
+        omittedTargets: ['gemini'],
+      }),
+      expect.objectContaining({
+        name: 'local-docs',
+        materializedTargets: ['gemini'],
       }),
     ]),
   )

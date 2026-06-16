@@ -105,6 +105,7 @@ type DiagnosticCode =
   // Skill generate (generate-skills.ts)
   | 'skill-duplicate-name'
   | 'skill-invalid-frontmatter'
+  | 'skill-reserved-instruction-file'
   | 'skill-selector-overrides-file-pin'
   | 'worktree-shadow-skipped'
   // Skill verify: config + lock + schema + frontmatter + runtime
@@ -154,6 +155,7 @@ type DiagnosticCode =
   | 'skills-policy-string-array-item'
   | 'skills-policy-string-array-shape'
   | 'skills-policy-user-shape'
+  | 'skills-reserved-instruction-file'
   | 'skills-runtime-missing-ownership'
   | 'skills-runtime-proxy-unexpected-entry'
   | 'skills-schema-draft-version'

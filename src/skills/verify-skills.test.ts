@@ -24,6 +24,7 @@ import {
   executePlans,
   writeJson,
   writeSkill,
+  writeText,
 } from '#test/utils/skill-fixtures.ts'
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import { isRecord } from '../validation.ts'
@@ -153,6 +154,36 @@ test('validator warns about invalid source skill frontmatter', () => {
           'frontend/.agents/skills/vercel-react-best-practices/SKILL.md',
     ),
   ).toBeDefined()
+})
+
+test('verify warns about a reserved AGENTS.md in a skill package but stays exit 0', () => {
+  const { options, repoRoot } = createSkillWorkspace()
+  writeSkill({
+    name: 'vercel-react-best-practices',
+    relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
+    root: repoRoot,
+  })
+  writeText({
+    filePath: path.posix.join(
+      repoRoot,
+      'frontend/.agents/skills/vercel-react-best-practices/AGENTS.md',
+    ),
+    text: '# The whole monolith that Cursor force-loads as a rule\n',
+  })
+  const configPath = generateWorkspace(options)
+
+  const { diagnostics } = verifySkills({ configPath })
+
+  const reserved = diagnostics.filter(
+    (d) => d.code === 'skills-reserved-instruction-file',
+  )
+  expect(reserved).toHaveLength(1)
+  expect(reserved[0]).toMatchObject({
+    severity: 'warning',
+    source: 'frontend/.agents/skills/vercel-react-best-practices/AGENTS.md',
+  })
+  // The leak is a warning, never an error, so verify still exits 0.
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
 })
 
 test('validator warns about stale lock entries for unknown sources', () => {
