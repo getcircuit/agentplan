@@ -131,11 +131,11 @@ Agentplan writes MCP artifacts with lock-backed ownership. After each `generate`
 
 `materializeMcpArtifacts` in `mcp/materialize.ts` re-checks the hash immediately before each write or removal to close the race between planning and writing.
 
-The lock is a ledger, not a report: an entry exists only for owned artifacts and carries exactly `targetId`, `artifactPath`, and `contentHash`. Everything a human wants to know (status, reasons, preferences) is recomputed live by `list` and `verify`, never persisted.
+The lock is a ledger, not a report: an entry exists only for owned artifacts and carries exactly `targetId`, `artifactPath`, and `contentHash`. Everything a human wants to know (status, reasons, preferences) is recomputed live by `list` and `doctor`, never persisted.
 
 ### Secret safety
 
-`env`, `headers`, and OAuth values in `mcp` server entries are consumed by the generated artifact (so the tool can start the server) but are never copied into `agentplan.lock.json`, `agentplan list` output, `agentplan verify` output, warnings, or validation error messages. The invariant test in `agent-registry-invariants.test.ts` asserts this directly by planting sentinel strings in those fields and verifying they do not appear in lock, list, or verify output.
+`env`, `headers`, and OAuth values in `mcp` server entries are consumed by the generated artifact (so the tool can start the server) but are never copied into `agentplan.lock.json`, `agentplan list` output, `agentplan doctor` output, warnings, or validation error messages. The invariant test in `agent-registry-invariants.test.ts` asserts this directly by planting sentinel strings in those fields and verifying they do not appear in lock, list, or verify output.
 
 ### Auto-discovery and the bridge/MCP split
 
@@ -167,7 +167,7 @@ A single `agentplan generate` call runs the following sequence (all return data;
 7. Assemble `GenerateResult` including `mcpPlan` and `mcpArtifacts`.
 8. Write files in order: `AGENTS.md`, the MCP artifacts (via `materializeMcpArtifacts`), `agentplan.lock.json`, `agentplan.schema.json`, then harness bridges (via `materializeHarnesses`).
 
-`agentplan list` and `agentplan verify` read the lock and re-run the planning step to produce a `McpMaterializationPlan`, then call the projection functions in `mcp/state-projection.ts` (`projectMcpListArtifactState`, `projectMcpVerifyState`) to map plan status into user-facing state strings. They never reimplement the planning logic.
+`agentplan list` and `agentplan doctor` read the lock and re-run the planning step to produce a `McpMaterializationPlan`, then call the projection functions in `mcp/state-projection.ts` (`projectMcpListArtifactState`, `projectMcpVerifyState`) to map plan status into user-facing state strings. They never reimplement the planning logic.
 
 ## Where to Go Next
 

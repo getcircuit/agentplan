@@ -4,7 +4,7 @@ description: How Agentplan agents work: registry shape, surfaces, detection, aut
 
 # Agentplan Agents
 
-Each supported AI tool is described by a single data object in `AGENTS` (`features/agentplan/src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `verify` behavior, and MCP target plan are all projected from it, not maintained separately.
+Each supported AI tool is described by a single data object in `AGENTS` (`features/agentplan/src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
 
 ## The `Agent` shape
 

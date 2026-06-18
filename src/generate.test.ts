@@ -52,6 +52,81 @@ test('generates AGENTS.md with header when no sources', () => {
   )
 })
 
+test('warns with no-instruction-sources when generate resolves zero sources', () => {
+  const { configPath } = createAgentplanWorkspace()
+
+  const result = generate({ configPath })
+
+  const warning = result.diagnostics.find(
+    (diagnostic) => diagnostic.code === 'no-instruction-sources',
+  )
+  expect(warning?.severity).toBe('warning')
+  expect(warning?.summary).toContain('AGENTS.md will be empty')
+  expect(warning?.fix).toEqual({ kind: 'run', command: 'agentplan doctor' })
+})
+
+test('does not warn no-instruction-sources when a source resolves', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['hello.md'] },
+    },
+    sourceFiles: { 'hello.md': '# Hello' },
+  })
+
+  const result = generate({ configPath })
+
+  expect(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'no-instruction-sources',
+    ),
+  ).toBeUndefined()
+})
+
+test('warns no-instruction-sources when every resolved source is whitespace-only', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['blank.md', 'spaces.md'] },
+    },
+    sourceFiles: {
+      'blank.md': '',
+      'spaces.md': '   \n\t  \n',
+    },
+  })
+
+  const result = generate({ configPath })
+
+  const warning = result.diagnostics.find(
+    (diagnostic) => diagnostic.code === 'no-instruction-sources',
+  )
+  expect(warning?.severity).toBe('warning')
+  expect(warning?.detail).toContain('every match was empty or whitespace-only')
+  expect(warning?.detail).toContain('blank.md')
+  expect(warning?.detail).toContain('spaces.md')
+})
+
+test('does not warn no-instruction-sources when at least one resolved source has content', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['empty.md', 'real.md'] },
+    },
+    sourceFiles: {
+      'empty.md': '',
+      'real.md': '# Real content',
+    },
+  })
+
+  const result = generate({ configPath })
+
+  expect(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'no-instruction-sources',
+    ),
+  ).toBeUndefined()
+})
+
 test('generates lock file with schemaVersion 1', () => {
   const { configPath } = createAgentplanWorkspace()
 
@@ -857,7 +932,14 @@ test('updates lock-owned opencode.json when current hash still matches lock', ()
   const result = generate({ configPath })
   executeGenerateResult(configPath, result)
 
-  expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
+  // This MCP-only workspace declares no instruction sources, which surfaces
+  // the no-instruction-sources warning. That is the only expected warning;
+  // anything else is a regression for this test.
+  expect(
+    result.diagnostics
+      .filter((d) => d.severity === 'warning')
+      .filter((d) => d.code !== 'no-instruction-sources'),
+  ).toEqual([])
   expect(
     result.lock?.mcp.targets.find((target) => target.targetId === 'opencode'),
   ).toEqual(

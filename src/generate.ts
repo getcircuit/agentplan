@@ -1148,6 +1148,36 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolved.instructionSources,
     diagnostics,
   )
+  // Sources that the content assembler will actually emit. `assembleContent`
+  // skips whitespace-only files via `hasContent`, so a workspace whose only
+  // matched files are empty still produces a header-only AGENTS.md — exactly
+  // the silent regression this warning exists to surface.
+  const sourcesWithContent = resolvedSources.filter((source) =>
+    hasContent(ctx, source.path),
+  )
+  if (sourcesWithContent.length === 0) {
+    let detail: string
+    if (resolved.instructionSources.length === 0) {
+      detail =
+        'No instruction patterns are configured. Add files under sources.instructions in agentplan.jsonc, or set "extends" to a base config that does.'
+    } else if (resolvedSources.length === 0) {
+      detail = `Configured patterns matched no files: ${resolved.instructionSources.join(', ')}`
+    } else {
+      detail = `Configured patterns matched files but every match was empty or whitespace-only: ${resolvedSources
+        .map((source) => source.path)
+        .join(', ')}`
+    }
+    diagnostics.push(
+      diagWarning(
+        'no-instruction-sources',
+        'AGENTS.md will be empty — agents in this repo will have no instructions',
+        {
+          detail,
+          fix: { kind: 'run', command: 'agentplan doctor' },
+        },
+      ),
+    )
+  }
   const classifiedSources = classifySources(
     resolvedSources,
     baseInstructions,

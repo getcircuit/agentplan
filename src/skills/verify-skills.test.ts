@@ -223,7 +223,7 @@ test('a drifted generated schema warns but does not fail verification', () => {
   // A stale/partial agentplan.schema.json (missing preference autocomplete)
   // is regenerable state. Pre-unification these checks were aliased to the
   // warnings accumulator (exit 0); the unified pipeline must keep them as
-  // warnings so `agentplan verify` does not start blocking CI on schema drift.
+  // warnings so `agentplan doctor` does not start blocking CI on schema drift.
   const { options, repoRoot } = createSkillWorkspace()
   writeSkill({
     name: 'acme-workspace-meta',

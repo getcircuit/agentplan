@@ -22,7 +22,7 @@ Each family entry holds:
 - `validateArtifact`: validates the parsed artifact object (used by `mcpServers` and `opencode`)
 - `validateContent`: validates the serialized content string (used by `codexToml`, which has a hand-rolled TOML parser)
 
-Validation belongs to the family registry. The `verify` command calls `validateMcpOutputFamilyContent` from `output-families.ts` for on-disk files; there are no per-agent surface validators.
+Validation belongs to the family registry. The `doctor` command calls `validateMcpOutputFamilyContent` from `output-families.ts` for on-disk files; there are no per-agent surface validators.
 
 ## The `mcpServers` family
 
@@ -411,7 +411,7 @@ Cursor and Junie call `buildMcpServersArtifact(mcp)` with no option, so their re
 `env` and `headers` are the secret-bearing fields. They can hold tokens, API keys, and other credentials that the harness reads at runtime. `oauth` holds only `resource` (a URL) and `scopes` (a list of scope names), neither of which is a secret. `env` and `headers` must not appear in:
 
 - lock metadata (only `targetId`, `artifactPath`, and a content hash are required for ownership)
-- `agentplan list` or `agentplan verify` output
+- `agentplan list` or `agentplan doctor` output
 - validation error messages
 - any other command output
 

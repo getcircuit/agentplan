@@ -50,16 +50,16 @@ import {
   verifySkills,
 } from './src/skills/index.ts'
 
-type Command = 'generate' | 'help' | 'list' | 'skills' | 'verify'
+type Command = 'doctor' | 'generate' | 'help' | 'list' | 'skills'
 
 type SkillsSubcommand =
   | 'disable'
+  | 'doctor'
   | 'enable'
   | 'generate'
   | 'help'
   | 'list'
   | 'sources'
-  | 'verify'
 
 type CliOptions = {
   command: Command
@@ -1070,14 +1070,14 @@ function printHelp(): void {
 
 Commands:
   generate              Resolve sources, write AGENTS.md, lock, schema, harness bridges, and managed MCP artifacts
-  verify                Verify generated outputs and MCP artifacts match current config and sources
+  doctor                Verify generated outputs and MCP artifacts match current config and sources
   list                  List resolved sources, harness status, and MCP artifact state
   skills <subcommand>   Manage workspace skill packages
   help                  Show this help
 
 Skills subcommands:
   skills generate       Regenerate skill schema, lock, and runtime surfaces
-  skills verify         Verify skill config, lock, and runtime surfaces
+  skills doctor         Verify skill config, lock, and runtime surfaces
   skills list           List resolved skills and sync status
   skills sources        Print resolved skill sources after extends merge
   skills enable <key>   Set a skill preference to enabled
@@ -1116,7 +1116,7 @@ function parseCliArgs(argv: string[]): CliOptions | null {
   const command = positionals[0] as Command | undefined
   if (
     !command ||
-    !['generate', 'verify', 'list', 'skills', 'help'].includes(command)
+    !['doctor', 'generate', 'list', 'skills', 'help'].includes(command)
   ) {
     return null
   }
@@ -1141,8 +1141,8 @@ function parseCliArgs(argv: string[]): CliOptions | null {
     if (
       !subcommand ||
       ![
+        'doctor',
         'generate',
-        'verify',
         'list',
         'sources',
         'enable',
@@ -1171,8 +1171,8 @@ function readAgentplanConfig(configPath: string): UserConfig | null {
   return parseJsonc<UserConfig>(fs.readFileSync(configPath, 'utf8'))
 }
 
-/** Preloads config, schema, and lock artifacts for verify commands. Missing files resolve to null; parse failures resolve to undefined so the verifier reads and reports them. */
-function readVerifyInputs(configPath: string): {
+/** Preloads config, schema, and lock artifacts for doctor commands. Missing files resolve to null; parse failures resolve to undefined so the verifier reads and reports them. */
+function readDoctorInputs(configPath: string): {
   preloadedConfig: Record<string, unknown> | null | undefined
   preloadedSchema: Record<string, unknown> | null | undefined
   preloadedLock: Record<string, unknown> | null | undefined
@@ -1261,7 +1261,7 @@ function buildSkillGeneratorOptions(
 
 // Skills subcommand handler
 
-/** Dispatches skills subcommands: generate, verify, list, sources, enable, and disable. */
+/** Dispatches skills subcommands: generate, doctor, list, sources, enable, and disable. */
 function runSkillsCommand(parsed: CliOptions): number {
   const configPath = parsed.configPath
 
@@ -1300,11 +1300,11 @@ function runSkillsCommand(parsed: CliOptions): number {
     }
   }
 
-  if (parsed.skillsSubcommand === 'verify') {
+  if (parsed.skillsSubcommand === 'doctor') {
     return emitVerificationResult(
       verifySkills({
         configPath,
-        ...readVerifyInputs(configPath),
+        ...readDoctorInputs(configPath),
       }),
     )
   }
@@ -1475,14 +1475,14 @@ function main(argv = process.argv.slice(2)): number {
     return 0
   }
 
-  if (parsed.command === 'verify') {
+  if (parsed.command === 'doctor') {
     const instructionResult = emitVerificationResult(
       verify({ configPath: parsed.configPath }),
     )
     const skillResult = emitVerificationResult(
       verifySkills({
         configPath: parsed.configPath,
-        ...readVerifyInputs(parsed.configPath),
+        ...readDoctorInputs(parsed.configPath),
       }),
     )
     if (instructionResult !== 0) {

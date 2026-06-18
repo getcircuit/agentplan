@@ -171,7 +171,7 @@ test('list and verify distinguish mixed MCP states in CLI output', () => {
     ]),
   )
 
-  const verifyWarning = runAgentplan(workspaceRoot, ['verify'])
+  const verifyWarning = runAgentplan(workspaceRoot, ['doctor'])
   expect(verifyWarning.status).toBe(0)
   expect(verifyWarning.stderr).not.toContain('claudeCode')
 
@@ -179,7 +179,7 @@ test('list and verify distinguish mixed MCP states in CLI output', () => {
     realPath.join(workspaceRoot, 'opencode.json'),
     '{ broken',
   )
-  const verifyFailure = runAgentplan(workspaceRoot, ['verify'])
+  const verifyFailure = runAgentplan(workspaceRoot, ['doctor'])
   expect(verifyFailure.status).toBe(1)
   expect(verifyFailure.stderr).toContain(
     'Error: diverged managed MCP artifact opencode.json',

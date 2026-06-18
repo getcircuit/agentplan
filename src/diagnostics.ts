@@ -100,6 +100,7 @@ type DiagnosticCode =
   // MCP, per-target verify states, derived from McpVerifyCode (verify.ts)
   | `mcp-${McpVerifyCode}`
   // Instruction generate: source resolution (generate.ts)
+  | 'no-instruction-sources'
   | 'source-file-not-found'
   | 'source-not-a-file'
   // Skill generate (generate-skills.ts)

@@ -60,7 +60,7 @@ Each `agentplan generate` run passes through these steps in order. Module names 
    - All other statuses (`unchanged`, `preserve`, `skip`): no filesystem operation.
    - After processing targets, remove any orphaned artifacts that still pass `canModifyArtifact`.
 
-7. **Lock** (`generate.ts` `buildMcpLock`). Write `agentplan.lock.json` with an `mcp` section that is a pure ownership ledger: one record per owned artifact (plan status `write`, `update`, or `unchanged`), carrying exactly `targetId`, `artifactPath`, and `contentHash`. Unowned targets get no entry, there is no servers section, and secret-bearing fields (`env`, `headers`, OAuth values) never appear: the ledger holds hashes and paths, nothing else. Live status comes from rerunning the plan, which `list` and `verify` always do.
+7. **Lock** (`generate.ts` `buildMcpLock`). Write `agentplan.lock.json` with an `mcp` section that is a pure ownership ledger: one record per owned artifact (plan status `write`, `update`, or `unchanged`), carrying exactly `targetId`, `artifactPath`, and `contentHash`. Unowned targets get no entry, there is no servers section, and secret-bearing fields (`env`, `headers`, OAuth values) never appear: the ledger holds hashes and paths, nothing else. Live status comes from rerunning the plan, which `list` and `doctor` always do.
 
 ## Ownership and the state machine
 
