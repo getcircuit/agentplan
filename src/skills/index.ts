@@ -6,4 +6,4 @@ export {
 } from './generate-skills.ts'
 export { listSkills, type ListSkillsResult } from './list-skills.ts'
 export { setSkillPreference } from './set-skill-preference.ts'
-export { verifySkills } from './verify-skills.ts'
+export { doctorSkills } from './doctor-skills.ts'

@@ -37,7 +37,7 @@ import {
   type McpGenerateArtifactState,
 } from './src/mcp/state-projection.ts'
 import { siblingGeneratedPath } from './src/paths.ts'
-import { verify } from './src/verify.ts'
+import { doctor } from './src/doctor.ts'
 
 import {
   UserFacingError as SkillUserFacingError,
@@ -47,7 +47,7 @@ import {
   type ListSkillsResult,
   resolvedSourcesFromConfig,
   setSkillPreference,
-  verifySkills,
+  doctorSkills,
 } from './src/skills/index.ts'
 
 type Command = 'doctor' | 'generate' | 'help' | 'list' | 'skills'
@@ -1302,7 +1302,7 @@ function runSkillsCommand(parsed: CliOptions): number {
 
   if (parsed.skillsSubcommand === 'doctor') {
     return emitVerificationResult(
-      verifySkills({
+      doctorSkills({
         configPath,
         ...readDoctorInputs(configPath),
       }),
@@ -1477,10 +1477,10 @@ function main(argv = process.argv.slice(2)): number {
 
   if (parsed.command === 'doctor') {
     const instructionResult = emitVerificationResult(
-      verify({ configPath: parsed.configPath }),
+      doctor({ configPath: parsed.configPath }),
     )
     const skillResult = emitVerificationResult(
-      verifySkills({
+      doctorSkills({
         configPath: parsed.configPath,
         ...readDoctorInputs(parsed.configPath),
       }),

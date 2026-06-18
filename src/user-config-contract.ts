@@ -3,7 +3,7 @@
  * 'mcp' is forward compatibility: newer agentplan versions declare MCP servers
  * there, and agentplan.jsonc is per-checkout user state shared across branch
  * switches, so this version must accept (and ignore) the key rather than
- * hard-fail verify.
+ * hard-fail doctor.
  */
 const userConfigAllowedKeys = [
   '$schema',

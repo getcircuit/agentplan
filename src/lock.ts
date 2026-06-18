@@ -21,7 +21,7 @@ type InstructionsLock = {
  * versions also persisted per-target status snapshots and a servers section;
  * those were write-only, went stale the moment config changed, and caused
  * real bugs when mistaken for authority. Live state comes from rerunning the
- * plan (list and verify already do), never from here.
+ * plan (list and doctor already do), never from here.
  */
 type McpTargetLock = {
   targetId: string

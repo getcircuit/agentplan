@@ -100,7 +100,7 @@ type LockSkill = {
  * item, so the CLI uses one renderer and one exit-code rule (`hasErrors`)
  * for every finding.
  */
-type VerifySkillsResult = {
+type DoctorSkillsResult = {
   diagnostics: Diagnostic[]
 }
 
@@ -1624,7 +1624,7 @@ function validateManagedRuntimeSkills({
  * Runs all skill-surface validation checks for one workspace root.
  * Returns collected validation data so callers can decide how to report it.
  */
-function verifySkills(options: ValidatorOptions): VerifySkillsResult {
+function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
   const configPath = path.resolve(options.configPath)
   const ctx: ValidatorContext = {
     rootDir: path.dirname(configPath),
@@ -1718,4 +1718,4 @@ function verifySkills(options: ValidatorOptions): VerifySkillsResult {
   return { diagnostics }
 }
 
-export { verifySkills }
+export { doctorSkills }

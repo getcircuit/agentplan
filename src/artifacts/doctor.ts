@@ -19,7 +19,7 @@ type OwnedArtifactIssue = {
   state: 'missing' | 'diverged' | 'retargeted'
 }
 
-function verifyOwnedArtifactsOnDisk(
+function doctorOwnedArtifactsOnDisk(
   entries: OwnedArtifact[],
   rootDir: string,
 ): OwnedArtifactIssue[] {
@@ -65,5 +65,5 @@ function verifyOwnedArtifactsOnDisk(
   return issues
 }
 
-export { verifyOwnedArtifactsOnDisk }
+export { doctorOwnedArtifactsOnDisk }
 export type { OwnedArtifactIssue }

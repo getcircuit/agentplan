@@ -128,7 +128,7 @@ When no lock entry exists for a path, Agentplan treats any existing file as user
 | `skip` + `locked-artifact-missing` + prior hash exists | `missing-managed`      |
 | any other `skip`                                       | `inactive-target`      |
 
-**Verify messages** (`projectMcpVerifyState`):
+**Doctor messages** (`projectMcpDoctorState`):
 
 The messages below are the literal text (with `<path>`/`<id>` standing in for the artifact path and target id). `cli.ts` prefixes each with `Error:` or `Warning:`.
 

@@ -36,7 +36,7 @@ import { HARNESSES } from './harnesses.ts'
 import { list } from './list.ts'
 import { MCP_TARGETS } from './mcp/targets.ts'
 import { validateMcpConfig } from './mcp/validator.ts'
-import { verify } from './verify.ts'
+import { doctor } from './doctor.ts'
 import {
   createAgentplanWorkspace,
   executeGenerateResult,
@@ -134,7 +134,7 @@ test('reserved instruction basenames derive from the registry ambient surfaces',
   ])
 })
 
-test('package MCP metadata stays visible in lock list verify and secret-safe projections', () => {
+test('package MCP metadata stays visible in lock list doctor and secret-safe projections', () => {
   const sentinels = [
     'agentplan-invariant-env-secret',
     'agentplan-invariant-header-secret',
@@ -167,7 +167,7 @@ test('package MCP metadata stays visible in lock list verify and secret-safe pro
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
   const listResult = list({ configPath })
-  const verifyResult = verify({ configPath })
+  const doctorResult = doctor({ configPath })
 
   expect(lock.harnesses.claudeCode).toEqual({ active: true, reason: 'config' })
   expect(lock.harnesses.claude).toBeUndefined()
@@ -176,7 +176,7 @@ test('package MCP metadata stays visible in lock list verify and secret-safe pro
     AGENT_MCP_TARGET_IDS,
   )
   // The lock ledgers only owned artifacts; unowned targets get no entry and
-  // their state is recomputed live by list and verify.
+  // their state is recomputed live by list and doctor.
   expect(
     lock.mcp.targets.map((target: { targetId: string }) => target.targetId),
   ).toEqual(['opencode', 'claudeCode'])
@@ -210,16 +210,18 @@ test('package MCP metadata stays visible in lock list verify and secret-safe pro
   ).toMatch(/^[a-f0-9]{64}$/)
 
   expect(
-    verifyResult.diagnostics.filter((d) => d.severity === 'error'),
+    doctorResult.diagnostics.filter((d) => d.severity === 'error'),
   ).toEqual([])
   expect(
-    verifyResult.diagnostics.filter((d) => d.severity === 'warning'),
+    doctorResult.diagnostics
+      .filter((d) => d.severity === 'warning')
+      .filter((d) => d.code !== 'no-instruction-sources'),
   ).toEqual([])
 
   const projectedText = [
     JSON.stringify(lock),
     JSON.stringify(listResult),
-    JSON.stringify(verifyResult),
+    JSON.stringify(doctorResult),
   ].join('\n')
   for (const sentinel of sentinels) {
     expect(projectedText).not.toContain(sentinel)

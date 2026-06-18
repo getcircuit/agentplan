@@ -18,7 +18,7 @@ beforeEach(() => {
 })
 
 import { generateSkills } from './generate-skills.ts'
-import { verifySkills } from './verify-skills.ts'
+import { doctorSkills } from './doctor-skills.ts'
 import {
   createSkillWorkspace,
   executePlans,
@@ -28,7 +28,7 @@ import {
 } from '#test/utils/skill-fixtures.ts'
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import { isRecord } from '../validation.ts'
-import { verifyOwnedArtifactsOnDisk } from '../artifacts/verify.ts'
+import { doctorOwnedArtifactsOnDisk } from '../artifacts/doctor.ts'
 
 type SkillLockEntry = {
   enabled: boolean
@@ -46,7 +46,7 @@ type SkillLock = {
 type GenerateSkillOptions = Parameters<typeof generateSkills>[0]
 
 function captureValidation({ configPath }: { configPath: string }) {
-  const result = verifySkills({ configPath })
+  const result = doctorSkills({ configPath })
   const status = result.diagnostics.some((d) => d.severity === 'error') ? 1 : 0
   const messages = result.diagnostics.map((d) => d.summary)
 
@@ -133,7 +133,7 @@ test('validator warns about invalid source skill frontmatter', () => {
     root: repoRoot,
   })
 
-  const { diagnostics } = verifySkills({ configPath })
+  const { diagnostics } = doctorSkills({ configPath })
 
   // Bad frontmatter is reported as warnings: the lock was valid at write
   // time, the on-disk SKILL.md has drifted. Each finding carries its own
@@ -172,7 +172,7 @@ test('verify warns about a reserved AGENTS.md in a skill package but stays exit 
   })
   const configPath = generateWorkspace(options)
 
-  const { diagnostics } = verifySkills({ configPath })
+  const { diagnostics } = doctorSkills({ configPath })
 
   const reserved = diagnostics.filter(
     (d) => d.code === 'skills-reserved-instruction-file',
@@ -206,7 +206,7 @@ test('validator warns about stale lock entries for unknown sources', () => {
   lock.skills.sort((left, right) => left.name.localeCompare(right.name))
   writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
 
-  const { diagnostics } = verifySkills({ configPath })
+  const { diagnostics } = doctorSkills({ configPath })
 
   // Lock entries pointing at undiscovered sources are drift warnings, not
   // hard errors: the lock can still be regenerated.
@@ -239,7 +239,7 @@ test('a drifted generated schema warns but does not fail verification', () => {
   schema.properties.skills.properties = {}
   writeJson({ data: schema, filePath: schemaPath })
 
-  const { diagnostics } = verifySkills({ configPath })
+  const { diagnostics } = doctorSkills({ configPath })
 
   const schemaFindings = diagnostics.filter((d) =>
     d.code.startsWith('skills-schema-missing'),
@@ -361,7 +361,7 @@ test('validator fails invalid user preferences and lock shape', () => {
 })
 
 test('a deleted runtime package surfaces as a missing owned artifact', () => {
-  // Disk-state enforcement (missing) is now verifyOwnedArtifactsOnDisk's job.
+  // Disk-state enforcement (missing) is now doctorOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -380,17 +380,17 @@ test('a deleted runtime package surfaces as a missing owned artifact', () => {
     force: true,
   })
 
-  // verifySkills no longer judges runtime disk state; no missing-dir error.
+  // doctorSkills no longer judges runtime disk state; no missing-dir error.
   const result = captureValidation({ configPath })
   expect(result.messages.join('\n')).not.toMatch(
     /\.agents\/skills\/frontend-customer-facing is missing managed runtime skill/,
   )
 
-  // The artifact ledger carries the proof; verifyOwnedArtifactsOnDisk catches it.
+  // The artifact ledger carries the proof; doctorOwnedArtifactsOnDisk catches it.
   const lock: unknown = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
-  const issues = verifyOwnedArtifactsOnDisk(
+  const issues = doctorOwnedArtifactsOnDisk(
     parseOwnedArtifacts(isRecord(lock) ? lock.artifacts : []),
     '/workspace',
   )
@@ -431,7 +431,7 @@ test('validator catches lock materialization drift from source exposure', () => 
 
 test('a user-squatted runtime dir causes a no-ownership-record warning', () => {
   // The generator declines ownership when a user dir is already present; the
-  // new warning lives in verifySkills (no ledger entry for enabled skill).
+  // new warning lives in doctorSkills (no ledger entry for enabled skill).
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -475,7 +475,7 @@ test('a user-squatted runtime dir causes a no-ownership-record warning', () => {
 })
 
 test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact', () => {
-  // Disk-state enforcement (diverged) is now verifyOwnedArtifactsOnDisk's job.
+  // Disk-state enforcement (diverged) is now doctorOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -501,7 +501,7 @@ test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact',
     ].join('\n'),
   )
 
-  // verifySkills no longer checks wrapper content; no old-style warning emitted.
+  // doctorSkills no longer checks wrapper content; no old-style warning emitted.
   const result = captureValidation({ configPath })
   expect(result.messages.join('\n')).not.toMatch(
     /is not managed by agentplan; preserving existing runtime skill/,
@@ -511,7 +511,7 @@ test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact',
   const lock: unknown = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
-  const issues = verifyOwnedArtifactsOnDisk(
+  const issues = doctorOwnedArtifactsOnDisk(
     parseOwnedArtifacts(isRecord(lock) ? lock.artifacts : []),
     '/workspace',
   )
@@ -524,7 +524,7 @@ test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact',
 })
 
 test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => {
-  // Wrapper content enforcement is now verifyOwnedArtifactsOnDisk's job.
+  // Wrapper content enforcement is now doctorOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -550,7 +550,7 @@ test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => 
     ].join('\n'),
   )
 
-  // verifySkills no longer checks wrapper source path content; no such error.
+  // doctorSkills no longer checks wrapper source path content; no such error.
   const result = captureValidation({ configPath })
   expect(result.messages.join('\n')).not.toMatch(
     /SKILL\.md must point to frontend\/\.agents\/skills\/customer-facing\/SKILL\.md/,
@@ -560,7 +560,7 @@ test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => 
   const lock: unknown = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
-  const issues = verifyOwnedArtifactsOnDisk(
+  const issues = doctorOwnedArtifactsOnDisk(
     parseOwnedArtifacts(isRecord(lock) ? lock.artifacts : []),
     '/workspace',
   )

@@ -25,7 +25,7 @@ beforeEach(() => {
 
 import { generate } from './generate.ts'
 import { list } from './list.ts'
-import { verify } from './verify.ts'
+import { doctor } from './doctor.ts'
 import {
   createAgentplanWorkspace,
   executeGenerateResult,
@@ -212,7 +212,11 @@ test('documented local MCP example materializes to opencode command arrays', () 
     },
   })
   expect(list({ configPath })?.mcp.materializedTargets).toEqual(['opencode'])
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })
 
 test('documented remote MCP example preserves headers in opencode output', () => {
@@ -230,7 +234,11 @@ test('documented remote MCP example preserves headers in opencode output', () =>
     },
     enabled: true,
   })
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })
 
 test('documented disabled MCP example emits pure opencode disabled stubs', () => {
@@ -248,7 +256,11 @@ test('documented disabled MCP example emits pure opencode disabled stubs', () =>
       name: 'github',
     }),
   )
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })
 
 test('documented multi-target MCP example materializes supported targets', () => {
@@ -299,12 +311,14 @@ test('documented multi-target MCP example materializes supported targets', () =>
     ]),
   )
 
-  const verification = verify({ configPath })
+  const verification = doctor({ configPath })
   expect(
     verification.diagnostics.filter((d) => d.severity === 'error'),
   ).toEqual([])
   expect(
-    verification.diagnostics.filter((d) => d.severity === 'warning'),
+    verification.diagnostics
+      .filter((d) => d.severity === 'warning')
+      .filter((d) => d.code !== 'no-instruction-sources'),
   ).toEqual([])
 })
 
@@ -328,7 +342,11 @@ test('Claude Code materializes a remote server as a type http entry', () => {
       },
     },
   })
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })
 
 test('documented Codex MCP example materializes TOML with disabled entries', () => {
@@ -365,7 +383,11 @@ DOCS_TOKEN = "\${DOCS_TOKEN}"
     skippedUserOwnedArtifacts: [],
     staleManagedArtifacts: [],
   })
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })
 
 test('documented Cursor MCP example materializes common mcpServers JSON', () => {
@@ -404,7 +426,11 @@ test('documented Cursor MCP example materializes common mcpServers JSON', () => 
       }),
     ]),
   )
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })
 
 test('documented Junie MCP example materializes common mcpServers JSON', () => {
@@ -443,7 +469,11 @@ test('documented Junie MCP example materializes common mcpServers JSON', () => {
       }),
     ]),
   )
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })
 
 test('documented Gemini MCP example tags remote servers with type http', () => {
@@ -485,5 +515,9 @@ test('documented Gemini MCP example tags remote servers with type http', () => {
       }),
     ]),
   )
-  expect(verify({ configPath })).toEqual({ diagnostics: [] })
+  expect(
+    doctor({ configPath }).diagnostics.filter(
+      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+    ),
+  ).toEqual([])
 })

@@ -113,7 +113,7 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
   expect(result.stdout).toContain('Full skills tree:')
 })
 
-test('list and verify distinguish mixed MCP states in CLI output', () => {
+test('list and doctor distinguish mixed MCP states in CLI output', () => {
   const workspaceRoot = makeTempWorkspace()
   writeMcpConfig(
     workspaceRoot,
@@ -171,23 +171,23 @@ test('list and verify distinguish mixed MCP states in CLI output', () => {
     ]),
   )
 
-  const verifyWarning = runAgentplan(workspaceRoot, ['doctor'])
-  expect(verifyWarning.status).toBe(0)
-  expect(verifyWarning.stderr).not.toContain('claudeCode')
+  const doctorWarning = runAgentplan(workspaceRoot, ['doctor'])
+  expect(doctorWarning.status).toBe(0)
+  expect(doctorWarning.stderr).not.toContain('claudeCode')
 
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'opencode.json'),
     '{ broken',
   )
-  const verifyFailure = runAgentplan(workspaceRoot, ['doctor'])
-  expect(verifyFailure.status).toBe(1)
-  expect(verifyFailure.stderr).toContain(
+  const doctorFailure = runAgentplan(workspaceRoot, ['doctor'])
+  expect(doctorFailure.status).toBe(1)
+  expect(doctorFailure.stderr).toContain(
     'Error: diverged managed MCP artifact opencode.json',
   )
-  expect(verifyFailure.stderr).toContain(
+  expect(doctorFailure.stderr).toContain(
     'Error: malformed managed MCP artifact opencode.json',
   )
-  expect(verifyFailure.stderr).not.toContain('claudeCode')
+  expect(doctorFailure.stderr).not.toContain('claudeCode')
 })
 
 test('list JSON exposes MCP artifact status collections', () => {

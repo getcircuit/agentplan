@@ -24,7 +24,7 @@ beforeEach(() => {
 })
 
 import { generate } from './generate.ts'
-import { verify } from './verify.ts'
+import { doctor } from './doctor.ts'
 import {
   createAgentplanWorkspace,
   executeGenerateResult,
@@ -33,7 +33,7 @@ import {
 } from '#test/utils/agentplan-fixtures.ts'
 
 function runVerify(configPath: string) {
-  const result = verify({ configPath })
+  const result = doctor({ configPath })
   const status = result.diagnostics.some((d) => d.severity === 'error') ? 1 : 0
   // Tests substring-match against the full visible diagnostic prose: summary,
   // detail, and source all reach the user, so the assertion surface mirrors
@@ -48,7 +48,7 @@ function generateToFs(configPath: string): void {
   executeGenerateResult(configPath, generate({ configPath }))
 }
 
-test('verify passes after a clean generate', () => {
+test('doctor passes after a clean generate', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -63,7 +63,81 @@ test('verify passes after a clean generate', () => {
   expect(status).toBe(0)
 })
 
-test('verify fails when AGENTS.md is missing', () => {
+test('doctor surfaces no-instruction-sources when AGENTS.md would be empty', () => {
+  // The user-facing motivation for routing the warning through verify is so
+  // `agentplan doctor` reports the same misconfiguration as `agentplan
+  // generate`, instead of staying silent and leaving the operator to wonder
+  // why their AGENTS.md is empty.
+  const { configPath } = createAgentplanWorkspace()
+
+  generateToFs(configPath)
+
+  const { diagnostics } = runVerify(configPath)
+  const warning = diagnostics.find(
+    (diagnostic) => diagnostic.code === 'no-instruction-sources',
+  )
+  expect(warning?.severity).toBe('warning')
+  expect(warning?.summary).toContain('AGENTS.md will be empty')
+})
+
+test('doctor surfaces no-instruction-sources when configured patterns match nothing', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['missing.md'] },
+    },
+  })
+
+  generateToFs(configPath)
+
+  const { diagnostics } = runVerify(configPath)
+  const warning = diagnostics.find(
+    (diagnostic) => diagnostic.code === 'no-instruction-sources',
+  )
+  expect(warning?.severity).toBe('warning')
+  expect(warning?.detail).toContain('matched no files')
+})
+
+test('doctor surfaces no-instruction-sources when matched sources are whitespace-only', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['blank.md'] },
+    },
+    sourceFiles: { 'blank.md': '   \n' },
+  })
+
+  generateToFs(configPath)
+
+  const { diagnostics } = runVerify(configPath)
+  const warning = diagnostics.find(
+    (diagnostic) => diagnostic.code === 'no-instruction-sources',
+  )
+  expect(warning?.severity).toBe('warning')
+  expect(warning?.detail).toContain('whitespace-only')
+})
+
+test('doctor stays silent on no-instruction-sources when at least one matched source has content', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['blank.md', 'real.md'] },
+    },
+    sourceFiles: {
+      'blank.md': '',
+      'real.md': '# Real',
+    },
+  })
+
+  generateToFs(configPath)
+
+  const { diagnostics } = runVerify(configPath)
+  expect(
+    diagnostics.find((d) => d.code === 'no-instruction-sources'),
+  ).toBeUndefined()
+})
+
+test('doctor fails when AGENTS.md is missing', () => {
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
@@ -73,7 +147,7 @@ test('verify fails when AGENTS.md is missing', () => {
   expect(status).toBe(1)
 })
 
-test('verify fails when config has unknown keys', () => {
+test('doctor fails when config has unknown keys', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -89,7 +163,7 @@ test('verify fails when config has unknown keys', () => {
   expect(messages.join('\n')).toContain('unknown key')
 })
 
-test('verify accepts the forward-compat mcp config key', () => {
+test('doctor accepts the forward-compat mcp config key', () => {
   // Newer agentplan versions declare MCP servers under 'mcp' in the shared,
   // per-checkout agentplan.jsonc. Switching back to this version must not
   // hard-fail verify on a key the user cannot regenerate away.
@@ -108,7 +182,7 @@ test('verify accepts the forward-compat mcp config key', () => {
   expect(messages.join('\n')).not.toContain('unknown key')
 })
 
-test('verify rejects the v1 root harnesses key as unknown', () => {
+test('doctor rejects the v1 root harnesses key as unknown', () => {
   // v2 unifies the bridge gate and the MCP gate under the root "targets" map.
   // The old root "harnesses" gate has no v2 meaning, so it is not in the
   // allowed key set and verify reports it as an unknown key rather than
@@ -128,7 +202,7 @@ test('verify rejects the v1 root harnesses key as unknown', () => {
   expect(messages.join('\n')).toContain('unknown key: harnesses')
 })
 
-test('verify warns when lock is missing', () => {
+test('doctor warns when lock is missing', () => {
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
@@ -138,7 +212,7 @@ test('verify warns when lock is missing', () => {
   expect(messages.join('\n')).toContain('lock')
 })
 
-test('verify fails when AGENTS.md has wrong header', () => {
+test('doctor fails when AGENTS.md has wrong header', () => {
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
@@ -149,7 +223,7 @@ test('verify fails when AGENTS.md has wrong header', () => {
   expect(messages.join('\n')).toContain('not a generated file')
 })
 
-test('verify reports invalid MCP config with path-aware errors', () => {
+test('doctor reports invalid MCP config with path-aware errors', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -167,7 +241,7 @@ test('verify reports invalid MCP config with path-aware errors', () => {
   )
 })
 
-test('verify reports missing managed MCP artifacts', () => {
+test('doctor reports missing managed MCP artifacts', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -187,7 +261,7 @@ test('verify reports missing managed MCP artifacts', () => {
   )
 })
 
-test('verify reports diverged managed MCP artifacts', () => {
+test('doctor reports diverged managed MCP artifacts', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -210,7 +284,7 @@ test('verify reports diverged managed MCP artifacts', () => {
   )
 })
 
-test('verify warns for preserved user-owned MCP artifacts without suggesting overwrite', () => {
+test('doctor warns for preserved user-owned MCP artifacts without suggesting overwrite', () => {
   const { configPath } = createAgentplanWorkspace()
   generateToFs(configPath)
   writeText({
@@ -235,7 +309,7 @@ test('verify warns for preserved user-owned MCP artifacts without suggesting ove
   expect(text).not.toContain('overwrite')
 })
 
-test('verify reports stale managed MCP artifacts after config changes', () => {
+test('doctor reports stale managed MCP artifacts after config changes', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -263,7 +337,7 @@ test('verify reports stale managed MCP artifacts after config changes', () => {
   )
 })
 
-test('verify reports stale managed MCP artifacts after MCP removal', () => {
+test('doctor reports stale managed MCP artifacts after MCP removal', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -289,7 +363,7 @@ test('verify reports stale managed MCP artifacts after MCP removal', () => {
   )
 })
 
-test('verify passes for a managed junie MCP artifact', () => {
+test('doctor passes for a managed junie MCP artifact', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -308,7 +382,7 @@ test('verify passes for a managed junie MCP artifact', () => {
   expect(messages.join('\n')).not.toContain('.junie/mcp/mcp.json')
 })
 
-test('verify reports malformed managed opencode artifacts', () => {
+test('doctor reports malformed managed opencode artifacts', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -328,7 +402,7 @@ test('verify reports malformed managed opencode artifacts', () => {
   )
 })
 
-test('verify reports malformed managed Codex TOML artifacts', () => {
+test('doctor reports malformed managed Codex TOML artifacts', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -359,7 +433,7 @@ args = [1]
   )
 })
 
-test('verify preserves truncated managed opencode artifacts', () => {
+test('doctor preserves truncated managed opencode artifacts', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -383,7 +457,7 @@ test('verify preserves truncated managed opencode artifacts', () => {
   )
 })
 
-test('verify reports unreadable managed opencode artifacts without changing them', () => {
+test('doctor reports unreadable managed opencode artifacts without changing them', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -409,7 +483,7 @@ test('verify reports unreadable managed opencode artifacts without changing them
   )
 })
 
-test('verify does not judge the content of user-owned opencode artifacts', () => {
+test('doctor does not judge the content of user-owned opencode artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
   generateToFs(configPath)
   const userContent = `${JSON.stringify(
@@ -444,7 +518,7 @@ test('verify does not judge the content of user-owned opencode artifacts', () =>
   expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(userContent)
 })
 
-test('verify does not judge the content of user-owned Codex TOML artifacts', () => {
+test('doctor does not judge the content of user-owned Codex TOML artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
   generateToFs(configPath)
   const userContent = `[mcp_servers."docs"]
@@ -484,7 +558,7 @@ url = "https://mcp.example.com"
   )
 })
 
-test('verify ignores hashless stale MCP lock entries for missing artifacts', () => {
+test('doctor ignores hashless stale MCP lock entries for missing artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
   generateToFs(configPath)
   const lock = JSON.parse(
@@ -511,7 +585,7 @@ test('verify ignores hashless stale MCP lock entries for missing artifacts', () 
   expect(text).not.toContain('missing managed MCP artifact opencode.json')
 })
 
-test('verify does not judge the content of user-owned mcpServers artifacts', () => {
+test('doctor does not judge the content of user-owned mcpServers artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
   generateToFs(configPath)
   writeText({
@@ -539,7 +613,7 @@ test('verify does not judge the content of user-owned mcpServers artifacts', () 
   expect(text).not.toContain('malformed')
 })
 
-test('verify accepts valid user-owned local mcpServers command shapes', () => {
+test('doctor accepts valid user-owned local mcpServers command shapes', () => {
   const { configPath } = createAgentplanWorkspace()
   generateToFs(configPath)
   writeText({
@@ -587,7 +661,7 @@ test('verify accepts valid user-owned local mcpServers command shapes', () => {
   expect(text).not.toContain('malformed user-owned MCP artifact .mcp.json')
 })
 
-test('verify accepts valid user-owned remote mcpServers URL and header shapes', () => {
+test('doctor accepts valid user-owned remote mcpServers URL and header shapes', () => {
   const { configPath } = createAgentplanWorkspace()
   generateToFs(configPath)
   writeText({
@@ -629,7 +703,7 @@ test('verify accepts valid user-owned remote mcpServers URL and header shapes', 
   expect(text).not.toContain('malformed user-owned MCP artifact .mcp.json')
 })
 
-test('verify reports owned artifacts from every surface through one ledger', () => {
+test('doctor reports owned artifacts from every surface through one ledger', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -663,7 +737,7 @@ test('verify reports owned artifacts from every surface through one ledger', () 
   ).toBeDefined()
 })
 
-test('verify reports stale instruction copies when the config moved on', () => {
+test('doctor reports stale instruction copies when the config moved on', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',

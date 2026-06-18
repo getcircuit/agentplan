@@ -4,7 +4,7 @@ import {
   isMcpListManagedArtifactState,
   projectMcpGenerateState,
   projectMcpListArtifactState,
-  projectMcpVerifyState,
+  projectMcpDoctorState,
 } from './state-projection.ts'
 import { type McpTargetPlan } from './targets.ts'
 
@@ -74,7 +74,7 @@ test('only list states backed by managed artifacts count as materialized', () =>
 
 test('projects verify severity and copy for key MCP artifact states', () => {
   expect(
-    projectMcpVerifyState({
+    projectMcpDoctorState({
       exists: false,
       relPath: 'opencode.json',
       target: target({ status: 'write', reason: 'target-enabled' }),
@@ -89,7 +89,7 @@ test('projects verify severity and copy for key MCP artifact states', () => {
   ])
 
   expect(
-    projectMcpVerifyState({
+    projectMcpDoctorState({
       exists: true,
       relPath: 'opencode.json',
       target: target({ status: 'preserve', reason: 'user-owned-artifact' }),
@@ -107,7 +107,7 @@ test('projects verify severity and copy for key MCP artifact states', () => {
   })
 
   expect(
-    projectMcpVerifyState({
+    projectMcpDoctorState({
       exists: true,
       relPath: 'opencode.json',
       target: target({ status: 'preserve', reason: 'content-drifted' }),
@@ -136,14 +136,14 @@ test('hashless missing cleanup records remain inactive but hashed ones are missi
   expect(projectMcpListArtifactState(hashless)).toBe('inactive-target')
   expect(projectMcpListArtifactState(hashed)).toBe('missing-managed')
   expect(
-    projectMcpVerifyState({
+    projectMcpDoctorState({
       exists: false,
       relPath: 'opencode.json',
       target: hashless,
     }).messages,
   ).toEqual([])
   expect(
-    projectMcpVerifyState({
+    projectMcpDoctorState({
       exists: false,
       relPath: 'opencode.json',
       target: hashed,

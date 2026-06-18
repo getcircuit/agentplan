@@ -32,7 +32,7 @@ type DiagnosticSeverity = 'error' | 'warning' | 'notice'
  * space cannot drift, because adding a member here is the only way to widen
  * both. The verify layer re-namespaces each into `mcp-<code>`.
  */
-type McpVerifyCode =
+type McpDoctorCode =
   | 'artifact-missing'
   | 'artifact-stale'
   | 'artifact-user-owned-preserved'
@@ -97,8 +97,8 @@ type DiagnosticCode =
   | 'mcp-preserve-drifted'
   | 'mcp-preserve-user-owned'
   | 'mcp-target-degraded'
-  // MCP, per-target verify states, derived from McpVerifyCode (verify.ts)
-  | `mcp-${McpVerifyCode}`
+  // MCP, per-target verify states, derived from McpDoctorCode (verify.ts)
+  | `mcp-${McpDoctorCode}`
   // Instruction generate: source resolution (generate.ts)
   | 'no-instruction-sources'
   | 'source-file-not-found'
@@ -227,5 +227,5 @@ export type {
   DiagnosticCode,
   DiagnosticFix,
   DiagnosticSeverity,
-  McpVerifyCode,
+  McpDoctorCode,
 }

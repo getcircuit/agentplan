@@ -62,7 +62,12 @@ test('warns with no-instruction-sources when generate resolves zero sources', ()
   )
   expect(warning?.severity).toBe('warning')
   expect(warning?.summary).toContain('AGENTS.md will be empty')
-  expect(warning?.fix).toEqual({ kind: 'run', command: 'agentplan doctor' })
+  expect(warning?.fix).toEqual({
+    kind: 'edit',
+    path: 'agentplan.jsonc',
+    instruction:
+      'add entries under sources.instructions, or set "extends" to a base config that does',
+  })
 })
 
 test('does not warn no-instruction-sources when a source resolves', () => {

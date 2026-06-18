@@ -1,5 +1,5 @@
 import { type ArtifactOutcome } from '../artifacts/materialize.ts'
-import { type McpVerifyCode } from '../diagnostics.ts'
+import { type McpDoctorCode } from '../diagnostics.ts'
 import { type McpTargetPlan } from './targets.ts'
 
 type McpGenerateArtifactState =
@@ -26,7 +26,7 @@ type McpVerifyMessage = {
    * `mcp-<code>` member of DiagnosticCode, so this union is the single source
    * the `mcp-` diagnostic family is derived from.
    */
-  code: McpVerifyCode
+  code: McpDoctorCode
   message: string
 }
 
@@ -101,7 +101,7 @@ function isMcpArtifactUserOwned(
   )
 }
 
-function projectMcpVerifyState({
+function projectMcpDoctorState({
   exists,
   relPath,
   target,
@@ -163,7 +163,7 @@ export {
   isMcpListManagedArtifactState,
   projectMcpGenerateState,
   projectMcpListArtifactState,
-  projectMcpVerifyState,
+  projectMcpDoctorState,
 }
 export type {
   McpGenerateArtifactState,

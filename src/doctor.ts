@@ -10,7 +10,7 @@ import {
 import { AGENTS, type AgentId } from './agents/index.ts'
 import { type McpTargetPreference } from './mcp/validator.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
-import { verifyOwnedArtifactsOnDisk } from './artifacts/verify.ts'
+import { doctorOwnedArtifactsOnDisk } from './artifacts/doctor.ts'
 import { hashText } from './validation.ts'
 import {
   type Diagnostic,
@@ -26,7 +26,7 @@ import {
 } from './generate.ts'
 import { parseJsonc } from './jsonc.ts'
 import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
-import { projectMcpVerifyState } from './mcp/state-projection.ts'
+import { projectMcpDoctorState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { userConfigAllowedKeys } from './user-config-contract.ts'
 
@@ -40,7 +40,7 @@ type ValidatorOptions = {
   preloadedSchema?: Record<string, unknown> | null
 }
 
-type VerifyContext = {
+type DoctorContext = {
   rootDir: string
   userConfigFilePath: string
   lockPath: string
@@ -54,7 +54,7 @@ type VerifyContext = {
  * source, and fix all live on the item. The CLI uses one renderer and one
  * exit-code rule (`hasErrors`) for every finding.
  */
-type VerifyResult = {
+type DoctorResult = {
   diagnostics: Diagnostic[]
 }
 
@@ -68,7 +68,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function readJsonFile<T>(
-  ctx: VerifyContext,
+  ctx: DoctorContext,
   filePath: string,
   diagnostics: Diagnostic[],
   label: string,
@@ -97,7 +97,7 @@ function readJsonFile<T>(
 }
 
 function readJsoncFile<T>(
-  ctx: VerifyContext,
+  ctx: DoctorContext,
   filePath: string,
   diagnostics: Diagnostic[],
   label: string,
@@ -245,7 +245,7 @@ function validateUserConfig(config: unknown, diagnostics: Diagnostic[]): void {
  * bookkeeping against this ledger.
  */
 function validateOwnedArtifacts(
-  ctx: VerifyContext,
+  ctx: DoctorContext,
   lock: Record<string, unknown>,
   diagnostics: Diagnostic[],
   configPath: string,
@@ -253,7 +253,7 @@ function validateOwnedArtifacts(
   const entries = parseOwnedArtifacts(lock.artifacts)
   if (entries.length === 0) return
 
-  for (const issue of verifyOwnedArtifactsOnDisk(entries, ctx.rootDir)) {
+  for (const issue of doctorOwnedArtifactsOnDisk(entries, ctx.rootDir)) {
     if (issue.state === 'missing') {
       diagnostics.push(
         diagError(
@@ -439,7 +439,7 @@ function validateSchema(schema: unknown, diagnostics: Diagnostic[]): void {
 
 /** Checks that AGENTS.md exists and has a recognized generation header (current or legacy). */
 function validateAgentsFile(
-  ctx: VerifyContext,
+  ctx: DoctorContext,
   diagnostics: Diagnostic[],
 ): void {
   if (!fs.existsSync(ctx.agentsPath)) {
@@ -491,7 +491,7 @@ function readMcpArtifactOutputErrors(
   }
 }
 
-function validateMcpState(ctx: VerifyContext, diagnostics: Diagnostic[]): void {
+function validateMcpState(ctx: DoctorContext, diagnostics: Diagnostic[]): void {
   let result: McpCapabilityPlan
   try {
     result = planMcpCapabilities({ configPath: ctx.userConfigFilePath })
@@ -509,7 +509,7 @@ function validateMcpState(ctx: VerifyContext, diagnostics: Diagnostic[]): void {
     const relPath = target.rootRelativePath
     const artifactPath = path.join(ctx.rootDir, relPath)
     const exists = fs.existsSync(artifactPath)
-    const projection = projectMcpVerifyState({ exists, relPath, target })
+    const projection = projectMcpDoctorState({ exists, relPath, target })
     for (const message of projection.messages) {
       if (message.severity === 'error') {
         diagnostics.push(
@@ -564,7 +564,7 @@ function validateMcpState(ctx: VerifyContext, diagnostics: Diagnostic[]): void {
  * job; here we only need the merged map to resolve which bridges are active.
  */
 function resolveTargetsConfig(
-  ctx: VerifyContext,
+  ctx: DoctorContext,
   config: Record<string, unknown>,
 ): Record<string, McpTargetPreference> {
   let baseTargets: Record<string, unknown> | undefined
@@ -607,7 +607,7 @@ function detectInstalledAgents(): Set<AgentId> {
 
 /** Verifies that active harness instruction copies and skills bridge symlinks exist. */
 function validateHarnessBridges(
-  ctx: VerifyContext,
+  ctx: DoctorContext,
   config: Record<string, unknown> | null,
   diagnostics: Diagnostic[],
 ): void {
@@ -651,9 +651,9 @@ function validateHarnessBridges(
 }
 
 /** Verifies that generated AGENTS.md, lock, and schema match the current config and sources. */
-function verify(options: ValidatorOptions): VerifyResult {
+function doctor(options: ValidatorOptions): DoctorResult {
   const userConfigFilePath = path.resolve(options.configPath)
-  const ctx: VerifyContext = {
+  const ctx: DoctorContext = {
     userConfigFilePath,
     rootDir: path.dirname(userConfigFilePath),
     lockPath: siblingGeneratedPath(userConfigFilePath, 'lock.json'),
@@ -724,30 +724,39 @@ function verify(options: ValidatorOptions): VerifyResult {
   // Validate AGENTS.md.
   validateAgentsFile(ctx, diagnostics)
 
+  // Re-run source resolution so doctor sees the same warnings generate would
+  // emit (no-instruction-sources, missing source files, etc.). The drift
+  // comparison below is gated on the absence of prior errors; the diagnostics
+  // surfacing is not, because the operator benefits from knowing the config
+  // would produce an empty AGENTS.md even when other things are also wrong.
+  let expected: { content: string; diagnostics: Diagnostic[] } | null = null
+  if (userConfig) {
+    try {
+      expected = expectedContent(options.configPath)
+      for (const diagnostic of expected.diagnostics) {
+        diagnostics.push(diagnostic)
+      }
+    } catch {
+      // Config errors are reported by the config validation path above.
+    }
+  }
+
   // Check for content drift (AGENTS.md matches expected output).
   // Skip for legacy-generated files since they were created by the old tool.
   if (
+    expected &&
     fs.existsSync(ctx.agentsPath) &&
-    userConfig &&
     !diagnostics.some((d) => d.severity === 'error')
   ) {
     const actual = fs.readFileSync(ctx.agentsPath, 'utf8')
-    if (actual.startsWith(GENERATED_HEADER)) {
-      try {
-        const expected = expectedContent(options.configPath)
-        if (actual !== expected.content) {
-          diagnostics.push(
-            diagError(
-              'agents-drift',
-              'AGENTS.md content is out of sync with sources',
-              { source: 'AGENTS.md', fix: RUN_GENERATE },
-            ),
-          )
-        }
-      } catch {
-        // If expected content computation fails, skip drift check
-        // rather than blocking verification.
-      }
+    if (actual.startsWith(GENERATED_HEADER) && actual !== expected.content) {
+      diagnostics.push(
+        diagError(
+          'agents-drift',
+          'AGENTS.md content is out of sync with sources',
+          { source: 'AGENTS.md', fix: RUN_GENERATE },
+        ),
+      )
     }
   }
 
@@ -763,4 +772,4 @@ function verify(options: ValidatorOptions): VerifyResult {
   return { diagnostics }
 }
 
-export { verify }
+export { doctor }

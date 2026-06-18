@@ -167,7 +167,7 @@ A single `agentplan generate` call runs the following sequence (all return data;
 7. Assemble `GenerateResult` including `mcpPlan` and `mcpArtifacts`.
 8. Write files in order: `AGENTS.md`, the MCP artifacts (via `materializeMcpArtifacts`), `agentplan.lock.json`, `agentplan.schema.json`, then harness bridges (via `materializeHarnesses`).
 
-`agentplan list` and `agentplan doctor` read the lock and re-run the planning step to produce a `McpMaterializationPlan`, then call the projection functions in `mcp/state-projection.ts` (`projectMcpListArtifactState`, `projectMcpVerifyState`) to map plan status into user-facing state strings. They never reimplement the planning logic.
+`agentplan list` and `agentplan doctor` read the lock and re-run the planning step to produce a `McpMaterializationPlan`, then call the projection functions in `mcp/state-projection.ts` (`projectMcpListArtifactState`, `projectMcpDoctorState`) to map plan status into user-facing state strings. They never reimplement the planning logic.
 
 ## Where to Go Next
 
