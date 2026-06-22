@@ -10,7 +10,6 @@ import {
 } from './harnesses.ts'
 import { AGENTS, AGENT_IDS, type AgentId } from './agents/index.ts'
 import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
-import { parseJsonc } from './jsonc.ts'
 import { resolveMcpConfig, resolveRootTargets } from './mcp/config.ts'
 import { type McpArtifact } from './mcp/materialize.ts'
 import {
@@ -35,7 +34,7 @@ import {
   type McpLock,
   type ResolvedInstructionSource,
 } from './lock.ts'
-import { hashText, isRecord } from './validation.ts'
+import { hashText, isRecord, parseJsonc } from './validation.ts'
 import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,

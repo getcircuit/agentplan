@@ -1,8 +1,32 @@
 import crypto from 'node:crypto'
 
+import {
+  parse,
+  printParseErrorCode,
+  type ParseError,
+} from './vendor/jsonc-parser.mjs'
+
 type ValidationIssue = {
   path: string
   message: string
+}
+
+/**
+ * Parses the JSONC subset agentplan config files use (comments and trailing
+ * commas allowed), throwing on malformed input. The throw is the contract:
+ * callers catch it to distinguish a parse failure from a parsed value, since
+ * the vendored parser is otherwise tolerant and would return a partial result.
+ */
+function parseJsonc<T>(text: string): T {
+  const errors: ParseError[] = []
+  const value = parse(text, errors, { allowTrailingComma: true })
+  if (errors.length > 0) {
+    const { error, offset } = errors[0]
+    throw new SyntaxError(
+      `Invalid JSONC at offset ${offset}: ${printParseErrorCode(error)}`,
+    )
+  }
+  return value
 }
 
 type ValidationSuccess<T> = { ok: true; value: T; errors: [] }
@@ -221,6 +245,7 @@ export {
   isRecord,
   ok,
   omitUndefined,
+  parseJsonc,
   rejectFields,
   rejectUnknownKeys,
   validateEnumValue,

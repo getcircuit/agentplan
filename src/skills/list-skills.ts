@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { parseJsonc } from '../jsonc.ts'
+import { parseJsonc } from '../validation.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
 import {
   MANAGED_MARKER,

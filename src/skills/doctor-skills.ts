@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { parseJsonc } from '../jsonc.ts'
+import { parseJsonc } from '../validation.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
 import {
   bestPolicyMatch,

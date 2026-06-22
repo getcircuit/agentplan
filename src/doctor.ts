@@ -11,7 +11,7 @@ import { AGENTS, type AgentId } from './agents/index.ts'
 import { type McpTargetPreference } from './mcp/validator.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import { doctorOwnedArtifactsOnDisk } from './artifacts/doctor.ts'
-import { hashText } from './validation.ts'
+import { hashText, parseJsonc } from './validation.ts'
 import {
   type Diagnostic,
   type DiagnosticFix,
@@ -24,7 +24,6 @@ import {
   planMcpCapabilities,
   type McpCapabilityPlan,
 } from './generate.ts'
-import { parseJsonc } from './jsonc.ts'
 import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
 import { projectMcpDoctorState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
@@ -586,7 +585,10 @@ function resolveTargetsConfig(
 
   const userTargets = isPlainObject(config.targets) ? config.targets : undefined
   const merged: Record<string, McpTargetPreference> = {}
-  for (const [key, value] of Object.entries({ ...baseTargets, ...userTargets })) {
+  for (const [key, value] of Object.entries({
+    ...baseTargets,
+    ...userTargets,
+  })) {
     if (value === 'enabled' || value === 'disabled') {
       merged[key] = value
     }
