@@ -179,6 +179,14 @@ function parseConfigOp(body: unknown): ConfigOp | null {
   const key = typeof body.key === 'string' ? body.key : ''
   const name = typeof body.name === 'string' ? body.name : ''
   const agentId = typeof body.agentId === 'string' ? body.agentId : ''
+  const exposure =
+    body.exposure === 'global' || body.exposure === 'scoped'
+      ? body.exposure
+      : null
+  const srcPath = typeof body.path === 'string' ? body.path : ''
+  const pattern = typeof body.pattern === 'string' ? body.pattern : ''
+  const server = isRecord(body.server) ? body.server : null
+  const enabled = typeof body.enabled === 'boolean' ? body.enabled : null
 
   switch (kind) {
     case 'skill.set':
@@ -189,6 +197,26 @@ function parseConfigOp(body: unknown): ConfigOp | null {
       return name && state ? { kind: 'skillset.set', name, state } : null
     case 'target.set':
       return agentId && state ? { kind: 'target.set', agentId, state } : null
+    case 'source.skill.add':
+      return exposure && srcPath
+        ? { kind: 'source.skill.add', exposure, path: srcPath }
+        : null
+    case 'source.skill.remove':
+      return exposure && srcPath
+        ? { kind: 'source.skill.remove', exposure, path: srcPath }
+        : null
+    case 'source.instruction.add':
+      return pattern ? { kind: 'source.instruction.add', pattern } : null
+    case 'source.instruction.remove':
+      return pattern ? { kind: 'source.instruction.remove', pattern } : null
+    case 'mcp.set':
+      return name && server ? { kind: 'mcp.set', name, server } : null
+    case 'mcp.remove':
+      return name ? { kind: 'mcp.remove', name } : null
+    case 'mcp.enable':
+      return name && enabled !== null
+        ? { kind: 'mcp.enable', name, enabled }
+        : null
     default:
       return null
   }

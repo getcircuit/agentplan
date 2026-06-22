@@ -226,6 +226,22 @@ test('POST /generate runs a full generate and returns fresh state', async () => 
   expect(body.state.config.path).toBe(path.resolve(configPath))
 })
 
+test('POST /config-edit adds an MCP server', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{\n  "mcp": {}\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(port, {
+    kind: 'mcp.set',
+    name: 'github',
+    server: { url: 'https://api.example.com' },
+  })
+
+  expect(res.status).toBe(200)
+  expect(fs.readFileSync(configPath, 'utf8')).toContain('"github"')
+})
+
 test('POST /config-edit rejects an unknown op', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
   const configPath = path.join(dir, 'agentplan.jsonc')

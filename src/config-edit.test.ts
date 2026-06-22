@@ -93,3 +93,82 @@ test('rejects an invalid skill key without touching the text', () => {
   })
   expect(result.ok).toBe(false)
 })
+
+test('mcp.set adds a server, mcp.remove deletes it, comments preserved', () => {
+  const added = editConfig(base, {
+    kind: 'mcp.set',
+    name: 'github',
+    server: { url: 'https://api.example.com' },
+  })
+  expect(added.ok).toBe(true)
+  if (!added.ok) return
+  expect(added.text).toContain('"github"')
+  expect(added.text).toContain('https://api.example.com')
+  expect(added.text).toContain('keep me')
+
+  const removed = editConfig(added.text, { kind: 'mcp.remove', name: 'github' })
+  expect(removed.ok).toBe(true)
+  if (!removed.ok) return
+  expect(removed.text).not.toContain('github')
+})
+
+test('mcp.enable writes a suppress stub for an inherited server', () => {
+  const result = editConfig(base, {
+    kind: 'mcp.enable',
+    name: 'internal-search',
+    enabled: false,
+  })
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.text).toMatch(
+    /"internal-search":\s*\{[\s\S]*"enabled":\s*false/,
+  )
+})
+
+test('source.skill.add appends, is idempotent, and remove deletes', () => {
+  const added = editConfig(base, {
+    kind: 'source.skill.add',
+    exposure: 'global',
+    path: 'my-skills',
+  })
+  expect(added.ok).toBe(true)
+  if (!added.ok) return
+  expect(added.text).toContain('"my-skills"')
+
+  const again = editConfig(added.text, {
+    kind: 'source.skill.add',
+    exposure: 'global',
+    path: 'my-skills',
+  })
+  expect(again.ok).toBe(true)
+  if (!again.ok) return
+  expect((again.text.match(/my-skills/g) ?? []).length).toBe(1)
+
+  const removed = editConfig(added.text, {
+    kind: 'source.skill.remove',
+    exposure: 'global',
+    path: 'my-skills',
+  })
+  expect(removed.ok).toBe(true)
+  if (!removed.ok) return
+  expect(removed.text).not.toContain('my-skills')
+})
+
+test('source.instruction.add appends a pattern', () => {
+  const result = editConfig(base, {
+    kind: 'source.instruction.add',
+    pattern: 'docs/**/*.md',
+  })
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.text).toContain('docs/**/*.md')
+})
+
+test('rejects an invalid server name', () => {
+  const result = editConfig(base, {
+    kind: 'mcp.set',
+    name: 'bad name',
+    server: {},
+  })
+  expect(result).toEqual({ ok: false, error: 'Invalid server name: bad name' })
+})
