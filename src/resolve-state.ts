@@ -8,6 +8,13 @@ import { parse } from './vendor/jsonc-parser.mjs'
 import { isRecord } from './validation.ts'
 
 /**
+ * Where a declaration comes from. `user` means it is in this workspace's own
+ * agentplan.jsonc, so it can be edited or removed; `base` means it is inherited
+ * through `extends`, so it can only be suppressed. The UI gates actions on this.
+ */
+type Provenance = 'base' | 'user'
+
+/**
  * One read-only view of an agentplan workspace, split by the authority of each
  * section so a consumer never mistakes a best-effort signal for the truth:
  *
@@ -25,6 +32,8 @@ type ResolvedState = {
     skills: ResolvedSkill[]
     targets: ResolvedTarget[]
     skillsets: ResolvedSkillset[]
+    mcp: ResolvedMcpServer[]
+    sources: { skills: ResolvedSource[]; instructions: ResolvedSource[] }
   }
   plan: {
     skills: ListSkillsResult | null
@@ -44,6 +53,8 @@ type ResolvedSkill = ListSkillsResult['skills'][number] & {
   skillsets: string[]
   /** The matching preference rule, or null when nothing matched (default off). */
   reason: { pattern: string; via: string } | null
+  /** Provenance of the winning rule; null when no rule matched (default off). */
+  provenance: Provenance | null
 }
 
 /** An agent gate keyed to its explicit config preference (or inherit when unset). */
@@ -52,12 +63,29 @@ type ResolvedTarget = {
   state: 'disabled' | 'enabled' | 'inherit'
   /** Best-effort: whether the tool looks installed and its bridge is active. */
   active: boolean
+  provenance: Provenance
 }
 
 /** One skillset bundle. `state` is the explicit preference, or `inherit` when unset. */
 type ResolvedSkillset = {
   name: string
   state: 'disabled' | 'enabled' | 'inherit'
+}
+
+/** A declared MCP server, with where it materializes and whether it is yours to edit. */
+type ResolvedMcpServer = {
+  name: string
+  type: 'local' | 'remote' | null
+  enabled: boolean
+  provenance: Provenance
+  materializedTargets: string[]
+}
+
+/** A skill source root or instruction pattern, with its provenance. */
+type ResolvedSource = {
+  path: string
+  provenance: Provenance
+  exposure?: 'global' | 'scoped'
 }
 
 /** Parses a lock `matchedBy` value (`manifest:frontend:*`) into its rule and origin. */
@@ -73,28 +101,41 @@ function parseReason(
   }
 }
 
-/** Reads a top-level preference map (skills or targets) from the config, tolerating absence. */
-function readPreferenceMap(
-  configPath: string,
-  key: 'skills' | 'targets',
-): Record<string, unknown> {
+/** The user's own agentplan.jsonc (not the merged base+user), so its keys are user-declared. */
+function readUserConfig(configPath: string): Record<string, unknown> {
   const resolved = path.resolve(configPath)
   if (!fs.existsSync(resolved)) return {}
   const config = parse(fs.readFileSync(resolved, 'utf8'))
-  if (!isRecord(config) || !isRecord(config[key])) return {}
-  return config[key]
+  return isRecord(config) ? config : {}
 }
 
-/** Reads a skill's authored description and skillsets from its source SKILL.md, tolerating absence. */
+/** Narrows a config section to a record, defaulting to empty. */
+function recordAt(
+  config: Record<string, unknown>,
+  key: string,
+): Record<string, unknown> {
+  const value = config[key]
+  return isRecord(value) ? value : {}
+}
+
+/** Resolves one skill: its description, skillsets, the rule that matched, and that rule's provenance. */
 function resolveSkill(
   repoRoot: string,
   skill: ListSkillsResult['skills'][number],
+  userSkillKeys: Set<string>,
 ): ResolvedSkill {
+  const reason = parseReason(skill.matchedBy)
+  const provenance: Provenance | null = reason
+    ? userSkillKeys.has(reason.pattern)
+      ? 'user'
+      : 'base'
+    : null
   const base: ResolvedSkill = {
     ...skill,
     description: null,
     skillsets: [],
-    reason: parseReason(skill.matchedBy),
+    reason,
+    provenance,
   }
   if (typeof skill.sourcePath !== 'string') return base
   const skillFile = path.join(repoRoot, skill.sourcePath, 'SKILL.md')
@@ -138,8 +179,47 @@ function resolveTargets(
       agentId,
       state: value === 'enabled' || value === 'disabled' ? value : 'inherit',
       active,
+      provenance: (agentId in preferences ? 'user' : 'base') as Provenance,
     }
   })
+}
+
+/** Declared MCP servers from the resolved plan, tagged with provenance. */
+function resolveMcpServers(
+  instruction: ListResult | null,
+  userMcp: Record<string, unknown>,
+): ResolvedMcpServer[] {
+  if (!instruction) return []
+  return instruction.mcp.servers.map((server) => ({
+    name: server.name,
+    type: server.type ?? null,
+    enabled: server.enabled,
+    provenance: (server.name in userMcp ? 'user' : 'base') as Provenance,
+    materializedTargets: server.materializedTargets,
+  }))
+}
+
+/** Skill source roots (from the user config) and instruction patterns (already origin-tagged by list). */
+function resolveSources(
+  instruction: ListResult | null,
+  userSources: Record<string, unknown>,
+): { skills: ResolvedSource[]; instructions: ResolvedSource[] } {
+  const instructions: ResolvedSource[] = (instruction?.sources ?? []).map(
+    (source) => ({ path: source.path, provenance: source.origin }),
+  )
+
+  const skillSources = recordAt(userSources, 'skills')
+  const skills: ResolvedSource[] = []
+  for (const exposure of ['global', 'scoped'] as const) {
+    const roots = skillSources[exposure]
+    if (!Array.isArray(roots)) continue
+    for (const root of roots) {
+      if (typeof root === 'string') {
+        skills.push({ path: root, provenance: 'user', exposure })
+      }
+    }
+  }
+  return { skills, instructions }
 }
 
 /** Skillset bundles discovered from skill frontmatter, with their explicit preference or inherit. */
@@ -167,11 +247,17 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const instruction = list({ configPath }) ?? null
   const skillsPlan = resolveSkillsPlan(configPath)
   const repoRoot = path.dirname(path.resolve(configPath))
+
+  const userConfig = readUserConfig(configPath)
+  const skillPreferences = recordAt(userConfig, 'skills')
+  const targetPreferences = recordAt(userConfig, 'targets')
+  const userMcp = recordAt(userConfig, 'mcp')
+  const userSources = recordAt(userConfig, 'sources')
+  const userSkillKeys = new Set(Object.keys(skillPreferences))
+
   const skills = (skillsPlan?.skills ?? []).map((skill) =>
-    resolveSkill(repoRoot, skill),
+    resolveSkill(repoRoot, skill, userSkillKeys),
   )
-  const skillPreferences = readPreferenceMap(configPath, 'skills')
-  const targetPreferences = readPreferenceMap(configPath, 'targets')
 
   return {
     config: {
@@ -179,6 +265,8 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
       skills,
       targets: resolveTargets(instruction, targetPreferences),
       skillsets: resolveSkillsets(skills, skillPreferences),
+      mcp: resolveMcpServers(instruction, userMcp),
+      sources: resolveSources(instruction, userSources),
     },
     plan: { skills: skillsPlan },
     disk: {
@@ -195,4 +283,7 @@ export {
   type ResolvedSkill,
   type ResolvedTarget,
   type ResolvedSkillset,
+  type ResolvedMcpServer,
+  type ResolvedSource,
+  type Provenance,
 }

@@ -21,9 +21,24 @@ test('degrades to empty sections when nothing is generated', () => {
   expect(state.config.skills).toEqual([])
   expect(state.config.targets).toEqual([])
   expect(state.config.skillsets).toEqual([])
+  expect(state.config.mcp).toEqual([])
+  expect(state.config.sources).toEqual({ skills: [], instructions: [] })
   expect(state.plan.skills).toBeNull()
   expect(state.disk.mcp).toBeNull()
   expect(state.environment.agents).toEqual([])
+})
+
+test('surfaces user skill sources with exposure and provenance', () => {
+  const configPath = tempConfig(
+    '{\n  "sources": {\n    "skills": {\n      "global": ["my-skills"],\n      "scoped": ["repo/.agents/skills"]\n    }\n  }\n}\n',
+  )
+
+  const { sources } = resolveState({ configPath }).config
+
+  expect(sources.skills).toEqual([
+    { path: 'my-skills', provenance: 'user', exposure: 'global' },
+    { path: 'repo/.agents/skills', provenance: 'user', exposure: 'scoped' },
+  ])
 })
 
 test('derives skillsets from config preference keys', () => {
