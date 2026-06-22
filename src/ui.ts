@@ -4,48 +4,20 @@ import path from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
-import { list, type ListResult } from './list.ts'
-import {
-  listSkills,
-  type ListSkillsResult,
-  skillPreferenceConflicts,
-} from './skills/index.ts'
-import { parseSkillFile } from './skills/skill-helpers.ts'
+import { skillPreferenceConflicts } from './skills/index.ts'
 import { applyConfigEdit } from './config-pipeline.ts'
 import { type ConfigOp } from './config-edit.ts'
-import { parse } from './vendor/jsonc-parser.mjs'
+import { resolveState, type ResolvedState } from './resolve-state.ts'
 import { isRecord } from './validation.ts'
 
 /**
  * The browser-facing UI for Agentplan. It is a second frontend over the same
- * engine the CLI drives: GET /state renders the live projections, and POST
- * /config-edit mutates agentplan.jsonc through the shared config pipeline
- * (applyConfigEdit). Because the server reads config and triggers generation,
- * it is bound to loopback only and gated by a per-launch token; see
- * authorizeRequest.
+ * engine the CLI drives: GET /state returns the authority-tiered resolveState
+ * projection, and POST /config-edit mutates agentplan.jsonc through the shared
+ * config pipeline (applyConfigEdit). Because the server reads config and
+ * triggers generation, it is bound to loopback only and gated by a per-launch
+ * token; see authorizeRequest.
  */
-
-type UiSkill = ListSkillsResult['skills'][number] & {
-  description: string | null
-  skillsets: string[]
-}
-
-type UiSkillsState = Omit<ListSkillsResult, 'skills'> & { skills: UiSkill[] }
-
-/** One agent gate the dashboard can toggle (a harness bridge or AGENTS.md-native agent). */
-type UiTarget = { agentId: string; enabled: boolean }
-
-/** One skillset bundle. `state` is the explicit preference, or `inherit` when unset. */
-type UiSkillset = { name: string; state: 'disabled' | 'enabled' | 'inherit' }
-
-/** Everything the dashboard renders, derived from existing projections plus the config. */
-type UiState = {
-  configPath: string
-  instruction: ListResult | null
-  skills: UiSkillsState | null
-  targets: UiTarget[]
-  skillsets: UiSkillset[]
-}
 
 type RequestLike = {
   method?: string
@@ -131,101 +103,8 @@ function authorizeRequest(
   return { ok: true }
 }
 
-/** Reads a skill's authored description and skillsets from its source SKILL.md, tolerating absence. */
-function enrichSkill(
-  repoRoot: string,
-  skill: ListSkillsResult['skills'][number],
-): UiSkill {
-  const base: UiSkill = { ...skill, description: null, skillsets: [] }
-  if (typeof skill.sourcePath !== 'string') return base
-  const skillFile = path.join(repoRoot, skill.sourcePath, 'SKILL.md')
-  try {
-    const parsed = parseSkillFile(fs.readFileSync(skillFile, 'utf8'))
-    return {
-      ...base,
-      description: parsed.description,
-      skillsets: parsed.skillsets,
-    }
-  } catch {
-    return base
-  }
-}
-
-/** Reads skills, tolerating a missing or unreadable lock the way the CLI's text overview does. */
-function readSkillsState(configPath: string): UiSkillsState | null {
-  let result: ListSkillsResult | null = null
-  try {
-    result = listSkills({ configPath })
-  } catch {
-    return null
-  }
-  if (!result) return null
-
-  const repoRoot = path.dirname(path.resolve(configPath))
-  return {
-    ...result,
-    skills: result.skills.map((skill) => enrichSkill(repoRoot, skill)),
-  }
-}
-
-/** Reads the raw skills preference map from the config, tolerating a missing file. */
-function readSkillPreferences(configPath: string): Record<string, unknown> {
-  const resolved = path.resolve(configPath)
-  if (!fs.existsSync(resolved)) return {}
-  const config = parse(fs.readFileSync(resolved, 'utf8'))
-  if (!isRecord(config) || !isRecord(config.skills)) return {}
-  return config.skills
-}
-
-/** Every agent gate from the instruction projection: bridges and AGENTS.md-native agents. */
-function buildTargets(instruction: ListResult | null): UiTarget[] {
-  if (!instruction) return []
-  const bridges = Object.entries(instruction.harnesses).map(
-    ([agentId, harness]) => ({ agentId, enabled: harness.active }),
-  )
-  const universal = instruction.universalAgents.map((agent) => ({
-    agentId: agent.id,
-    enabled: agent.detected,
-  }))
-  return [...bridges, ...universal]
-}
-
-/** Skillset bundles discovered from skill frontmatter, with their explicit preference or inherit. */
-function buildSkillsets(
-  skills: UiSkill[],
-  preferences: Record<string, unknown>,
-): UiSkillset[] {
-  const names = new Set<string>()
-  for (const skill of skills)
-    for (const name of skill.skillsets) names.add(name)
-  for (const key of Object.keys(preferences)) {
-    if (key.startsWith('skillset:')) names.add(key.slice('skillset:'.length))
-  }
-  return [...names].sort().map((name) => {
-    const value = preferences[`skillset:${name}`]
-    return {
-      name,
-      state: value === 'enabled' || value === 'disabled' ? value : 'inherit',
-    }
-  })
-}
-
-/** Composes the dashboard state from the same projections `agentplan list` uses, plus the config. */
-function buildUiState({ configPath }: { configPath: string }): UiState {
-  const instruction = list({ configPath }) ?? null
-  const skills = readSkillsState(configPath)
-  const preferences = readSkillPreferences(configPath)
-  return {
-    configPath: path.resolve(configPath),
-    instruction,
-    skills,
-    targets: buildTargets(instruction),
-    skillsets: buildSkillsets(skills?.skills ?? [], preferences),
-  }
-}
-
 type ConfigEditResponse =
-  | { ok: true; state: UiState; warnings: string[] }
+  | { ok: true; state: ResolvedState; warnings: string[] }
   | { ok: false; status: number; message: string }
 
 /** Narrows an untrusted JSON body into a ConfigOp, or null when it is not a valid op. */
@@ -285,7 +164,7 @@ function applyConfigOp({
   if (!result.dryRun && result.runtimeStale) {
     warnings.push(`Runtime not regenerated: ${result.runtimeError}`)
   }
-  return { ok: true, state: buildUiState({ configPath }), warnings }
+  return { ok: true, state: resolveState({ configPath }), warnings }
 }
 
 /** Reads a request body to a string, capping it so a stray client cannot exhaust memory. */
@@ -406,28 +285,30 @@ function flip(state) { return state === 'enabled' ? 'disabled' : 'enabled' }
 function render(state) {
   const sub = document.getElementById('sub')
   const root = document.getElementById('root')
-  if (!state.skills) {
-    sub.textContent = state.configPath
+  const plan = state.plan.skills
+  if (!plan) {
+    sub.textContent = state.config.path
     root.innerHTML = '<p class="empty">No skills generated yet. Run <code>agentplan generate</code>, then refresh.</p>'
     return
   }
-  const s = state.skills
-  const synced = s.status === 'synced'
-  sub.innerHTML = esc(state.configPath) + ' &middot; <span class="status ' + (synced ? 'synced' : 'out') + '">' +
-    (synced ? 'in sync' : 'out of sync') + '</span> &middot; ' + s.enabled + ' on / ' + s.total + ' total'
+  const synced = plan.status === 'synced'
+  sub.innerHTML = esc(state.config.path) + ' &middot; <span class="status ' + (synced ? 'synced' : 'out') + '">' +
+    (synced ? 'in sync' : 'out of sync') + '</span> &middot; ' + plan.enabled + ' on / ' + plan.total + ' total'
 
   const sections = []
 
-  const targets = state.targets || []
+  // A target is "on" when explicitly enabled, or detected-and-not-disabled.
+  const targetOn = (t) => t.state === 'enabled' || (t.state === 'inherit' && t.active)
+  const targets = state.config.targets || []
   if (targets.length) {
     const rows = targets.map((t) =>
-      row({ kind: 'target.set', agentId: t.agentId, state: t.enabled ? 'disabled' : 'enabled' },
-        t.enabled, t.agentId, '', t.enabled ? 'enabled' : 'disabled')
+      row({ kind: 'target.set', agentId: t.agentId, state: targetOn(t) ? 'disabled' : 'enabled' },
+        targetOn(t), t.agentId, '', t.state === 'inherit' ? (t.active ? 'detected' : 'off') : t.state)
     ).join('')
     sections.push(group('Harnesses', targets.length, rows))
   }
 
-  const skillsets = state.skillsets || []
+  const skillsets = state.config.skillsets || []
   if (skillsets.length) {
     const rows = skillsets.map((ss) =>
       row({ kind: 'skillset.set', name: ss.name, state: flip(ss.state) },
@@ -437,16 +318,18 @@ function render(state) {
   }
 
   const groups = new Map()
-  for (const skill of s.skills) {
+  for (const skill of state.config.skills) {
     const ns = (typeof skill.source === 'string' ? skill.source.split(':')[0] : '') || 'other'
     if (!groups.has(ns)) groups.set(ns, [])
     groups.get(ns).push(skill)
   }
   for (const [ns, skills] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const rows = skills.map((skill) =>
-      row({ kind: 'skill.set', key: skill.source, state: skill.enabled ? 'disabled' : 'enabled' },
-        skill.enabled, skill.name, skill.description, skill.materialization)
-    ).join('')
+    const rows = skills.map((skill) => {
+      const why = skill.reason ? 'via ' + skill.reason.pattern : 'default'
+      const desc = (skill.description ? skill.description + ' ' : '') + '· ' + why
+      return row({ kind: 'skill.set', key: skill.source, state: skill.enabled ? 'disabled' : 'enabled' },
+        skill.enabled, skill.name, desc, skill.materialization)
+    }).join('')
     sections.push(group(ns, skills.length, rows))
   }
 
@@ -518,7 +401,7 @@ function createUiServer({
 
     if (req.method === 'GET' && url.pathname === '/state') {
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(buildUiState({ configPath })))
+      res.end(JSON.stringify(resolveState({ configPath })))
       return
     }
 
@@ -592,11 +475,4 @@ function startUi({
   return server
 }
 
-export {
-  authorizeRequest,
-  buildUiState,
-  createUiServer,
-  renderHtml,
-  startUi,
-  type UiState,
-}
+export { authorizeRequest, createUiServer, renderHtml, startUi }

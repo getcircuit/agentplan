@@ -4,12 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { afterEach, expect, test } from 'vitest'
 
-import {
-  authorizeRequest,
-  buildUiState,
-  createUiServer,
-  renderHtml,
-} from './ui.ts'
+import { authorizeRequest, createUiServer, renderHtml } from './ui.ts'
 
 const TOKEN = 'a'.repeat(48)
 
@@ -91,20 +86,6 @@ test('renderHtml embeds the token so the page can call /state', () => {
   expect(html).toContain("'?token=' + encodeURIComponent(TOKEN)")
 })
 
-test('buildUiState degrades gracefully when nothing is generated', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
-  const configPath = path.join(dir, 'agentplan.jsonc')
-  fs.writeFileSync(configPath, '{}')
-
-  const state = buildUiState({ configPath })
-
-  expect(state.configPath).toBe(path.resolve(configPath))
-  expect(state.instruction).toBeNull()
-  expect(state.skills).toBeNull()
-  expect(state.targets).toEqual([])
-  expect(state.skillsets).toEqual([])
-})
-
 const servers: http.Server[] = []
 afterEach(() => {
   for (const server of servers.splice(0)) server.close()
@@ -132,7 +113,7 @@ test('the server refuses /state without a token and serves it with one', async (
   const allowed = await fetch(`http://127.0.0.1:${port}/state?token=${TOKEN}`)
   expect(allowed.status).toBe(200)
   const body = await allowed.json()
-  expect(body.configPath).toBe(path.resolve(configPath))
+  expect(body.config.path).toBe(path.resolve(configPath))
 })
 
 test('the server serves the dashboard page at / with a token', async () => {
@@ -173,7 +154,7 @@ test('POST /config-edit applies a skill op and returns fresh state', async () =>
 
   expect(res.status).toBe(200)
   const body = await res.json()
-  expect(body.state.configPath).toBe(path.resolve(configPath))
+  expect(body.state.config.path).toBe(path.resolve(configPath))
   expect(fs.readFileSync(configPath, 'utf8')).toContain(
     '"frontend:demo": "disabled"',
   )
