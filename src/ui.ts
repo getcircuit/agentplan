@@ -8,6 +8,7 @@ import { skillPreferenceConflicts } from './skills/index.ts'
 import { applyConfigEdit } from './config-pipeline.ts'
 import { type ConfigOp } from './config-edit.ts'
 import { resolveState, type ResolvedState } from './resolve-state.ts'
+import { generateWorkspace } from './generate-workspace.ts'
 import { isRecord } from './validation.ts'
 
 /**
@@ -167,6 +168,15 @@ function applyConfigOp({
   return { ok: true, state: resolveState({ configPath }), warnings }
 }
 
+/** Runs the full generate (every surface) and returns fresh state. */
+function runGenerate(configPath: string): ConfigEditResponse {
+  const result = generateWorkspace({ configPath })
+  if (!result.ok) {
+    return { ok: false, status: 400, message: result.error }
+  }
+  return { ok: true, state: resolveState({ configPath }), warnings: [] }
+}
+
 /** Reads a request body to a string, capping it so a stray client cannot exhaust memory. */
 function readBody(
   req: http.IncomingMessage,
@@ -205,8 +215,11 @@ function renderHtml(token: string): string {
   :root { color-scheme: light dark; }
   body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 2rem; max-width: 60rem; margin-inline: auto; }
   body.busy { cursor: progress; }
-  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
-  .sub { opacity: .6; margin: 0 0 1rem; }
+  h1 { font-size: 1.4rem; margin: 0; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  button { font: inherit; font-weight: 600; padding: .35rem .9rem; border-radius: 7px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; cursor: pointer; }
+  button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+  .sub { opacity: .6; margin: .25rem 0 1rem; }
   .status { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-weight: 600; font-size: .8rem; }
   .status.synced { background: color-mix(in srgb, green 18%, transparent); color: green; }
   .status.out { background: color-mix(in srgb, orange 22%, transparent); color: #b35; }
@@ -223,7 +236,7 @@ function renderHtml(token: string): string {
 </style>
 </head>
 <body>
-<h1>Agentplan</h1>
+<div class="head"><h1>Agentplan</h1><button id="gen">Generate</button></div>
 <p class="sub" id="sub">Loading…</p>
 <div class="warn" id="warn" hidden></div>
 <div id="root"></div>
@@ -342,42 +355,87 @@ document.getElementById('root').addEventListener('click', (event) => {
   applyOp(JSON.parse(el.dataset.op))
 })
 
+async function generate() {
+  if (busy) return
+  busy = true
+  document.body.classList.add('busy')
+  try {
+    const res = await fetch('/generate' + qs, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+    const data = await res.json()
+    if (!res.ok) { showWarnings(['Error: ' + (data.error || res.status)]); return }
+    showWarnings(data.warnings)
+    render(data.state)
+  } catch (err) {
+    showWarnings(['Request failed: ' + err])
+  } finally {
+    busy = false
+    document.body.classList.remove('busy')
+  }
+}
+
+document.getElementById('gen').addEventListener('click', generate)
+
 load().catch((err) => { document.getElementById('sub').textContent = 'Failed to load: ' + err })
 </script>
 </body>
 </html>`
 }
 
-/** Reads, validates, applies, and responds to a POST /config-edit request. Failures become clean JSON errors. */
+/** Writes a ConfigEditResponse as JSON: { state, warnings } on success, { error } otherwise. */
+function respondState(
+  res: http.ServerResponse,
+  response: ConfigEditResponse,
+): void {
+  if (!response.ok) {
+    res.writeHead(response.status, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: response.message }))
+    return
+  }
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(
+    JSON.stringify({ state: response.state, warnings: response.warnings }),
+  )
+}
+
+/** Reads, validates, applies, and responds to a POST /config-edit request. */
 async function handleConfigEdit(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   configPath: string,
 ): Promise<void> {
-  const fail = (status: number, message: string) => {
-    res.writeHead(status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ error: message }))
-  }
-
   let op: ConfigOp | null = null
   try {
     op = parseConfigOp(JSON.parse(await readBody(req)))
   } catch {
-    return fail(400, 'Body must be JSON.')
+    return respondState(res, {
+      ok: false,
+      status: 400,
+      message: 'Body must be JSON.',
+    })
   }
   if (!op) {
-    return fail(400, 'Invalid config op.')
+    return respondState(res, {
+      ok: false,
+      status: 400,
+      message: 'Invalid config op.',
+    })
   }
 
   try {
-    const result = applyConfigOp({ configPath, op })
-    if (!result.ok) {
-      return fail(result.status, result.message)
-    }
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ state: result.state, warnings: result.warnings }))
+    respondState(res, applyConfigOp({ configPath, op }))
   } catch (error) {
-    fail(500, error instanceof Error ? error.message : String(error))
+    const message = error instanceof Error ? error.message : String(error)
+    respondState(res, { ok: false, status: 500, message })
+  }
+}
+
+/** Runs a full generate and responds with fresh state. */
+function handleGenerate(res: http.ServerResponse, configPath: string): void {
+  try {
+    respondState(res, runGenerate(configPath))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    respondState(res, { ok: false, status: 500, message })
   }
 }
 
@@ -407,6 +465,11 @@ function createUiServer({
 
     if (req.method === 'POST' && url.pathname === '/config-edit') {
       handleConfigEdit(req, res, configPath)
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/generate') {
+      handleGenerate(res, configPath)
       return
     }
 

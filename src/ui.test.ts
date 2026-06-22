@@ -178,6 +178,26 @@ test('POST /config-edit applies a target op', async () => {
   )
 })
 
+test('POST /generate runs a full generate and returns fresh state', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{\n  "skills": {}\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await fetch(`http://127.0.0.1:${port}/generate?token=${TOKEN}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: `http://127.0.0.1:${port}`,
+    },
+    body: '{}',
+  })
+
+  expect(res.status).toBe(200)
+  const body = await res.json()
+  expect(body.state.config.path).toBe(path.resolve(configPath))
+})
+
 test('POST /config-edit rejects an unknown op', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
