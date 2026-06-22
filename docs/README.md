@@ -80,9 +80,9 @@ features/agentplan/
     harnesses.ts                 # HARNESSES registry derived from AGENTS, planHarnessArtifacts
     list.ts                      # list(): reads lock, returns ListResult
     verify.ts                    # verify(): compares live FS state to expected
-    validation.ts                # Shared validation primitives (ValidationIssue, isRecord, ...)
+    validation.ts                # Shared validation primitives + parseJsonc (over the vendored jsonc-parser)
     paths.ts                     # siblingGeneratedPath helper
-    jsonc.ts                     # Lightweight JSONC parser
+    vendor/jsonc-parser          # Vendored Microsoft jsonc-parser (parse + comment-preserving edit)
     managed-packages.ts          # Managed package helpers
     skills/                      # Skill subsystem: discovery, preferences, and
       runtime-artifacts.ts       #   the runtime planner feeding the artifact engine
@@ -145,14 +145,16 @@ A single root `targets` map keyed by `AgentId` gates every surface an agent owns
 
 An earlier revision kept MCP targets explicit-only (plus an opencode-only default) on the theory that writing server-launching config on mere detection would be surprising. That rule guarded the wrong variable: the opencode exception wrote server config even on machines without opencode installed, while users of every other detected tool got nothing without manual opt-in. The current rule keeps the zero-intent case off entirely and stops writing config for tools that are not present.
 
-### No external dependencies
+### Zero npm install
 
-The engine is zero-dependency TypeScript, for two reasons:
+The policy is **zero npm install**, not zero dependencies, for two reasons:
 
-- **Security.** Agentplan is a workspace bootstrap tool: `session-start` executes it on every session, and it writes files that other tools then execute (MCP servers launch processes). Pulling third-party code into that position would make every transitive dependency a supply-chain vector for the whole workspace.
+- **Security.** Agentplan is a workspace bootstrap tool: `session-start` executes it on every session, and it writes files that other tools then execute (MCP servers launch processes). Pulling third-party code into that position through a package manager would make every transitive dependency, and every future published version, a supply-chain vector for the whole workspace.
 - **Ease of installation.** The runtime is bare `node cli.ts`. It works on a fresh clone before any package manager has run; `devDependencies` exist only for tests and formatting. A bootstrap tool must not depend on the thing it bootstraps.
 
-The accepted cost is owning serialization edge cases forever: `mcp/validator.ts` hand-rolls validation on `validation.ts` primitives, `jsonc.ts` is a hand-rolled JSONC parser, and the Codex adapter (`agents/codex/toml.ts`) carries a small deterministic TOML writer and subset parser rather than a TOML library. The TOML round-trip self-check and the output validators exist to make that cost visible at generate time instead of in a tool's parser.
+A **pinned, reviewed, vendored snapshot** satisfies both: it keeps `node cli.ts` working on a fresh clone, and it is safer than an npm dependency because the surface is frozen, reviewed once, never auto-updates, runs no install scripts, and pulls nothing transitively. The bar is deliberately high (load-bearing, maximally trusted source, zero transitive deps, permissive license, battle-tested) and almost nothing clears it. The one current case is `src/vendor/jsonc-parser` (Microsoft, MIT, no deps), the comment-preserving JSONC editor used to read and edit `agentplan.jsonc` in place. Vendored libraries are pinned `devDependencies` bundled into a single committed file by `npm run vendor`; the full policy and how-to is [vendoring.md](vendoring.md).
+
+For everything below that bar, the accepted cost is owning serialization edge cases: `mcp/validator.ts` hand-rolls validation on `validation.ts` primitives, and the Codex adapter (`agents/codex/toml.ts`) carries a small deterministic TOML writer and subset parser rather than a TOML library. The TOML round-trip self-check and the output validators exist to make that cost visible at generate time instead of in a tool's parser.
 
 ## The Materialization Pipeline
 
