@@ -1,0 +1,117 @@
+<script lang="ts">
+  // A row whose body expands inline beneath it when clicked. The header is a
+  // button so the whole strip is one keyboard target; `trailing` holds controls
+  // (a toggle, a lock) that must not trigger the expand, so callers stop
+  // propagation on those. The body renders only while open.
+  import type { Snippet } from 'svelte'
+
+  let {
+    open,
+    onToggle,
+    id,
+    header,
+    trailing,
+    children,
+  }: {
+    open: boolean
+    onToggle: () => void
+    id?: string
+    header: Snippet
+    trailing?: Snippet
+    children: Snippet
+  } = $props()
+</script>
+
+<div class="accordion" class:open {id}>
+  <div class="strip">
+    <button
+      type="button"
+      class="header"
+      aria-expanded={open}
+      onclick={onToggle}
+    >
+      <span class="chevron" class:open aria-hidden="true">›</span>
+      <span class="header-body">{@render header()}</span>
+    </button>
+    {#if trailing}
+      <div class="trailing">{@render trailing()}</div>
+    {/if}
+  </div>
+
+  {#if open}
+    <div class="body">{@render children()}</div>
+  {/if}
+</div>
+
+<style>
+  .accordion {
+    border-radius: var(--radius);
+  }
+
+  .accordion.open {
+    background: var(--bg-sunken);
+  }
+
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-right: 0.6rem;
+  }
+
+  .strip:hover {
+    background: var(--hover);
+    border-radius: var(--radius);
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 1;
+    min-width: 0;
+    padding: 0.4rem 0.5rem;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .header:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    border-radius: var(--radius);
+  }
+
+  .chevron {
+    flex-shrink: 0;
+    color: var(--text-faint);
+    font-size: 1.05em;
+    transition: transform 0.15s ease;
+  }
+
+  .chevron.open {
+    transform: rotate(90deg);
+  }
+
+  .header-body {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .trailing {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+
+  .body {
+    padding: 0.2rem 0.7rem 0.8rem 1.5rem;
+  }
+</style>

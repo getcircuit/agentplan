@@ -1,0 +1,74 @@
+/*
+ * Global tokens and reset. The palette is built from light-dark() and
+ * color-mix() so the whole app follows the system color scheme with no toggle
+ * and no hardcoded theme. Reference aesthetic: Xcode's "Add Package" sheet, a
+ * calm native surface where hierarchy comes from type, weight, and spacing
+ * rather than boxes. The single accent marks the selected row only.
+ */
+:root {
+  color-scheme: light dark;
+
+  --bg: light-dark(#fbfbfd, #1c1c1f);
+  --bg-raised: light-dark(#ffffff, #242428);
+  --bg-sunken: light-dark(#f3f3f6, #18181b);
+
+  --text: light-dark(#1d1d1f, #f2f2f4);
+  --text-muted: color-mix(in srgb, var(--text) 56%, transparent);
+  --text-faint: color-mix(in srgb, var(--text) 36%, transparent);
+
+  --border: color-mix(in srgb, var(--text) 11%, transparent);
+  --border-strong: color-mix(in srgb, var(--text) 20%, transparent);
+
+  --accent: light-dark(#0a6cff, #4c9bff);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-text: light-dark(#0a5fe0, #7db4ff);
+
+  --on: light-dark(#1c8c3c, #45d176);
+  --danger: light-dark(#d23b3b, #ff6b6b);
+  --warn: light-dark(#b8730a, #f0b24a);
+
+  --hover: color-mix(in srgb, var(--text) 6%, transparent);
+
+  --radius: 8px;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  accent-color: var(--accent);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  height: 100vh;
+}
+
+/* The brief highlight an issue row gets when scrolled into view from the tray. */
+.flash {
+  animation: flash 1.2s ease-out;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    background: var(--accent-soft);
+  }
+  100% {
+    background: transparent;
+  }
+}
