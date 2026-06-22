@@ -2,18 +2,19 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { editConfig, type ConfigOp } from './config-edit.ts'
-import { regenerateSkillRuntime } from './skills/regenerate-runtime.ts'
+import { generateWorkspace } from './generate-workspace.ts'
 
 /**
  * The single config-mutation pipeline. The CLI and the web UI both call this;
  * neither edits agentplan.jsonc directly. The stages are: read, edit (validate),
- * and on a real run write then materialize. A dry run stops after edit and
- * returns the would-be text so a caller can preview the change before saving.
+ * and on a real run write then regenerate every surface (AGENTS.md, MCP,
+ * harness bridges, skills) so nothing drifts after a toggle. A dry run stops
+ * after edit and returns the would-be text so a caller can preview the change.
  *
- * Authority is narrow on purpose: writing the config and regenerating the skill
- * runtime are the only side effects, and they are reported separately. If the
- * write succeeds but regeneration fails, the result is still ok with
- * runtimeStale set, never a half-truth that the config did not change.
+ * Authority is narrow on purpose: writing the config and regenerating are the
+ * only side effects, and they are reported separately. If the write succeeds
+ * but regeneration fails, the result is still ok with runtimeStale set, never a
+ * half-truth that the config did not change.
  */
 type ConfigEditOutcome =
   | { ok: true; dryRun: true; changed: boolean; preview: string }
@@ -67,15 +68,17 @@ function applyConfigEdit({
   // upgrade path if concurrent CLI+UI editing becomes real.
   writeAtomic(resolved, edited.text)
 
-  try {
-    regenerateSkillRuntime({ configPath: resolved })
-  } catch (error) {
+  // Regenerate every surface, not just skills: toggling a target gate changes
+  // that harness's MCP file and bridges too, so a skills-only pass would leave
+  // them stale until the next full generate.
+  const generated = generateWorkspace({ configPath: resolved })
+  if (!generated.ok) {
     return {
       ok: true,
       dryRun: false,
       changed: edited.changed,
       runtimeStale: true,
-      runtimeError: error instanceof Error ? error.message : String(error),
+      runtimeError: generated.error,
     }
   }
 
