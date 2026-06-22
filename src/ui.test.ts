@@ -224,6 +224,7 @@ test('POST /generate runs a full generate and returns fresh state', async () => 
   expect(res.status).toBe(200)
   const body = await res.json()
   expect(body.state.config.path).toBe(path.resolve(configPath))
+  expect(Array.isArray(body.changes)).toBe(true)
 })
 
 test('POST /config-edit adds an MCP server', async () => {

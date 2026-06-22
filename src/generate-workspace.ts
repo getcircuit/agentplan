@@ -7,9 +7,47 @@ import {
   applyGenerateOutputs,
   readLockOwnedArtifacts,
   readLockSkills,
+  type ApplyResult,
 } from './apply.ts'
 import { parseJsonc } from './validation.ts'
 import type { SkillSources } from './skills/skill-helpers.ts'
+
+/** One file Generate touched, for the UI's result summary. */
+type GenerateChange = {
+  path: string
+  verb: 'written' | 'removed' | 'linked' | 'unlinked'
+}
+
+const OPERATION_VERB = {
+  write: 'written',
+  remove: 'removed',
+  link: 'linked',
+  unlink: 'unlinked',
+} as const
+
+/** Flattens the apply outcomes into the files that actually changed on disk. */
+function collectChanges(applied: ApplyResult): GenerateChange[] {
+  const changes: GenerateChange[] = []
+  const outcomeGroups = [
+    applied.mcpOutcomes,
+    applied.harnessOutcomes,
+    applied.skillOutcomes,
+  ]
+  for (const outcomes of outcomeGroups) {
+    for (const outcome of outcomes) {
+      if (outcome.result === 'applied') {
+        changes.push({
+          path: outcome.rootRelativePath,
+          verb: OPERATION_VERB[outcome.operation],
+        })
+      }
+    }
+  }
+  if (applied.agentsOutcome === 'updated') {
+    changes.push({ path: 'AGENTS.md', verb: 'written' })
+  }
+  return changes
+}
 
 type SkillConfigSlice = {
   extends?: string | string[]
@@ -28,7 +66,7 @@ function generateWorkspace({
   configPath,
 }: {
   configPath: string
-}): { ok: true } | { ok: false; error: string } {
+}): { ok: true; changes: GenerateChange[] } | { ok: false; error: string } {
   const resolved = path.resolve(configPath)
   try {
     const result = generate({ configPath: resolved })
@@ -48,8 +86,12 @@ function generateWorkspace({
       })
     }
 
-    applyGenerateOutputs({ configPath: resolved, result, skillOutputs })
-    return { ok: true }
+    const applied = applyGenerateOutputs({
+      configPath: resolved,
+      result,
+      skillOutputs,
+    })
+    return { ok: true, changes: collectChanges(applied) }
   } catch (error) {
     if (error instanceof UserFacingError) {
       return { ok: false, error: error.message }
@@ -58,4 +100,4 @@ function generateWorkspace({
   }
 }
 
-export { generateWorkspace }
+export { generateWorkspace, type GenerateChange }

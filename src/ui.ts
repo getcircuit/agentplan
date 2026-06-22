@@ -258,15 +258,6 @@ function applyConfigOp({
   return { ok: true, state: resolveState({ configPath }), warnings }
 }
 
-/** Runs the full generate (every surface) and returns fresh state. */
-function runGenerate(configPath: string): ConfigEditResponse {
-  const result = generateWorkspace({ configPath })
-  if (!result.ok) {
-    return { ok: false, status: 400, message: result.error }
-  }
-  return { ok: true, state: resolveState({ configPath }), warnings: [] }
-}
-
 /** Reads a request body to a string, capping it so a stray client cannot exhaust memory. */
 function readBody(
   req: http.IncomingMessage,
@@ -519,10 +510,22 @@ async function handleConfigEdit(
   }
 }
 
-/** Runs a full generate and responds with fresh state. */
+/** Runs a full generate and responds with fresh state plus the files that changed. */
 function handleGenerate(res: http.ServerResponse, configPath: string): void {
   try {
-    respondState(res, runGenerate(configPath))
+    const result = generateWorkspace({ configPath })
+    if (!result.ok) {
+      respondState(res, { ok: false, status: 400, message: result.error })
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(
+      JSON.stringify({
+        state: resolveState({ configPath }),
+        warnings: [],
+        changes: result.changes,
+      }),
+    )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     respondState(res, { ok: false, status: 500, message })
