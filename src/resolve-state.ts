@@ -9,10 +9,12 @@ import { isRecord } from './validation.ts'
 
 /**
  * Where a declaration comes from. `user` means it is in this workspace's own
- * agentplan.jsonc, so it can be edited or removed; `base` means it is inherited
- * through `extends`, so it can only be suppressed. The UI gates actions on this.
+ * agentplan.jsonc, so it can be edited or removed; `inherited` means it comes
+ * from the `extends` chain, so it can only be suppressed. This generalizes to
+ * any extends depth: anything not in the workspace's own file is inherited. The
+ * UI gates actions on it.
  */
-type Provenance = 'base' | 'user'
+type Provenance = 'inherited' | 'user'
 
 /**
  * One read-only view of an agentplan workspace, split by the authority of each
@@ -128,7 +130,7 @@ function resolveSkill(
   const provenance: Provenance | null = reason
     ? userSkillKeys.has(reason.pattern)
       ? 'user'
-      : 'base'
+      : 'inherited'
     : null
   const base: ResolvedSkill = {
     ...skill,
@@ -179,7 +181,7 @@ function resolveTargets(
       agentId,
       state: value === 'enabled' || value === 'disabled' ? value : 'inherit',
       active,
-      provenance: (agentId in preferences ? 'user' : 'base') as Provenance,
+      provenance: (agentId in preferences ? 'user' : 'inherited') as Provenance,
     }
   })
 }
@@ -194,7 +196,7 @@ function resolveMcpServers(
     name: server.name,
     type: server.type ?? null,
     enabled: server.enabled,
-    provenance: (server.name in userMcp ? 'user' : 'base') as Provenance,
+    provenance: (server.name in userMcp ? 'user' : 'inherited') as Provenance,
     materializedTargets: server.materializedTargets,
   }))
 }
@@ -205,7 +207,12 @@ function resolveSources(
   userSources: Record<string, unknown>,
 ): { skills: ResolvedSource[]; instructions: ResolvedSource[] } {
   const instructions: ResolvedSource[] = (instruction?.sources ?? []).map(
-    (source) => ({ path: source.path, provenance: source.origin }),
+    (source) => ({
+      path: source.path,
+      // list's origin uses `base` for the extended config; the UI-facing
+      // provenance generalizes that to `inherited`.
+      provenance: source.origin === 'user' ? 'user' : 'inherited',
+    }),
   )
 
   const skillSources = recordAt(userSources, 'skills')
