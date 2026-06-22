@@ -30,7 +30,7 @@ import {
   hasErrors,
   warning as diagWarning,
 } from './src/diagnostics.ts'
-import { parseJsonc } from './src/jsonc.ts'
+import { parseJsonc } from './src/validation.ts'
 import { list, type ListResult } from './src/list.ts'
 import {
   projectMcpGenerateState,
@@ -38,6 +38,7 @@ import {
 } from './src/mcp/state-projection.ts'
 import { siblingGeneratedPath } from './src/paths.ts'
 import { doctor } from './src/doctor.ts'
+import { startUi } from './src/ui.ts'
 
 import {
   UserFacingError as SkillUserFacingError,
@@ -46,11 +47,12 @@ import {
   listSkills,
   type ListSkillsResult,
   resolvedSourcesFromConfig,
-  setSkillPreference,
+  skillPreferenceConflicts,
   doctorSkills,
 } from './src/skills/index.ts'
+import { applyConfigEdit } from './src/config-pipeline.ts'
 
-type Command = 'doctor' | 'generate' | 'help' | 'list' | 'skills'
+type Command = 'doctor' | 'generate' | 'help' | 'list' | 'skills' | 'ui'
 
 type SkillsSubcommand =
   | 'disable'
@@ -69,6 +71,7 @@ type CliOptions = {
   format?: 'json' | 'text'
   skillsSubcommand?: SkillsSubcommand
   skillsKey?: string
+  open?: boolean
 }
 
 type GenerateMcpArtifactReport = {
@@ -1073,6 +1076,7 @@ Commands:
   doctor                Verify generated outputs and MCP artifacts match current config and sources
   list                  List resolved sources, harness status, and MCP artifact state
   skills <subcommand>   Manage workspace skill packages
+  ui                    Open the browser dashboard (loopback-only, token-gated)
   help                  Show this help
 
 Skills subcommands:
@@ -1090,6 +1094,7 @@ Options:
   --text                With generate or list, force text output including MCP artifact state
   --enabled             With skills list, show only enabled skills
   --disabled            With skills list, show only disabled skills
+  --no-open             With ui, start the server without opening a browser
   --help                Show this help`)
 }
 
@@ -1105,6 +1110,7 @@ function parseCliArgs(argv: string[]): CliOptions | null {
       enabled: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       json: { type: 'boolean' },
+      'no-open': { type: 'boolean' },
       text: { type: 'boolean' },
     },
   })
@@ -1116,7 +1122,7 @@ function parseCliArgs(argv: string[]): CliOptions | null {
   const command = positionals[0] as Command | undefined
   if (
     !command ||
-    !['doctor', 'generate', 'list', 'skills', 'help'].includes(command)
+    !['doctor', 'generate', 'list', 'skills', 'help', 'ui'].includes(command)
   ) {
     return null
   }
@@ -1134,6 +1140,7 @@ function parseCliArgs(argv: string[]): CliOptions | null {
     configPath: path.resolve(values.config || defaultConfigPath()),
     dryRun: values['dry-run'],
     format: values.json ? 'json' : values.text ? 'text' : undefined,
+    open: !values['no-open'],
   }
 
   if (command === 'skills') {
@@ -1344,24 +1351,29 @@ function runSkillsCommand(parsed: CliOptions): number {
       return 1
     }
 
-    const configText = fs.readFileSync(resolvedPath, 'utf8')
-    const result = setSkillPreference({
-      configText,
+    const state = parsed.skillsSubcommand === 'enable' ? 'enabled' : 'disabled'
+    // Conflict warnings come from the pre-edit config.
+    const warnings = skillPreferenceConflicts({
+      configText: fs.readFileSync(resolvedPath, 'utf8'),
       key: parsed.skillsKey,
-      state: parsed.skillsSubcommand === 'enable' ? 'enabled' : 'disabled',
+      state,
     })
 
+    const result = applyConfigEdit({
+      configPath: resolvedPath,
+      op: { kind: 'skill.set', key: parsed.skillsKey, state },
+    })
     if (!result.ok) {
       console.error(result.error)
       return 1
     }
 
-    fs.writeFileSync(resolvedPath, result.updatedText)
-    console.log(
-      `${parsed.skillsKey}: ${parsed.skillsSubcommand === 'enable' ? 'enabled' : 'disabled'}`,
-    )
-    for (const warning of result.conflictWarnings) {
+    console.log(`${parsed.skillsKey}: ${state}`)
+    for (const warning of warnings) {
       console.warn(warning)
+    }
+    if (!result.dryRun && result.runtimeStale) {
+      console.warn(`Warning: runtime not regenerated: ${result.runtimeError}`)
     }
     return 0
   }
@@ -1387,6 +1399,11 @@ function main(argv = process.argv.slice(2)): number {
 
   if (parsed.command === 'skills') {
     return runSkillsCommand(parsed)
+  }
+
+  if (parsed.command === 'ui') {
+    startUi({ configPath: parsed.configPath, open: parsed.open })
+    return 0
   }
 
   if (parsed.command === 'generate') {

@@ -1,0 +1,222 @@
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+import { afterEach, expect, test } from 'vitest'
+
+import {
+  authorizeRequest,
+  buildUiState,
+  createUiServer,
+  renderHtml,
+} from './ui.ts'
+
+const TOKEN = 'a'.repeat(48)
+
+function request(overrides: {
+  url?: string
+  host?: string
+}): Parameters<typeof authorizeRequest>[0] {
+  return {
+    method: 'GET',
+    url: overrides.url ?? `/?token=${TOKEN}`,
+    headers: { host: overrides.host ?? '127.0.0.1:4317' },
+  }
+}
+
+test('authorize accepts a loopback host with the correct token', () => {
+  for (const host of ['127.0.0.1:4317', 'localhost:4317', '[::1]:4317']) {
+    expect(authorizeRequest(request({ host }), { token: TOKEN }).ok).toBe(true)
+  }
+})
+
+test('authorize rejects a non-loopback host even with the correct token', () => {
+  const result = authorizeRequest(request({ host: 'evil.example.com:4317' }), {
+    token: TOKEN,
+  })
+  expect(result).toEqual({
+    ok: false,
+    status: 403,
+    message: 'Forbidden: non-loopback host',
+  })
+})
+
+test('authorize rejects a missing token', () => {
+  const result = authorizeRequest(request({ url: '/state' }), { token: TOKEN })
+  expect(result.ok).toBe(false)
+})
+
+test('authorize rejects a wrong token without leaking via length', () => {
+  for (const bad of ['b'.repeat(48), 'short', `${TOKEN}x`]) {
+    const result = authorizeRequest(request({ url: `/state?token=${bad}` }), {
+      token: TOKEN,
+    })
+    expect(result.ok).toBe(false)
+  }
+})
+
+function postRequest(overrides: {
+  origin?: string | undefined
+  host?: string
+}): Parameters<typeof authorizeRequest>[0] {
+  const headers: Record<string, string> = {
+    host: overrides.host ?? '127.0.0.1:4317',
+  }
+  if (overrides.origin !== undefined) headers.origin = overrides.origin
+  return { method: 'POST', url: `/skill?token=${TOKEN}`, headers }
+}
+
+test('authorize accepts a POST from a loopback origin', () => {
+  const result = authorizeRequest(
+    postRequest({ origin: 'http://127.0.0.1:4317' }),
+    { token: TOKEN },
+  )
+  expect(result.ok).toBe(true)
+})
+
+test('authorize rejects a POST with a cross-site or missing origin', () => {
+  for (const origin of [undefined, 'https://evil.example.com', 'not-a-url']) {
+    const result = authorizeRequest(postRequest({ origin }), { token: TOKEN })
+    expect(result).toEqual({
+      ok: false,
+      status: 403,
+      message: 'Forbidden: bad origin',
+    })
+  }
+})
+
+test('renderHtml embeds the token so the page can call /state', () => {
+  const html = renderHtml(TOKEN)
+  expect(html).toContain(JSON.stringify(TOKEN))
+  expect(html).toContain("'?token=' + encodeURIComponent(TOKEN)")
+})
+
+test('buildUiState degrades gracefully when nothing is generated', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{}')
+
+  const state = buildUiState({ configPath })
+
+  expect(state.configPath).toBe(path.resolve(configPath))
+  expect(state.instruction).toBeNull()
+  expect(state.skills).toBeNull()
+  expect(state.targets).toEqual([])
+  expect(state.skillsets).toEqual([])
+})
+
+const servers: http.Server[] = []
+afterEach(() => {
+  for (const server of servers.splice(0)) server.close()
+})
+
+function listen(server: http.Server): Promise<number> {
+  servers.push(server)
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      resolve(address && typeof address === 'object' ? address.port : 0)
+    })
+  })
+}
+
+test('the server refuses /state without a token and serves it with one', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{}')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const denied = await fetch(`http://127.0.0.1:${port}/state`)
+  expect(denied.status).toBe(403)
+
+  const allowed = await fetch(`http://127.0.0.1:${port}/state?token=${TOKEN}`)
+  expect(allowed.status).toBe(200)
+  const body = await allowed.json()
+  expect(body.configPath).toBe(path.resolve(configPath))
+})
+
+test('the server serves the dashboard page at / with a token', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{}')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await fetch(`http://127.0.0.1:${port}/?token=${TOKEN}`)
+  expect(res.status).toBe(200)
+  expect(res.headers.get('content-type')).toContain('text/html')
+  expect(await res.text()).toContain('<title>Agentplan</title>')
+})
+
+function postConfigEdit(
+  port: number,
+  op: unknown,
+  origin = `http://127.0.0.1:${port}`,
+): Promise<Response> {
+  return fetch(`http://127.0.0.1:${port}/config-edit?token=${TOKEN}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify(op),
+  })
+}
+
+test('POST /config-edit applies a skill op and returns fresh state', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{\n  "skills": {\n    "*": "enabled"\n  }\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(port, {
+    kind: 'skill.set',
+    key: 'frontend:demo',
+    state: 'disabled',
+  })
+
+  expect(res.status).toBe(200)
+  const body = await res.json()
+  expect(body.state.configPath).toBe(path.resolve(configPath))
+  expect(fs.readFileSync(configPath, 'utf8')).toContain(
+    '"frontend:demo": "disabled"',
+  )
+})
+
+test('POST /config-edit applies a target op', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{\n  "skills": {}\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(port, {
+    kind: 'target.set',
+    agentId: 'cursor',
+    state: 'disabled',
+  })
+
+  expect(res.status).toBe(200)
+  expect(fs.readFileSync(configPath, 'utf8')).toMatch(
+    /"targets":\s*\{[\s\S]*"cursor":\s*"disabled"/,
+  )
+})
+
+test('POST /config-edit rejects an unknown op', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{\n  "skills": {}\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(port, { kind: 'nope', key: 'x' })
+  expect(res.status).toBe(400)
+})
+
+test('POST /config-edit from a cross-site origin is refused', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{\n  "skills": {}\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(
+    port,
+    { kind: 'skill.set', key: 'frontend:demo', state: 'disabled' },
+    'https://evil.example.com',
+  )
+  expect(res.status).toBe(403)
+})
