@@ -178,6 +178,34 @@ test('POST /config-edit applies a target op', async () => {
   )
 })
 
+test('serves a built app bundle and its assets when present', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{}')
+  const uiDist = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-dist-'))
+  fs.writeFileSync(
+    path.join(uiDist, 'index.html'),
+    '<!doctype html><title>Built app</title>',
+  )
+  fs.mkdirSync(path.join(uiDist, 'assets'))
+  fs.writeFileSync(path.join(uiDist, 'assets', 'app.js'), 'console.log(1)')
+  const port = await listen(
+    createUiServer({ configPath, token: TOKEN, uiDist }),
+  )
+
+  const shell = await fetch(`http://127.0.0.1:${port}/?token=${TOKEN}`)
+  expect(shell.status).toBe(200)
+  expect(await shell.text()).toContain('Built app')
+
+  // Assets load without a token (loopback-only), with a sensible content type.
+  const asset = await fetch(`http://127.0.0.1:${port}/assets/app.js`)
+  expect(asset.status).toBe(200)
+  expect(asset.headers.get('content-type')).toContain('javascript')
+
+  const missing = await fetch(`http://127.0.0.1:${port}/assets/nope.js`)
+  expect(missing.status).toBe(404)
+})
+
 test('POST /generate runs a full generate and returns fresh state', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
   const configPath = path.join(dir, 'agentplan.jsonc')

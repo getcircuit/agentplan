@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 import { skillPreferenceConflicts } from './skills/index.ts'
 import { applyConfigEdit } from './config-pipeline.ts'
@@ -29,6 +30,67 @@ type RequestLike = {
 type AuthResult = { ok: true } | { ok: false; status: number; message: string }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
+
+/** The committed Svelte app bundle, built by `npm run build:ui`. Absent in a fresh checkout until built. */
+const DEFAULT_UI_DIST = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'ui-dist',
+)
+
+/** The data API and the app shell are token-gated; static assets are loopback-only (they carry no secrets). */
+const API_PATHS = new Set(['/', '/state', '/config-edit', '/generate'])
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+}
+
+function contentTypeFor(filePath: string): string {
+  return CONTENT_TYPES[path.extname(filePath)] ?? 'application/octet-stream'
+}
+
+/**
+ * Serves a built asset from the app bundle, refusing any path that escapes the
+ * bundle directory. Returns false when there is no such file so the caller can
+ * fall through to a 404.
+ */
+function serveAsset(
+  res: http.ServerResponse,
+  uiDist: string,
+  pathname: string,
+): boolean {
+  const root = path.resolve(uiDist)
+  const resolved = path.resolve(root, `.${pathname}`)
+  if (
+    (resolved !== root && !resolved.startsWith(root + path.sep)) ||
+    !fs.existsSync(resolved) ||
+    !fs.statSync(resolved).isFile()
+  ) {
+    return false
+  }
+  res.writeHead(200, { 'content-type': contentTypeFor(resolved) })
+  res.end(fs.readFileSync(resolved))
+  return true
+}
+
+/** Serves the app shell: the built index.html when present, else the inline fallback page. */
+function serveAppShell(
+  res: http.ServerResponse,
+  uiDist: string,
+  token: string,
+): void {
+  const indexPath = path.join(uiDist, 'index.html')
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+  res.end(
+    fs.existsSync(indexPath) ? fs.readFileSync(indexPath) : renderHtml(token),
+  )
+}
 
 /** Constant-time string compare that never throws on length mismatch. */
 function safeEqual(left: string, right: string): boolean {
@@ -443,19 +505,33 @@ function handleGenerate(res: http.ServerResponse, configPath: string): void {
 function createUiServer({
   configPath,
   token,
+  uiDist = DEFAULT_UI_DIST,
 }: {
   configPath: string
   token: string
+  uiDist?: string
 }): http.Server {
   return http.createServer((req, res) => {
-    const auth = authorizeRequest(req, { token })
-    if (!auth.ok) {
-      res.writeHead(auth.status, { 'content-type': 'text/plain' })
-      res.end(auth.message)
-      return
-    }
-
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+
+    // The data API and app shell require the token (and a loopback Origin for
+    // writes). Static assets are loopback-only: they hold no secrets, and their
+    // URLs in index.html carry no token.
+    if (API_PATHS.has(url.pathname)) {
+      const auth = authorizeRequest(req, { token })
+      if (!auth.ok) {
+        res.writeHead(auth.status, { 'content-type': 'text/plain' })
+        res.end(auth.message)
+        return
+      }
+    } else {
+      const host = hostname(req.headers.host)
+      if (!host || !LOOPBACK_HOSTS.has(host)) {
+        res.writeHead(403, { 'content-type': 'text/plain' })
+        res.end('Forbidden: non-loopback host')
+        return
+      }
+    }
 
     if (req.method === 'GET' && url.pathname === '/state') {
       res.writeHead(200, { 'content-type': 'application/json' })
@@ -474,8 +550,11 @@ function createUiServer({
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(renderHtml(token))
+      serveAppShell(res, uiDist, token)
+      return
+    }
+
+    if (req.method === 'GET' && serveAsset(res, uiDist, url.pathname)) {
       return
     }
 
