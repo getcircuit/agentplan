@@ -9,12 +9,15 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest",
-    "typecheck": "tsc -p tsconfig.json --pretty false"
+    "typecheck": "tsc -p tsconfig.json --pretty false",
+    "vendor": "node scripts/vendor.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
+    "jsonc-parser": "3.3.1",
     "memfs": "^4.17.0",
     "oxfmt": "^0.36.0",
+    "tsdown": "0.22.3",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
   }

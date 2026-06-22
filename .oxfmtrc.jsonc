@@ -30,5 +30,7 @@
     ".claude/",
     ".junie/",
     "CHANGELOG.md",
+    // Vendored upstream source, kept byte-identical to the published package.
+    "features/agentplan/src/vendor/",
   ],
 }
