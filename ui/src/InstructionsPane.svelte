@@ -27,6 +27,23 @@
   const config = $derived(store.config)
   const sources = $derived(config?.sources.instructions ?? [])
 
+  // Instruction patterns and the files they match render as absolute paths,
+  // resolved against the workspace root (the directory holding agentplan.jsonc),
+  // so the exact file on disk is unambiguous. The relative form is kept only for
+  // the internal covered check.
+  const repoRoot = $derived(store.configPath.replace(/\/[^/]*$/, ''))
+
+  function abs(p: string): string {
+    if (p.startsWith('/')) return p
+    const out: string[] = []
+    for (const part of `${repoRoot}/${p}`.split('/')) {
+      if (part === '' || part === '.') continue
+      if (part === '..') out.pop()
+      else out.push(part)
+    }
+    return '/' + out.join('/')
+  }
+
   let newPattern = $state('')
   let picking = $state(false)
 
@@ -73,7 +90,7 @@
         {@const rowKey = 'instruction:' + source.path}
 
         {#snippet badge()}
-          <span class="pattern" class:failed={resolution === 'not-found'}>{source.path}</span>
+          <span class="pattern" class:failed={resolution === 'not-found'}>{abs(source.path)}</span>
           {#if resolution === 'files'}
             {@const count = source.match?.files.length ?? 0}
             <Badge role="count" title="Files this pattern contributes to AGENTS.md">
@@ -98,7 +115,7 @@
         {/snippet}
 
         {#snippet controls()}
-          <CopyButton value={source.path} label={`Copy pattern ${source.path}`} />
+          <CopyButton value={abs(source.path)} label={`Copy pattern ${abs(source.path)}`} />
           {#if inherited}
             <Lock />
           {:else}
@@ -129,13 +146,13 @@
               {#each matched as file (file)}
                 {@const contributes = files.includes(file)}
                 <li class="file" class:covered={!contributes}>
-                  <span class="file-path">{file}</span>
+                  <span class="file-path">{abs(file)}</span>
                   {#if !contributes}
                     <span class="covered-tag" title="Already contributed by an earlier pattern">
                       covered
                     </span>
                   {/if}
-                  <CopyButton value={file} label={`Copy path ${file}`} />
+                  <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
                 </li>
               {/each}
             </ol>
