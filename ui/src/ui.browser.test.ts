@@ -503,6 +503,52 @@ test('Browse on instructions fills the pattern with the picked file', async () =
   expect(pickPath).toHaveBeenCalledWith('file')
 })
 
+// The sources table is fixed-column: every row's tag, count, and action land on
+// the same rail no matter how wide the path or count is. Measure real rendered
+// positions across rows of deliberately different widths.
+test('the sources table aligns its columns across rows of differing widths', async () => {
+  const state = seedState()
+  state.config.sources.skills = [
+    { path: 'x', provenance: 'inherited', exposure: 'global', matched: ['x'], isGlob: false },
+    {
+      path: 'a/much/longer/path/.agents/skills',
+      provenance: 'inherited',
+      exposure: 'scoped',
+      matched: ['a/much/longer/path/.agents/skills'],
+      isGlob: true,
+    },
+    { path: 'gone', provenance: 'user', exposure: 'global', matched: [], isGlob: false },
+  ]
+  state.config.skills = [
+    seedSkill({ name: 's1', source: 'x:s1', sourceRoot: 'x' }),
+    seedSkill({ name: 's2', source: 'l:s2', sourceRoot: 'a/much/longer/path/.agents/skills' }),
+    seedSkill({ name: 's3', source: 'l:s3', sourceRoot: 'a/much/longer/path/.agents/skills' }),
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  const { container } = render(SkillsPane)
+
+  // Three rows with counts "1 skill", "2 skills", "not found" and very different
+  // path lengths, so a ragged layout would show up as a non-zero spread.
+  await expect.element(page.getByText('2 skills')).toBeInTheDocument()
+
+  const spread = (els: Element[], edge: (r: DOMRect) => number) => {
+    const xs = els.map((el) => edge(el.getBoundingClientRect()))
+    return Math.max(...xs) - Math.min(...xs)
+  }
+  const tags = [...container.querySelectorAll('.tag')]
+  const counts = [...container.querySelectorAll('.count-cell')]
+  const actions = [...container.querySelectorAll('.action-cell')]
+  expect(tags.length).toBe(3)
+
+  // Tags on one left rail, counts on one left rail, actions on one right rail.
+  expect(spread(tags, (r) => r.left)).toBeLessThanOrEqual(0.5)
+  expect(spread(counts, (r) => r.left)).toBeLessThanOrEqual(0.5)
+  expect(spread(actions, (r) => r.right)).toBeLessThanOrEqual(0.5)
+})
+
 // The row chip speaks plain language and appears only when a non-obvious rule
 // governs the skill. A cross-cutting rule gets a human chip; a plain group-default
 // skill gets none; and the raw preference key never shows as a row label.

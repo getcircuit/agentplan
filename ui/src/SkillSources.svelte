@@ -51,6 +51,13 @@
       <p class="empty">No skill roots declared yet.</p>
     {:else}
       <table>
+        <colgroup>
+          <col class="c-chevron" />
+          <col class="c-path" />
+          <col class="c-tag" />
+          <col class="c-count" />
+          <col class="c-action" />
+        </colgroup>
         <tbody>
           {#each sources as source (source.path)}
             {@const exposure = source.exposure ?? 'global'}
@@ -158,21 +165,31 @@
     color: var(--default-fg-subdued);
   }
 
+  /* Fixed column tracks: every row's path, tag, count, and action land on the
+     same rails no matter how wide the content is. The path column takes the rest
+     and ellipsizes. This is what makes the columns actually align. */
   table {
     width: 100%;
     border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .c-chevron {
+    width: 1.5rem;
+  }
+  .c-tag {
+    width: 4.75rem;
+  }
+  .c-count {
+    width: 7rem;
+  }
+  .c-action {
+    width: 5.5rem;
   }
 
   td {
     padding: 0.55rem 0;
     vertical-align: middle;
-  }
-
-  /* Columns breathe: each right-hand cell gets a left gutter so the path, tag,
-     count, and action never butt against one another. */
-  .tag-cell {
-    padding-left: 1rem;
-    white-space: nowrap;
   }
 
   /* A subtle divider between roots; the expanded skills row reads as part of the
@@ -181,15 +198,11 @@
     border-bottom: 0.5px solid var(--default-border-neutral);
   }
 
-  .chevron-cell {
-    width: 16px;
-  }
-
   .chevron-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
+    width: 1.5rem;
     padding: 0;
     border: none;
     background: transparent;
@@ -207,10 +220,15 @@
   }
 
   .path-cell {
-    width: 100%;
+    padding-right: 0.75rem;
+    overflow: hidden;
   }
 
   .path {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--mono);
     font-size: 0.85em;
   }
@@ -233,9 +251,9 @@
     color: var(--default-fg-subdued);
   }
 
+  /* Counts sit on a clean LEFT rail (text left edges aligned), not right-aligned
+     with ragged left edges. */
   .count-cell {
-    padding-left: 0.9rem;
-    text-align: right;
     white-space: nowrap;
     color: var(--default-fg-subdued);
     font-size: 0.82em;
@@ -245,9 +263,8 @@
     color: var(--critical-bg-emphasis);
   }
 
+  /* Lock and Remove share a right rail so the action edge is stable row to row. */
   .action-cell {
-    padding-left: 0.9rem;
-    width: 76px;
     text-align: right;
     white-space: nowrap;
   }
