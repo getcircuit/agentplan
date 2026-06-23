@@ -1,0 +1,2 @@
+# vitest-browser captures these on assertion failure; debugging artifacts, not snapshots.
+src/__screenshots__/

@@ -9,7 +9,13 @@ import {
 } from './declared-config.ts'
 import { list, type ListResult } from './list.ts'
 import { listSkills, type ListSkillsResult } from './skills/index.ts'
-import { parseSkillFile } from './skills/skill-helpers.ts'
+import {
+  classifyPreferenceKey,
+  parseSkillFile,
+  resolveSourcePath,
+  ruleKeyLabel,
+  type RuleKind,
+} from './skills/skill-helpers.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { type McpServer } from './mcp/validator.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
@@ -78,7 +84,7 @@ type ResolvedSkill = ListSkillsResult['skills'][number] & {
   description: string | null
   skillsets: string[]
   /** The matching preference rule, or null when nothing matched (default off). */
-  reason: { pattern: string; via: string } | null
+  reason: { pattern: string; via: string; kind: RuleKind; label: string } | null
   /** Provenance of the winning rule; null when no rule matched (default off). */
   provenance: Provenance | null
 }
@@ -110,6 +116,7 @@ type ResolvedPreference = {
   key: string
   state: 'disabled' | 'enabled'
   provenance: Provenance
+  kind: RuleKind
 }
 
 /**
@@ -152,8 +159,13 @@ type ResolvedSource = {
   provenance: Provenance
   /** Skill sources only: `global` links the skill directly, `scoped` namespaces it. */
   exposure?: 'global' | 'scoped'
-  /** Skill sources only: whether the root directory exists on disk. */
-  exists?: boolean
+  /**
+   * Skill sources only: the workspace-relative directories this root resolves to.
+   * A literal root resolves to itself (or nothing when missing); a glob resolves
+   * to every directory it matches, so the UI can show coverage and drill into the
+   * matches. Empty means nothing on disk.
+   */
+  matched?: string[]
   /**
    * Instruction sources only. `files` are what this pattern contributes to
    * AGENTS.md (empty when it contributes nothing). `matched` are all files it
@@ -169,16 +181,26 @@ type ResolvedSource = {
   }
 }
 
-/** Parses a lock `matchedBy` value (`manifest:frontend:*`) into its rule and origin. */
+/** Parses a lock `matchedBy` value (`manifest:frontend:*`) into its rule, origin, and the rule's cascade kind. */
 function parseReason(
   matchedBy: unknown,
-): { pattern: string; via: string } | null {
+): { pattern: string; via: string; kind: RuleKind; label: string } | null {
   if (typeof matchedBy !== 'string' || matchedBy === '') return null
   const separator = matchedBy.indexOf(':')
-  if (separator === -1) return { pattern: matchedBy, via: '' }
+  if (separator === -1) {
+    return {
+      pattern: matchedBy,
+      via: '',
+      kind: classifyPreferenceKey(matchedBy),
+      label: ruleKeyLabel(matchedBy),
+    }
+  }
+  const pattern = matchedBy.slice(separator + 1)
   return {
     via: matchedBy.slice(0, separator),
-    pattern: matchedBy.slice(separator + 1),
+    pattern,
+    kind: classifyPreferenceKey(pattern),
+    label: ruleKeyLabel(pattern),
   }
 }
 
@@ -420,7 +442,12 @@ function resolveSources(
         path: root,
         provenance: userRootSet.has(root) ? 'user' : 'inherited',
         exposure,
-        exists: fs.existsSync(path.resolve(repoRoot, root)),
+        // The engine's own resolver, so a glob like `*/.agents/skills` reports the
+        // directories it actually matches (workspace-relative, sorted) rather than
+        // being judged against the literal star path. Empty means nothing on disk.
+        matched: resolveSourcePath({ rootDir: repoRoot }, root)
+          .map((dir) => path.relative(repoRoot, dir))
+          .sort((left, right) => left.localeCompare(right)),
       })
     }
   }
@@ -444,7 +471,7 @@ function resolvePreferences(
     // Anything that is not the literal "disabled" enables the skill: "enabled"
     // and any `file:<path>` pin both mean on.
     const state = raw === 'disabled' ? 'disabled' : 'enabled'
-    out.push({ key, state, provenance })
+    out.push({ key, state, provenance, kind: classifyPreferenceKey(key) })
   }
   return out.sort((a, b) => a.key.localeCompare(b.key))
 }

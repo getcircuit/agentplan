@@ -39,12 +39,62 @@ test('surfaces user skill sources with exposure, provenance, and existence', () 
   const { sources } = resolveState({ configPath }).config
 
   expect(sources.skills).toEqual([
-    { path: 'my-skills', provenance: 'user', exposure: 'global', exists: true },
+    {
+      path: 'my-skills',
+      provenance: 'user',
+      exposure: 'global',
+      matched: ['my-skills'],
+    },
     {
       path: 'repo/.agents/skills',
       provenance: 'user',
       exposure: 'scoped',
-      exists: false,
+      matched: [],
+    },
+  ])
+})
+
+test('a glob skill root is found when any directory matches it', () => {
+  const configPath = tempConfig(
+    '{\n  "sources": {\n    "skills": {\n      "scoped": ["*/.agents/skills"]\n    }\n  }\n}\n',
+  )
+  const root = path.dirname(configPath)
+  // Two repos under the workspace carry `.agents/skills`; the glob resolves, so
+  // the root must read as found rather than judged against the literal star path.
+  fs.mkdirSync(path.join(root, 'frontend', '.agents', 'skills'), {
+    recursive: true,
+  })
+  fs.mkdirSync(path.join(root, 'domain', '.agents', 'skills'), {
+    recursive: true,
+  })
+
+  const { sources } = resolveState({ configPath }).config
+
+  // The root resolves to every matching directory, sorted, so the UI can show
+  // coverage and drill into them.
+  expect(sources.skills).toEqual([
+    {
+      path: '*/.agents/skills',
+      provenance: 'user',
+      exposure: 'scoped',
+      matched: ['domain/.agents/skills', 'frontend/.agents/skills'],
+    },
+  ])
+})
+
+test('a glob skill root matches nothing when no directory matches it', () => {
+  const configPath = tempConfig(
+    '{\n  "sources": {\n    "skills": {\n      "scoped": ["*/.agents/skills"]\n    }\n  }\n}\n',
+  )
+  // No repo carries `.agents/skills`, so the glob genuinely matches nothing.
+  const { sources } = resolveState({ configPath }).config
+
+  expect(sources.skills).toEqual([
+    {
+      path: '*/.agents/skills',
+      provenance: 'user',
+      exposure: 'scoped',
+      matched: [],
     },
   ])
 })
@@ -110,9 +160,58 @@ test('the merged skill preferences surface with provenance', () => {
   const { preferences } = resolveState({ configPath }).config
 
   expect(preferences).toEqual([
-    { key: '*', state: 'enabled', provenance: 'inherited' },
-    { key: 'frontend:*', state: 'disabled', provenance: 'user' },
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+    {
+      key: 'frontend:*',
+      state: 'disabled',
+      provenance: 'user',
+      kind: 'group',
+    },
   ])
+})
+
+test('projects each skill reason with the rule kind and label classified in core', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{ "skills": {} }\n')
+  // A lock is the read source for the skills plan; its `matchedBy` carries the
+  // winning rule, which resolve-state classifies (no UI re-parsing).
+  fs.writeFileSync(
+    path.join(dir, 'agentplan.lock.json'),
+    `${JSON.stringify({
+      schemaVersion: 1,
+      skills: [
+        {
+          name: 'frontend-coding',
+          source: 'frontend:coding',
+          enabled: true,
+          materialization: 'proxied',
+          matchedBy: 'manifest:frontend:*',
+        },
+        {
+          name: 'frontend-pr',
+          source: 'frontend:pr',
+          enabled: false,
+          materialization: 'proxied',
+          matchedBy: 'manifest:*:.agents/skills/pr',
+        },
+      ],
+    })}\n`,
+  )
+
+  const { skills } = resolveState({ configPath }).config
+  const byName = new Map(skills.map((skill) => [skill.name, skill]))
+
+  // A `<ns>:*` group default and a `*:<name>` cross-cutting rule, classified and
+  // labeled once in core so the UI only renders them.
+  expect(byName.get('frontend-coding')?.reason).toMatchObject({
+    kind: 'group',
+    label: 'frontend',
+  })
+  expect(byName.get('frontend-pr')?.reason).toMatchObject({
+    kind: 'cross-cutting',
+    label: 'pr',
+  })
 })
 
 test('surfaces inherited skill sources and MCP servers from extends', () => {
@@ -137,13 +236,13 @@ test('surfaces inherited skill sources and MCP servers from extends', () => {
       path: 'base-skills',
       provenance: 'inherited',
       exposure: 'global',
-      exists: false,
+      matched: [],
     },
     {
       path: 'my-skills',
       provenance: 'user',
       exposure: 'global',
-      exists: false,
+      matched: [],
     },
   ])
   expect(mcp).toEqual([

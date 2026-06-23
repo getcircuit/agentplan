@@ -22,11 +22,26 @@
   import Badge from './lib/Badge.svelte'
   import CopyButton from './lib/CopyButton.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
+  import { autofocus } from './lib/attachments'
 
   const config = $derived(store.config)
   const sources = $derived(config?.sources.instructions ?? [])
 
   let newPattern = $state('')
+  let picking = $state(false)
+
+  // Browse opens the OS file dialog (server-side) and drops the chosen file,
+  // expressed relative to the workspace, into the field. A cancel returns null
+  // and leaves the field untouched.
+  async function browse() {
+    picking = true
+    try {
+      const picked = await store.pickPath('file')
+      if (picked) newPattern = picked
+    } finally {
+      picking = false
+    }
+  }
 
   function addPattern() {
     const pattern = newPattern.trim()
@@ -60,7 +75,7 @@
   <section class="block">
     <PaneHeader
       title="Instruction patterns"
-      description="AGENTS.md is assembled from these patterns in order. Expand a resolved pattern to see and copy the exact files it contributes; run Generate to write the composed file."
+      description="AGENTS.md is assembled from these patterns in order. Expand a resolved pattern to see and copy the exact files it contributes. Edits rewrite the composed file automatically."
     />
 
     <div class="rows">
@@ -157,7 +172,17 @@
         placeholder="Glob or path, e.g. docs/agents/*.md"
         bind:value={newPattern}
         aria-label="New instruction pattern"
+        {@attach autofocus}
       />
+      <button
+        type="button"
+        class="secondary browse"
+        onclick={browse}
+        disabled={picking}
+        title="Pick a file on disk"
+      >
+        Browse
+      </button>
       <button type="submit" class="primary" disabled={!newPattern.trim()}>Add</button>
     </form>
   </section>
@@ -265,5 +290,11 @@
   .add-form input {
     flex: 1;
     min-width: 0;
+  }
+
+  .browse {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
   }
 </style>

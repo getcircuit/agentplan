@@ -25,10 +25,13 @@ import type {
 // last op it received. `applyConfigOp` resolves with the current seed so the
 // store re-renders from authoritative state, mirroring the real server.
 const applyConfigOp = vi.fn<(op: ConfigOp) => Promise<unknown>>()
+// Captor for the native folder/file picker so Browse tests can stub the chosen path.
+const pickPath = vi.fn<(kind: 'folder' | 'file') => Promise<string | null>>()
 
 vi.mock('./api', () => ({
   applyConfigOp: (op: ConfigOp) => applyConfigOp(op),
   fetchState: vi.fn(),
+  pickPath: (kind: 'folder' | 'file') => pickPath(kind),
   ApiError: class extends Error {},
 }))
 
@@ -80,7 +83,7 @@ function seedSkill(overrides: Partial<Skill> = {}): Skill {
     enabled: true,
     description: 'A demo skill.',
     skillsets: [],
-    reason: { pattern: 'demo:demo', via: 'manifest' },
+    reason: { pattern: 'demo:demo', via: 'manifest', kind: 'exact', label: 'demo' },
     provenance: 'inherited',
     ...overrides,
   }
@@ -102,6 +105,8 @@ function localMcpServer(overrides: Partial<McpServer> = {}): McpServer {
 
 beforeEach(() => {
   applyConfigOp.mockReset()
+  pickPath.mockReset()
+  pickPath.mockResolvedValue(null)
   // Default: resolve immediately with the current authoritative state so the
   // optimistic map clears and the UI reconciles. Individual tests override.
   applyConfigOp.mockImplementation(async () => ({
@@ -313,8 +318,8 @@ test('instructions flag declared-but-unmatched patterns', async () => {
 test('skill sources surface inherited roots with an existence flag', async () => {
   const state = seedState()
   state.config.sources.skills = [
-    { path: 'base-skills', provenance: 'inherited', exposure: 'global', exists: false },
-    { path: 'my-skills', provenance: 'user', exposure: 'global', exists: true },
+    { path: 'base-skills', provenance: 'inherited', exposure: 'global', matched: [] },
+    { path: 'my-skills', provenance: 'user', exposure: 'global', matched: ['my-skills'] },
   ]
   store.state = state
   store.section = 'skills'
@@ -335,6 +340,208 @@ test('skill sources surface inherited roots with an existence flag', async () =>
   const removeButtons = page.getByRole('button', { name: 'Remove' })
   await expect.element(removeButtons).toBeInTheDocument()
   expect(container.querySelectorAll('button.danger').length).toBe(1)
+})
+
+// Every source shows the skills it loads (glob-aware via its matched dirs) and
+// expands to list them by name, so a root's contribution is visible.
+test('a source root shows the skills it loads and expands to list them', async () => {
+  const state = seedState()
+  state.config.sources.skills = [
+    {
+      path: '*/.agents/skills',
+      provenance: 'inherited',
+      exposure: 'scoped',
+      matched: ['domain/.agents/skills', 'frontend/.agents/skills'],
+    },
+  ]
+  // Two skills under the matched dirs and one elsewhere, so membership is by the
+  // resolved dirs, not just any skill.
+  state.config.skills = [
+    seedSkill({ name: 'domain-pr', source: 'domain:pr', sourcePath: 'domain/.agents/skills/pr' }),
+    seedSkill({ name: 'frontend-pr', source: 'frontend:pr', sourcePath: 'frontend/.agents/skills/pr' }),
+    seedSkill({ name: 'unrelated', source: 'skills:unrelated', sourcePath: 'skills/skills/unrelated' }),
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  const { container } = render(SkillsPane)
+
+  // The count reflects loaded skills, not matched directories.
+  await expect.element(page.getByText('2 skills')).toBeInTheDocument()
+
+  // Expanding lists the skills the root loads, by name. Scope to the source's own
+  // list, since these skills also render in the namespace groups below.
+  await page.getByRole('button', { name: /Show skills loaded from/ }).click()
+  await vi.waitFor(() => {
+    const names = [...container.querySelectorAll('.source-skill')].map((li) =>
+      li.textContent?.trim(),
+    )
+    expect(names).toEqual(['domain-pr', 'frontend-pr'])
+  })
+})
+
+// A glob that resolves to no directory is a warning (it may be intentional,
+// pending repos), distinct from a literal root that is genuinely not found.
+test('a glob skill root that matches nothing reads as a warning', async () => {
+  const state = seedState()
+  state.config.sources.skills = [
+    { path: '*/.agents/skills', provenance: 'inherited', exposure: 'scoped', matched: [] },
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  await expect.element(page.getByText('matches nothing')).toBeInTheDocument()
+})
+
+// The source-root master is a real toggle: a user root whose skills are all on by
+// the enabling ambient disables the whole root in one click (away from ambient),
+// rather than the silent no-op of the old empty-children master.
+test('the source-root master disables the whole root in one click', async () => {
+  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+
+  const state = seedState()
+  state.config.preferences = [
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+  ]
+  state.config.sources.skills = [
+    {
+      path: '../shared/skills',
+      provenance: 'user',
+      exposure: 'global',
+      matched: ['../shared/skills'],
+    },
+  ]
+  state.config.skills = [
+    seedSkill({ name: 'one', source: 'shared:one', sourcePath: '../shared/skills/one', enabled: true }),
+    seedSkill({ name: 'two', source: 'shared:two', sourcePath: '../shared/skills/two', enabled: true }),
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  await page.getByRole('switch', { name: 'Toggle source root ../shared/skills' }).click()
+
+  expect(applyConfigOp).toHaveBeenCalledTimes(1)
+  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
+  expect(op.kind).toBe('skill.set')
+  expect(op.key).toBe('source:../shared/skills')
+  expect(op.state).toBe('disabled')
+})
+
+// Both exposure sections always render and explain themselves, even when one has
+// no roots, so the dashboard teaches global vs scoped instead of assuming it.
+test('source sections explain global vs scoped, including the empty one', async () => {
+  const state = seedState()
+  state.config.sources.skills = [
+    { path: 'my-skills', provenance: 'user', exposure: 'global', matched: ['my-skills'] },
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  // Both concepts are titled and described.
+  await expect.element(page.getByText('Global', { exact: true })).toBeInTheDocument()
+  await expect.element(page.getByText('Scoped', { exact: true })).toBeInTheDocument()
+  await expect.element(page.getByText(/keeps its own name/)).toBeInTheDocument()
+  await expect.element(page.getByText(/Namespaced by its folder/)).toBeInTheDocument()
+
+  // The scoped section has no roots here, so it teaches via an empty hint rather
+  // than vanishing.
+  await expect.element(page.getByText('No scoped roots yet.')).toBeInTheDocument()
+})
+
+// Browse opens the OS folder dialog (server-side) and drops the chosen
+// workspace-relative path straight into the add-source field, ready to Add. A
+// sibling folder outside the workspace comes back as a `..` path and works too.
+test('Browse fills the source path with the picked folder', async () => {
+  store.state = seedState()
+  store.section = 'skills'
+  pickPath.mockResolvedValue('../skills')
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  await page.getByRole('button', { name: 'Browse' }).click()
+
+  await expect.element(page.getByLabelText('New skill source path')).toHaveValue('../skills')
+  expect(pickPath).toHaveBeenCalledWith('folder')
+})
+
+// Cancelling the dialog returns null and must leave the field untouched.
+test('cancelling Browse leaves the source path empty', async () => {
+  store.state = seedState()
+  store.section = 'skills'
+  pickPath.mockResolvedValue(null)
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  await page.getByRole('button', { name: 'Browse' }).click()
+
+  await vi.waitFor(() => expect(pickPath).toHaveBeenCalledWith('folder'))
+  await expect.element(page.getByLabelText('New skill source path')).toHaveValue('')
+})
+
+// The same Browse affordance on Instructions picks a FILE (not a folder) and
+// drops its workspace-relative path into the pattern field.
+test('Browse on instructions fills the pattern with the picked file', async () => {
+  store.state = seedState()
+  store.section = 'instructions'
+  pickPath.mockResolvedValue('../shared/AGENTS.md')
+
+  const InstructionsPane = (await import('./InstructionsPane.svelte')).default
+  render(InstructionsPane)
+
+  await page.getByRole('button', { name: 'Browse' }).click()
+
+  await expect
+    .element(page.getByLabelText('New instruction pattern'))
+    .toHaveValue('../shared/AGENTS.md')
+  expect(pickPath).toHaveBeenCalledWith('file')
+})
+
+// The row chip speaks plain language and appears only when a non-obvious rule
+// governs the skill. A cross-cutting rule gets a human chip; a plain group-default
+// skill gets none; and the raw preference key never shows as a row label.
+test('the skill row chip reads in plain language, only when a non-obvious rule applies', async () => {
+  const state = seedState()
+  state.config.preferences = [
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+  ]
+  state.config.skills = [
+    seedSkill({
+      name: 'frontend-coding',
+      source: 'frontend:coding',
+      enabled: true,
+      reason: { pattern: 'frontend:*', via: 'manifest', kind: 'group', label: 'frontend' },
+    }),
+    seedSkill({
+      name: 'frontend-pr',
+      source: 'frontend:pr',
+      enabled: false,
+      reason: { pattern: '*:.agents/skills/pr', via: 'manifest', kind: 'cross-cutting', label: 'pr' },
+    }),
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  const { container } = render(SkillsPane)
+
+  // The cross-cutting skill gets a plain-language chip.
+  await expect.element(page.getByText('pr · every repo')).toBeInTheDocument()
+  // The raw key is only in the tooltip, never rendered text; the group-default
+  // skill carries no chip at all.
+  expect(container.textContent).not.toContain('*:.agents/skills/pr')
+  expect(container.textContent).not.toContain('frontend:*')
 })
 
 // 6. Harness rows render the human label, never the raw agent id.
@@ -367,7 +574,9 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
-  state.config.preferences = [{ key: '*', state: 'enabled', provenance: 'inherited' }]
+  state.config.preferences = [
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+  ]
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: true }),
     seedSkill({ name: 'beta', source: 'shared:beta', enabled: true }),
@@ -398,7 +607,7 @@ test('the namespace master reflects the group rule and annotates exceptions', as
   const state = seedState()
   // The whole namespace is disabled by a group rule, but one skill is re-enabled.
   state.config.preferences = [
-    { key: 'shared:*', state: 'disabled', provenance: 'user' },
+    { key: 'shared:*', state: 'disabled', provenance: 'user', kind: 'group' },
   ]
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: false }),
@@ -406,7 +615,7 @@ test('the namespace master reflects the group rule and annotates exceptions', as
       name: 'beta',
       source: 'shared:beta',
       enabled: true,
-      reason: { pattern: 'shared:beta', via: 'manifest' },
+      reason: { pattern: 'shared:beta', via: 'manifest', kind: 'exact', label: 'beta' },
       provenance: 'user',
     }),
   ]
@@ -450,7 +659,14 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
   // set, `pr` is still held off by its more-specific cross-cutting rule.
   applyConfigOp.mockImplementation(async () => {
     const next = seedState()
-    next.config.preferences = [{ key: 'web-packages:*', state: 'enabled', provenance: 'user' }]
+    next.config.preferences = [
+      {
+        key: 'web-packages:*',
+        state: 'enabled',
+        provenance: 'user',
+        kind: 'group',
+      },
+    ]
     next.config.skills = members
     return { state: next, warnings: [] }
   })
@@ -482,19 +698,20 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
   await expect.element(page.getByText('1 set elsewhere')).toBeInTheDocument()
 })
 
-// 7d. Minimal config: when `* enabled` already enables a namespace, toggling the
-// master to "enabled" writes NO redundant `<ns>:*` rule. The ambient default
-// already gives that value, so the master unsets any user rule instead. The seed
-// has mixed children and no `frontend:*` rule, so the master reads "mixed" and a
-// click targets `enabled` (MasterControl: off/mixed -> enabled).
-test('master toggle does not write a rule that just restates the ambient default', async () => {
+// 7d. The reported bug: a `mixed` master (no group rule, children disagree) over
+// an ambient that already equals the "enable" direction. Committing toward that
+// ambient would write nothing (it restates the default), leaving the master stuck
+// on mixed and the click a silent no-op. The fix commits AWAY from the ambient, so
+// clicking writes `<ns>:* disabled` and the group actually turns off.
+test('a mixed master with an enabling ambient commits to disabled, never a no-op', async () => {
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
-  // The global default enables everything by inheritance.
-  state.config.preferences = [{ key: '*', state: 'enabled', provenance: 'inherited' }]
-  // No `frontend:*` rule of the user's own; the children disagree (mixed) so the
-  // master reads "mixed" and the click targets `enabled`.
+  // `* enabled` makes the children genuinely on; `beta` is held off (e.g. by a
+  // more-specific rule), so the namespace reads "mixed" with no `frontend:*` rule.
+  state.config.preferences = [
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+  ]
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'frontend:alpha', enabled: true }),
     seedSkill({ name: 'beta', source: 'frontend:beta', enabled: false }),
@@ -508,8 +725,41 @@ test('master toggle does not write a rule that just restates the ambient default
   const master = page.getByRole('switch', { name: 'Toggle namespace frontend' })
   await master.click()
 
-  // The ambient `* enabled` already gives this namespace "enabled", so writing
-  // `frontend:* enabled` would change nothing. The minimal op is an unset.
+  // Away from the enabling ambient: a real `frontend:* disabled` override, not the
+  // silent unset that left the old master stuck.
+  expect(applyConfigOp).toHaveBeenCalledTimes(1)
+  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
+  expect(op.kind).toBe('skill.set')
+  expect(op.key).toBe('frontend:*')
+  expect(op.state).toBe('disabled')
+})
+
+// 7d-min. Minimal config preserved: toggling a group BACK to its ambient default
+// unsets the user rule rather than writing a redundant restatement. A user
+// `frontend:* disabled` over an enabling ambient reads "off"; clicking targets
+// "enabled", which equals the ambient, so the minimal op is an unset.
+test('toggling a group back to its ambient default unsets the rule', async () => {
+  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+
+  const state = seedState()
+  state.config.preferences = [
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+    { key: 'frontend:*', state: 'disabled', provenance: 'user', kind: 'group' },
+  ]
+  state.config.skills = [
+    seedSkill({ name: 'alpha', source: 'frontend:alpha', enabled: false }),
+    seedSkill({ name: 'beta', source: 'frontend:beta', enabled: false }),
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  const master = page.getByRole('switch', { name: 'Toggle namespace frontend' })
+  await master.click()
+
+  // Enabling restates the ambient `* enabled`, so the minimal op removes the rule.
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.unset' }>
   expect(op.kind).toBe('skill.unset')
@@ -526,8 +776,13 @@ test('master toggle writes a rule that overrides an inherited base default', asy
   const state = seedState()
   // The base disables this namespace; the global default would otherwise enable.
   state.config.preferences = [
-    { key: '*', state: 'enabled', provenance: 'inherited' },
-    { key: 'shared:*', state: 'disabled', provenance: 'inherited' },
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+    {
+      key: 'shared:*',
+      state: 'disabled',
+      provenance: 'inherited',
+      kind: 'group',
+    },
   ]
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: false }),
@@ -559,7 +814,9 @@ test('master toggle writes a disable rule when the ambient default is enabled', 
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
-  state.config.preferences = [{ key: '*', state: 'enabled', provenance: 'inherited' }]
+  state.config.preferences = [
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+  ]
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'frontend:alpha', enabled: true }),
     seedSkill({ name: 'beta', source: 'frontend:beta', enabled: true }),
@@ -592,7 +849,7 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
       source: 'shared:pinned',
       enabled: true,
       provenance: 'user',
-      reason: { pattern: 'shared:pinned', via: 'manifest' },
+      reason: { pattern: 'shared:pinned', via: 'manifest', kind: 'exact', label: 'pinned' },
     }),
   ]
   store.state = state
@@ -644,7 +901,9 @@ test('reset-to-default on a harness calls target.unset', async () => {
 test('reset changes confirms then calls config.reset once', async () => {
   const state = seedState()
   // One user override is enough to enable the control.
-  state.config.preferences = [{ key: 'frontend:*', state: 'disabled', provenance: 'user' }]
+  state.config.preferences = [
+    { key: 'frontend:*', state: 'disabled', provenance: 'user', kind: 'group' },
+  ]
   store.state = state
 
   const Sidebar = (await import('./Sidebar.svelte')).default
@@ -784,13 +1043,13 @@ test('a skillset expands to reveal its members', async () => {
       name: 'react',
       source: 'shared:react',
       skillsets: ['frontend'],
-      reason: { pattern: 'skillset:frontend', via: 'manifest' },
+      reason: { pattern: 'skillset:frontend', via: 'manifest', kind: 'skillset', label: 'frontend' },
     }),
     seedSkill({
       name: 'svelte',
       source: 'shared:svelte',
       skillsets: ['frontend'],
-      reason: { pattern: 'skillset:frontend', via: 'manifest' },
+      reason: { pattern: 'skillset:frontend', via: 'manifest', kind: 'skillset', label: 'frontend' },
     }),
   ]
   store.state = state

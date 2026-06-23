@@ -8,7 +8,22 @@ export type PreferenceState = 'enabled' | 'disabled' | 'inherit'
 
 export type Exposure = 'global' | 'scoped'
 
-export type SkillReason = { pattern: string; via: string }
+// The cascade layer a preference rule belongs to. Classified once in core
+// (resolve-state.ts), carried on /state, and only rendered here.
+export type RuleKind =
+  | 'default'
+  | 'source'
+  | 'group'
+  | 'cross-cutting'
+  | 'skillset'
+  | 'exact'
+
+export type SkillReason = {
+  pattern: string
+  via: string
+  kind: RuleKind
+  label: string
+}
 
 // One skill from the lock, enriched with its description and the winning rule.
 // Lock fields are all optional because the lock entry shape is loose.
@@ -48,6 +63,7 @@ export type Preference = {
   key: string
   state: 'enabled' | 'disabled'
   provenance: Provenance
+  kind: RuleKind
 }
 
 // Secret values (env/header values) are never sent; only their KEYS are, so the
@@ -79,8 +95,10 @@ export type Source = {
   provenance: Provenance
   // Skill sources only: `global` links the skill directly, `scoped` namespaces it.
   exposure?: Exposure
-  // Skill sources only: whether the root directory exists on disk.
-  exists?: boolean
+  // Skill sources only: the workspace-relative directories this root resolves to.
+  // A literal root resolves to itself (or nothing when missing); a glob resolves
+  // to every directory it matches. Empty means nothing on disk.
+  matched?: string[]
   // Instruction sources only. `files` are the files this pattern contributes to
   // AGENTS.md (empty when it contributes nothing). `matched` are every file the
   // pattern matches on disk: for a literal it equals `files` (itself, or empty);

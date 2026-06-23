@@ -450,36 +450,62 @@ function preferenceKeyMatchesEntry(
 }
 
 /**
- * The cascade layer of a preference key. Higher overrides lower. This is an
- * explicit total order over rule namespaces, so precedence never depends on a
- * char-count tiebreak between two orthogonal selectors (the bug where a
- * cross-cutting `*:name` and a `namespace:*` tied by string length):
- *
- *   5  <ns>:<name>     exact skill, both dimensions pinned. Final say.
- *   4  skillset:<name> a curated bundle.
- *   3  *:<name>        per skill name across namespaces (a bare `name` too).
- *   2  <ns>:*          per namespace default.
- *   1  source:<root>   per source root, the broadest location group.
- *   0  *               universal default (and `*:*`, which pins nothing).
- *
- * A dimension is "pinned" when its segment has no `*`. Within a layer, two
- * comparable patterns (e.g. `frontend:*` vs `frontend:acme-*`) still break the
- * tie by char count.
+ * The cascade layer a preference key belongs to, named. Higher tiers override
+ * lower ones via RULE_KIND_TIER, so precedence never depends on a char-count
+ * tiebreak between two orthogonal selectors (the bug where a cross-cutting
+ * `*:name` and a `namespace:*` tied by string length). This is the single
+ * taxonomy the precedence ordering and every UI explanation share.
+ *   default       `*` / `*:*`        the universal default
+ *   source        `source:<root>`    a whole source root
+ *   group         `<ns>:*`           a namespace group default
+ *   cross-cutting  `*:<value>` / bare `<name>`  pins a name across every namespace
+ *   skillset      `skillset:<name>`  a named bundle
+ *   exact         `<ns>:<value>`     one skill's own rule
  */
-function preferenceKeySpecificity(key: string): number {
-  if (key === '*' || key === '*:*') return 0
-  if (key.startsWith('source:')) return 1
-  if (key.startsWith('skillset:')) return 4
+type RuleKind =
+  | 'default'
+  | 'source'
+  | 'group'
+  | 'cross-cutting'
+  | 'skillset'
+  | 'exact'
+
+const RULE_KIND_TIER: Record<RuleKind, number> = {
+  default: 0,
+  source: 1,
+  group: 2,
+  'cross-cutting': 3,
+  skillset: 4,
+  exact: 5,
+}
+
+function classifyPreferenceKey(key: string): RuleKind {
+  if (key === '*' || key === '*:*') return 'default'
+  if (key.startsWith('source:')) return 'source'
+  if (key.startsWith('skillset:')) return 'skillset'
   const colon = key.indexOf(':')
   // A bare skill name pins the name across namespaces; a trailing `*` only makes
   // it a name glob within the same layer.
-  if (colon === -1) return 3
+  if (colon === -1) return 'cross-cutting'
   const repoWild = key.slice(0, colon).includes('*')
   const valueWild = key.slice(colon + 1).includes('*')
-  if (repoWild && valueWild) return 0
-  if (repoWild) return 3
-  if (valueWild) return 2
-  return 5
+  if (repoWild && valueWild) return 'default'
+  if (repoWild) return 'cross-cutting'
+  if (valueWild) return 'group'
+  return 'exact'
+}
+
+/** The salient human token in a key: the namespace for a group, otherwise the trailing leaf. Empty for the bare default. */
+function ruleKeyLabel(key: string): string {
+  const kind = classifyPreferenceKey(key)
+  if (kind === 'default') return ''
+  if (kind === 'group') return key.slice(0, key.indexOf(':'))
+  const afterColon = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key
+  return afterColon.split('/').filter(Boolean).pop() ?? afterColon
+}
+
+function preferenceKeySpecificity(key: string): number {
+  return RULE_KIND_TIER[classifyPreferenceKey(key)]
 }
 
 /**
@@ -589,6 +615,7 @@ function implicitSourcePathsFromFilePreferences(
 
 export {
   bestPolicyMatch,
+  classifyPreferenceKey,
   implicitSourcePathsFromFilePreferences,
   isMoreSpecific,
   listSkillDirectories,
@@ -597,15 +624,18 @@ export {
   normalizeSources,
   parseSkillFile,
   preferenceKeyMatchesEntry,
+  preferenceKeySpecificity,
   preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
+  ruleKeyLabel,
   type ShadowSkip,
   runtimeDirectoryName,
   sourceKey,
   sourceOwner,
   wildcardMatches,
   type ResolvedSources,
+  type RuleKind,
   type SkillContext,
   type SkillFrontmatter,
   type SkillSources,

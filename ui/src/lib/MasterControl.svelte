@@ -4,22 +4,20 @@
   // set the master shows that rule (`on`/`off`) and is never stuck, even when a
   // more-specific rule holds a member off; the caller annotates those divergent
   // members as exceptions. `mixed` only occurs when no group rule is set and the
-  // children disagree. Clicking flips the group: when off or mixed it enables,
-  // when on it disables. The click never bubbles to the group header that owns
-  // it. A separate Reset affordance is rendered by the caller (only when the
-  // group rule is user-set).
+  // children disagree. Clicking reports the current display state to the caller,
+  // which owns the flip policy (it knows the ambient default, so it can resolve
+  // `mixed` to a real change rather than a no-op). The click never bubbles to the
+  // group header that owns it. A separate Reset affordance is rendered by the
+  // caller (only when the group rule is user-set).
   import type { GroupRule } from '../store.svelte'
 
   let {
     state,
     label,
     onToggle,
-  }: { state: GroupRule; label: string; onToggle: (next: 'enabled' | 'disabled') => void } =
-    $props()
+  }: { state: GroupRule; label: string; onToggle: (display: GroupRule) => void } = $props()
 
   const on = $derived(state === 'on')
-  // Mixed and off both advance to enabled; on advances to disabled.
-  const next = $derived<'enabled' | 'disabled'>(state === 'on' ? 'disabled' : 'enabled')
 </script>
 
 <button
@@ -32,7 +30,7 @@
   aria-label={label}
   onclick={(event) => {
     event.stopPropagation()
-    onToggle(next)
+    onToggle(state)
   }}
 >
   <span class="glyph" aria-hidden="true"></span>

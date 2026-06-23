@@ -4,14 +4,17 @@ import path from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import {
+  classifyPreferenceKey,
   isMoreSpecific,
   listSkillDirectories,
   mergeSources,
   normalizeSources,
   parseSkillFile,
   preferenceKeyMatchesEntry,
+  preferenceKeySpecificity,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
+  ruleKeyLabel,
   sourceKey,
   sourceOwner,
   wildcardMatches,
@@ -259,6 +262,34 @@ describe('isMoreSpecific', () => {
     // by layer, not by accident of string length.
     expect(isMoreSpecific('*:.agents/skills/pr', 'web-packages:*')).toBe(true)
     expect(isMoreSpecific('web-packages:*', '*:.agents/skills/pr')).toBe(false)
+  })
+})
+
+// classifyPreferenceKey
+
+describe('classifyPreferenceKey', () => {
+  test('maps every key shape to its cascade kind', () => {
+    expect(classifyPreferenceKey('*')).toBe('default')
+    expect(classifyPreferenceKey('*:*')).toBe('default')
+    expect(classifyPreferenceKey('source:x')).toBe('source')
+    expect(classifyPreferenceKey('skillset:x')).toBe('skillset')
+    expect(classifyPreferenceKey('frontend:*')).toBe('group')
+    expect(classifyPreferenceKey('*:.agents/skills/pr')).toBe('cross-cutting')
+    expect(classifyPreferenceKey('pr')).toBe('cross-cutting')
+    expect(classifyPreferenceKey('frontend:pr')).toBe('exact')
+  })
+
+  test('the tier is derived from the kind, so `*` and `*:*` can never drift apart', () => {
+    // The motivating bug: the old lossy UI copy mis-classified `*:*` as a
+    // cross-cutting rule, disagreeing with the engine. Both are the default.
+    expect(preferenceKeySpecificity('*:*')).toBe(0)
+    expect(preferenceKeySpecificity('*:*')).toBe(preferenceKeySpecificity('*'))
+  })
+
+  test('ruleKeyLabel surfaces the salient token', () => {
+    expect(ruleKeyLabel('frontend:*')).toBe('frontend')
+    expect(ruleKeyLabel('*:.agents/skills/pr')).toBe('pr')
+    expect(ruleKeyLabel('source:../skills')).toBe('skills')
   })
 })
 

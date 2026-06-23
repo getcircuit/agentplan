@@ -8,6 +8,7 @@ import {
   authorizeRequest,
   createUiServer,
   renderHtml,
+  workspacePath,
   type RequestLike,
 } from './ui.ts'
 
@@ -267,4 +268,33 @@ test('POST /config-edit from a cross-site origin is refused', async () => {
     'https://evil.example.com',
   )
   expect(res.status).toBe(403)
+})
+
+// The OS picker hands back an absolute path. Inside the workspace we record a
+// clean relative path; outside we keep the absolute path (a `..` chain reads
+// worse), and a trailing slash from the picker is normalized away.
+test('workspacePath keeps in-workspace picks relative and out-of-workspace picks absolute', () => {
+  const root = '/Users/me/Projects/Acme'
+  expect(workspacePath(root, '/Users/me/Projects/Acme/skills/skills')).toBe(
+    'skills/skills',
+  )
+  expect(workspacePath(root, '/Users/me/Projects/skills/')).toBe(
+    '/Users/me/Projects/skills',
+  )
+  expect(workspacePath(root, '/Users/me/.agents/AGENTS.md')).toBe(
+    '/Users/me/.agents/AGENTS.md',
+  )
+})
+
+// The route opens a GUI dialog, so it cannot be driven headlessly; what we can
+// assert without blocking is that it is token-gated like every other API path
+// (auth runs before the handler, so no dialog is ever opened for a bad token).
+test('GET /pick is token-gated', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{}')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const denied = await fetch(`http://127.0.0.1:${port}/pick?kind=folder`)
+  expect(denied.status).toBe(403)
 })

@@ -2,13 +2,17 @@
   // A row whose body expands inline beneath it when clicked. The header is a
   // button so the whole strip is one keyboard target; `trailing` holds controls
   // (a toggle, a lock) that must not trigger the expand, so callers stop
-  // propagation on those. The body renders only while open.
+  // propagation on those. The body renders only while open. `attach` lets a
+  // caller hang an attachment on the root (used to scroll-and-flash the row an
+  // issue points at).
   import type { Snippet } from 'svelte'
+  import type { Attachment } from 'svelte/attachments'
 
   let {
     open,
     onToggle,
     id,
+    attach,
     header,
     trailing,
     children,
@@ -16,13 +20,14 @@
     open: boolean
     onToggle: () => void
     id?: string
+    attach?: Attachment<HTMLElement>
     header: Snippet
     trailing?: Snippet
     children: Snippet
   } = $props()
 </script>
 
-<div class="accordion" class:open {id}>
+<div class="accordion" class:open {id} {@attach (node) => attach?.(node)}>
   <div class="strip">
     <button
       type="button"

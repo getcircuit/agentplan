@@ -25,7 +25,7 @@
 
   {#if targets.length === 0}
     <div class="placeholder">
-      <p>No harnesses known yet. Generate to detect installed agents.</p>
+      <p>No harnesses detected yet.</p>
     </div>
   {:else}
     <ul class="rows">

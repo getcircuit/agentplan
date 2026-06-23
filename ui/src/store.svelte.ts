@@ -1,7 +1,6 @@
-import { applyConfigOp, fetchState } from './api'
+import { applyConfigOp, fetchState, pickPath } from './api'
 import type {
   ConfigOp,
-  Diagnostic,
   Exposure,
   McpServer,
   McpServerDef,
@@ -12,10 +11,23 @@ import type {
   Skillset,
   Target,
 } from './types'
+import * as select from './store-selectors'
+import {
+  ambientGroupState,
+  anchorId,
+  collectIssues,
+  indexPreferences,
+  mcpIntentKey,
+  skillIntentKey,
+  skillsetIntentKey,
+  targetIntentKey,
+  targetReallyOn,
+  type GroupRule,
+  type Issue,
+  type SectionId,
+} from './store-selectors'
 
-// The four concept destinations. Overview is folded into the header, so it is
-// not one of these.
-export type SectionId = 'skills' | 'mcp' | 'instructions' | 'harnesses'
+export type { SectionId, GroupRule, Issue }
 
 export const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'skills', label: 'Skills' },
@@ -24,41 +36,9 @@ export const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'harnesses', label: 'Harnesses' },
 ]
 
-// The tri-state a group master control reads. It is rule-first: when a group
-// rule is set, `on`/`off` reflect that rule directly, so the master is always a
-// clean toggle and never stuck. `mixed` only occurs when NO group rule is set
-// and the children disagree; members held off (or on) by a more-specific rule
-// become annotated exceptions instead.
-export type GroupRule = 'on' | 'off' | 'mixed'
-
-// One problem worth a row in the issues tray. `section` routes the sidebar dot
-// and the scroll target; `anchor` is the DOM id of the offending row.
-export type Issue = {
-  id: string
-  section: SectionId
-  severity: 'error' | 'warning'
-  entity: string
-  message: string
-  anchor: string | null
-}
-
-const namespaceOf = (source: string | undefined): string =>
-  (source ?? '').split(':')[0] || 'other'
-
-/** A target is on when explicitly enabled, or detected and not disabled. */
-const targetReallyOn = (target: Target): boolean =>
-  target.state === 'enabled' || (target.state === 'inherit' && target.active)
-
-// Stable keys for the optimistic-intent map, one namespace per toggle kind.
-const skillIntentKey = (key: string): string => `skill:${key}`
-const skillsetIntentKey = (name: string): string => `skillset:${name}`
-const targetIntentKey = (agentId: string): string => `target:${agentId}`
-const mcpIntentKey = (name: string): string => `mcp:${name}`
-
-/** A stable, query-safe DOM id for the row an issue points at. */
-const anchorId = (section: SectionId, key: string): string =>
-  `row-${section}-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`
-
+// The store is state and intent: the canonical fields, the mutation methods that
+// post and re-render, and thin `$derived` wiring over the pure selectors in
+// store-selectors.ts. Heavy computation lives there, not here.
 class Store {
   state = $state<ResolvedState | null>(null)
   busy = $state(false)
@@ -69,12 +49,19 @@ class Store {
   /** Whether the floating issues tray is open. */
   trayOpen = $state(false)
 
+  /**
+   * The row an issue navigation points at, by DOM id. The carrying row attaches
+   * a scroll-and-flash reaction while it is the pending target, then clears this,
+   * so the store never touches the DOM itself.
+   */
+  pendingScrollAnchor = $state<string | null>(null)
+
   // Filter text for the skills pane only.
   skillFilter = $state('')
 
-  // Facet filters for the skills pane, composed with the text filter (all
-  // active facets must match). `mine` is the "Show only my overrides" axis.
-  skillFacets = $state<{ on: boolean; off: boolean; mine: boolean; unmaterialized: boolean }>({
+  // Facet filters for the skills pane, composed with the text filter (all active
+  // facets must match). `mine` is the "Show only my overrides" axis.
+  skillFacets = $state<select.SkillFacets>({
     on: false,
     off: false,
     mine: false,
@@ -90,7 +77,7 @@ class Store {
   // `target:<id>` / `mcp:<name>`. A toggle writes its intended value here for an
   // instant optimistic flip, and the whole map clears once the authoritative
   // returned state lands. Reading helpers prefer this value over the real one.
-  optimistic = $state<Map<string, boolean>>(new Map())
+  optimistic = $state<select.Optimistic>(new Map())
 
   config = $derived(this.state?.config ?? null)
   plan = $derived(this.state?.plan.skills ?? null)
@@ -101,201 +88,41 @@ class Store {
   preferences = $derived<Preference[]>(this.state?.config.preferences ?? [])
 
   /** key -> rule, for O(1) group-rule and override lookups. */
-  preferenceByKey = $derived.by<Map<string, Preference>>(() => {
-    const map = new Map<string, Preference>()
-    for (const preference of this.preferences) map.set(preference.key, preference)
-    return map
-  })
+  preferenceByKey = $derived.by(() => indexPreferences(this.preferences))
 
   /** agentId -> human harness name, sourced from config.targets. */
-  harnessLabels = $derived.by<Map<string, string>>(() => {
-    const map = new Map<string, string>()
-    for (const target of this.state?.config.targets ?? []) {
-      map.set(target.agentId, target.label)
-    }
-    return map
-  })
+  harnessLabels = $derived.by(() => select.harnessLabels(this.state))
 
   /** Every issue across every section, the one source of truth for problems. */
-  issues = $derived.by<Issue[]>(() => {
-    const state = this.state
-    if (!state) return []
-    const out: Issue[] = []
-
-    for (const problem of state.plan.skills?.problems ?? []) {
-      out.push({
-        id: `skill-problem-${out.length}`,
-        section: 'skills',
-        severity: 'error',
-        entity: 'Skills plan',
-        message: problem,
-        anchor: null,
-      })
-    }
-
-    const mcp = state.disk.mcp
-    if (mcp) {
-      for (const artifact of mcp.divergedManagedArtifacts) {
-        out.push({
-          id: `mcp-diverged-${artifact}`,
-          section: 'mcp',
-          severity: 'error',
-          entity: serverForArtifact(artifact, state.config.mcp) ?? artifact,
-          message: `Materialized config drifted from the plan at ${artifact}.`,
-          anchor: mcpAnchorForArtifact(artifact, state.config.mcp),
-        })
-      }
-      for (const artifact of mcp.staleManagedArtifacts) {
-        out.push({
-          id: `mcp-stale-${artifact}`,
-          section: 'mcp',
-          severity: 'warning',
-          entity: artifact,
-          message: `Stale managed artifact left on disk: ${artifact}. Regenerate to clean it up.`,
-          anchor: null,
-        })
-      }
-      for (const [index, diagnostic] of mcp.diagnostics.entries()) {
-        if (diagnostic.severity === 'notice') continue
-        out.push({
-          id: `mcp-diag-${index}`,
-          section: 'mcp',
-          severity: diagnostic.severity === 'error' ? 'error' : 'warning',
-          entity: diagnostic.source ?? 'MCP',
-          message: messageFor(diagnostic),
-          anchor: diagnostic.source
-            ? mcpAnchorForArtifact(diagnostic.source, state.config.mcp)
-            : null,
-        })
-      }
-    }
-
-    return out
-  })
+  issues = $derived.by(() => collectIssues(this.state))
 
   /** Whether each section has at least one issue, for the sidebar health dot. */
-  sectionHasIssue = $derived.by<Record<SectionId, boolean>>(() => {
-    const map: Record<SectionId, boolean> = {
-      skills: false,
-      mcp: false,
-      instructions: false,
-      harnesses: false,
-    }
-    for (const issue of this.issues) map[issue.section] = true
-    return map
-  })
+  sectionHasIssue = $derived.by(() => select.sectionHasIssue(this.issues))
 
   /** Per-section counts shown next to each sidebar destination. */
-  counts = $derived.by<Record<SectionId, number>>(() => {
-    const config = this.state?.config
-    return {
-      skills: config?.skills.length ?? 0,
-      mcp: config?.mcp.length ?? 0,
-      instructions: config?.sources.instructions.length ?? 0,
-      harnesses: config?.targets.length ?? 0,
-    }
-  })
+  counts = $derived.by(() => select.sectionCounts(this.state))
 
   /** Skills grouped by namespace, sorted, after the text filter and facets. */
-  skillGroups = $derived.by<Array<{ namespace: string; skills: Skill[] }>>(() => {
-    const config = this.state?.config
-    if (!config) return []
-    const byNamespace = new Map<string, Skill[]>()
-    for (const skill of config.skills) {
-      if (!this.skillPassesFilters(skill)) continue
-      const namespace = namespaceOf(skill.source)
-      const bucket = byNamespace.get(namespace) ?? []
-      bucket.push(skill)
-      byNamespace.set(namespace, bucket)
-    }
-    return [...byNamespace.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([namespace, skills]) => ({ namespace, skills }))
-  })
+  skillGroups = $derived.by(() =>
+    select.skillGroups(this.state, this.skillFilter, this.skillFacets, this.optimistic),
+  )
 
   /** A summary line for the skills header: total, enabled, and your-override counts. */
-  skillSummary = $derived.by<{ shown: number; total: number; enabled: number; mine: number }>(() => {
-    const all = this.state?.config.skills ?? []
-    let shown = 0
-    let enabled = 0
-    let mine = 0
-    for (const skill of all) {
-      if (this.skillPassesFilters(skill)) shown += 1
-      if (this.skillOn(skill)) enabled += 1
-      if (this.isSkillOverridden(skill)) mine += 1
-    }
-    return { shown, total: all.length, enabled, mine }
-  })
+  skillSummary = $derived.by(() =>
+    select.skillSummary(this.state, this.skillFilter, this.skillFacets, this.optimistic),
+  )
 
-  /** Whether a skill survives the active text filter and every active facet. */
-  private skillPassesFilters(skill: Skill): boolean {
-    const query = this.skillFilter.trim().toLowerCase()
-    if (query && !skillMatchesFilter(skill, query)) return false
-    const facets = this.skillFacets
-    if (facets.on && !this.skillOn(skill)) return false
-    if (facets.off && this.skillOn(skill)) return false
-    if (facets.mine && !this.isSkillOverridden(skill)) return false
-    if (facets.unmaterialized && skill.materialization) return false
-    return true
-  }
-
-  /**
-   * The member skills of each skillset (every skill that lists the set), keyed
-   * by set name. Drives the expandable skillset rows: a member shows whether it
-   * currently wins via this set or via a more specific rule.
-   */
-  skillsetMembers = $derived.by<Map<string, Skill[]>>(() => {
-    const map = new Map<string, Skill[]>()
-    for (const skill of this.state?.config.skills ?? []) {
-      for (const name of skill.skillsets) {
-        const bucket = map.get(name) ?? []
-        bucket.push(skill)
-        map.set(name, bucket)
-      }
-    }
-    return map
-  })
+  /** The member skills of each skillset, keyed by set name. */
+  skillsetMembers = $derived.by(() => select.skillsetMembers(this.state))
 
   /** Names of MCP servers whose materialized artifact diverged from the plan. */
-  driftedMcpServers = $derived.by<Set<string>>(() => {
-    const state = this.state
-    const out = new Set<string>()
-    if (!state?.disk.mcp) return out
-    for (const artifact of state.disk.mcp.divergedManagedArtifacts) {
-      const name = serverForArtifact(artifact, state.config.mcp)
-      if (name) out.add(name)
-    }
-    return out
-  })
+  driftedMcpServers = $derived.by(() => select.driftedMcpServers(this.state))
 
   /** True once the user has no skills, mcp, or sources of their own. */
-  allInherited = $derived.by<boolean>(() => {
-    const config = this.state?.config
-    if (!config) return false
-    const hasUserMcp = config.mcp.some((server) => server.provenance === 'user')
-    const hasUserSources =
-      config.sources.skills.some((source) => source.provenance === 'user') ||
-      config.sources.instructions.some((source) => source.provenance === 'user')
-    return !hasUserMcp && !hasUserSources
-  })
+  allInherited = $derived.by(() => select.allInherited(this.state))
 
-  /**
-   * Whether the user has ANY override across every surface: skill preferences,
-   * harness gates, MCP servers, and both source kinds. This is the complete
-   * answer `allInherited` only approximates (it ignores preferences and targets),
-   * so it gates the global "Reset changes" control.
-   */
-  hasOverrides = $derived.by<boolean>(() => {
-    const config = this.state?.config
-    if (!config) return false
-    return (
-      config.preferences.some((preference) => preference.provenance === 'user') ||
-      config.targets.some((target) => target.provenance === 'user') ||
-      config.mcp.some((server) => server.provenance === 'user') ||
-      config.sources.skills.some((source) => source.provenance === 'user') ||
-      config.sources.instructions.some((source) => source.provenance === 'user')
-    )
-  })
+  /** Whether the user has ANY override across every surface; gates Reset changes. */
+  hasOverrides = $derived.by(() => select.hasOverrides(this.state))
 
   async load() {
     try {
@@ -335,7 +162,7 @@ class Store {
   }
 
   /** Flips one skills-pane facet on or off. Facets compose with the text filter. */
-  toggleSkillFacet(facet: 'on' | 'off' | 'mine' | 'unmaterialized') {
+  toggleSkillFacet(facet: keyof select.SkillFacets) {
     this.skillFacets = { ...this.skillFacets, [facet]: !this.skillFacets[facet] }
   }
 
@@ -356,32 +183,26 @@ class Store {
   }
 
   // Effective on/off readers: the pending optimistic intent when present, else
-  // the authoritative value from the returned state. Components read through
-  // these so a toggle flips instantly and never waits on the round-trip.
+  // the authoritative value. Components read through these so a toggle flips
+  // instantly and never waits on the round-trip.
 
   skillOn(skill: Skill): boolean {
-    const pending = this.optimistic.get(skillIntentKey(skillKeyOf(skill)))
-    return pending ?? skill.enabled === true
+    return select.skillOn(skill, this.optimistic)
   }
 
   skillsetOn(skillset: Skillset): boolean {
-    const pending = this.optimistic.get(skillsetIntentKey(skillset.name))
-    return pending ?? skillset.state === 'enabled'
+    return this.optimistic.get(skillsetIntentKey(skillset.name)) ?? skillset.state === 'enabled'
   }
 
   targetOn(target: Target): boolean {
-    const pending = this.optimistic.get(targetIntentKey(target.agentId))
-    return pending ?? targetReallyOn(target)
+    return this.optimistic.get(targetIntentKey(target.agentId)) ?? targetReallyOn(target)
   }
 
   mcpOn(server: McpServer): boolean {
-    const pending = this.optimistic.get(mcpIntentKey(server.name))
-    return pending ?? server.enabled
+    return this.optimistic.get(mcpIntentKey(server.name)) ?? server.enabled
   }
 
-  // Preference readers. These power the group master controls (1A), the
-  // reset-to-default affordances (1B), and the override markers and facet
-  // filters (1B, 2C). They read the merged rule map, never config files.
+  // Preference readers. They read the merged rule map, never config files.
 
   /** The merged rule for an exact key, or null when nothing is declared for it. */
   preference(key: string): Preference | null {
@@ -394,94 +215,57 @@ class Store {
   }
 
   /**
-   * The value a group key resolves to from the ambient cascade alone, WITHOUT the
-   * user's own rule for `key`. This is the default the group would fall back to if
-   * the user's `key` rule were removed, used to decide whether writing that rule is
-   * redundant.
-   *
-   * It models the two dominant cascade layers:
-   * - An INHERITED preference whose key exactly equals `key` (e.g. a base
-   *   `shared:* disabled`): that base wildcard is the ambient default for the
-   *   namespace, so we return its state.
-   * - Otherwise the global `*` rule's state, defaulting to `'disabled'` when no `*`
-   *   rule exists.
-   *
-   * ponytail: a `source:` rule covering the namespace is a rare middle cascade
-   * layer we do not model here; in that edge a redundant `<ns>:*` may still be
-   * written. The upgrade path is to resolve the full precedence chain for `key`.
-   */
-  ambientGroupState(key: string): 'enabled' | 'disabled' {
-    const inherited = this.preferences.find(
-      (preference) => preference.key === key && preference.provenance === 'inherited',
-    )
-    if (inherited) return inherited.state
-    return this.preferenceByKey.get('*')?.state ?? 'disabled'
-  }
-
-  /**
    * Writes a group rule minimally: a rule only exists to override the ambient
    * default. When the requested state already equals what the ambient cascade
    * gives this group, the rule would change nothing, so we unset any user rule
    * instead of writing a redundant one. Otherwise we write the override.
    */
   setGroupRule(key: string, state: 'enabled' | 'disabled') {
-    if (this.ambientGroupState(key) === state) return this.unsetSkill(key)
+    if (ambientGroupState(key, this.preferences, this.preferenceByKey) === state) {
+      return this.unsetSkill(key)
+    }
     return this.setSkill(key, state)
   }
 
   /**
-   * The tri-state a group master shows for a wildcard key (`<ns>:*` or
-   * `source:<root>`). Rule-first: when a group rule is set, the master reflects
-   * THAT rule (`on` when enabled, else `off`), so it is always a clean toggle and
-   * a click always flips the rule, even when a more-specific rule (cross-cutting
-   * like `*:.agents/skills/pr`, or a per-skill override) holds a member off. Those
-   * divergent members surface as annotated exceptions, not an ambiguous master.
-   * Only with NO group rule set do we derive from the children: all on `'on'`, all
-   * off `'off'`, otherwise `'mixed'` (and `'off'` when there are no children).
+   * Flips a group master from its current display state. A definite on/off
+   * inverts. `mixed` (no group rule, children disagree) commits to the state AWAY
+   * from the ambient default: committing TOWARD the ambient would write nothing
+   * (setGroupRule unsets a rule equal to the default), leaving the master stuck on
+   * mixed and the click a silent no-op. Going against the ambient always writes a
+   * real override that resolves the master to a definite state.
    */
+  toggleGroupRule(key: string, display: GroupRule) {
+    const ambient = ambientGroupState(key, this.preferences, this.preferenceByKey)
+    const target: 'enabled' | 'disabled' =
+      display === 'on'
+        ? 'disabled'
+        : display === 'off'
+          ? 'enabled'
+          : ambient === 'enabled'
+            ? 'disabled'
+            : 'enabled'
+    return this.setGroupRule(key, target)
+  }
+
+  /** The tri-state a group master shows for a wildcard key (`<ns>:*`, `source:`). */
   groupRule(key: string, childOns: boolean[]): GroupRule {
-    const rule = this.preference(key)
-    if (rule) return rule.state === 'enabled' ? 'on' : 'off'
-    if (childOns.length === 0) return 'off'
-    if (childOns.every((on) => on)) return 'on'
-    if (childOns.every((on) => !on)) return 'off'
-    return 'mixed'
+    return select.groupRule(this.preference(key), childOns)
   }
 
-  /**
-   * The skills materialized from a source root, matched by `sourcePath` prefix.
-   * Drives the source-root master's exceptions annotation, the same way a
-   * namespace group passes its visible skills.
-   */
-  sourceRootMembers(root: string): Skill[] {
-    const prefix = root.endsWith('/') ? root : `${root}/`
-    return (this.state?.config.skills ?? []).filter((skill) => {
-      const path = skill.sourcePath
-      if (!path) return false
-      return path === root || path.startsWith(prefix)
-    })
+  /** The skills a source root loads (those under the directories it resolved to). */
+  sourceMembers(source: { matched?: string[] }): Skill[] {
+    return select.sourceMembers(this.state, source.matched ?? [])
   }
 
-  /**
-   * How many of a group's members diverge from the group rule's intent. These are
-   * the members governed by a more-specific rule (cross-cutting like `pr`, or a
-   * per-skill user override) rather than by the group toggle. Returns 0 when no
-   * group rule is set, since without a rule there is no intent to diverge from.
-   */
+  /** How many of a group's members diverge from the group rule's intent. */
   groupExceptions(key: string, members: Skill[]): number {
-    const rule = this.preference(key)
-    if (!rule) return 0
-    const ruleOn = rule.state === 'enabled'
-    let count = 0
-    for (const member of members) {
-      if (this.skillOn(member) !== ruleOn) count += 1
-    }
-    return count
+    return select.groupExceptions(this.preference(key), members, this.optimistic)
   }
 
   /** Whether a skill's winning rule is a user-set exact key (an "edited" row). */
   isSkillOverridden(skill: Skill): boolean {
-    return skill.provenance === 'user' && this.isExactReason(skill)
+    return select.isSkillOverridden(skill)
   }
 
   /**
@@ -494,46 +278,29 @@ class Store {
     return skill.reason?.pattern ?? null
   }
 
-  /** Whether the winning rule targets this exact skill, not a group wildcard. */
-  private isExactReason(skill: Skill): boolean {
-    const pattern = skill.reason?.pattern
-    if (!pattern) return false
-    return pattern === (skill.source ?? skill.name ?? '')
-  }
-
   /** Whether a target is a user-set gate (an "edited" harness row). */
   isTargetOverridden(target: Target): boolean {
     return target.provenance === 'user'
   }
 
-  /**
-   * How a skillset member's state is currently decided, for the expanded set row:
-   * - `via-set`    this set's rule is what resolved the member.
-   * - `your-override` the user's own exact rule wins over the set.
-   * - `more-specific` some other, more specific rule wins over the set.
-   */
+  /** How a skillset member's state is currently decided, for the expanded set row. */
   skillsetMemberStatus(
     skill: Skill,
     setName: string,
   ): 'via-set' | 'your-override' | 'more-specific' {
-    if (skill.reason?.pattern === `skillset:${setName}`) return 'via-set'
-    if (this.isSkillOverridden(skill)) return 'your-override'
-    return 'more-specific'
+    return select.skillsetMemberStatus(skill, setName)
   }
 
-  /** Open the tray and jump to a section, scrolling to the offending row if any. */
+  /** Open the destination section and request the offending row be scrolled into view. */
   goToIssue(issue: Issue) {
     this.section = issue.section
     this.trayOpen = false
-    if (issue.anchor) {
-      // Wait one frame so the destination pane has rendered before scrolling.
-      requestAnimationFrame(() => {
-        const target = document.getElementById(issue.anchor!)
-        target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        target?.classList.add('flash')
-        setTimeout(() => target?.classList.remove('flash'), 1200)
-      })
-    }
+    this.pendingScrollAnchor = issue.anchor
+  }
+
+  /** Clears the pending scroll request once the carrying row has reacted to it. */
+  clearPendingScroll() {
+    this.pendingScrollAnchor = null
   }
 
   dismissError() {
@@ -568,6 +335,11 @@ class Store {
 
   addSkillSource(exposure: Exposure, path: string) {
     return this.mutate({ kind: 'source.skill.add', exposure, path })
+  }
+
+  /** Opens the OS folder/file dialog and returns the chosen workspace-relative path, or null on cancel. */
+  pickPath(kind: 'folder' | 'file') {
+    return pickPath(kind)
   }
 
   removeSkillSource(exposure: Exposure, path: string) {
@@ -631,8 +403,8 @@ class Store {
       if (this.optimistic.size) this.optimistic = new Map()
     } catch (err) {
       this.error = messageOf(err)
-      // The request failed, so the optimistic flip never landed. Drop it to
-      // snap every control back to the last authoritative state.
+      // The request failed, so the optimistic flip never landed. Drop it to snap
+      // every control back to the last authoritative state.
       if (this.optimistic.size) this.optimistic = new Map()
     } finally {
       this.busy = false
@@ -645,42 +417,6 @@ function toggleIn(set: Set<string>, key: string): Set<string> {
   if (next.has(key)) next.delete(key)
   else next.add(key)
   return next
-}
-
-/** The stable preference key for a skill, matching SkillsPane's row key. */
-function skillKeyOf(skill: Skill): string {
-  return skill.source ?? skill.name ?? ''
-}
-
-function skillMatchesFilter(skill: Skill, query: string): boolean {
-  const haystack = `${skill.name ?? ''} ${skill.source ?? ''} ${skill.description ?? ''}`
-  return haystack.toLowerCase().includes(query)
-}
-
-/** Maps a materialized artifact path back to the server that owns it, best effort. */
-function serverForArtifact(artifact: string, servers: McpServer[]): string | null {
-  const match = servers.find((server) =>
-    server.materializedTargets.some((target) => artifact.includes(target)),
-  )
-  return match?.name ?? null
-}
-
-function mcpAnchorForArtifact(artifact: string, servers: McpServer[]): string | null {
-  const name = serverForArtifact(artifact, servers)
-  return name ? anchorId('mcp', name) : null
-}
-
-function messageFor(diagnostic: Diagnostic): string {
-  if (diagnostic.fix?.kind === 'run') {
-    return `${diagnostic.summary} Fix: ${diagnostic.fix.command}`
-  }
-  if (diagnostic.fix?.kind === 'edit') {
-    return `${diagnostic.summary} Edit ${diagnostic.fix.path}: ${diagnostic.fix.instruction}`
-  }
-  if (diagnostic.fix?.kind === 'note') {
-    return `${diagnostic.summary} ${diagnostic.fix.text}`
-  }
-  return diagnostic.summary
 }
 
 function messageOf(err: unknown): string {

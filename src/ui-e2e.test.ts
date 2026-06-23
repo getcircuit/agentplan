@@ -93,6 +93,7 @@ test('GET /state resolves the merged config from the in-memory workspace', async
     key: 'shared:*',
     state: 'disabled',
     provenance: 'inherited',
+    kind: 'group',
   })
   // The glob matches AGENTS.role.md on disk: covered, not dead.
   const glob = state.config.sources.instructions.find(
@@ -125,6 +126,7 @@ test('a bulk namespace disable round-trips through the pipeline to disk and back
     key: 'frontend:*',
     state: 'disabled',
     provenance: 'user',
+    kind: 'group',
   })
 })
 

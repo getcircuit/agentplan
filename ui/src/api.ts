@@ -14,6 +14,20 @@ export async function fetchState(): Promise<ResolvedState> {
   return res.json()
 }
 
+/**
+ * Opens the OS native folder/file dialog (server-side) and returns the chosen
+ * path relative to the workspace, or null when the user cancels. The browser's
+ * own folder input withholds absolute paths, so the loopback server asks the OS
+ * directly; the dialog appears on the user's screen.
+ */
+export async function pickPath(kind: 'folder' | 'file'): Promise<string | null> {
+  const params = new URLSearchParams({ token, kind })
+  const res = await fetch(`/pick?${params}`)
+  if (!res.ok) throw new ApiError(`Folder picker failed (${res.status})`)
+  const data = await res.json()
+  return typeof data?.path === 'string' ? data.path : null
+}
+
 async function postJson<T>(path: string, body: string): Promise<T> {
   const res = await fetch(`${path}${qs}`, {
     method: 'POST',

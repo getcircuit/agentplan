@@ -37,7 +37,7 @@ const DEFAULT_UI_DIST = path.join(
 )
 
 /** The data API and the app shell are token-gated; static assets are loopback-only (they carry no secrets). */
-const API_PATHS = new Set(['/', '/state', '/config-edit'])
+const API_PATHS = new Set(['/', '/state', '/config-edit', '/pick'])
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -536,6 +536,60 @@ async function handleConfigEdit(
   }
 }
 
+type PickKind = 'folder' | 'file'
+
+/**
+ * The path to record for a directory or file the OS picker returned. Inside the
+ * workspace it is the clean workspace-relative path (`docs/AGENTS.md`); outside,
+ * it is the absolute path, which reads far better than a chain of `../../..`. The
+ * engine resolves both forms (path.resolve against the root), so either is valid.
+ */
+function workspacePath(root: string, absolutePath: string): string {
+  const resolved = path.resolve(absolutePath)
+  const relative = path.relative(root, resolved)
+  return relative.startsWith('..') ? resolved : relative
+}
+
+/**
+ * Opens the OS native folder/file dialog and returns the chosen path relative to
+ * the workspace, or null when the user cancels or the platform has no picker. A
+ * browser folder input deliberately withholds absolute paths, so we ask the OS
+ * directly; the server is loopback-only and runs on the user's own machine, so
+ * the dialog appears on their screen. macOS only (osascript) for now; elsewhere
+ * the manual path field is the fallback. The prompt opens at the home folder so
+ * sources outside the workspace are reachable.
+ */
+function nativePick(root: string, kind: PickKind): Promise<string | null> {
+  if (process.platform !== 'darwin') return Promise.resolve(null)
+  const verb = kind === 'file' ? 'choose file' : 'choose folder'
+  const script = `POSIX path of (${verb} with prompt "Select a ${kind}" default location (path to home folder))`
+  return new Promise((resolve) => {
+    const child = spawn('osascript', ['-e', script])
+    let out = ''
+    child.stdout.on('data', (chunk) => {
+      out += chunk
+    })
+    child.on('error', () => resolve(null))
+    child.on('close', (code) => {
+      const picked = out.trim()
+      // A non-zero exit is the user cancelling the dialog.
+      resolve(code === 0 && picked ? workspacePath(root, picked) : null)
+    })
+  })
+}
+
+/** Responds to GET /pick?kind=folder|file with the chosen workspace-relative path (or null). */
+async function handlePick(
+  res: http.ServerResponse,
+  configPath: string,
+  kind: PickKind,
+): Promise<void> {
+  const root = path.dirname(path.resolve(configPath))
+  const picked = await nativePick(root, kind)
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ path: picked }))
+}
+
 /** Builds the HTTP server. Pure construction: no listening, no side effects, so tests can drive it. */
 function createUiServer({
   configPath,
@@ -576,6 +630,12 @@ function createUiServer({
 
     if (req.method === 'POST' && url.pathname === '/config-edit') {
       handleConfigEdit(req, res, configPath)
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/pick') {
+      const kind = url.searchParams.get('kind') === 'file' ? 'file' : 'folder'
+      void handlePick(res, configPath, kind)
       return
     }
 
@@ -652,5 +712,6 @@ export {
   createUiServer,
   renderHtml,
   startUi,
+  workspacePath,
   type RequestLike,
 }
