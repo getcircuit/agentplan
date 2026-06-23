@@ -69,7 +69,9 @@
 
   accent-color: var(--brand-bg-emphasis);
   font-family: var(--sans);
-  font-size: 14px;
+  /* The single scale knob: every rem spacing, em type size, and control height is
+     anchored here, so this one value sizes the whole dashboard. */
+  font-size: 16px;
   line-height: 1.55;
   text-rendering: optimizeLegibility;
 }
