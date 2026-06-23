@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 
-import { resolveState } from './resolve-state.ts'
+import { groupAmbients, resolveState } from './resolve-state.ts'
 
 function tempConfig(contents: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
@@ -331,6 +331,46 @@ test('surfaces an MCP server non-secret fields while hiding secret values', () =
   expect(JSON.stringify(resolveState({ configPath }))).not.toContain(
     'super-secret',
   )
+})
+
+test('group ambient lets a source rule win over the global default for its namespace', () => {
+  // The cascade the old UI model missed: a `source:<root>` rule sits between the
+  // global `*` default and a `<ns>:*` group. With `* enabled` but the owning
+  // source disabled, the namespace group's ambient must be the source state.
+  const preferences = [
+    { key: '*', state: 'enabled' as const, kind: 'default' as const },
+    {
+      key: 'source:../shared/skills',
+      state: 'disabled' as const,
+      kind: 'source' as const,
+    },
+  ]
+  // A skill in namespace `ns` discovered under that source root, so the root owns
+  // the namespace.
+  const skills = [{ namespace: 'ns', sourceRoot: '../shared/skills' }]
+  const sources = { skills: [{ path: '../shared/skills' }] }
+
+  const ambients = groupAmbients(preferences, skills, sources)
+
+  // The namespace group falls back to the source rule (tier 1 beats tier 0), not
+  // the enabling global default.
+  expect(ambients['ns:*']).toBe('disabled')
+  // The source-root group has only the global default below it, so it falls back
+  // to `* enabled`.
+  expect(ambients['source:../shared/skills']).toBe('enabled')
+})
+
+test('group ambient falls back to the global default for a namespace with no owning source rule', () => {
+  const preferences = [
+    { key: '*', state: 'enabled' as const, kind: 'default' as const },
+  ]
+  const skills = [{ namespace: 'ns', sourceRoot: '../shared/skills' }]
+  const sources = { skills: [{ path: '../shared/skills' }] }
+
+  const ambients = groupAmbients(preferences, skills, sources)
+
+  // No `source:` rule, so the namespace group falls back to the global default.
+  expect(ambients['ns:*']).toBe('enabled')
 })
 
 test('derives skillsets from config preference keys', () => {

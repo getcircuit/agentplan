@@ -177,6 +177,9 @@ export type ResolvedState = {
     // `skillset:`, and exact keys), each with provenance. Reads group-rule state
     // and the user's override set; drives bulk control and reset-to-default.
     preferences: Preference[]
+    // The state each group key falls back to with its own rule removed, so the
+    // UI can write group rules minimally without re-deriving the cascade.
+    groupAmbients: Record<string, 'enabled' | 'disabled'>
   }
   plan: { skills: SkillsPlan | null }
   disk: {

@@ -52,6 +52,7 @@ function seedState(): ResolvedState {
       mcp: [],
       sources: { skills: [], instructions: [] },
       preferences: [],
+      groupAmbients: {},
     },
     plan: {
       skills: {
@@ -411,6 +412,9 @@ test('the source-root master disables the whole root in one click', async () => 
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
+  // Core resolves this root's ambient to the enabling `*` default (no source
+  // rule below it), so the master reads on and disabling is a real override.
+  state.config.groupAmbients = { 'source:../shared/skills': 'enabled' }
   state.config.sources.skills = [
     {
       path: '../shared/skills',
@@ -581,6 +585,9 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
+  // The namespace's ambient is the enabling `*` default, so disabling it is a
+  // real override rather than a restatement.
+  state.config.groupAmbients = { 'shared:*': 'enabled' }
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: true }),
     seedSkill({ name: 'beta', source: 'shared:beta', enabled: true }),
@@ -716,6 +723,9 @@ test('a mixed master with an enabling ambient commits to disabled, never a no-op
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
+  // The namespace's ambient is the enabling `*` default, so committing toward it
+  // would be a no-op; the master must commit away from it.
+  state.config.groupAmbients = { 'frontend:*': 'enabled' }
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'frontend:alpha', enabled: true }),
     seedSkill({ name: 'beta', source: 'frontend:beta', enabled: false }),
@@ -750,6 +760,9 @@ test('toggling a group back to its ambient default unsets the rule', async () =>
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
     { key: 'frontend:*', state: 'disabled', provenance: 'user', kind: 'group' },
   ]
+  // With the user rule removed, the namespace falls back to the enabling `*`
+  // default, so re-enabling restates the ambient and the minimal op is an unset.
+  state.config.groupAmbients = { 'frontend:*': 'enabled' }
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'frontend:alpha', enabled: false }),
     seedSkill({ name: 'beta', source: 'frontend:beta', enabled: false }),
@@ -788,6 +801,9 @@ test('master toggle writes a rule that overrides an inherited base default', asy
       kind: 'group',
     },
   ]
+  // The base disables this namespace, so its ambient is disabled; enabling it
+  // from the master is a real divergence that writes the rule.
+  state.config.groupAmbients = { 'shared:*': 'disabled' }
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: false }),
     seedSkill({ name: 'beta', source: 'shared:beta', enabled: false }),
@@ -821,6 +837,9 @@ test('master toggle writes a disable rule when the ambient default is enabled', 
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
+  // The namespace's ambient is the enabling `*` default, so disabling it writes
+  // a real `frontend:* disabled` override.
+  state.config.groupAmbients = { 'frontend:*': 'enabled' }
   state.config.skills = [
     seedSkill({ name: 'alpha', source: 'frontend:alpha', enabled: true }),
     seedSkill({ name: 'beta', source: 'frontend:beta', enabled: true }),

@@ -284,31 +284,16 @@ export function hasOverrides(state: ResolvedState | null): boolean {
 }
 
 /**
- * The value a group key resolves to from the ambient cascade alone, WITHOUT the
- * user's own rule for `key`. This is the default the group would fall back to if
- * the user's `key` rule were removed, used to decide whether writing that rule is
- * redundant.
- *
- * It models the two dominant cascade layers:
- * - An INHERITED preference whose key exactly equals `key` (e.g. a base
- *   `shared:* disabled`): that base wildcard is the ambient default, so we return
- *   its state.
- * - Otherwise the global `*` rule's state, defaulting to `'disabled'`.
- *
- * ponytail: a `source:` rule covering the namespace is a rare middle cascade
- * layer we do not model here; in that edge a redundant `<ns>:*` may still be
- * written. The upgrade path is to resolve the full precedence chain for `key`.
+ * The state a group key falls back to with its own rule removed, used to decide
+ * whether writing that rule is redundant. Core resolves the full cascade
+ * (resolve-state.ts) including the `source:` layer, so this is a plain lookup
+ * against the precomputed map, defaulting to `'disabled'`.
  */
 export function ambientGroupState(
+  state: ResolvedState | null,
   key: string,
-  preferences: Preference[],
-  byKey: Map<string, Preference>,
 ): 'enabled' | 'disabled' {
-  const inherited = preferences.find(
-    (preference) => preference.key === key && preference.provenance === 'inherited',
-  )
-  if (inherited) return inherited.state
-  return byKey.get('*')?.state ?? 'disabled'
+  return state?.config.groupAmbients[key] ?? 'disabled'
 }
 
 /**

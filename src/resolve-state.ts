@@ -59,6 +59,11 @@ type ResolvedState = {
      * enable/disable (write a wildcard rule) and reset-to-default (unset a rule).
      */
     preferences: ResolvedPreference[]
+    /**
+     * The state each group key falls back to with its own rule removed, so the
+     * UI can write group rules minimally without re-deriving the cascade.
+     */
+    groupAmbients: Record<string, 'enabled' | 'disabled'>
   }
   plan: {
     skills: ListSkillsResult | null
@@ -519,6 +524,64 @@ function resolvePreferences(
   return out.sort((a, b) => a.key.localeCompare(b.key))
 }
 
+/**
+ * The state each group key falls back to with its own rule removed, so the UI
+ * can write group rules minimally without re-deriving the cascade. For each
+ * group key the ambient is the winning rule among the keys STRICTLY BELOW it:
+ *
+ * - A namespace group `<ns>:*` (tier 2) sits above the global default (`*`,
+ *   tier 0) and any `source:<root>` rule (tier 1) whose root owns that namespace
+ *   (some skill has that namespace and source root). A matching `source:` rule
+ *   beats `*`, so the ambient is that source rule's state, else the global
+ *   default, else `'disabled'`.
+ * - A source-root group `source:<root>` (tier 1) has only the global default
+ *   below it, so its ambient is the global default's state, else `'disabled'`.
+ *
+ * Higher tiers (cross-cutting, skillset, exact) are at or above the group tiers
+ * and are member-level, so they are correctly not part of a group's ambient.
+ */
+function groupAmbients(
+  preferences: Array<Pick<ResolvedPreference, 'key' | 'state' | 'kind'>>,
+  skills: Array<Pick<ResolvedSkill, 'namespace' | 'sourceRoot'>>,
+  sources: { skills: Array<Pick<ResolvedSource, 'path'>> },
+): Record<string, 'enabled' | 'disabled'> {
+  const globalDefault =
+    preferences.find((preference) => preference.kind === 'default')?.state ??
+    'disabled'
+
+  const nsRoots = new Map<string, Set<string>>()
+  for (const skill of skills) {
+    if (skill.sourceRoot === null) continue
+    const roots = nsRoots.get(skill.namespace) ?? new Set<string>()
+    roots.add(skill.sourceRoot)
+    nsRoots.set(skill.namespace, roots)
+  }
+
+  const sourcePrefs = new Map<string, 'enabled' | 'disabled'>()
+  for (const preference of preferences) {
+    if (preference.kind === 'source') {
+      sourcePrefs.set(preference.key.slice('source:'.length), preference.state)
+    }
+  }
+
+  const ambients: Record<string, 'enabled' | 'disabled'> = {}
+  for (const ns of nsRoots.keys()) {
+    let state = globalDefault
+    for (const root of nsRoots.get(ns) ?? []) {
+      const sourceState = sourcePrefs.get(root)
+      if (sourceState !== undefined) {
+        state = sourceState
+        break
+      }
+    }
+    ambients[`${ns}:*`] = state
+  }
+  for (const root of sources.skills) {
+    ambients[`source:${root.path}`] = globalDefault
+  }
+  return ambients
+}
+
 /** Skillset bundles discovered from skill frontmatter, with their explicit preference or inherit. */
 function resolveSkillsets(
   skills: ResolvedSkill[],
@@ -573,6 +636,8 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
       : resolved
   })
 
+  const preferences = resolvePreferences(inherited.skills, user.skills)
+
   return {
     config: {
       path: path.resolve(configPath),
@@ -581,7 +646,8 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
       skillsets: resolveSkillsets(skills, skillPreferences),
       mcp: resolveMcpServers(instruction, userMcp, mcpDefinitions),
       sources,
-      preferences: resolvePreferences(inherited.skills, user.skills),
+      preferences,
+      groupAmbients: groupAmbients(preferences, skills, sources),
     },
     plan: { skills: skillsPlan },
     disk: {
@@ -600,6 +666,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
 
 export {
   resolveState,
+  groupAmbients,
   type ResolvedState,
   type ResolvedSkill,
   type ResolvedTarget,

@@ -221,7 +221,7 @@ class Store {
    * instead of writing a redundant one. Otherwise we write the override.
    */
   setGroupRule(key: string, state: 'enabled' | 'disabled') {
-    if (ambientGroupState(key, this.preferences, this.preferenceByKey) === state) {
+    if (ambientGroupState(this.state, key) === state) {
       return this.unsetSkill(key)
     }
     return this.setSkill(key, state)
@@ -236,7 +236,7 @@ class Store {
    * real override that resolves the master to a definite state.
    */
   toggleGroupRule(key: string, display: GroupRule) {
-    const ambient = ambientGroupState(key, this.preferences, this.preferenceByKey)
+    const ambient = ambientGroupState(this.state, key)
     const target: 'enabled' | 'disabled' =
       display === 'on'
         ? 'disabled'
