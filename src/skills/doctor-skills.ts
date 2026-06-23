@@ -1138,6 +1138,7 @@ function validateLockEntry({
   validateNoExtraKeys({
     allowedKeys: [
       'name',
+      'namespace',
       'source',
       'sourcePath',
       'enabled',

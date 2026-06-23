@@ -137,6 +137,8 @@ type ResolvedSkillEntry = SkillEntry & {
 /** One entry in the skill lock output. */
 type SkillLockEntry = {
   name: string
+  /** The authoritative sourceOwner-derived namespace, the same one `source` is minted from. */
+  namespace: string
   source: string
   sourcePath: string
   enabled: boolean
@@ -1272,6 +1274,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
 
   const lockEntries: SkillLockEntry[] = resolvedEntries.map((entry) => ({
     name: entry.publicName,
+    namespace: entry.namespace,
     source: sourceKey(entry.namespace, entry.relativePath),
     sourcePath: normalizedRelativePath(
       path.relative(ctx.rootDir, entry.sourcePath),

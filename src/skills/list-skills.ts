@@ -26,6 +26,8 @@ type LockSkill = {
   matchedBy?: string
   materialization?: string
   name?: string
+  /** The authoritative sourceOwner-derived namespace, the same `source` is minted from. */
+  namespace?: string
   source?: string
   sourcePath?: string
 }

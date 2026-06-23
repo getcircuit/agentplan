@@ -43,9 +43,6 @@ export type SkillFacets = { on: boolean; off: boolean; mine: boolean; unmaterial
 // over the authoritative one so a toggle flips instantly.
 export type Optimistic = Map<string, boolean>
 
-const namespaceOf = (source: string | undefined): string =>
-  (source ?? '').split(':')[0] || 'other'
-
 /** A target is on when explicitly enabled, or detected and not disabled. */
 export const targetReallyOn = (target: Target): boolean =>
   target.state === 'enabled' || (target.state === 'inherit' && target.active)
@@ -203,7 +200,7 @@ export function skillGroups(
   const byNamespace = new Map<string, Skill[]>()
   for (const skill of config.skills) {
     if (!skillPassesFilters(skill, filter, facets, optimistic)) continue
-    const namespace = namespaceOf(skill.source)
+    const namespace = skill.namespace ?? 'other'
     const bucket = byNamespace.get(namespace) ?? []
     bucket.push(skill)
     byNamespace.set(namespace, bucket)
@@ -332,20 +329,13 @@ export function groupRule(rule: Preference | null, childOns: boolean[]): GroupRu
 }
 
 /**
- * The skills a source root loads: those whose `sourcePath` sits under one of the
- * directories the root resolved to. Drives the source row's skill list, its
- * master state, and its exceptions annotation.
+ * The skills a source root loads: those core tagged with this root as their
+ * `sourceRoot`. Drives the source row's skill list, its master state, and its
+ * exceptions annotation. Membership is resolved in core (resolve-state.ts), so
+ * this is a plain lookup against the tag rather than a path prefix match.
  */
-export function sourceMembers(state: ResolvedState | null, matched: string[]): Skill[] {
-  if (matched.length === 0) return []
-  return (state?.config.skills ?? []).filter((skill) => {
-    const path = skill.sourcePath
-    if (!path) return false
-    // Both `matched` (resolved dirs) and `sourcePath` are workspace-relative, so a
-    // skill belongs to the root when it sits under one of those dirs. This is glob
-    // aware (matched lists every matched dir) and ignores how the root was stored.
-    return matched.some((dir) => path === dir || path.startsWith(dir + '/'))
-  })
+export function sourceMembers(state: ResolvedState | null, sourcePath: string): Skill[] {
+  return (state?.config.skills ?? []).filter((skill) => skill.sourceRoot === sourcePath)
 }
 
 /**

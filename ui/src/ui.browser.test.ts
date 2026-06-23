@@ -77,9 +77,13 @@ function seedState(): ResolvedState {
 // preference key (matching the store's skillKeyOf), so a `reason.pattern` equal
 // to it reads as an exact user override.
 function seedSkill(overrides: Partial<Skill> = {}): Skill {
+  const source = overrides.source ?? 'demo:demo'
   return {
     name: 'demo',
-    source: 'demo:demo',
+    source,
+    // Core tags namespace from the same authoritative source the key is minted
+    // from, so default it from the effective source; an explicit override wins.
+    namespace: source.split(':')[0] || 'demo',
     enabled: true,
     description: 'A demo skill.',
     skillsets: [],
@@ -354,12 +358,12 @@ test('a source root shows the skills it loads and expands to list them', async (
       matched: ['domain/.agents/skills', 'frontend/.agents/skills'],
     },
   ]
-  // Two skills under the matched dirs and one elsewhere, so membership is by the
-  // resolved dirs, not just any skill.
+  // Two skills tagged with this root and one tagged elsewhere, so membership is by
+  // the core sourceRoot tag, not just any skill.
   state.config.skills = [
-    seedSkill({ name: 'domain-pr', source: 'domain:pr', sourcePath: 'domain/.agents/skills/pr' }),
-    seedSkill({ name: 'frontend-pr', source: 'frontend:pr', sourcePath: 'frontend/.agents/skills/pr' }),
-    seedSkill({ name: 'unrelated', source: 'skills:unrelated', sourcePath: 'skills/skills/unrelated' }),
+    seedSkill({ name: 'domain-pr', source: 'domain:pr', sourceRoot: '*/.agents/skills' }),
+    seedSkill({ name: 'frontend-pr', source: 'frontend:pr', sourceRoot: '*/.agents/skills' }),
+    seedSkill({ name: 'unrelated', source: 'skills:unrelated', sourceRoot: 'other/skills' }),
   ]
   store.state = state
   store.section = 'skills'
@@ -416,8 +420,8 @@ test('the source-root master disables the whole root in one click', async () => 
     },
   ]
   state.config.skills = [
-    seedSkill({ name: 'one', source: 'shared:one', sourcePath: '../shared/skills/one', enabled: true }),
-    seedSkill({ name: 'two', source: 'shared:two', sourcePath: '../shared/skills/two', enabled: true }),
+    seedSkill({ name: 'one', source: 'shared:one', sourceRoot: '../shared/skills', enabled: true }),
+    seedSkill({ name: 'two', source: 'shared:two', sourceRoot: '../shared/skills', enabled: true }),
   ]
   store.state = state
   store.section = 'skills'

@@ -38,6 +38,10 @@ export type Skill = {
   skillsets: string[]
   reason: SkillReason | null
   provenance: Provenance | null
+  // The authoritative namespace and source root, tagged in core. The UI groups by
+  // `namespace` and reads a source root's members by `sourceRoot`, never re-deriving.
+  namespace?: string
+  sourceRoot?: string | null
 }
 
 export type Target = {

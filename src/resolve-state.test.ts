@@ -214,6 +214,53 @@ test('projects each skill reason with the rule kind and label classified in core
   })
 })
 
+test('tags each skill with its source root and surfaces its namespace', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+  // A declared root that resolves to a real dir on disk, so a skill under it is
+  // claimed; a skill outside any declared root stays unclaimed.
+  fs.mkdirSync(path.join(dir, 'repo', '.agents', 'skills', 'pr'), {
+    recursive: true,
+  })
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(
+    configPath,
+    '{\n  "sources": {\n    "skills": {\n      "scoped": ["repo/.agents/skills"]\n    }\n  },\n  "skills": {}\n}\n',
+  )
+  fs.writeFileSync(
+    path.join(dir, 'agentplan.lock.json'),
+    `${JSON.stringify({
+      schemaVersion: 1,
+      skills: [
+        {
+          name: 'repo-pr',
+          namespace: 'repo',
+          source: 'repo:pr',
+          sourcePath: 'repo/.agents/skills/pr',
+          enabled: true,
+          materialization: 'proxied',
+        },
+        {
+          name: 'loose',
+          namespace: 'loose',
+          source: 'loose:loose',
+          sourcePath: 'elsewhere/loose',
+          enabled: true,
+          materialization: 'proxied',
+        },
+      ],
+    })}\n`,
+  )
+
+  const { skills } = resolveState({ configPath }).config
+  const byName = new Map(skills.map((skill) => [skill.name, skill]))
+
+  // The skill under the declared root is tagged with that root's path; the one
+  // outside every root is null. Namespace is carried straight through.
+  expect(byName.get('repo-pr')?.sourceRoot).toBe('repo/.agents/skills')
+  expect(byName.get('repo-pr')?.namespace).toBe('repo')
+  expect(byName.get('loose')?.sourceRoot).toBeNull()
+})
+
 test('surfaces inherited skill sources and MCP servers from extends', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
   fs.writeFileSync(

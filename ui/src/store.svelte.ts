@@ -253,9 +253,9 @@ class Store {
     return select.groupRule(this.preference(key), childOns)
   }
 
-  /** The skills a source root loads (those under the directories it resolved to). */
-  sourceMembers(source: { matched?: string[] }): Skill[] {
-    return select.sourceMembers(this.state, source.matched ?? [])
+  /** The skills a source root loads (those core tagged with this root as their source root). */
+  sourceMembers(source: { path: string }): Skill[] {
+    return select.sourceMembers(this.state, source.path)
   }
 
   /** How many of a group's members diverge from the group rule's intent. */

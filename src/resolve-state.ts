@@ -83,10 +83,23 @@ type ResolvedUniversalAgent = {
 type ResolvedSkill = ListSkillsResult['skills'][number] & {
   description: string | null
   skillsets: string[]
+  /**
+   * The authoritative sourceOwner-derived namespace. The lock carries it (the
+   * same one `source` is minted from); older locks may lack it, so we fall back
+   * to the namespace half of `source`. The UI groups by this rather than
+   * re-splitting `source` itself.
+   */
+  namespace: string
   /** The matching preference rule, or null when nothing matched (default off). */
   reason: { pattern: string; via: string; kind: RuleKind; label: string } | null
   /** Provenance of the winning rule; null when no rule matched (default off). */
   provenance: Provenance | null
+  /**
+   * The configured skill source root this skill was discovered under (its `path`,
+   * literal or glob), or null when no declared root claims it. The UI reads this
+   * to list a root's members instead of re-deriving membership from `sourcePath`.
+   */
+  sourceRoot: string | null
 }
 
 /** An agent gate keyed to its explicit config preference (or inherit when unset). */
@@ -237,8 +250,12 @@ function resolveSkill(
     ...skill,
     description: null,
     skillsets: [],
+    namespace: skill.namespace ?? (skill.source ?? '').split(':')[0] ?? '',
     reason,
     provenance,
+    // Tagged after the skill sources resolve (resolveState), since membership
+    // needs the resolved root dirs, which this per-skill pass does not have.
+    sourceRoot: null,
   }
   if (typeof skill.sourcePath !== 'string') return base
   const skillFile = path.join(repoRoot, skill.sourcePath, 'SKILL.md')
@@ -455,6 +472,32 @@ function resolveSources(
 }
 
 /**
+ * The configured skill source root a skill sits under, or null when none claims
+ * it. A skill belongs to a root when its `sourcePath` is one of the root's
+ * matched dirs or sits under one. When several roots match (overlapping literal
+ * and glob roots), the most specific wins: the one with the longest matched dir.
+ * Both `sourcePath` and the matched dirs are workspace-relative, so this is a
+ * plain prefix test that stays glob-aware via the resolved dirs.
+ */
+function sourceRootFor(
+  sourcePath: string,
+  skillSources: ResolvedSource[],
+): string | null {
+  let bestRoot: string | null = null
+  let bestDirLength = -1
+  for (const source of skillSources) {
+    for (const dir of source.matched ?? []) {
+      const belongs = sourcePath === dir || sourcePath.startsWith(dir + '/')
+      if (belongs && dir.length > bestDirLength) {
+        bestRoot = source.path
+        bestDirLength = dir.length
+      }
+    }
+  }
+  return bestRoot
+}
+
+/**
  * The merged skill preference rules (inherited then user, user winning per key),
  * each tagged with provenance. A `file:` pin resolves to `enabled`. Keeps the
  * raw key so the UI can classify it (`*`, `ns:*`, `source:`, `skillset:`, exact).
@@ -516,9 +559,19 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const mergedMcp = resolveMcpConfig(inherited.mcp, userMcp)
   const mcpDefinitions = mergedMcp.ok ? mergedMcp.value.servers : null
 
-  const skills = (skillsPlan?.skills ?? []).map((skill) =>
-    resolveSkill(repoRoot, skill, userSkillKeys),
-  )
+  const sources = resolveSources(instruction, user, inherited, repoRoot)
+
+  // The skill source root is joined here, where the resolved root dirs exist:
+  // each skill is tagged with the declared root that claims its sourcePath.
+  const skills = (skillsPlan?.skills ?? []).map((skill) => {
+    const resolved = resolveSkill(repoRoot, skill, userSkillKeys)
+    return typeof resolved.sourcePath === 'string'
+      ? {
+          ...resolved,
+          sourceRoot: sourceRootFor(resolved.sourcePath, sources.skills),
+        }
+      : resolved
+  })
 
   return {
     config: {
@@ -527,7 +580,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
       targets: resolveTargets(instruction, targetPreferences),
       skillsets: resolveSkillsets(skills, skillPreferences),
       mcp: resolveMcpServers(instruction, userMcp, mcpDefinitions),
-      sources: resolveSources(instruction, user, inherited, repoRoot),
+      sources,
       preferences: resolvePreferences(inherited.skills, user.skills),
     },
     plan: { skills: skillsPlan },
