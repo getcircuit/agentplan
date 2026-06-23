@@ -33,7 +33,7 @@
 </script>
 
 {#if config}
-  <PaneHeader description="Toggle a skill, set a namespace or source default with a master control, or reset your overrides. An individual rule always wins over a group default." />
+  <PaneHeader description="Toggle a skill, or set a whole namespace with its master control. An individual rule always wins over a group default." />
 
   <SkillSources sources={config.sources.skills} />
 

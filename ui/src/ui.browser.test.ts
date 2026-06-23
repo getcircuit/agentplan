@@ -416,68 +416,41 @@ test('a glob skill root that matches nothing reads as a warning', async () => {
   await expect.element(page.getByText('matches nothing')).toBeInTheDocument()
 })
 
-// The source-root master is a real toggle: a user root whose skills are all on by
-// the enabling ambient disables the whole root in one click (away from ambient),
-// rather than the silent no-op of the old empty-children master.
-test('the source-root master disables the whole root in one click', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
-
-  const state = seedState()
-  state.config.preferences = [
-    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
-  ]
-  // Core resolves this root's ambient to the enabling `*` default (no source
-  // rule below it), so the master reads on and disabling is a real override.
-  state.config.groupAmbients = { 'source:../shared/skills': 'enabled' }
-  state.config.sources.skills = [
-    {
-      path: '../shared/skills',
-      provenance: 'user',
-      exposure: 'global',
-      matched: ['../shared/skills'],
-    },
-  ]
-  state.config.skills = [
-    seedSkill({ name: 'one', source: 'shared:one', sourceRoot: '../shared/skills', enabled: true }),
-    seedSkill({ name: 'two', source: 'shared:two', sourceRoot: '../shared/skills', enabled: true }),
-  ]
-  store.state = state
-  store.section = 'skills'
-
-  const SkillsPane = (await import('./SkillsPane.svelte')).default
-  render(SkillsPane)
-
-  await page.getByRole('switch', { name: 'Toggle source root ../shared/skills' }).click()
-
-  expect(applyConfigOp).toHaveBeenCalledTimes(1)
-  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
-  expect(op.kind).toBe('skill.set')
-  expect(op.key).toBe('source:../shared/skills')
-  expect(op.state).toBe('disabled')
-})
-
-// Both exposure sections always render and explain themselves, even when one has
-// no roots, so the dashboard teaches global vs scoped instead of assuming it.
-test('source sections explain global vs scoped, including the empty one', async () => {
+// A root's exposure is tagged inline and the table teaches the global/scoped
+// distinction once, in a single help line, instead of per-section blurbs.
+test('a root is tagged with its exposure and one help line explains the distinction', async () => {
   const state = seedState()
   state.config.sources.skills = [
     { path: 'my-skills', provenance: 'user', exposure: 'global', matched: ['my-skills'] },
+    { path: 'team-skills', provenance: 'user', exposure: 'scoped', matched: ['team-skills'] },
   ]
+  store.state = state
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  const { container } = render(SkillsPane)
+
+  // Each root carries its own exposure tag.
+  const tags = [...container.querySelectorAll('.tag')].map((tag) => tag.textContent?.trim())
+  expect(tags).toEqual(['global', 'scoped'])
+
+  // One quiet help line explains global vs scoped, not two per-section blurbs.
+  await expect.element(page.getByText(/links a skill by its own name/)).toBeInTheDocument()
+  await expect.element(page.getByText(/namespaces it by its folder/)).toBeInTheDocument()
+})
+
+// With no declared roots the table is replaced by a single muted line, so the
+// block never renders an empty table.
+test('the sources block reads a muted line when no roots are declared', async () => {
+  const state = seedState()
+  state.config.sources.skills = []
   store.state = state
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   render(SkillsPane)
 
-  // Both concepts are titled and described.
-  await expect.element(page.getByText('Global', { exact: true })).toBeInTheDocument()
-  await expect.element(page.getByText('Scoped', { exact: true })).toBeInTheDocument()
-  await expect.element(page.getByText(/keeps its own name/)).toBeInTheDocument()
-  await expect.element(page.getByText(/Namespaced by its folder/)).toBeInTheDocument()
-
-  // The scoped section has no roots here, so it teaches via an empty hint rather
-  // than vanishing.
-  await expect.element(page.getByText('No scoped roots yet.')).toBeInTheDocument()
+  await expect.element(page.getByText('No skill roots declared yet.')).toBeInTheDocument()
 })
 
 // Browse opens the OS folder dialog (server-side) and drops the chosen
