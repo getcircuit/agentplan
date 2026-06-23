@@ -164,8 +164,15 @@
   }
 
   td {
-    padding: 0.4rem 0;
+    padding: 0.55rem 0;
     vertical-align: middle;
+  }
+
+  /* Columns breathe: each right-hand cell gets a left gutter so the path, tag,
+     count, and action never butt against one another. */
+  .tag-cell {
+    padding-left: 1rem;
+    white-space: nowrap;
   }
 
   /* A subtle divider between roots; the expanded skills row reads as part of the
@@ -227,6 +234,7 @@
   }
 
   .count-cell {
+    padding-left: 0.9rem;
     text-align: right;
     white-space: nowrap;
     color: var(--default-fg-subdued);
@@ -238,7 +246,8 @@
   }
 
   .action-cell {
-    width: 64px;
+    padding-left: 0.9rem;
+    width: 76px;
     text-align: right;
     white-space: nowrap;
   }

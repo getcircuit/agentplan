@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { normalizedRelativePath } from '../paths.ts'
+import { expandHome, normalizedRelativePath } from '../paths.ts'
 import {
   skillReference,
   skillReferenceMatchesPattern,
@@ -183,9 +183,12 @@ function resolveSourcePath(
   sourcePath: string,
   shadowSink?: ShadowSkip[],
 ): string[] {
-  const absolutePath = path.resolve(ctx.rootDir, sourcePath)
+  // A leading `~` is the home directory, so a personal skills folder can be
+  // declared as `~/Projects/skills` rather than a brittle `../../` chain.
+  const expandedPath = expandHome(sourcePath)
+  const absolutePath = path.resolve(ctx.rootDir, expandedPath)
 
-  if (!sourcePath.includes('*')) {
+  if (!expandedPath.includes('*')) {
     if (
       fs.existsSync(absolutePath) &&
       fs.statSync(absolutePath).isDirectory() &&
@@ -196,7 +199,7 @@ function resolveSourcePath(
     return []
   }
 
-  const segments = sourcePath.split('/')
+  const segments = expandedPath.split('/')
   const globIndex = segments.findIndex((segment) => segment.includes('*'))
   if (globIndex === -1) {
     return []

@@ -1,4 +1,14 @@
 import path from 'node:path'
+import os from 'node:os'
+
+/** Expands a leading `~` to the user's home directory; other paths pass through unchanged. */
+function expandHome(filePath: string): string {
+  if (filePath === '~') return os.homedir()
+  if (filePath.startsWith('~/')) {
+    return path.join(os.homedir(), filePath.slice(2))
+  }
+  return filePath
+}
 
 /**
  * Returns the path to a generated sibling file by replacing the source
@@ -22,4 +32,4 @@ function normalizedRelativePath(value: string): string {
   return value.split(path.sep).join('/')
 }
 
-export { normalizedRelativePath, siblingGeneratedPath }
+export { expandHome, normalizedRelativePath, siblingGeneratedPath }
