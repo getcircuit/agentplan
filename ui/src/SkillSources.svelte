@@ -92,7 +92,7 @@
             {@const members = store.sourceMembers(source)}
             {@const childOns = members.map((skill) => store.skillOn(skill))}
             {@const rootExceptions = store.groupExceptions(rootKey, members)}
-            {@const isGlob = source.path.includes('*')}
+            {@const isGlob = source.isGlob ?? false}
             {@const matchedCount = (source.matched ?? []).length}
             {@const expandable = members.length > 0}
             {@const expandKey = 'source-skills:' + source.path}

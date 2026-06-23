@@ -43,12 +43,14 @@ test('surfaces user skill sources with exposure, provenance, and existence', () 
       path: 'my-skills',
       provenance: 'user',
       exposure: 'global',
+      isGlob: false,
       matched: ['my-skills'],
     },
     {
       path: 'repo/.agents/skills',
       provenance: 'user',
       exposure: 'scoped',
+      isGlob: false,
       matched: [],
     },
   ])
@@ -77,6 +79,7 @@ test('a glob skill root is found when any directory matches it', () => {
       path: '*/.agents/skills',
       provenance: 'user',
       exposure: 'scoped',
+      isGlob: true,
       matched: ['domain/.agents/skills', 'frontend/.agents/skills'],
     },
   ])
@@ -94,6 +97,7 @@ test('a glob skill root matches nothing when no directory matches it', () => {
       path: '*/.agents/skills',
       provenance: 'user',
       exposure: 'scoped',
+      isGlob: true,
       matched: [],
     },
   ])
@@ -112,12 +116,24 @@ test('lists declared instruction patterns even when they match nothing', () => {
     {
       path: '*.potato',
       provenance: 'user',
-      match: { files: [], isGlob: true, covered: false, matched: [] },
+      match: {
+        files: [],
+        isGlob: true,
+        covered: false,
+        matched: [],
+        resolution: 'matches-nothing',
+      },
     },
     {
       path: 'fasfdas',
       provenance: 'user',
-      match: { files: [], isGlob: false, covered: false, matched: [] },
+      match: {
+        files: [],
+        isGlob: false,
+        covered: false,
+        matched: [],
+        resolution: 'not-found',
+      },
     },
   ])
 })
@@ -142,6 +158,7 @@ test('a glob that contributes nothing but matches a file on disk reads as covere
     isGlob: true,
     covered: true,
     matched: ['AGENTS.role.md'],
+    resolution: 'covered',
   })
 })
 
@@ -283,12 +300,14 @@ test('surfaces inherited skill sources and MCP servers from extends', () => {
       path: 'base-skills',
       provenance: 'inherited',
       exposure: 'global',
+      isGlob: false,
       matched: [],
     },
     {
       path: 'my-skills',
       provenance: 'user',
       exposure: 'global',
+      isGlob: false,
       matched: [],
     },
   ])

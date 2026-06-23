@@ -50,18 +50,6 @@
     newPattern = ''
   }
 
-  // The single resolution status of a pattern, decided once so the badge reads
-  // from one source of truth.
-  type Resolution = 'files' | 'covered' | 'matches-nothing' | 'not-found'
-
-  function resolutionOf(source: Source): Resolution {
-    const match = source.match
-    if (!match) return 'not-found'
-    if (match.files.length > 0) return 'files'
-    if (match.covered) return 'covered'
-    return match.isGlob ? 'matches-nothing' : 'not-found'
-  }
-
   // Only a glob with matches on disk fans out across files; that is the row worth
   // drilling into. A literal resolves to itself and a glob that matches nothing
   // has nothing to show, so both render flat with no disclosure control.
@@ -81,7 +69,7 @@
     <div class="rows">
       {#each sources as source (source.path)}
         {@const inherited = source.provenance === 'inherited'}
-        {@const resolution = resolutionOf(source)}
+        {@const resolution = source.match?.resolution ?? 'not-found'}
         {@const rowKey = 'instruction:' + source.path}
 
         {#snippet badge()}

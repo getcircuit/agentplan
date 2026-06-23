@@ -275,12 +275,24 @@ test('instructions flag declared-but-unmatched patterns', async () => {
     {
       path: '*.potato',
       provenance: 'user',
-      match: { files: [], isGlob: true, covered: false, matched: [] },
+      match: {
+        files: [],
+        isGlob: true,
+        covered: false,
+        matched: [],
+        resolution: 'matches-nothing',
+      },
     },
     {
       path: 'fasfdas',
       provenance: 'user',
-      match: { files: [], isGlob: false, covered: false, matched: [] },
+      match: {
+        files: [],
+        isGlob: false,
+        covered: false,
+        matched: [],
+        resolution: 'not-found',
+      },
     },
     {
       path: 'AGENTS.base.md',
@@ -290,6 +302,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
         isGlob: false,
         covered: false,
         matched: ['AGENTS.base.md'],
+        resolution: 'files',
       },
     },
   ]
@@ -356,6 +369,7 @@ test('a source root shows the skills it loads and expands to list them', async (
       path: '*/.agents/skills',
       provenance: 'inherited',
       exposure: 'scoped',
+      isGlob: true,
       matched: ['domain/.agents/skills', 'frontend/.agents/skills'],
     },
   ]
@@ -391,7 +405,7 @@ test('a source root shows the skills it loads and expands to list them', async (
 test('a glob skill root that matches nothing reads as a warning', async () => {
   const state = seedState()
   state.config.sources.skills = [
-    { path: '*/.agents/skills', provenance: 'inherited', exposure: 'scoped', matched: [] },
+    { path: '*/.agents/skills', provenance: 'inherited', exposure: 'scoped', isGlob: true, matched: [] },
   ]
   store.state = state
   store.section = 'skills'
@@ -969,7 +983,13 @@ test('a covered glob renders as covered, not as an error', async () => {
     {
       path: 'docs/*.md',
       provenance: 'user',
-      match: { files: [], isGlob: true, covered: true, matched: ['docs/one.md'] },
+      match: {
+        files: [],
+        isGlob: true,
+        covered: true,
+        matched: ['docs/one.md'],
+        resolution: 'covered',
+      },
     },
   ]
   store.state = state
@@ -1001,6 +1021,7 @@ test('a literal pattern is not expandable', async () => {
         isGlob: false,
         covered: false,
         matched: ['AGENTS.role.md'],
+        resolution: 'files',
       },
     },
   ]
@@ -1032,6 +1053,7 @@ test('a covered glob expands to show its matched files as covered', async () => 
         isGlob: true,
         covered: true,
         matched: ['AGENTS.role.md', 'AGENTS.user.md'],
+        resolution: 'covered',
       },
     },
   ]

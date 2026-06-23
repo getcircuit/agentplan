@@ -177,6 +177,8 @@ type ResolvedSource = {
   provenance: Provenance
   /** Skill sources only: `global` links the skill directly, `scoped` namespaces it. */
   exposure?: 'global' | 'scoped'
+  /** Skill sources only: whether `path` is a glob, decided once in core so the UI never re-tests it. */
+  isGlob?: boolean
   /**
    * Skill sources only: the workspace-relative directories this root resolves to.
    * A literal root resolves to itself (or nothing when missing); a glob resolves
@@ -189,15 +191,25 @@ type ResolvedSource = {
    * AGENTS.md (empty when it contributes nothing). `matched` are all files it
    * matches on disk: for a glob it can exceed `files` (the extras were claimed
    * by an earlier pattern), which `covered` flags. A literal matches only itself
-   * so `matched` equals `files` and the UI never drills into it.
+   * so `matched` equals `files` and the UI never drills into it. `resolution` is
+   * the single verdict the badge renders, decided in core so the UI never
+   * re-derives it from the booleans.
    */
   match?: {
     files: string[]
     isGlob: boolean
     covered: boolean
     matched: string[]
+    resolution: InstructionResolution
   }
 }
+
+/** The single verdict a declared instruction pattern resolves to, rendered by the UI as one badge. */
+type InstructionResolution =
+  | 'files'
+  | 'covered'
+  | 'matches-nothing'
+  | 'not-found'
 
 /** Parses a lock `matchedBy` value (`manifest:frontend:*`) into its rule, origin, and the rule's cascade kind. */
 function parseReason(
@@ -411,11 +423,27 @@ function escapeRegExp(value: string): string {
  * claimed some, which is what `covered` flags. A literal matches only itself, so
  * `matched` equals `files` and the UI never offers a drill-down on it.
  */
+function instructionResolution(match: {
+  files: string[]
+  isGlob: boolean
+  covered: boolean
+}): InstructionResolution {
+  if (match.files.length > 0) return 'files'
+  if (match.covered) return 'covered'
+  return match.isGlob ? 'matches-nothing' : 'not-found'
+}
+
 function instructionMatch(
   pattern: string,
   resolved: ListResult['sources'],
   repoRoot: string,
-): { files: string[]; isGlob: boolean; covered: boolean; matched: string[] } {
+): {
+  files: string[]
+  isGlob: boolean
+  covered: boolean
+  matched: string[]
+  resolution: InstructionResolution
+} {
   const isGlob = pattern.includes('*')
   const files = resolved
     .filter((source) =>
@@ -426,7 +454,13 @@ function instructionMatch(
     .map((source) => source.path)
   const matched = isGlob ? globMatchedFiles(repoRoot, pattern) : files
   const covered = isGlob && files.length === 0 && matched.length > 0
-  return { files, isGlob, covered, matched }
+  return {
+    files,
+    isGlob,
+    covered,
+    matched,
+    resolution: instructionResolution({ files, isGlob, covered }),
+  }
 }
 
 /**
@@ -464,6 +498,7 @@ function resolveSources(
         path: root,
         provenance: userRootSet.has(root) ? 'user' : 'inherited',
         exposure,
+        isGlob: root.includes('*'),
         // The engine's own resolver, so a glob like `*/.agents/skills` reports the
         // directories it actually matches (workspace-relative, sorted) rather than
         // being judged against the literal star path. Empty means nothing on disk.

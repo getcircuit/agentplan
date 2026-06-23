@@ -99,6 +99,8 @@ export type Source = {
   provenance: Provenance
   // Skill sources only: `global` links the skill directly, `scoped` namespaces it.
   exposure?: Exposure
+  // Skill sources only: whether `path` is a glob, decided once in core so the UI never re-tests it.
+  isGlob?: boolean
   // Skill sources only: the workspace-relative directories this root resolves to.
   // A literal root resolves to itself (or nothing when missing); a glob resolves
   // to every directory it matches. Empty means nothing on disk.
@@ -110,7 +112,14 @@ export type Source = {
   // (those extras are covered). `covered` is true for a glob that DOES match
   // files on disk but whose every match was already contributed by an earlier
   // pattern: it is redundant, not dead, and must not read as an error.
-  match?: { files: string[]; isGlob: boolean; covered: boolean; matched: string[] }
+  // `resolution` is the single verdict the badge renders, decided in core.
+  match?: {
+    files: string[]
+    isGlob: boolean
+    covered: boolean
+    matched: string[]
+    resolution: 'files' | 'covered' | 'matches-nothing' | 'not-found'
+  }
 }
 
 export type SkillsPlan = {
