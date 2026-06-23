@@ -110,6 +110,9 @@ type SkillLock = {
   skills?: unknown
 }
 
+// The single owner of the exposure -> materialization mapping. The dashboard
+// explains "linked"/"proxied" and global-vs-scoped in prose (ui SkillSources
+// EXPOSURE_INFO, Badge); a third exposure mode here means revisiting that copy.
 function runtimeMaterializationForExposure(
   exposure: SourceExposure,
 ): 'linked' | 'proxied' {

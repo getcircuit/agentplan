@@ -65,16 +65,13 @@ export const anchorId = (section: SectionId, key: string): string =>
 export const skillOn = (skill: Skill, optimistic: Optimistic): boolean =>
   optimistic.get(skillIntentKey(skillKeyOf(skill))) ?? skill.enabled === true
 
-/** Whether a skill's winning rule is a user-set exact key (an "edited" row). */
+/**
+ * Whether a skill's winning rule is the user's own exact-key rule (an "edited"
+ * row). The `exact` kind is classified in core, so this also catches alias key
+ * forms (`ns:./path`) that a raw string compare against the source key missed.
+ */
 export const isSkillOverridden = (skill: Skill): boolean =>
-  skill.provenance === 'user' && isExactReason(skill)
-
-/** Whether the winning rule targets this exact skill, not a group wildcard. */
-function isExactReason(skill: Skill): boolean {
-  const pattern = skill.reason?.pattern
-  if (!pattern) return false
-  return pattern === (skill.source ?? skill.name ?? '')
-}
+  skill.provenance === 'user' && skill.reason?.kind === 'exact'
 
 function skillMatchesFilter(skill: Skill, query: string): boolean {
   const haystack = `${skill.name ?? ''} ${skill.source ?? ''} ${skill.description ?? ''}`
