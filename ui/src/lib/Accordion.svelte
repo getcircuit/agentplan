@@ -2,9 +2,15 @@
   // A row whose body expands inline beneath it when clicked. The header is a
   // button so the whole strip is one keyboard target; `trailing` holds controls
   // (a toggle, a lock) that must not trigger the expand, so callers stop
-  // propagation on those. The body renders only while open. `attach` lets a
-  // caller hang an attachment on the root (used to scroll-and-flash the row an
-  // issue points at).
+  // propagation on those. `lead` is a fixed leading slot (a master control)
+  // rendered OUTSIDE the header button so it takes its own clicks, mirroring
+  // CollapseGroup. The body renders only while open. `attach` lets a caller hang
+  // an attachment on the root (used to scroll-and-flash the row an issue points
+  // at).
+  //
+  // When `expandable` is false the row has nothing to drill into: no chevron, no
+  // body, and the header is a plain element (not a button) so it never looks
+  // clickable. `open`/`onToggle` are ignored in that mode.
   import type { Snippet } from 'svelte'
   import type { Attachment } from 'svelte/attachments'
 
@@ -13,6 +19,9 @@
     onToggle,
     id,
     attach,
+    expandable = true,
+    toggleLabel,
+    lead,
     header,
     trailing,
     children,
@@ -21,30 +30,43 @@
     onToggle: () => void
     id?: string
     attach?: Attachment<HTMLElement>
+    expandable?: boolean
+    toggleLabel?: string
+    lead?: Snippet
     header: Snippet
     trailing?: Snippet
-    children: Snippet
+    children?: Snippet
   } = $props()
 </script>
 
-<div class="accordion" class:open {id} {@attach (node) => attach?.(node)}>
+<div class="accordion" class:open={expandable && open} {id} {@attach (node) => attach?.(node)}>
   <div class="strip">
-    <button
-      type="button"
-      class="header"
-      aria-expanded={open}
-      onclick={onToggle}
-    >
-      <span class="chevron" class:open aria-hidden="true">›</span>
-      <span class="header-body">{@render header()}</span>
-    </button>
+    {#if lead}
+      <span class="lead">{@render lead()}</span>
+    {/if}
+    {#if expandable}
+      <button
+        type="button"
+        class="header"
+        aria-expanded={open}
+        aria-label={toggleLabel}
+        onclick={onToggle}
+      >
+        <span class="chevron" class:open aria-hidden="true">›</span>
+        <span class="header-body">{@render header()}</span>
+      </button>
+    {:else}
+      <div class="header static">
+        <span class="header-body">{@render header()}</span>
+      </div>
+    {/if}
     {#if trailing}
       <div class="trailing">{@render trailing()}</div>
     {/if}
   </div>
 
-  {#if open}
-    <div class="body">{@render children()}</div>
+  {#if expandable && open}
+    <div class="body">{@render children?.()}</div>
   {/if}
 </div>
 
@@ -69,6 +91,15 @@
     border-radius: var(--radius-md);
   }
 
+  /* A fixed leading slot (a master control) outside the header button, so it
+     takes its own clicks while the chevron and name stay aligned to its right. */
+  .lead {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding-left: 0.5rem;
+  }
+
   .header {
     display: flex;
     align-items: center;
@@ -82,6 +113,12 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
+  }
+
+  /* A non-expandable row has nothing to toggle, so its header is a plain element
+     that never reads as clickable. */
+  .header.static {
+    cursor: default;
   }
 
   .header:focus-visible {

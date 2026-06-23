@@ -8,6 +8,7 @@
   // minimally the same way a namespace master does.
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
+  import Accordion from './lib/Accordion.svelte'
   import MasterControl from './lib/MasterControl.svelte'
   import Badge from './lib/Badge.svelte'
   import Lock from './lib/Lock.svelte'
@@ -96,9 +97,13 @@
             {@const matchedCount = (source.matched ?? []).length}
             {@const expandable = members.length > 0}
             {@const expandKey = 'source-skills:' + source.path}
-            {@const expanded = store.isRowExpanded(expandKey)}
-            <div class="source-item">
-              <div class="source-row">
+            <Accordion
+              {expandable}
+              toggleLabel={`Show skills loaded from ${source.path}`}
+              open={store.isRowExpanded(expandKey)}
+              onToggle={() => store.toggleRow(expandKey)}
+            >
+              {#snippet lead()}
                 {#if source.provenance === 'user'}
                   <MasterControl
                     state={store.groupRule(rootKey, childOns)}
@@ -106,16 +111,9 @@
                     onToggle={(display) => store.toggleGroupRule(rootKey, display)}
                   />
                 {/if}
-                {#if expandable}
-                  <button
-                    type="button"
-                    class="disclosure"
-                    class:open={expanded}
-                    aria-expanded={expanded}
-                    aria-label={`Show skills loaded from ${source.path}`}
-                    onclick={() => store.toggleRow(expandKey)}
-                  >›</button>
-                {/if}
+              {/snippet}
+
+              {#snippet header()}
                 <span class="source-path" class:missing={matchedCount === 0 && !isGlob}>{source.path}</span>
                 {#if source.provenance === 'user' && rootExceptions > 0}
                   <span class="exceptions" title="Skills governed by a more specific rule, not by this source toggle">
@@ -139,6 +137,9 @@
                     no skills
                   </Badge>
                 {/if}
+              {/snippet}
+
+              {#snippet trailing()}
                 {#if userRule}
                   <button
                     type="button"
@@ -161,15 +162,14 @@
                     Remove
                   </button>
                 {/if}
-              </div>
-              {#if expandable && expanded}
-                <ol class="source-skills">
-                  {#each members as skill (skillKey(skill))}
-                    <li class="source-skill" class:off={!store.skillOn(skill)}>{skill.name}</li>
-                  {/each}
-                </ol>
-              {/if}
-            </div>
+              {/snippet}
+
+              <ol class="source-skills">
+                {#each members as skill (skillKey(skill))}
+                  <li class="source-skill" class:off={!store.skillOn(skill)}>{skill.name}</li>
+                {/each}
+              </ol>
+            </Accordion>
           {/each}
         {/if}
       </section>
@@ -243,38 +243,11 @@
     color: var(--default-fg-subdued);
   }
 
-  .source-item {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .source-row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  /* A small chevron that reveals the skills a root loads. Mirrors the Accordion
-     chevron, but inline so the root's master stays on the left. */
-  .disclosure {
-    flex-shrink: 0;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--default-fg-subdued);
-    font-size: 1.05em;
-    line-height: 1;
-    cursor: pointer;
-    transition: transform 0.15s ease;
-  }
-
-  .disclosure.open {
-    transform: rotate(90deg);
-  }
-
+  /* The Accordion body supplies the left indent, so the list itself only resets
+     its own list styling and stacks the names. */
   .source-skills {
     list-style: none;
-    margin: 0.1rem 0 0.3rem 1.6rem;
+    margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
