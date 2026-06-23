@@ -166,14 +166,18 @@ class Store {
     this.skillFacets = { ...this.skillFacets, [facet]: !this.skillFacets[facet] }
   }
 
-  /** Collapses every namespace group and the top blocks, or expands them all. */
+  /**
+   * Collapses or expands the skill groups under the controls bar (the skillsets
+   * block and every namespace group). Sources sits ABOVE the bar and is left
+   * untouched, so its open/closed state is preserved across a collapse-all.
+   */
   setAllSkillGroupsCollapsed(collapsed: boolean) {
-    if (!collapsed) {
-      this.collapsedGroups = new Set()
-      return
+    const next = new Set(this.collapsedGroups)
+    const keys = ['skillsets', ...this.skillGroups.map((group) => 'ns:' + group.namespace)]
+    for (const key of keys) {
+      if (collapsed) next.add(key)
+      else next.delete(key)
     }
-    const next = new Set<string>(['skills-sources', 'skillsets'])
-    for (const group of this.skillGroups) next.add('ns:' + group.namespace)
     this.collapsedGroups = next
   }
 
