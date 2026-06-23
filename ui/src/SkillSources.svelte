@@ -89,7 +89,6 @@
         {:else}
           {#each groupSources as source (source.path)}
             {@const rootKey = 'source:' + source.path}
-            {@const userRule = store.isUserRule(rootKey)}
             {@const members = store.sourceMembers(source)}
             {@const childOns = members.map((skill) => store.skillOn(skill))}
             {@const rootExceptions = store.groupExceptions(rootKey, members)}
@@ -139,16 +138,6 @@
                   <Badge role="quiet" title="The directory exists but holds no skills">
                     no skills
                   </Badge>
-                {/if}
-                {#if userRule}
-                  <button
-                    type="button"
-                    class="link"
-                    title="Remove the whole-root rule; skills fall back to their own rules"
-                    onclick={() => store.unsetSkill(rootKey)}
-                  >
-                    Reset root
-                  </button>
                 {/if}
                 {#if source.provenance === 'inherited'}
                   <Lock />

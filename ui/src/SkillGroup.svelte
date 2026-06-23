@@ -1,9 +1,9 @@
 <script lang="ts">
   // One namespace group: a CollapseGroup whose header carries a tri-state master
-  // over `<ns>:*`, a quiet exceptions note for members held by a more-specific
-  // rule, and a Reset group when the user set the wildcard. The body is the
-  // group's skill rows. Writing the wildcard is minimal: setGroupRule unsets a
-  // redundant rule that merely restates the ambient cascade.
+  // over `<ns>:*` and a quiet exceptions note for members held by a more-specific
+  // rule. The body is the group's skill rows. Writing the wildcard is minimal:
+  // toggling the master back to the ambient default unsets the rule, so the master
+  // doubles as the reset (no separate reset control).
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
   import MasterControl from './lib/MasterControl.svelte'
@@ -14,7 +14,6 @@
   let { namespace, skills }: { namespace: string; skills: Skill[] } = $props()
 
   const nsKey = $derived(namespace + ':*')
-  const userRule = $derived(store.isUserRule(nsKey))
   const exceptions = $derived(store.groupExceptions(nsKey, skills))
   const childOns = $derived(skills.map((skill) => store.skillOn(skill)))
 </script>
@@ -37,16 +36,6 @@
       <span class="exceptions" title="Members governed by a more specific rule, not by this group toggle">
         {exceptionsNote(exceptions)}
       </span>
-    {/if}
-    {#if userRule}
-      <button
-        type="button"
-        class="link"
-        title="Remove the namespace rule; skills fall back to their own rules"
-        onclick={() => store.unsetSkill(nsKey)}
-      >
-        Reset group
-      </button>
     {/if}
   {/snippet}
 
