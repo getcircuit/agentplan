@@ -1,8 +1,10 @@
 <script lang="ts">
-  // The persistent header. It folds the old Overview into one strip: app name,
-  // the config path (muted mono), an issues pill that opens a floating tray, and
-  // the Generate button with idle / working / result states. The issues tray is
-  // the one source of truth for problems; clicking a row scrolls to it.
+  // The persistent header. The config path is the primary title (the most
+  // important orientation fact), with the "Agentplan" brand demoted to small
+  // muted context beside it. An issues pill opens a floating tray; clicking a
+  // row scrolls to it. Edits auto-apply, so the right side carries only the
+  // issues pill; the destructive Reset changes control lives quietly in the
+  // sidebar footer, not here.
   import { store, type Issue } from './store.svelte'
   import Dot from './lib/Dot.svelte'
 
@@ -12,18 +14,14 @@
     issues.some((issue) => issue.severity === 'error') ? 'error' : 'warning',
   )
 
-  const result = $derived(store.generateResult)
-  const generateLabel = $derived.by(() => {
-    if (store.busy) return 'Working…'
-    if (result) {
-      const parts: string[] = []
-      if (result.written) parts.push(`${result.written} written`)
-      if (result.removed) parts.push(`${result.removed} removed`)
-      if (result.linked) parts.push(`${result.linked} linked`)
-      if (result.unlinked) parts.push(`${result.unlinked} unlinked`)
-      return parts.length ? `Done · ${parts.join(', ')}` : 'No changes'
-    }
-    return 'Generate'
+  // The config path, split so the trailing segments read as the primary title
+  // and the leading directory reads as quiet context.
+  const pathParts = $derived.by(() => {
+    const full = store.configPath
+    if (!full) return { dir: '', name: '' }
+    const slash = full.lastIndexOf('/')
+    if (slash === -1) return { dir: '', name: full }
+    return { dir: full.slice(0, slash + 1), name: full.slice(slash + 1) }
   })
 
   function goTo(issue: Issue) {
@@ -33,10 +31,14 @@
 
 <header class="topbar">
   <div class="identity">
-    <span class="brand">Agentplan</span>
     {#if store.configPath}
-      <span class="path" title={store.configPath}>{store.configPath}</span>
+      <span class="repo" title={store.configPath}>
+        <span class="repo-dir">{pathParts.dir}</span><span class="repo-name">{pathParts.name}</span>
+      </span>
+    {:else}
+      <span class="repo-name">Agentplan</span>
     {/if}
+    <span class="brand">Agentplan</span>
   </div>
 
   <div class="actions">
@@ -84,16 +86,6 @@
         </div>
       {/if}
     </div>
-
-    <button
-      type="button"
-      class="generate"
-      class:result={result !== null && !store.busy}
-      disabled={store.busy}
-      onclick={() => store.generate()}
-    >
-      {generateLabel}
-    </button>
   </div>
 </header>
 
@@ -104,29 +96,44 @@
     justify-content: space-between;
     gap: 1rem;
     padding: 0.55rem 1rem;
-    background: var(--bg-raised);
-    border-bottom: 1px solid var(--border);
+    background: var(--default-bg-surface);
+    border-bottom: 1px solid var(--default-border-subdued);
   }
 
+  /* The config path is the primary orientation fact, so it is the title; the
+     brand is demoted to small muted context beside it. */
   .identity {
     display: flex;
     align-items: baseline;
-    gap: 0.7rem;
+    gap: 0.6rem;
     min-width: 0;
   }
 
-  .brand {
-    font-weight: 700;
-    font-size: 1rem;
-  }
-
-  .path {
+  .repo {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-muted);
+    min-width: 0;
     font-family: var(--mono);
-    font-size: 0.82em;
+    font-size: 0.92rem;
+  }
+
+  .repo-dir {
+    color: var(--default-fg-subdued);
+  }
+
+  .repo-name {
+    color: var(--default-fg-emphasis);
+    font-weight: 600;
+  }
+
+  .brand {
+    flex-shrink: 0;
+    color: var(--default-fg-subdued);
+    font-weight: 500;
+    font-size: 0.74em;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
   }
 
   .actions {
@@ -145,10 +152,10 @@
     align-items: center;
     gap: 0.4rem;
     padding: 0.28rem 0.7rem;
-    border: 1px solid var(--border);
+    border: 1px solid var(--default-border-subdued);
     border-radius: 999px;
-    background: var(--bg);
-    color: var(--text);
+    background: var(--default-bg-canvas);
+    color: var(--default-fg-emphasis);
     font: inherit;
     font-weight: 600;
     font-size: 0.82em;
@@ -156,11 +163,11 @@
   }
 
   .issues-pill:hover:not(:disabled) {
-    background: var(--hover);
+    background: var(--default-bg-hover);
   }
 
   .issues-pill.none {
-    color: var(--text-muted);
+    color: var(--default-fg-muted);
     cursor: default;
   }
 
@@ -171,9 +178,9 @@
     width: min(26rem, 80vw);
     max-height: 24rem;
     overflow-y: auto;
-    background: var(--bg-raised);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
+    background: var(--default-bg-surface);
+    border: 1px solid var(--default-border-neutral);
+    border-radius: var(--radius-md);
     box-shadow: 0 12px 30px rgb(0 0 0 / 0.22);
     z-index: 40;
   }
@@ -183,12 +190,12 @@
     align-items: center;
     justify-content: space-between;
     padding: 0.5rem 0.75rem;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--default-border-subdued);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     font-size: 0.74em;
-    color: var(--text-muted);
+    color: var(--default-fg-muted);
   }
 
   .tray-close {
@@ -222,7 +229,7 @@
   }
 
   .issue:hover {
-    background: var(--hover);
+    background: var(--default-bg-hover);
   }
 
   .issue-top {
@@ -240,37 +247,12 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     font-size: 0.72em;
-    color: var(--text-faint);
+    color: var(--default-fg-subdued);
   }
 
   .issue-message {
-    color: var(--text-muted);
+    color: var(--default-fg-muted);
     font-size: 0.88em;
     line-height: 1.4;
-  }
-
-  .generate {
-    padding: 0.35rem 0.95rem;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: var(--accent);
-    color: white;
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .generate:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 85%, black);
-  }
-
-  .generate:disabled {
-    opacity: 0.65;
-    cursor: default;
-  }
-
-  .generate.result {
-    background: var(--on);
   }
 </style>

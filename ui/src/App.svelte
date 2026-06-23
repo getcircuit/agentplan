@@ -63,11 +63,6 @@
     cursor: progress;
   }
 
-  .app.busy .body {
-    pointer-events: none;
-    opacity: 0.65;
-  }
-
   .body {
     display: grid;
     grid-template-columns: minmax(12rem, 15rem) 1fr;
@@ -78,14 +73,14 @@
   .content {
     min-width: 0;
     overflow-y: auto;
-    padding: 1rem 1.4rem 4rem;
+    padding: var(--space-6) var(--space-6) 4rem;
   }
 
   .loading {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
+    color: var(--default-fg-muted);
   }
 
   .toast {
@@ -98,9 +93,9 @@
     gap: 0.75rem;
     max-width: min(40rem, 90vw);
     padding: 0.6rem 0.9rem;
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--danger) 16%, var(--bg-raised));
-    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--critical-bg-emphasis) 16%, var(--default-bg-surface));
+    border: 1px solid color-mix(in srgb, var(--critical-bg-emphasis) 45%, transparent);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
     z-index: 50;
   }

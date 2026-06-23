@@ -7,9 +7,8 @@ import { fileURLToPath } from 'node:url'
 
 import { skillPreferenceConflicts } from './skills/index.ts'
 import { applyConfigEdit } from './config-pipeline.ts'
-import { type ConfigOp } from './config-edit.ts'
+import { type ConfigOp, type McpServerEdit } from './config-edit.ts'
 import { resolveState, type ResolvedState } from './resolve-state.ts'
-import { generateWorkspace } from './generate-workspace.ts'
 import { isRecord } from './validation.ts'
 
 /**
@@ -38,7 +37,7 @@ const DEFAULT_UI_DIST = path.join(
 )
 
 /** The data API and the app shell are token-gated; static assets are loopback-only (they carry no secrets). */
-const API_PATHS = new Set(['/', '/state', '/config-edit', '/generate'])
+const API_PATHS = new Set(['/', '/state', '/config-edit'])
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -171,6 +170,45 @@ type ConfigEditResponse =
   | { ok: false; status: number; message: string }
 
 /** Narrows an untrusted JSON body into a ConfigOp, or null when it is not a valid op. */
+/** A record whose values are all strings or null, or null when it is neither. */
+function parseSecretBag(value: unknown): Record<string, string | null> | null {
+  if (!isRecord(value)) return null
+  const out: Record<string, string | null> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry !== null && typeof entry !== 'string') return null
+    out[key] = entry
+  }
+  return out
+}
+
+/** Narrows an untrusted body into an MCP field patch, keeping only known fields. */
+function parseMcpEdit(value: unknown): McpServerEdit | null {
+  if (!isRecord(value)) return null
+  const changes: McpServerEdit = {}
+  for (const field of ['command', 'cwd', 'url'] as const) {
+    if (field in value) {
+      const entry = value[field]
+      if (entry !== null && typeof entry !== 'string') return null
+      changes[field] = entry
+    }
+  }
+  if ('args' in value) {
+    const args = value.args
+    if (args === null) changes.args = null
+    else if (Array.isArray(args) && args.every((a) => typeof a === 'string')) {
+      changes.args = args
+    } else return null
+  }
+  for (const bag of ['env', 'headers'] as const) {
+    if (bag in value) {
+      const parsed = parseSecretBag(value[bag])
+      if (!parsed) return null
+      changes[bag] = parsed
+    }
+  }
+  return changes
+}
+
 function parseConfigOp(body: unknown): ConfigOp | null {
   if (!isRecord(body)) return null
   const { kind } = body
@@ -197,6 +235,8 @@ function parseConfigOp(body: unknown): ConfigOp | null {
       return name && state ? { kind: 'skillset.set', name, state } : null
     case 'target.set':
       return agentId && state ? { kind: 'target.set', agentId, state } : null
+    case 'target.unset':
+      return agentId ? { kind: 'target.unset', agentId } : null
     case 'source.skill.add':
       return exposure && srcPath
         ? { kind: 'source.skill.add', exposure, path: srcPath }
@@ -211,12 +251,18 @@ function parseConfigOp(body: unknown): ConfigOp | null {
       return pattern ? { kind: 'source.instruction.remove', pattern } : null
     case 'mcp.set':
       return name && server ? { kind: 'mcp.set', name, server } : null
+    case 'mcp.edit': {
+      const changes = parseMcpEdit(body.changes)
+      return name && changes ? { kind: 'mcp.edit', name, changes } : null
+    }
     case 'mcp.remove':
       return name ? { kind: 'mcp.remove', name } : null
     case 'mcp.enable':
       return name && enabled !== null
         ? { kind: 'mcp.enable', name, enabled }
         : null
+    case 'config.reset':
+      return { kind: 'config.reset' }
     default:
       return null
   }
@@ -317,7 +363,7 @@ function renderHtml(token: string): string {
 </style>
 </head>
 <body>
-<div class="head"><h1>Agentplan</h1><button id="gen">Generate</button></div>
+<div class="head"><h1>Agentplan</h1></div>
 <p class="sub" id="sub">Loading…</p>
 <div class="warn" id="warn" hidden></div>
 <div id="root"></div>
@@ -436,26 +482,6 @@ document.getElementById('root').addEventListener('click', (event) => {
   applyOp(JSON.parse(el.dataset.op))
 })
 
-async function generate() {
-  if (busy) return
-  busy = true
-  document.body.classList.add('busy')
-  try {
-    const res = await fetch('/generate' + qs, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-    const data = await res.json()
-    if (!res.ok) { showWarnings(['Error: ' + (data.error || res.status)]); return }
-    showWarnings(data.warnings)
-    render(data.state)
-  } catch (err) {
-    showWarnings(['Request failed: ' + err])
-  } finally {
-    busy = false
-    document.body.classList.remove('busy')
-  }
-}
-
-document.getElementById('gen').addEventListener('click', generate)
-
 load().catch((err) => { document.getElementById('sub').textContent = 'Failed to load: ' + err })
 </script>
 </body>
@@ -510,28 +536,6 @@ async function handleConfigEdit(
   }
 }
 
-/** Runs a full generate and responds with fresh state plus the files that changed. */
-function handleGenerate(res: http.ServerResponse, configPath: string): void {
-  try {
-    const result = generateWorkspace({ configPath })
-    if (!result.ok) {
-      respondState(res, { ok: false, status: 400, message: result.error })
-      return
-    }
-    res.writeHead(200, { 'content-type': 'application/json' })
-    res.end(
-      JSON.stringify({
-        state: resolveState({ configPath }),
-        warnings: [],
-        changes: result.changes,
-      }),
-    )
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    respondState(res, { ok: false, status: 500, message })
-  }
-}
-
 /** Builds the HTTP server. Pure construction: no listening, no side effects, so tests can drive it. */
 function createUiServer({
   configPath,
@@ -572,11 +576,6 @@ function createUiServer({
 
     if (req.method === 'POST' && url.pathname === '/config-edit') {
       handleConfigEdit(req, res, configPath)
-      return
-    }
-
-    if (req.method === 'POST' && url.pathname === '/generate') {
-      handleGenerate(res, configPath)
       return
     }
 
@@ -627,7 +626,7 @@ function startUi({
   const token = randomBytes(24).toString('hex')
   const server = createUiServer({ configPath, token })
 
-  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  let idleTimer: NodeJS.Timeout | null = null
   const resetIdle = () => {
     if (idleTimer) clearTimeout(idleTimer)
     idleTimer = setTimeout(() => server.close(), idleMs)
@@ -648,4 +647,10 @@ function startUi({
   return server
 }
 
-export { authorizeRequest, createUiServer, renderHtml, startUi }
+export {
+  authorizeRequest,
+  createUiServer,
+  renderHtml,
+  startUi,
+  type RequestLike,
+}

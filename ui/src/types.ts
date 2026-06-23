@@ -27,6 +27,8 @@ export type Skill = {
 
 export type Target = {
   agentId: string
+  // Human harness name (`claudeCode` renders as "Claude Code").
+  label: string
   state: PreferenceState
   active: boolean
   provenance: Provenance
@@ -37,18 +39,56 @@ export type Skillset = {
   state: PreferenceState
 }
 
+// One merged skill preference rule. `key` is the raw preference key: `*`
+// (global), `<namespace>:*` (namespace wildcard, e.g. `shared:*`), `source:<root>`
+// (a whole source root), `skillset:<name>`, or an exact skill key. The UI reads
+// this to show group-rule state and the user's override set, and to drive bulk
+// enable/disable (write a wildcard rule) and reset-to-default (unset a rule).
+export type Preference = {
+  key: string
+  state: 'enabled' | 'disabled'
+  provenance: Provenance
+}
+
+// Secret values (env/header values) are never sent; only their KEYS are, so the
+// UI can show that a server reads `GITHUB_TOKEN` without ever carrying its value.
 export type McpServer = {
   name: string
   type: 'local' | 'remote' | null
   enabled: boolean
   provenance: Provenance
   materializedTargets: string[]
+  // Local transport, non-secret.
+  command?: string
+  args?: string[]
+  cwd?: string
+  // Names (never values) of the environment variables a local server reads.
+  envKeys?: string[]
+  // Remote transport, non-secret.
+  url?: string
+  // Names (never values) of the headers a remote server sends.
+  headerKeys?: string[]
+  // Whether a remote server is configured with OAuth.
+  oauth?: boolean
 }
 
+// Every declared source is shown, even one that resolves to nothing, so a
+// typo'd path or a glob matching no files is visible rather than silently dropped.
 export type Source = {
   path: string
   provenance: Provenance
+  // Skill sources only: `global` links the skill directly, `scoped` namespaces it.
   exposure?: Exposure
+  // Skill sources only: whether the root directory exists on disk.
+  exists?: boolean
+  // Instruction sources only. `files` are the files this pattern contributes to
+  // AGENTS.md (empty when it contributes nothing). `matched` are every file the
+  // pattern matches on disk: for a literal it equals `files` (itself, or empty);
+  // for a glob it can exceed `files` when an earlier pattern already claimed some
+  // (those extras are covered). `covered` is true for a glob that DOES match
+  // files on disk but whose every match was already contributed by an earlier
+  // pattern: it is redundant, not dead, and must not read as an error.
+  match?: { files: string[]; isGlob: boolean; covered: boolean; matched: string[] }
 }
 
 export type SkillsPlan = {
@@ -111,39 +151,53 @@ export type ResolvedState = {
     skillsets: Skillset[]
     mcp: McpServer[]
     sources: { skills: Source[]; instructions: Source[] }
+    // The merged skill rule map (global `*`, namespace `ns:*`, `source:`,
+    // `skillset:`, and exact keys), each with provenance. Reads group-rule state
+    // and the user's override set; drives bulk control and reset-to-default.
+    preferences: Preference[]
   }
   plan: { skills: SkillsPlan | null }
   disk: {
     mcp: DiskMcp | null
     harnesses: Record<string, { active: boolean; reason: string }>
   }
-  environment: { agents: Array<{ id: string; detected: boolean }> }
+  environment: { agents: Array<{ id: string; label: string; detected: boolean }> }
 }
 
-// The MCP server definition the server writes when you save an mcp.set op. We
-// only send the fields the chosen transport needs; the server fills defaults.
+// The MCP server definition the server writes when you save an mcp.set op (ADD
+// only). We only send the fields the chosen transport needs; the server fills
+// defaults. New servers have no pre-existing secrets, so a whole-def write is safe.
 export type McpServerDef =
   | { enabled: true; type: 'local'; command?: string; args: string[]; env?: Record<string, string> }
   | { enabled: true; type: 'remote'; url?: string; headers?: Record<string, string> }
+
+// A field-level patch of an existing MCP server. Only present keys are written;
+// absent keys are left untouched, so secret values the UI never saw survive. A
+// scalar set to `null` clears that field. For env/headers, a value sets a key,
+// `null` removes just that key, and untouched keys keep their secret values.
+export type McpServerEdit = {
+  command?: string | null
+  args?: string[] | null
+  cwd?: string | null
+  url?: string | null
+  env?: Record<string, string | null>
+  headers?: Record<string, string | null>
+}
 
 export type ConfigOp =
   | { kind: 'skill.set'; key: string; state: 'enabled' | 'disabled' }
   | { kind: 'skill.unset'; key: string }
   | { kind: 'skillset.set'; name: string; state: 'enabled' | 'disabled' }
   | { kind: 'target.set'; agentId: string; state: 'enabled' | 'disabled' }
+  | { kind: 'target.unset'; agentId: string }
   | { kind: 'source.skill.add'; exposure: Exposure; path: string }
   | { kind: 'source.skill.remove'; exposure: Exposure; path: string }
   | { kind: 'source.instruction.add'; pattern: string }
   | { kind: 'source.instruction.remove'; pattern: string }
   | { kind: 'mcp.set'; name: string; server: McpServerDef }
+  | { kind: 'mcp.edit'; name: string; changes: McpServerEdit }
   | { kind: 'mcp.remove'; name: string }
   | { kind: 'mcp.enable'; name: string; enabled: boolean }
-
-export type Change = {
-  path: string
-  verb: 'written' | 'removed' | 'linked' | 'unlinked'
-}
+  | { kind: 'config.reset' }
 
 export type MutationResponse = { state: ResolvedState; warnings: string[] }
-
-export type GenerateResponse = MutationResponse & { changes: Change[] }

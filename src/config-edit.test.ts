@@ -76,6 +76,24 @@ test('target.set creates the targets section when absent', () => {
   expect(result.text).toMatch(/"targets":\s*\{[\s\S]*"cursor":\s*"disabled"/)
 })
 
+test('target.unset removes the gate key, reverting to inherit', () => {
+  const withGate = editConfig(base, {
+    kind: 'target.set',
+    agentId: 'cursor',
+    state: 'disabled',
+  })
+  expect(withGate.ok).toBe(true)
+  if (!withGate.ok) return
+  const reset = editConfig(withGate.text, {
+    kind: 'target.unset',
+    agentId: 'cursor',
+  })
+  expect(reset.ok).toBe(true)
+  if (!reset.ok) return
+  expect(reset.text).not.toContain('cursor')
+  expect(reset.text).toContain('keep me')
+})
+
 test('rejects an unknown agent id', () => {
   const result = editConfig(base, {
     kind: 'target.set',
@@ -171,4 +189,97 @@ test('rejects an invalid server name', () => {
     server: {},
   })
   expect(result).toEqual({ ok: false, error: 'Invalid server name: bad name' })
+})
+
+const withSecretServer = `{
+  "mcp": {
+    "knip": {
+      "command": "npx",
+      "args": ["-y", "knip-mcp"],
+      "env": {
+        "KNIP_TOKEN": "super-secret"
+      }
+    }
+  }
+}
+`
+
+test('mcp.edit changes command without touching the secret env value', () => {
+  const result = editConfig(withSecretServer, {
+    kind: 'mcp.edit',
+    name: 'knip',
+    changes: { command: 'bunx', args: ['knip-mcp', '--strict'] },
+  })
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.text).toContain('"command": "bunx"')
+  expect(result.text).toContain('--strict')
+  // The secret survives because mcp.edit never rewrites the whole server.
+  expect(result.text).toContain('"KNIP_TOKEN": "super-secret"')
+})
+
+test('mcp.edit adds a new env key and removes another, value-blind', () => {
+  const result = editConfig(withSecretServer, {
+    kind: 'mcp.edit',
+    name: 'knip',
+    changes: { env: { KNIP_TOKEN: null, KNIP_MODE: 'ci' } },
+  })
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.text).not.toContain('KNIP_TOKEN')
+  expect(result.text).toContain('"KNIP_MODE": "ci"')
+})
+
+test('mcp.edit clears a field when set to null', () => {
+  const result = editConfig(withSecretServer, {
+    kind: 'mcp.edit',
+    name: 'knip',
+    changes: { args: null },
+  })
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.text).not.toContain('knip-mcp')
+  expect(result.text).toContain('"command": "npx"')
+})
+
+test('config.reset removes every override but keeps extends and $schema', () => {
+  const config = `{
+  // header comment stays
+  "$schema": "./schema.json",
+  "extends": "base.json",
+  "skills": { "frontend:*": "disabled" },
+  "targets": { "cursor": "disabled" },
+  "mcp": { "knip": { "command": "npx" } },
+  "sources": { "instructions": ["docs/*.md"] }
+}
+`
+  const result = editConfig(config, { kind: 'config.reset' })
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.text).toContain('header comment stays')
+  expect(result.text).toContain('"$schema"')
+  expect(result.text).toContain('"extends": "base.json"')
+  expect(result.text).not.toContain('frontend')
+  expect(result.text).not.toContain('cursor')
+  expect(result.text).not.toContain('knip')
+  expect(result.text).not.toContain('docs/*.md')
+  expect(result.changed).toBe(true)
+})
+
+test('config.reset on an already-clean config is a no-op', () => {
+  const result = editConfig('{\n  "extends": "base.json"\n}\n', {
+    kind: 'config.reset',
+  })
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.changed).toBe(false)
+})
+
+test('mcp.edit rejects an empty env key', () => {
+  const result = editConfig(withSecretServer, {
+    kind: 'mcp.edit',
+    name: 'knip',
+    changes: { env: { '': 'x' } },
+  })
+  expect(result).toEqual({ ok: false, error: 'Empty env key' })
 })

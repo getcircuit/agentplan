@@ -2,6 +2,10 @@
   // A collapsible group header with a count, used for namespace buckets and the
   // top config blocks (Sources, Skillsets). The body collapses, not the header,
   // so the structure stays legible when everything is folded.
+  //
+  // `lead` renders before the title (a group master control) and `trailing`
+  // renders at the far right (a reset affordance); both sit outside the toggle
+  // button so they take their own clicks. The count is right-aligned and tabular.
   import type { Snippet } from 'svelte'
 
   let {
@@ -9,24 +13,36 @@
     count,
     collapsed,
     onToggle,
+    lead,
+    trailing,
     children,
   }: {
     title: string
     count?: number
     collapsed: boolean
     onToggle: () => void
+    lead?: Snippet
+    trailing?: Snippet
     children: Snippet
   } = $props()
 </script>
 
 <section class="group">
-  <button type="button" class="head" aria-expanded={!collapsed} onclick={onToggle}>
-    <span class="chevron" class:open={!collapsed} aria-hidden="true">›</span>
-    <span class="title">{title}</span>
-    {#if count !== undefined}
-      <span class="count">{count}</span>
+  <div class="head-row">
+    {#if lead}
+      <span class="lead">{@render lead()}</span>
     {/if}
-  </button>
+    <button type="button" class="head" aria-expanded={!collapsed} onclick={onToggle}>
+      <span class="chevron" class:open={!collapsed} aria-hidden="true">›</span>
+      <span class="title">{title}</span>
+      {#if count !== undefined}
+        <span class="count">{count}</span>
+      {/if}
+    </button>
+    {#if trailing}
+      <span class="trailing">{@render trailing()}</span>
+    {/if}
+  </div>
   {#if !collapsed}
     <div class="body">{@render children()}</div>
   {/if}
@@ -34,18 +50,31 @@
 
 <style>
   .group {
-    margin-bottom: 0.2rem;
+    margin-bottom: var(--space-4);
+  }
+
+  .head-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .lead {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
   }
 
   .head {
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     padding: 0.35rem 0.4rem;
     border: none;
     background: transparent;
-    color: var(--text-muted);
+    color: var(--default-fg-muted);
     font: inherit;
     font-weight: 600;
     text-align: left;
@@ -53,17 +82,17 @@
   }
 
   .head:hover {
-    color: var(--text);
+    color: var(--default-fg-emphasis);
   }
 
   .head:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--brand-bg-emphasis);
     outline-offset: -2px;
     border-radius: 6px;
   }
 
   .chevron {
-    color: var(--text-faint);
+    color: var(--default-fg-subdued);
     font-size: 1.05em;
     transition: transform 0.15s ease;
   }
@@ -78,13 +107,24 @@
     letter-spacing: 0.06em;
   }
 
+  /* Counts are an orientation fact, so legible and tabular, pinned to the right
+     edge of the toggle button. */
   .count {
-    color: var(--text-faint);
+    margin-left: auto;
+    color: var(--default-fg-muted);
     font-variant-numeric: tabular-nums;
-    font-weight: 500;
+    font-weight: 600;
+    font-size: 0.85em;
+  }
+
+  .trailing {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
   }
 
   .body {
+    padding-top: var(--space-2);
     padding-left: 0.3rem;
   }
 </style>

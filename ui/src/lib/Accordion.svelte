@@ -45,11 +45,11 @@
 
 <style>
   .accordion {
-    border-radius: var(--radius);
+    border-radius: var(--radius-md);
   }
 
   .accordion.open {
-    background: var(--bg-sunken);
+    background: var(--default-bg-subtle);
   }
 
   .strip {
@@ -60,8 +60,8 @@
   }
 
   .strip:hover {
-    background: var(--hover);
-    border-radius: var(--radius);
+    background: var(--default-bg-hover);
+    border-radius: var(--radius-md);
   }
 
   .header {
@@ -70,7 +70,7 @@
     gap: 0.4rem;
     flex: 1;
     min-width: 0;
-    padding: 0.4rem 0.5rem;
+    padding: 0.55rem 0.5rem;
     border: none;
     background: transparent;
     color: inherit;
@@ -80,14 +80,14 @@
   }
 
   .header:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--brand-bg-emphasis);
     outline-offset: -2px;
-    border-radius: var(--radius);
+    border-radius: var(--radius-md);
   }
 
   .chevron {
     flex-shrink: 0;
-    color: var(--text-faint);
+    color: var(--default-fg-subdued);
     font-size: 1.05em;
     transition: transform 0.15s ease;
   }

@@ -24,6 +24,7 @@
 <style>
   .lock {
     flex-shrink: 0;
-    color: var(--text-faint);
+    /* Provenance is too important to be near-invisible: muted, not faint. */
+    color: var(--default-fg-muted);
   }
 </style>

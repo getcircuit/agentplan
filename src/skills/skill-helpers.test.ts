@@ -220,6 +220,46 @@ describe('isMoreSpecific', () => {
     expect(isMoreSpecific('frontend:acme-*', 'frontend:*')).toBe(true)
     expect(isMoreSpecific('frontend:*', 'frontend:acme-*')).toBe(false)
   })
+
+  test('an exact skill key beats a whole-source disable regardless of length', () => {
+    // The bulk "disable this source" writes source:<root>; re-enabling one skill
+    // writes its exact namespace:path key. The exact key must always win, even
+    // when the source string is longer (which would flip a naive char-count tie).
+    const source = 'source:./skills/skills'
+    const exact = 'frontend:demo'
+    expect(source.length).toBeGreaterThan(exact.length)
+    expect(isMoreSpecific(exact, source)).toBe(true)
+    expect(isMoreSpecific(source, exact)).toBe(false)
+  })
+
+  test('a source disable still beats the global wildcard', () => {
+    expect(isMoreSpecific('source:./skills/skills', '*')).toBe(true)
+    expect(isMoreSpecific('*', 'source:./skills/skills')).toBe(false)
+  })
+
+  test('the cascade orders the layers: exact > skillset > name > namespace > source > *', () => {
+    const ascending = [
+      '*', // 0
+      'source:./skills/skills', // 1
+      'frontend:*', // 2  namespace default
+      '*:.agents/skills/pr', // 3  cross-cutting name policy
+      'skillset:product-web', // 4
+      'frontend:demo', // 5  exact
+    ]
+    for (let i = 0; i < ascending.length - 1; i++) {
+      const lower = ascending[i]
+      const higher = ascending[i + 1]
+      expect(isMoreSpecific(higher, lower)).toBe(true)
+      expect(isMoreSpecific(lower, higher)).toBe(false)
+    }
+  })
+
+  test('a cross-cutting name policy beats a namespace default (the pr case)', () => {
+    // `*:.agents/skills/pr` (disable pr everywhere) must win over `web-packages:*`
+    // by layer, not by accident of string length.
+    expect(isMoreSpecific('*:.agents/skills/pr', 'web-packages:*')).toBe(true)
+    expect(isMoreSpecific('web-packages:*', '*:.agents/skills/pr')).toBe(false)
+  })
 })
 
 // publicNameForFolderScopedSkill
@@ -357,10 +397,9 @@ describe('resolveSourcePath', () => {
     fs.mkdirSync(path.join(root, 'backend', 'skills'), {
       recursive: true,
     })
-    fs.mkdirSync(
-      path.join(root, 'frontend.worktrees-feature-x', 'skills'),
-      { recursive: true },
-    )
+    fs.mkdirSync(path.join(root, 'frontend.worktrees-feature-x', 'skills'), {
+      recursive: true,
+    })
     fs.mkdirSync(
       path.join(root, 'backend.docs-public-api', 'skills'),
       { recursive: true },

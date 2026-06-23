@@ -1,9 +1,4 @@
-import type {
-  ConfigOp,
-  GenerateResponse,
-  MutationResponse,
-  ResolvedState,
-} from './types'
+import type { ConfigOp, MutationResponse, ResolvedState } from './types'
 
 // The page is opened at /?token=<hex>. We read the token once and append it to
 // every data request. Static assets are loopback-only and carry no token.
@@ -32,8 +27,4 @@ async function postJson<T>(path: string, body: string): Promise<T> {
 
 export function applyConfigOp(op: ConfigOp): Promise<MutationResponse> {
   return postJson<MutationResponse>('/config-edit', JSON.stringify(op))
-}
-
-export function generate(): Promise<GenerateResponse> {
-  return postJson<GenerateResponse>('/generate', '{}')
 }

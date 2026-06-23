@@ -12,10 +12,10 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--danger);
+    background: var(--critical-bg-emphasis);
   }
 
   .dot.warning {
-    background: var(--warn);
+    background: var(--warning-bg-emphasis);
   }
 </style>

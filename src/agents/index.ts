@@ -85,6 +85,9 @@ type AgentMcpSurface = {
 
 type Agent = {
   id: AgentId
+  /** Human-facing harness name. The `id` is the stable key; this is what the
+   *  UI and CLI show, so `claudeCode` reads as "Claude Code". */
+  label: string
   detection: AgentDetection | null
   /**
    * Instruction files this harness reads. May be empty when it reads the
@@ -101,6 +104,7 @@ type Agent = {
 const AGENTS: Agent[] = [
   {
     id: 'opencode',
+    label: 'opencode',
     detection: {
       globalConfigPaths: ['.config/opencode'],
     },
@@ -117,6 +121,7 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'claudeCode',
+    label: 'Claude Code',
     detection: {
       globalConfigPaths: ['.claude', '.claude.json'],
     },
@@ -135,6 +140,7 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'codex',
+    label: 'Codex',
     detection: {
       globalConfigPaths: ['.codex'],
     },
@@ -150,6 +156,7 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'cursor',
+    label: 'Cursor',
     detection: {
       globalConfigPaths: ['.cursor'],
     },
@@ -165,6 +172,7 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'junie',
+    label: 'Junie',
     detection: {
       globalConfigPaths: ['.junie'],
     },
@@ -183,6 +191,7 @@ const AGENTS: Agent[] = [
   },
   {
     id: 'gemini',
+    label: 'Gemini',
     detection: {
       globalConfigPaths: ['.gemini'],
     },
@@ -215,6 +224,15 @@ function getAgent(id: AgentId): Agent {
     throw new Error(`unknown Agentplan agent: ${id}`)
   }
   return agent
+}
+
+/**
+ * The human-facing name for an agent id, falling back to the id itself for an
+ * id outside the registry (a target gate can name an unknown agent). Keeps
+ * presentation in one place so no surface hard-codes "Claude Code".
+ */
+function agentLabel(id: string): string {
+  return AGENTS.find((candidate) => candidate.id === id)?.label ?? id
 }
 
 /**
@@ -265,6 +283,7 @@ export {
   AGENT_MCP_TARGET_IDS,
   CANONICAL_AGENTS_FILENAME,
   agentBridgeInstructionPath,
+  agentLabel,
   agentNeedsBridge,
   getAgent,
   reservedInstructionBasenames,

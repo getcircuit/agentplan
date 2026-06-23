@@ -39,13 +39,13 @@
     padding: 2px;
     border: none;
     border-radius: 999px;
-    background: var(--border-strong);
+    background: var(--default-border-neutral);
     cursor: pointer;
     transition: background 0.16s ease;
   }
 
   .switch.on {
-    background: var(--accent);
+    background: var(--brand-bg-emphasis);
   }
 
   .switch:disabled {
@@ -54,7 +54,7 @@
   }
 
   .switch:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--brand-bg-emphasis);
     outline-offset: 2px;
   }
 

@@ -9,6 +9,7 @@ import {
   type HarnessResolution,
 } from './harnesses.ts'
 import { AGENTS, AGENT_IDS, type AgentId } from './agents/index.ts'
+import { type ConfigLayer, loadInheritedConfig } from './declared-config.ts'
 import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
 import { resolveMcpConfig, resolveRootTargets } from './mcp/config.ts'
 import { type McpArtifact } from './mcp/materialize.ts'
@@ -128,14 +129,6 @@ type SourcesConfig = {
   }
 }
 
-/** Base config shape (loaded via `extends`). */
-type BaseConfig = {
-  sources?: SourcesConfig
-  skills?: Record<string, string>
-  targets?: unknown
-  mcp?: unknown
-}
-
 /** User config shape after JSONC parsing. */
 type UserConfig = {
   $schema?: string
@@ -155,12 +148,6 @@ function resolveContextPath(ctx: GeneratorContext, filePath: string): string {
   return path.isAbsolute(filePath)
     ? filePath
     : path.resolve(ctx.rootDir, filePath)
-}
-
-function readJson<T>(ctx: GeneratorContext, filePath: string): T | null {
-  const absolutePath = resolveContextPath(ctx, filePath)
-  if (!fs.existsSync(absolutePath)) return null
-  return JSON.parse(fs.readFileSync(absolutePath, 'utf8'))
 }
 
 function readJsonc<T>(ctx: GeneratorContext, filePath: string): T | null {
@@ -188,13 +175,6 @@ function loadUserConfig(ctx: GeneratorContext): UserConfig {
   return config
 }
 
-function loadBaseConfig(
-  ctx: GeneratorContext,
-  extendsPath: string,
-): BaseConfig | null {
-  return readJson<BaseConfig>(ctx, extendsPath)
-}
-
 /** Concatenates and deduplicates two string arrays, preserving order. */
 function mergeStringArrays(base: string[], user: string[]): string[] {
   const result: string[] = []
@@ -217,23 +197,14 @@ function mergeStringArrays(base: string[], user: string[]): string[] {
 function resolveConfig(
   ctx: GeneratorContext,
   userConfig: UserConfig,
+  inherited: ConfigLayer,
 ): ResolvedConfig {
-  let baseInstructions: string[] = []
-  let baseTargets: unknown
-  let baseMcp: unknown
-
-  if (userConfig.extends) {
-    const base = loadBaseConfig(ctx, userConfig.extends)
-    if (base) {
-      baseInstructions = base.sources?.instructions || []
-      baseTargets = base.targets
-      baseMcp = base.mcp
-    }
-  }
-
   const userInstructions = userConfig.sources?.instructions || []
 
-  const targetsResult = resolveRootTargets(baseTargets, userConfig.targets)
+  const targetsResult = resolveRootTargets(
+    inherited.targets,
+    userConfig.targets,
+  )
   if (!targetsResult.ok) {
     throw configResolutionError(
       ctx,
@@ -243,7 +214,7 @@ function resolveConfig(
       'targets',
     )
   }
-  const mcpResult = resolveMcpConfig(baseMcp, userConfig.mcp)
+  const mcpResult = resolveMcpConfig(inherited.mcp, userConfig.mcp)
   if (!mcpResult.ok) {
     throw configResolutionError(
       ctx,
@@ -255,7 +226,10 @@ function resolveConfig(
   }
 
   return {
-    instructionSources: mergeStringArrays(baseInstructions, userInstructions),
+    instructionSources: mergeStringArrays(
+      inherited.instructions,
+      userInstructions,
+    ),
     targets: targetsResult.value,
     mcp: mcpResult.value,
   }
@@ -1178,14 +1152,10 @@ function generate(options: GeneratorOptions): GenerateResult {
     throw new UserFacingError('agentplan config must contain a JSON object')
   }
 
-  const resolved = resolveConfig(ctx, userConfig)
-
-  // Track base vs user sources for origin classification.
-  let baseInstructions: string[] = []
-  if (userConfig.extends) {
-    const base = loadBaseConfig(ctx, userConfig.extends)
-    baseInstructions = base?.sources?.instructions || []
-  }
+  const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends)
+  const resolved = resolveConfig(ctx, userConfig, inherited)
+  // Inherited instruction patterns drive base-vs-user origin classification.
+  const baseInstructions = inherited.instructions
 
   const resolvedSources = resolveAllSources(
     ctx,
@@ -1290,7 +1260,8 @@ function expectedContent(configPath: string): {
   }
   const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
-  const resolved = resolveConfig(ctx, userConfig)
+  const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends)
+  const resolved = resolveConfig(ctx, userConfig, inherited)
   const resolvedSources = resolveAllSources(
     ctx,
     resolved.instructionSources,

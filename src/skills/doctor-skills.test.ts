@@ -17,7 +17,10 @@ beforeEach(() => {
   fs.mkdirSync('/home/agent', { recursive: true })
 })
 
-import { generateSkills } from './generate-skills.ts'
+import {
+  generateSkills,
+  type SkillGeneratorOptions,
+} from './generate-skills.ts'
 import { doctorSkills } from './doctor-skills.ts'
 import {
   createSkillWorkspace,
@@ -43,7 +46,7 @@ type SkillLock = {
   skills: SkillLockEntry[]
 }
 
-type GenerateSkillOptions = Parameters<typeof generateSkills>[0]
+type GenerateSkillOptions = SkillGeneratorOptions
 
 function captureValidation({ configPath }: { configPath: string }) {
   const result = doctorSkills({ configPath })

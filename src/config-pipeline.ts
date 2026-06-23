@@ -2,7 +2,31 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { editConfig, type ConfigOp } from './config-edit.ts'
-import { generateWorkspace } from './generate-workspace.ts'
+import {
+  generateSkillsWorkspace,
+  generateWorkspace,
+} from './generate-workspace.ts'
+
+/**
+ * Whether an op can change AGENTS.md, an MCP file, or a harness bridge. Skill
+ * preferences, skillset preferences, and skill source roots only feed the skill
+ * surface, so they regenerate skills alone — a full pass would churn unrelated
+ * files and lengthen the round-trip (the source of the toggle flicker). Target,
+ * instruction-source, and MCP ops do touch those surfaces, so they regenerate
+ * everything.
+ */
+function regeneratesEverything(op: ConfigOp): boolean {
+  switch (op.kind) {
+    case 'skill.set':
+    case 'skill.unset':
+    case 'skillset.set':
+    case 'source.skill.add':
+    case 'source.skill.remove':
+      return false
+    default:
+      return true
+  }
+}
 
 /**
  * The single config-mutation pipeline. The CLI and the web UI both call this;
@@ -68,10 +92,12 @@ function applyConfigEdit({
   // upgrade path if concurrent CLI+UI editing becomes real.
   writeAtomic(resolved, edited.text)
 
-  // Regenerate every surface, not just skills: toggling a target gate changes
-  // that harness's MCP file and bridges too, so a skills-only pass would leave
-  // them stale until the next full generate.
-  const generated = generateWorkspace({ configPath: resolved })
+  // Regenerate only what this op can affect. A target/instruction/MCP op rewrites
+  // AGENTS.md, MCP files, and bridges; a skill or skill-source op touches the
+  // skill surface alone, so scoping it keeps the common toggle fast.
+  const generated = regeneratesEverything(op)
+    ? generateWorkspace({ configPath: resolved })
+    : generateSkillsWorkspace({ configPath: resolved })
   if (!generated.ok) {
     return {
       ok: true,

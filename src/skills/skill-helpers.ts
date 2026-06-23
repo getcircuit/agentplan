@@ -450,18 +450,41 @@ function preferenceKeyMatchesEntry(
 }
 
 /**
- * Returns a specificity score for a preference key. Higher is more specific.
- * Tiers: exact namespace:skill (3) > skillset:name (2) > namespace:* glob (1) > * (0).
+ * The cascade layer of a preference key. Higher overrides lower. This is an
+ * explicit total order over rule namespaces, so precedence never depends on a
+ * char-count tiebreak between two orthogonal selectors (the bug where a
+ * cross-cutting `*:name` and a `namespace:*` tied by string length):
+ *
+ *   5  <ns>:<name>     exact skill, both dimensions pinned. Final say.
+ *   4  skillset:<name> a curated bundle.
+ *   3  *:<name>        per skill name across namespaces (a bare `name` too).
+ *   2  <ns>:*          per namespace default.
+ *   1  source:<root>   per source root, the broadest location group.
+ *   0  *               universal default (and `*:*`, which pins nothing).
+ *
+ * A dimension is "pinned" when its segment has no `*`. Within a layer, two
+ * comparable patterns (e.g. `frontend:*` vs `frontend:acme-*`) still break the
+ * tie by char count.
  */
 function preferenceKeySpecificity(key: string): number {
   if (key === '*' || key === '*:*') return 0
-  if (key.startsWith('skillset:')) return 2
-  return key.includes('*') ? 1 : 3
+  if (key.startsWith('source:')) return 1
+  if (key.startsWith('skillset:')) return 4
+  const colon = key.indexOf(':')
+  // A bare skill name pins the name across namespaces; a trailing `*` only makes
+  // it a name glob within the same layer.
+  if (colon === -1) return 3
+  const repoWild = key.slice(0, colon).includes('*')
+  const valueWild = key.slice(colon + 1).includes('*')
+  if (repoWild && valueWild) return 0
+  if (repoWild) return 3
+  if (valueWild) return 2
+  return 5
 }
 
 /**
  * Returns true if candidate is a better (more specific) match than current.
- * Uses tier-based specificity first, then character-count within the same tier.
+ * Compares cascade layer first, then character count within the same layer.
  */
 function isMoreSpecific(candidate: string, current: string | null): boolean {
   if (!current) return true

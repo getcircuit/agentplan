@@ -1,40 +1,84 @@
 <script lang="ts">
   // The MCP working column. An "Add server" button reveals an inline form
-  // (name, transport, then the fields that transport needs). Below it, one card
-  // per declared server: name, transport badge, enabled toggle, a red drift flag
-  // when its materialized artifact diverged, and a lock when inherited. Expand a
-  // card to edit its fields inline (mcp.set on save). Inherited servers are
-  // read-only and can only be suppressed (mcp.enable enabled:false); only your
-  // own servers can be removed (mcp.remove). Servers go to all active harnesses.
+  // (name, transport, the fields that transport needs, plus secret values for a
+  // brand-new server). Below it, one card per declared server. The header
+  // carries the quiet transport and build badges, the enabled toggle, and the
+  // provenance lock; the body is the authority spine, "Resolves to" (the
+  // command/url and the secret KEYS it reads) and "On disk" (where it built).
+  // Each fact appears once: transport lives only in the header badge now.
+  //
+  // Editing an existing server is value-blind. The form pre-fills from the
+  // non-secret fields the server now exposes; secret values are never shown,
+  // only their keys. Saving sends an `mcp.edit` patch carrying ONLY the fields
+  // the user changed, so env/header values the UI never saw survive on disk.
+  // Inherited servers are read-only and can only be suppressed.
   import { store } from './store.svelte'
-  import type { McpServer, McpServerDef } from './types'
+  import type { McpServer, McpServerDef, McpServerEdit } from './types'
   import Accordion from './lib/Accordion.svelte'
   import Toggle from './lib/Toggle.svelte'
   import Badge from './lib/Badge.svelte'
   import Lock from './lib/Lock.svelte'
+  import PaneHeader from './lib/PaneHeader.svelte'
 
   const config = $derived(store.config)
   const drifted = $derived(store.driftedMcpServers)
 
   type Transport = 'local' | 'remote'
 
-  // One editor model that backs both the add-form and the per-card field editor.
-  type Draft = {
+  // The add-server draft. A new server has no pre-existing secrets, so its
+  // env/header values are typed here and written whole with `mcp.set`.
+  type AddDraft = {
     name: string
     transport: Transport
     command: string
     args: string
+    cwd: string
     env: string
     url: string
     headers: string
   }
 
-  function emptyDraft(): Draft {
-    return { name: '', transport: 'local', command: '', args: '', env: '', url: '', headers: '' }
+  function emptyAddDraft(): AddDraft {
+    return { name: '', transport: 'local', command: '', args: '', cwd: '', env: '', url: '', headers: '' }
+  }
+
+  // One secret key row in the edit form. `isNew` marks a key added this session
+  // (its value is set); for an existing key, `removed` deletes it and `changing`
+  // reveals an input to overwrite its (never-shown) value.
+  type SecretRow = {
+    key: string
+    isNew: boolean
+    removed: boolean
+    changing: boolean
+    value: string
+  }
+
+  // The edit draft for one existing server. `orig*` snapshots the pre-filled
+  // value so we can send only what actually changed.
+  type EditDraft = {
+    transport: Transport
+    command: string
+    args: string
+    cwd: string
+    url: string
+    origCommand: string
+    origArgs: string
+    origCwd: string
+    origUrl: string
+    secrets: SecretRow[]
+    newKey: string
+    newValue: string
+  }
+
+  function parseArgs(text: string): string[] {
+    return text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
   }
 
   // Parses `KEY=value` lines into a record; blank lines and lines without `=`
-  // are skipped. Used for both env and headers.
+  // are skipped. Used only for the add-server form (new secrets).
   function parseRecord(text: string): Record<string, string> {
     const out: Record<string, string> = {}
     for (const line of text.split('\n')) {
@@ -47,14 +91,7 @@
     return out
   }
 
-  function parseArgs(text: string): string[] {
-    return text
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0)
-  }
-
-  function buildServer(draft: Draft): McpServerDef {
+  function buildAddServer(draft: AddDraft): McpServerDef {
     if (draft.transport === 'remote') {
       const headers = parseRecord(draft.headers)
       return {
@@ -76,51 +113,132 @@
 
   // Add-server form state.
   let adding = $state(false)
-  let addDraft = $state<Draft>(emptyDraft())
+  let addDraft = $state<AddDraft>(emptyAddDraft())
 
   function submitAdd() {
     const name = addDraft.name.trim()
     if (!name) return
-    store.setMcpServer(name, buildServer(addDraft))
-    addDraft = emptyDraft()
+    store.setMcpServer(name, buildAddServer(addDraft))
+    addDraft = emptyAddDraft()
     adding = false
   }
 
-  // Per-card edit drafts, keyed by server name. Seeded from the server when the
-  // card is first expanded for editing.
-  let editDrafts = $state<Record<string, Draft>>({})
+  // Per-card edit drafts, keyed by server name. Seeded from the server's
+  // non-secret fields the moment the card enters edit mode.
+  let editDrafts = $state<Record<string, EditDraft>>({})
 
   function startEdit(server: McpServer) {
+    const transport: Transport = server.type === 'remote' ? 'remote' : 'local'
+    const command = server.command ?? ''
+    const args = (server.args ?? []).join('\n')
+    const cwd = server.cwd ?? ''
+    const url = server.url ?? ''
+    const keys = transport === 'remote' ? server.headerKeys ?? [] : server.envKeys ?? []
     editDrafts = {
       ...editDrafts,
       [server.name]: {
-        name: server.name,
-        transport: server.type === 'remote' ? 'remote' : 'local',
-        command: '',
-        args: '',
-        env: '',
-        url: '',
-        headers: '',
+        transport,
+        command,
+        args,
+        cwd,
+        url,
+        origCommand: command,
+        origArgs: args,
+        origCwd: cwd,
+        origUrl: url,
+        secrets: keys.map((key) => ({ key, isNew: false, removed: false, changing: false, value: '' })),
+        newKey: '',
+        newValue: '',
       },
     }
+  }
+
+  function cancelEdit(name: string) {
+    const { [name]: _removed, ...rest } = editDrafts
+    editDrafts = rest
+  }
+
+  // Appends a typed key/value as a committed new-secret row so it persists and
+  // is sent on save. Duplicate keys overwrite the existing row's intent.
+  function addSecret(name: string) {
+    const draft = editDrafts[name]
+    if (!draft) return
+    const key = draft.newKey.trim()
+    if (!key) return
+    const value = draft.newValue
+    const existing = draft.secrets.find((row) => row.key === key)
+    if (existing) {
+      existing.removed = false
+      existing.changing = true
+      existing.value = value
+    } else {
+      draft.secrets = [...draft.secrets, { key, isNew: true, removed: false, changing: true, value }]
+    }
+    draft.newKey = ''
+    draft.newValue = ''
+  }
+
+  // Builds the field-level patch from a draft, including ONLY what changed. A
+  // cleared scalar becomes null; an emptied args textarea clears args. Secret
+  // keys contribute only when touched: a value sets the key, removal nulls it,
+  // and untouched keys are omitted so their on-disk values are preserved.
+  function buildEdit(draft: EditDraft): McpServerEdit {
+    const changes: McpServerEdit = {}
+    const scalar = (next: string, orig: string): string | null | undefined => {
+      const trimmed = next.trim()
+      if (trimmed === orig.trim()) return undefined
+      return trimmed === '' ? null : trimmed
+    }
+
+    if (draft.transport === 'remote') {
+      const url = scalar(draft.url, draft.origUrl)
+      if (url !== undefined) changes.url = url
+    } else {
+      const command = scalar(draft.command, draft.origCommand)
+      if (command !== undefined) changes.command = command
+      const cwd = scalar(draft.cwd, draft.origCwd)
+      if (cwd !== undefined) changes.cwd = cwd
+      if (draft.args.trim() !== draft.origArgs.trim()) {
+        const parsed = parseArgs(draft.args)
+        changes.args = parsed.length ? parsed : null
+      }
+    }
+
+    const bag: Record<string, string | null> = {}
+    for (const row of draft.secrets) {
+      if (row.isNew) bag[row.key] = row.value
+      else if (row.removed) bag[row.key] = null
+      else if (row.changing && row.value.trim() !== '') bag[row.key] = row.value
+    }
+    if (Object.keys(bag).length) {
+      if (draft.transport === 'remote') changes.headers = bag
+      else changes.env = bag
+    }
+
+    return changes
   }
 
   function submitEdit(name: string) {
     const draft = editDrafts[name]
     if (!draft) return
-    store.setMcpServer(name, buildServer(draft))
-    const { [name]: _removed, ...rest } = editDrafts
-    editDrafts = rest
+    const changes = buildEdit(draft)
+    // An edit with no changes is a no-op; just close the form.
+    if (Object.keys(changes).length) store.editMcpServer(name, changes)
+    cancelEdit(name)
   }
+
+  const secretKeysOf = (server: McpServer): string[] =>
+    server.type === 'remote' ? server.headerKeys ?? [] : server.envKeys ?? []
 </script>
 
 {#if config}
-  <div class="head">
-    <p class="note">Servers go to all active harnesses.</p>
-    <button type="button" class="add" onclick={() => (adding = !adding)}>
-      {adding ? 'Cancel' : 'Add server'}
-    </button>
-  </div>
+  <PaneHeader description="MCP servers go to all active harnesses.">
+    {#snippet action()}
+      <button type="button" class="primary" onclick={() => (adding = !adding)}>
+        {adding ? 'Cancel' : 'Add server'}
+      </button>
+    {/snippet}
+  </PaneHeader>
 
   {#if adding}
     <form class="form" onsubmit={(event) => { event.preventDefault(); submitAdd() }}>
@@ -146,6 +264,10 @@
           <textarea bind:value={addDraft.args} rows="2"></textarea>
         </label>
         <label>
+          <span>Working directory (optional)</span>
+          <input type="text" bind:value={addDraft.cwd} placeholder="." />
+        </label>
+        <label>
           <span>Env (KEY=value per line)</span>
           <textarea bind:value={addDraft.env} rows="2"></textarea>
         </label>
@@ -160,7 +282,7 @@
         </label>
       {/if}
 
-      <button type="submit" class="add" disabled={!addDraft.name.trim()}>Save server</button>
+      <button type="submit" class="primary" disabled={!addDraft.name.trim()}>Save server</button>
     </form>
   {/if}
 
@@ -173,7 +295,9 @@
       {#each config.mcp as server (server.name)}
         {@const inherited = server.provenance === 'inherited'}
         {@const isDrifted = drifted.has(server.name)}
+        {@const enabledOn = store.mcpOn(server)}
         {@const draft = editDrafts[server.name]}
+        {@const keys = secretKeysOf(server)}
         <Accordion
           id={'row-mcp-' + server.name.replace(/[^a-zA-Z0-9_-]/g, '_')}
           open={store.isRowExpanded('mcp:' + server.name)}
@@ -181,33 +305,68 @@
         >
           {#snippet header()}
             <span class="server-name">{server.name}</span>
-            <Badge>{server.type ?? 'unknown'}</Badge>
+            <Badge
+              role="quiet"
+              title={server.type === 'remote'
+                ? 'Remote transport (connects over the network)'
+                : 'Local transport (runs a command on this host)'}
+            >
+              {server.type ?? 'unknown'}
+            </Badge>
+            <Badge
+              role="quiet"
+              title={server.materializedTargets.length
+                ? 'Built into at least one active harness'
+                : 'Declared but not yet built into a harness'}
+            >
+              {server.materializedTargets.length ? 'built' : 'not built'}
+            </Badge>
+            {#if !enabledOn}
+              <Badge>suppressed</Badge>
+            {/if}
             {#if isDrifted}
-              <Badge tone="danger">drift</Badge>
+              <Badge role="danger" title="Materialized config diverged from the plan">drift</Badge>
             {/if}
           {/snippet}
 
           {#snippet trailing()}
-            {#if inherited}
-              <Lock />
-            {/if}
+            <span class="provenance-slot">
+              {#if inherited}
+                <Lock />
+              {/if}
+            </span>
             <Toggle
-              on={server.enabled}
+              on={enabledOn}
               label={`Toggle server ${server.name}`}
-              disabled={inherited && server.enabled === false}
-              onToggle={() => store.setMcpEnabled(server.name, !server.enabled)}
+              disabled={inherited && !enabledOn}
+              onToggle={() => store.setMcpEnabled(server.name, !enabledOn)}
             />
           {/snippet}
 
           <div class="detail">
-            <p class="targets">
-              Materializes to:
-              {#if server.materializedTargets.length}
-                {server.materializedTargets.join(', ')}
-              {:else}
-                <span class="muted">no active harness yet</span>
-              {/if}
-            </p>
+            <dl class="facts">
+              <dt>Resolves to</dt>
+              <dd>
+                {#if server.type === 'remote'}
+                  <code>{server.url || 'not set'}</code>{#if server.oauth} <Badge title="Configured with OAuth">OAuth</Badge>{/if}
+                {:else}
+                  <code>{[server.command, ...(server.args ?? [])].filter(Boolean).join(' ') || 'not set'}</code>
+                  {#if server.cwd}<span class="cwd">in <code>{server.cwd}</code></span>{/if}
+                {/if}
+                {#if keys.length}
+                  <span class="reads">reads {server.type === 'remote' ? 'headers' : 'env'} <code>{keys.join(', ')}</code></span>
+                {/if}
+              </dd>
+
+              <dt>On disk</dt>
+              <dd>
+                {#if server.materializedTargets.length}
+                  Built into {server.materializedTargets.map((id) => store.harnessLabel(id)).join(', ')}.
+                {:else}
+                  <span class="muted">Not built into any active harness yet.</span>
+                {/if}
+              </dd>
+            </dl>
 
             {#if isDrifted}
               <p class="drift-msg">The materialized config drifted from the plan. Regenerate to restore it.</p>
@@ -218,8 +377,8 @@
               <div class="action">
                 <button
                   type="button"
-                  class="row-action"
-                  disabled={server.enabled === false}
+                  class="secondary"
+                  disabled={!enabledOn}
                   onclick={() => store.setMcpEnabled(server.name, false)}
                 >
                   Suppress
@@ -227,13 +386,10 @@
               </div>
             {:else if draft}
               <form class="form" onsubmit={(event) => { event.preventDefault(); submitEdit(server.name) }}>
-                <label>
-                  <span>Transport</span>
-                  <select bind:value={draft.transport}>
-                    <option value="local">local</option>
-                    <option value="remote">remote</option>
-                  </select>
-                </label>
+                <p class="form-note">
+                  Transport is <strong>{draft.transport}</strong>. To change it, remove and re-add the server.
+                </p>
+
                 {#if draft.transport === 'local'}
                   <label>
                     <span>Command</span>
@@ -244,44 +400,129 @@
                     <textarea bind:value={draft.args} rows="2"></textarea>
                   </label>
                   <label>
-                    <span>Env (KEY=value per line)</span>
-                    <textarea bind:value={draft.env} rows="2"></textarea>
+                    <span>Working directory</span>
+                    <input type="text" bind:value={draft.cwd} placeholder="." />
                   </label>
                 {:else}
                   <label>
                     <span>URL</span>
                     <input type="text" bind:value={draft.url} placeholder="https://…" />
                   </label>
-                  <label>
-                    <span>Headers (KEY=value per line)</span>
-                    <textarea bind:value={draft.headers} rows="2"></textarea>
-                  </label>
                 {/if}
+
+                <fieldset class="secrets">
+                  <legend>{draft.transport === 'remote' ? 'Headers' : 'Environment'}</legend>
+                  {#if draft.secrets.length === 0}
+                    <p class="muted small">None yet.</p>
+                  {/if}
+                  {#each draft.secrets as secret (secret.key)}
+                    <div class="secret-row" class:removed={secret.removed}>
+                      <code class="secret-key">{secret.key}</code>
+                      {#if secret.isNew}
+                        <Badge role="new">new</Badge>
+                      {:else if secret.removed}
+                        <Badge role="willRemove">will remove</Badge>
+                      {:else}
+                        <span class="masked">••••• (set)</span>
+                      {/if}
+
+                      {#if secret.changing || secret.isNew}
+                        <input
+                          class="secret-value"
+                          type="text"
+                          bind:value={secret.value}
+                          placeholder="New value"
+                          aria-label={`Value for ${secret.key}`}
+                        />
+                      {/if}
+
+                      <span class="secret-actions">
+                        {#if !secret.isNew && !secret.removed}
+                          <button
+                            type="button"
+                            class="link"
+                            onclick={() => (secret.changing = !secret.changing)}
+                          >
+                            {secret.changing ? 'Keep' : 'Change'}
+                          </button>
+                        {/if}
+                        {#if secret.isNew}
+                          <button
+                            type="button"
+                            class="field-delete"
+                            onclick={() =>
+                              (draft.secrets = draft.secrets.filter((row) => row !== secret))}
+                          >
+                            Discard
+                          </button>
+                        {:else}
+                          <button
+                            type="button"
+                            class={secret.removed ? 'link' : 'field-delete'}
+                            onclick={() => (secret.removed = !secret.removed)}
+                          >
+                            {secret.removed ? 'Undo' : 'Remove'}
+                          </button>
+                        {/if}
+                      </span>
+                    </div>
+                  {/each}
+
+                  <div class="add-secret">
+                    <input
+                      type="text"
+                      bind:value={draft.newKey}
+                      placeholder="KEY"
+                      aria-label="New secret key"
+                    />
+                    <input
+                      type="text"
+                      bind:value={draft.newValue}
+                      placeholder="value"
+                      aria-label="New secret value"
+                    />
+                    <button
+                      type="button"
+                      class="secondary"
+                      disabled={!draft.newKey.trim()}
+                      onclick={() => addSecret(server.name)}
+                    >
+                      {draft.transport === 'remote' ? 'Add header' : 'Add variable'}
+                    </button>
+                  </div>
+                </fieldset>
+
                 <div class="action">
-                  <button type="submit" class="add">Save</button>
-                  <button
-                    type="button"
-                    class="link danger"
-                    onclick={() => store.removeMcpServer(server.name)}
-                  >
-                    Remove
+                  <button type="submit" class="primary">Save</button>
+                  <button type="button" class="secondary" onclick={() => cancelEdit(server.name)}>
+                    Cancel
                   </button>
                 </div>
                 <p class="muted small">
-                  Saving rewrites the whole server definition. Fields left blank are cleared.
+                  Only fields you change are sent. Secret values you do not touch stay exactly as they are.
                 </p>
               </form>
-            {:else}
-              <div class="action">
-                <button type="button" class="row-action" onclick={() => startEdit(server)}>
-                  Edit fields
-                </button>
+              <div class="danger-zone">
                 <button
                   type="button"
-                  class="link danger"
+                  class="danger"
                   onclick={() => store.removeMcpServer(server.name)}
                 >
-                  Remove
+                  Remove server
+                </button>
+              </div>
+            {:else}
+              <div class="action">
+                <button type="button" class="secondary" onclick={() => startEdit(server)}>
+                  Edit fields
+                </button>
+                <span class="action-spacer"></span>
+                <button
+                  type="button"
+                  class="danger"
+                  onclick={() => store.removeMcpServer(server.name)}
+                >
+                  Remove server
                 </button>
               </div>
             {/if}
@@ -293,29 +534,21 @@
 {/if}
 
 <style>
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 0.7rem;
-  }
-
-  .note {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 0.9em;
-  }
-
   .form {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
     margin-bottom: 1rem;
     padding: 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-sunken);
+    border: 1px solid var(--default-border-subdued);
+    border-radius: var(--radius-md);
+    background: var(--default-bg-subtle);
+  }
+
+  .form-note {
+    margin: 0;
+    color: var(--default-fg-muted);
+    font-size: 0.86em;
   }
 
   label {
@@ -326,30 +559,70 @@
   }
 
   label span {
-    color: var(--text-muted);
+    color: var(--default-fg-muted);
   }
 
-  input,
-  select,
-  textarea {
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--border);
+  .secrets {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.6rem;
+    border: 1px solid var(--default-border-subdued);
     border-radius: 6px;
-    background: var(--bg);
-    color: var(--text);
-    font: inherit;
   }
 
-  textarea {
+  .secrets legend {
+    padding: 0 0.3rem;
+    color: var(--default-fg-muted);
+    font-size: 0.8em;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .secret-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .secret-row.removed .secret-key {
+    text-decoration: line-through;
+    color: var(--default-fg-subdued);
+  }
+
+  .secret-key {
     font-family: var(--mono);
-    resize: vertical;
+    font-size: 0.85em;
   }
 
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
+  .masked {
+    color: var(--default-fg-subdued);
+    font-size: 0.82em;
+    letter-spacing: 0.05em;
+  }
+
+  .secret-value {
+    flex: 1;
+    min-width: 8rem;
+  }
+
+  .secret-actions {
+    display: flex;
+    gap: 0.6rem;
+    margin-left: auto;
+  }
+
+  .add-secret {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.2rem;
+  }
+
+  .add-secret input {
+    flex: 1;
+    min-width: 0;
   }
 
   .cards {
@@ -368,15 +641,55 @@
     gap: 0.6rem;
   }
 
-  .targets {
+  .facts {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.8rem;
     margin: 0;
-    color: var(--text);
     font-size: 0.9em;
+  }
+
+  .facts dt {
+    color: var(--default-fg-subdued);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: 0.72em;
+    padding-top: 0.15rem;
+  }
+
+  .facts dd {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .cwd,
+  .reads {
+    color: var(--default-fg-muted);
+    font-size: 0.92em;
+  }
+
+  .cwd {
+    margin-left: 0.3rem;
+  }
+
+  .reads {
+    display: block;
+    margin-top: 0.15rem;
+  }
+
+  /* A reserved provenance column so the toggle lands at the same x across cards. */
+  .provenance-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0.85rem;
+    flex-shrink: 0;
   }
 
   .drift-msg {
     margin: 0;
-    color: var(--danger);
+    color: var(--critical-bg-emphasis);
     font-size: 0.9em;
   }
 
@@ -386,66 +699,22 @@
     gap: 0.7rem;
   }
 
-  .row-action,
-  .add {
-    padding: 0.3rem 0.8rem;
-    border-radius: 6px;
-    font: inherit;
-    font-weight: 500;
-    cursor: pointer;
+  /* Pushes the entity Remove to the trailing edge of the collapsed-card row, so a
+     destructive control never sits flush against the Edit fields button. */
+  .action-spacer {
+    flex: 1;
   }
 
-  .row-action {
-    border: 1px solid var(--border-strong);
-    background: var(--bg);
-    color: var(--text);
+  /* The server-level delete lives on its own, fenced off from the Save/Cancel
+     footer above by a rule, so a destructive action is never adjacent to Save. */
+  .danger-zone {
+    display: flex;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--default-border-subdued);
   }
 
-  .row-action:hover:not(:disabled) {
-    background: var(--hover);
-  }
-
-  .row-action:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .add {
-    border: 1px solid transparent;
-    background: var(--accent);
-    color: white;
-    font-weight: 600;
-  }
-
-  .add:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .link {
-    border: none;
-    background: transparent;
-    color: var(--accent-text);
-    font: inherit;
-    cursor: pointer;
-    padding: 0;
-  }
-
-  .link.danger {
-    color: var(--danger);
-  }
-
-  .muted {
-    color: var(--text-muted);
-  }
-
-  .small {
-    font-size: 0.84em;
-  }
-
-  .placeholder {
-    padding: 2rem 0.5rem;
-    color: var(--text-muted);
-    text-align: center;
+  code {
+    font-family: var(--mono);
+    font-size: 0.85em;
   }
 </style>

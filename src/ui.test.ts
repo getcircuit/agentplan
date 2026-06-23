@@ -4,14 +4,16 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { afterEach, expect, test } from 'vitest'
 
-import { authorizeRequest, createUiServer, renderHtml } from './ui.ts'
+import {
+  authorizeRequest,
+  createUiServer,
+  renderHtml,
+  type RequestLike,
+} from './ui.ts'
 
 const TOKEN = 'a'.repeat(48)
 
-function request(overrides: {
-  url?: string
-  host?: string
-}): Parameters<typeof authorizeRequest>[0] {
+function request(overrides: { url?: string; host?: string }): RequestLike {
   return {
     method: 'GET',
     url: overrides.url ?? `/?token=${TOKEN}`,
@@ -53,7 +55,7 @@ test('authorize rejects a wrong token without leaking via length', () => {
 function postRequest(overrides: {
   origin?: string | undefined
   host?: string
-}): Parameters<typeof authorizeRequest>[0] {
+}): RequestLike {
   const headers: Record<string, string> = {
     host: overrides.host ?? '127.0.0.1:4317',
   }
@@ -206,27 +208,6 @@ test('serves a built app bundle and its assets when present', async () => {
   expect(missing.status).toBe(404)
 })
 
-test('POST /generate runs a full generate and returns fresh state', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
-  const configPath = path.join(dir, 'agentplan.jsonc')
-  fs.writeFileSync(configPath, '{\n  "skills": {}\n}\n')
-  const port = await listen(createUiServer({ configPath, token: TOKEN }))
-
-  const res = await fetch(`http://127.0.0.1:${port}/generate?token=${TOKEN}`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      origin: `http://127.0.0.1:${port}`,
-    },
-    body: '{}',
-  })
-
-  expect(res.status).toBe(200)
-  const body = await res.json()
-  expect(body.state.config.path).toBe(path.resolve(configPath))
-  expect(Array.isArray(body.changes)).toBe(true)
-})
-
 test('POST /config-edit adds an MCP server', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
@@ -241,6 +222,27 @@ test('POST /config-edit adds an MCP server', async () => {
 
   expect(res.status).toBe(200)
   expect(fs.readFileSync(configPath, 'utf8')).toContain('"github"')
+})
+
+test('POST /config-edit mcp.edit preserves a secret it never received', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(
+    configPath,
+    '{\n  "mcp": {\n    "knip": {\n      "command": "npx",\n      "env": { "KNIP_TOKEN": "super-secret" }\n    }\n  }\n}\n',
+  )
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(port, {
+    kind: 'mcp.edit',
+    name: 'knip',
+    changes: { command: 'bunx' },
+  })
+
+  expect(res.status).toBe(200)
+  const onDisk = fs.readFileSync(configPath, 'utf8')
+  expect(onDisk).toContain('"command": "bunx"')
+  expect(onDisk).toContain('"KNIP_TOKEN": "super-secret"')
 })
 
 test('POST /config-edit rejects an unknown op', async () => {

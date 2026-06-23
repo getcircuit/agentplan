@@ -59,6 +59,20 @@ test('an invalid op fails before any write', () => {
   expect(fs.readFileSync(configPath, 'utf8')).toBe(before)
 })
 
+test('a skill op regenerates skills only, leaving AGENTS.md untouched', () => {
+  const configPath = tempConfig(config)
+  const agentsPath = path.join(path.dirname(configPath), 'AGENTS.md')
+
+  const result = applyConfigEdit({
+    configPath,
+    op: { kind: 'skill.set', key: 'frontend:demo', state: 'disabled' },
+  })
+
+  expect(result.ok).toBe(true)
+  // Scoped regen never produces the instruction surface for a skill toggle.
+  expect(fs.existsSync(agentsPath)).toBe(false)
+})
+
 test('a missing config is reported, not thrown', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-pipe-'))
   const result = applyConfigEdit({

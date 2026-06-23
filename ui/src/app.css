@@ -1,41 +1,77 @@
 /*
- * Global tokens and reset. The palette is built from light-dark() and
- * color-mix() so the whole app follows the system color scheme with no toggle
- * and no hardcoded theme. Reference aesthetic: Xcode's "Add Package" sheet, a
- * calm native surface where hierarchy comes from type, weight, and spacing
- * rather than boxes. The single accent marks the selected row only.
+ * Agentplan design system.
+ *
+ * Semantic tokens come first; components consume roles rather than raw colors.
+ * The interface is dense because it edits config, but density should never hide
+ * hierarchy: surfaces are quiet, controls are obvious, and focus is strong.
  */
 :root {
   color-scheme: light dark;
 
-  --bg: light-dark(#fbfbfd, #1c1c1f);
-  --bg-raised: light-dark(#ffffff, #242428);
-  --bg-sunken: light-dark(#f3f3f6, #18181b);
+  --default-bg-canvas: light-dark(#f7f7fa, #17181c);
+  --default-bg-surface: light-dark(#ffffff, #202126);
+  --default-bg-elevated: light-dark(#ffffff, #25272d);
+  --default-bg-subtle: light-dark(#f0f1f5, #1b1c21);
+  --default-bg-hover: color-mix(in srgb, var(--default-fg-emphasis) 7%, transparent);
+  --default-bg-pressed: color-mix(in srgb, var(--default-fg-emphasis) 11%, transparent);
 
-  --text: light-dark(#1d1d1f, #f2f2f4);
-  --text-muted: color-mix(in srgb, var(--text) 56%, transparent);
-  --text-faint: color-mix(in srgb, var(--text) 36%, transparent);
+  --default-fg-emphasis: light-dark(#15161a, #f4f5f7);
+  --default-fg-neutral: color-mix(in srgb, var(--default-fg-emphasis) 76%, transparent);
+  --default-fg-muted: color-mix(in srgb, var(--default-fg-emphasis) 58%, transparent);
+  --default-fg-subdued: color-mix(in srgb, var(--default-fg-emphasis) 38%, transparent);
 
-  --border: color-mix(in srgb, var(--text) 11%, transparent);
-  --border-strong: color-mix(in srgb, var(--text) 20%, transparent);
+  --default-border-subdued: color-mix(in srgb, var(--default-fg-emphasis) 10%, transparent);
+  --default-border-neutral: color-mix(in srgb, var(--default-fg-emphasis) 16%, transparent);
+  --default-border-emphasis: color-mix(in srgb, var(--default-fg-emphasis) 28%, transparent);
 
-  --accent: light-dark(#0a6cff, #4c9bff);
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
-  --accent-text: light-dark(#0a5fe0, #7db4ff);
+  --brand-bg-emphasis: light-dark(#0a66ff, #5aa1ff);
+  --brand-bg-neutral: color-mix(in srgb, var(--brand-bg-emphasis) 12%, transparent);
+  --brand-bg-subtle: color-mix(in srgb, var(--brand-bg-emphasis) 8%, transparent);
+  --brand-fg-emphasis: light-dark(#084fc4, #96c2ff);
+  --brand-border-neutral: color-mix(in srgb, var(--brand-bg-emphasis) 40%, transparent);
 
-  --on: light-dark(#1c8c3c, #45d176);
-  --danger: light-dark(#d23b3b, #ff6b6b);
-  --warn: light-dark(#b8730a, #f0b24a);
+  --success-bg-emphasis: light-dark(#167a3d, #42c979);
+  --success-bg-neutral: color-mix(in srgb, var(--success-bg-emphasis) 14%, transparent);
+  --success-fg-emphasis: light-dark(#126a36, #72dea0);
 
-  --hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --warning-bg-emphasis: light-dark(#b46a00, #f2b24b);
+  --warning-bg-neutral: color-mix(in srgb, var(--warning-bg-emphasis) 16%, transparent);
+  --warning-fg-emphasis: light-dark(#925400, #ffd08a);
 
-  --radius: 8px;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --critical-bg-emphasis: light-dark(#c93636, #ff6b6b);
+  --critical-bg-neutral: color-mix(in srgb, var(--critical-bg-emphasis) 14%, transparent);
+  --critical-fg-emphasis: light-dark(#b12f2f, #ff9b9b);
+  --critical-border-neutral: color-mix(in srgb, var(--critical-bg-emphasis) 42%, transparent);
 
-  accent-color: var(--accent);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 13px;
-  line-height: 1.5;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+
+  --radius-xs: 4px;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.06), 0 10px 28px rgb(0 0 0 / 0.12);
+  --shadow-popover: 0 18px 42px rgb(0 0 0 / 0.2);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--brand-bg-emphasis) 24%, transparent);
+
+  --control-height: 2.35rem;
+  --control-height-sm: 1.95rem;
+  --control-padding-inline: 0.78rem;
+
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  accent-color: var(--brand-bg-emphasis);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
 }
 
 * {
@@ -45,12 +81,15 @@
 html,
 body {
   margin: 0;
+  min-width: 320px;
   height: 100%;
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
+  background:
+    radial-gradient(circle at top left, color-mix(in srgb, var(--brand-bg-emphasis) 9%, transparent), transparent 28rem),
+    var(--default-bg-canvas);
+  color: var(--default-fg-emphasis);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -58,7 +97,252 @@ body {
   height: 100vh;
 }
 
-/* The brief highlight an issue row gets when scrolled into view from the tray. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+button:not(:disabled),
+select:not(:disabled),
+summary {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: default;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--brand-bg-emphasis);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+input,
+select,
+textarea {
+  min-height: var(--control-height);
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--default-border-neutral);
+  border-radius: var(--radius-sm);
+  background: var(--default-bg-surface);
+  color: var(--default-fg-emphasis);
+  caret-color: var(--brand-bg-emphasis);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--default-fg-subdued);
+}
+
+textarea {
+  font-family: var(--mono);
+  resize: vertical;
+}
+
+select {
+  color-scheme: light dark;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+}
+
+code {
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--default-fg-emphasis) 7%, transparent);
+  padding: 0.05rem 0.22rem;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand-bg-emphasis) 24%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--default-fg-emphasis) 22%, transparent);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--default-fg-emphasis) 34%, transparent);
+  background-clip: content-box;
+}
+
+/* The button-role system. Every action button picks exactly one of four roles
+   so weight tracks stakes, not which pane it lives in.
+     .primary   filled brand call to action; the ONE prominent commit per cluster
+     .secondary quiet neutral button (subtle surface + border); the default action
+     .link      borderless text button; low-stakes inline actions only
+     .danger    outlined critical button for entity deletion; never a red link
+   .field-delete is the smaller, quieter inline delete for a single field key,
+   scoped tighter than an entity .danger so the two read as different stakes.
+   chip/copy are small secondary controls with their own look below. */
+
+.primary {
+  min-height: var(--control-height);
+  padding: 0.3rem 0.8rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--brand-bg-emphasis);
+  color: white;
+  font: inherit;
+  font-weight: 600;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.18) inset;
+  cursor: pointer;
+}
+
+.primary:hover:not(:disabled) {
+  filter: saturate(1.05) brightness(0.98);
+}
+
+.secondary {
+  min-height: var(--control-height-sm);
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--default-border-neutral);
+  border-radius: var(--radius-sm);
+  background: var(--default-bg-subtle);
+  color: var(--default-fg-emphasis);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--default-bg-hover);
+}
+
+button.link,
+.link {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--brand-fg-emphasis);
+  font: inherit;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
+button.link:hover:not(:disabled),
+.link:hover:not(:disabled) {
+  color: color-mix(in srgb, var(--brand-fg-emphasis) 82%, var(--default-fg-emphasis));
+  text-decoration: underline;
+}
+
+/* Destructive, and it must NOT read as a link: an outlined critical button that
+   fills faintly on hover. Reserved for deleting a whole entity. */
+.danger {
+  min-height: var(--control-height-sm);
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--critical-border-neutral);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--critical-fg-emphasis);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--critical-bg-neutral);
+}
+
+/* A field-scoped delete (one env/header key): critical text with no chrome, kept
+   visibly smaller and quieter than an entity .danger so their scopes read apart. */
+.field-delete {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--critical-fg-emphasis);
+  font: inherit;
+  font-size: 0.86em;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+
+.field-delete:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.primary:disabled,
+.secondary:disabled,
+.link:disabled,
+.danger:disabled,
+.field-delete:disabled {
+  opacity: 0.5;
+  cursor: default;
+  filter: none;
+}
+
+.copy,
+.chip {
+  min-height: var(--control-height-sm);
+  border: 1px solid var(--default-border-subdued);
+  border-radius: var(--radius-xs);
+  background: var(--default-bg-canvas);
+  color: var(--default-fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.copy:hover:not(:disabled),
+.chip:hover:not(:disabled) {
+  background: var(--default-bg-hover);
+  color: var(--default-fg-emphasis);
+}
+
+.copy {
+  flex-shrink: 0;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.74em;
+}
+
+.chip {
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.8em;
+}
+
+.muted {
+  color: var(--default-fg-muted);
+}
+
+.small {
+  font-size: 0.84em;
+}
+
+.placeholder {
+  padding: 2rem 0.5rem;
+  border: 1px dashed var(--default-border-neutral);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--default-bg-surface) 64%, transparent);
+  color: var(--default-fg-muted);
+  text-align: center;
+}
+
 .flash {
   animation: flash 1.2s ease-out;
 }
@@ -66,9 +350,20 @@ body {
 @keyframes flash {
   0%,
   40% {
-    background: var(--accent-soft);
+    background: var(--brand-bg-neutral);
   }
   100% {
     background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
   }
 }

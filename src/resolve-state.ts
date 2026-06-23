@@ -1,9 +1,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { agentLabel } from './agents/index.ts'
+import {
+  type ConfigLayer,
+  configLayer,
+  loadInheritedConfig,
+} from './declared-config.ts'
 import { list, type ListResult } from './list.ts'
 import { listSkills, type ListSkillsResult } from './skills/index.ts'
 import { parseSkillFile } from './skills/skill-helpers.ts'
+import { resolveMcpConfig } from './mcp/config.ts'
+import { type McpServer } from './mcp/validator.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
 import { isRecord } from './validation.ts'
 
@@ -25,8 +33,10 @@ type Provenance = 'inherited' | 'user'
  * - `disk`      the current state of managed artifacts (what is materialized)
  * - `environment` best-effort host detection (which tools look installed)
  *
- * The CLI's `list`/`doctor` and the web UI both render this; the UI never reads
- * config files of its own.
+ * The web UI renders this and never reads config files of its own. It is a
+ * tolerant read projection layered over the same declared-config reader and MCP
+ * merge that generation uses, so the two never diverge; it is deliberately not
+ * the validator (generation must reject a bad config; the UI must display it).
  */
 type ResolvedState = {
   config: {
@@ -36,6 +46,13 @@ type ResolvedState = {
     skillsets: ResolvedSkillset[]
     mcp: ResolvedMcpServer[]
     sources: { skills: ResolvedSource[]; instructions: ResolvedSource[] }
+    /**
+     * The merged skill preference rules (global `*`, namespace `ns:*`, `source:`,
+     * `skillset:`, and exact keys), each with provenance. The UI reads this to
+     * show group-rule state and the user's override set, and to drive bulk
+     * enable/disable (write a wildcard rule) and reset-to-default (unset a rule).
+     */
+    preferences: ResolvedPreference[]
   }
   plan: {
     skills: ListSkillsResult | null
@@ -45,8 +62,15 @@ type ResolvedState = {
     harnesses: ListResult['harnesses']
   }
   environment: {
-    agents: ListResult['universalAgents']
+    agents: ResolvedUniversalAgent[]
   }
+}
+
+/** A natively-supported agent (reads AGENTS.md directly, no bridge), with its display name. */
+type ResolvedUniversalAgent = {
+  id: string
+  label: string
+  detected: boolean
 }
 
 /** A skill plus its authored description and the preference rule that resolved it. */
@@ -62,6 +86,8 @@ type ResolvedSkill = ListSkillsResult['skills'][number] & {
 /** An agent gate keyed to its explicit config preference (or inherit when unset). */
 type ResolvedTarget = {
   agentId: string
+  /** Human-facing harness name (`claudeCode` renders as "Claude Code"). */
+  label: string
   state: 'disabled' | 'enabled' | 'inherit'
   /** Best-effort: whether the tool looks installed and its bridge is active. */
   active: boolean
@@ -74,20 +100,73 @@ type ResolvedSkillset = {
   state: 'disabled' | 'enabled' | 'inherit'
 }
 
-/** A declared MCP server, with where it materializes and whether it is yours to edit. */
+/**
+ * One merged skill preference rule. `key` is the raw preference key (`*`,
+ * `frontend:*`, `source:./skills`, `skillset:x`, or an exact skill key). A
+ * `file:` pin reads as `enabled`. `provenance` is `user` when the key is in this
+ * workspace's own file.
+ */
+type ResolvedPreference = {
+  key: string
+  state: 'disabled' | 'enabled'
+  provenance: Provenance
+}
+
+/**
+ * A declared MCP server, with where it materializes, whether it is yours to
+ * edit, and its non-secret connection fields so an editor can pre-fill them.
+ *
+ * Secret values (env values, header values) are never included; only their
+ * KEYS are, so the UI can show that a server reads `GITHUB_TOKEN` without ever
+ * carrying its value. This preserves the list/lock/resolveState secret-safety
+ * invariant.
+ */
 type ResolvedMcpServer = {
   name: string
   type: 'local' | 'remote' | null
   enabled: boolean
   provenance: Provenance
   materializedTargets: string[]
+  /** Local transport, non-secret. */
+  command?: string
+  args?: string[]
+  cwd?: string
+  /** Names (never values) of the environment variables a local server reads. */
+  envKeys?: string[]
+  /** Remote transport, non-secret. */
+  url?: string
+  /** Names (never values) of the headers a remote server sends. */
+  headerKeys?: string[]
+  /** Whether a remote server is configured with OAuth. */
+  oauth?: boolean
 }
 
-/** A skill source root or instruction pattern, with its provenance. */
+/**
+ * A skill source root or an instruction pattern, with its provenance and how it
+ * resolved. The UI shows every declared source, even one that resolves to
+ * nothing, so a typo'd path or a glob matching no files is visible rather than
+ * silently dropped.
+ */
 type ResolvedSource = {
   path: string
   provenance: Provenance
+  /** Skill sources only: `global` links the skill directly, `scoped` namespaces it. */
   exposure?: 'global' | 'scoped'
+  /** Skill sources only: whether the root directory exists on disk. */
+  exists?: boolean
+  /**
+   * Instruction sources only. `files` are what this pattern contributes to
+   * AGENTS.md (empty when it contributes nothing). `matched` are all files it
+   * matches on disk: for a glob it can exceed `files` (the extras were claimed
+   * by an earlier pattern), which `covered` flags. A literal matches only itself
+   * so `matched` equals `files` and the UI never drills into it.
+   */
+  match?: {
+    files: string[]
+    isGlob: boolean
+    covered: boolean
+    matched: string[]
+  }
 }
 
 /** Parses a lock `matchedBy` value (`manifest:frontend:*`) into its rule and origin. */
@@ -179,6 +258,7 @@ function resolveTargets(
     const value = preferences[agentId]
     return {
       agentId,
+      label: agentLabel(agentId),
       state: value === 'enabled' || value === 'disabled' ? value : 'inherit',
       active,
       provenance: (agentId in preferences ? 'user' : 'inherited') as Provenance,
@@ -186,47 +266,187 @@ function resolveTargets(
   })
 }
 
-/** Declared MCP servers from the resolved plan, tagged with provenance. */
+/**
+ * The non-secret connection fields of a server definition, shaped for the
+ * editor to pre-fill. Env and header VALUES are deliberately omitted; only
+ * their keys are surfaced, so a server's secrets never enter the read state.
+ */
+function nonSecretDef(def: McpServer | undefined): Partial<ResolvedMcpServer> {
+  if (!def) return {}
+  if (def.type === 'local') {
+    return {
+      command: def.command,
+      args: def.args,
+      cwd: def.cwd,
+      envKeys: def.env ? Object.keys(def.env) : undefined,
+    }
+  }
+  if (def.type === 'remote') {
+    return {
+      url: def.url,
+      headerKeys: def.headers ? Object.keys(def.headers) : undefined,
+      oauth: def.oauth ? true : undefined,
+    }
+  }
+  return {}
+}
+
+/**
+ * Declared MCP servers, tagged with provenance and enriched with each merged
+ * definition's non-secret fields. The merged config (base+user) is the declared
+ * set, so a server shows even before its first generate materializes anything;
+ * materialization is joined from the lock when one exists. `definitions` is null
+ * only when the config failed to resolve, in which case the function degrades to
+ * whatever the lock recorded, without connection details.
+ */
 function resolveMcpServers(
   instruction: ListResult | null,
   userMcp: Record<string, unknown>,
+  definitions: Record<string, McpServer> | null,
 ): ResolvedMcpServer[] {
-  if (!instruction) return []
-  return instruction.mcp.servers.map((server) => ({
+  const materializedByName = new Map(
+    (instruction?.mcp.servers ?? []).map((server) => [
+      server.name,
+      server.materializedTargets,
+    ]),
+  )
+  const provenanceOf = (name: string): Provenance =>
+    name in userMcp ? 'user' : 'inherited'
+
+  if (definitions) {
+    return Object.entries(definitions)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, def]) => ({
+        name,
+        type: def.type ?? null,
+        enabled: def.enabled,
+        provenance: provenanceOf(name),
+        materializedTargets: materializedByName.get(name) ?? [],
+        ...nonSecretDef(def),
+      }))
+  }
+
+  return (instruction?.mcp.servers ?? []).map((server) => ({
     name: server.name,
     type: server.type ?? null,
     enabled: server.enabled,
-    provenance: (server.name in userMcp ? 'user' : 'inherited') as Provenance,
+    provenance: provenanceOf(server.name),
     materializedTargets: server.materializedTargets,
   }))
 }
 
-/** Skill source roots (from the user config) and instruction patterns (already origin-tagged by list). */
+/** Every real file a glob pattern matches on disk, in sorted order, ignoring dedup. */
+function globMatchedFiles(repoRoot: string, pattern: string): string[] {
+  const patternDir = path.dirname(pattern)
+  const dir = path.resolve(repoRoot, patternDir)
+  const fileGlob = path.basename(pattern)
+  const regex = new RegExp(
+    `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
+  )
+  try {
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && regex.test(entry.name))
+      .map((entry) =>
+        patternDir === '.' ? entry.name : `${patternDir}/${entry.name}`,
+      )
+      .sort((a, b) => a.localeCompare(b))
+  } catch {
+    return []
+  }
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * How a declared instruction pattern resolves. `files` are what it contributes
+ * to AGENTS.md (from the lock, post-dedup). `matched` are all files it matches
+ * on disk: for a glob this can exceed `files` when an earlier pattern already
+ * claimed some, which is what `covered` flags. A literal matches only itself, so
+ * `matched` equals `files` and the UI never offers a drill-down on it.
+ */
+function instructionMatch(
+  pattern: string,
+  resolved: ListResult['sources'],
+  repoRoot: string,
+): { files: string[]; isGlob: boolean; covered: boolean; matched: string[] } {
+  const isGlob = pattern.includes('*')
+  const files = resolved
+    .filter((source) =>
+      isGlob
+        ? source.matchedBy === pattern
+        : !source.matchedBy && source.path === pattern,
+    )
+    .map((source) => source.path)
+  const matched = isGlob ? globMatchedFiles(repoRoot, pattern) : files
+  const covered = isGlob && files.length === 0 && matched.length > 0
+  return { files, isGlob, covered, matched }
+}
+
+/**
+ * Every declared source, inherited and user, so the UI can show all of them.
+ * Instruction patterns carry the files they matched (empty when they match
+ * nothing); skill roots carry whether the directory exists. Order is inherited
+ * first, then user, which is also the order they compose AGENTS.md.
+ */
 function resolveSources(
   instruction: ListResult | null,
-  userSources: Record<string, unknown>,
+  user: ConfigLayer,
+  inherited: ConfigLayer,
+  repoRoot: string,
 ): { skills: ResolvedSource[]; instructions: ResolvedSource[] } {
-  const instructions: ResolvedSource[] = (instruction?.sources ?? []).map(
-    (source) => ({
-      path: source.path,
-      // list's origin uses `base` for the extended config; the UI-facing
-      // provenance generalizes that to `inherited`.
-      provenance: source.origin === 'user' ? 'user' : 'inherited',
-    }),
-  )
+  const resolved = instruction?.sources ?? []
 
-  const skillSources = recordAt(userSources, 'skills')
+  const userInstructionSet = new Set(user.instructions)
+  const instructions: ResolvedSource[] = [
+    ...new Set([...inherited.instructions, ...user.instructions]),
+  ].map((pattern) => ({
+    path: pattern,
+    provenance: userInstructionSet.has(pattern) ? 'user' : 'inherited',
+    match: instructionMatch(pattern, resolved, repoRoot),
+  }))
+
   const skills: ResolvedSource[] = []
   for (const exposure of ['global', 'scoped'] as const) {
-    const roots = skillSources[exposure]
-    if (!Array.isArray(roots)) continue
+    const userRootSet = new Set(user.skillSources[exposure])
+    const roots = new Set([
+      ...inherited.skillSources[exposure],
+      ...user.skillSources[exposure],
+    ])
     for (const root of roots) {
-      if (typeof root === 'string') {
-        skills.push({ path: root, provenance: 'user', exposure })
-      }
+      skills.push({
+        path: root,
+        provenance: userRootSet.has(root) ? 'user' : 'inherited',
+        exposure,
+        exists: fs.existsSync(path.resolve(repoRoot, root)),
+      })
     }
   }
   return { skills, instructions }
+}
+
+/**
+ * The merged skill preference rules (inherited then user, user winning per key),
+ * each tagged with provenance. A `file:` pin resolves to `enabled`. Keeps the
+ * raw key so the UI can classify it (`*`, `ns:*`, `source:`, `skillset:`, exact).
+ */
+function resolvePreferences(
+  inherited: Record<string, unknown>,
+  user: Record<string, unknown>,
+): ResolvedPreference[] {
+  const keys = new Set([...Object.keys(inherited), ...Object.keys(user)])
+  const out: ResolvedPreference[] = []
+  for (const key of keys) {
+    const provenance: Provenance = key in user ? 'user' : 'inherited'
+    const raw = key in user ? user[key] : inherited[key]
+    // Anything that is not the literal "disabled" enables the skill: "enabled"
+    // and any `file:<path>` pin both mean on.
+    const state = raw === 'disabled' ? 'disabled' : 'enabled'
+    out.push({ key, state, provenance })
+  }
+  return out.sort((a, b) => a.key.localeCompare(b.key))
 }
 
 /** Skillset bundles discovered from skill frontmatter, with their explicit preference or inherit. */
@@ -256,11 +476,18 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const repoRoot = path.dirname(path.resolve(configPath))
 
   const userConfig = readUserConfig(configPath)
+  const user = configLayer(userConfig)
+  const inherited = loadInheritedConfig(repoRoot, userConfig.extends)
   const skillPreferences = recordAt(userConfig, 'skills')
-  const targetPreferences = recordAt(userConfig, 'targets')
-  const userMcp = recordAt(userConfig, 'mcp')
-  const userSources = recordAt(userConfig, 'sources')
+  const targetPreferences = user.targets
+  const userMcp = user.mcp
   const userSkillKeys = new Set(Object.keys(skillPreferences))
+
+  // The same merge generation runs (resolveMcpConfig), so the editor sees the
+  // exact server set, including inherited ones. Failure leaves servers without
+  // their non-secret fields rather than dropping them.
+  const mergedMcp = resolveMcpConfig(inherited.mcp, userMcp)
+  const mcpDefinitions = mergedMcp.ok ? mergedMcp.value.servers : null
 
   const skills = (skillsPlan?.skills ?? []).map((skill) =>
     resolveSkill(repoRoot, skill, userSkillKeys),
@@ -272,15 +499,22 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
       skills,
       targets: resolveTargets(instruction, targetPreferences),
       skillsets: resolveSkillsets(skills, skillPreferences),
-      mcp: resolveMcpServers(instruction, userMcp),
-      sources: resolveSources(instruction, userSources),
+      mcp: resolveMcpServers(instruction, userMcp, mcpDefinitions),
+      sources: resolveSources(instruction, user, inherited, repoRoot),
+      preferences: resolvePreferences(inherited.skills, user.skills),
     },
     plan: { skills: skillsPlan },
     disk: {
       mcp: instruction?.mcp ?? null,
       harnesses: instruction?.harnesses ?? {},
     },
-    environment: { agents: instruction?.universalAgents ?? [] },
+    environment: {
+      agents: (instruction?.universalAgents ?? []).map((agent) => ({
+        id: agent.id,
+        label: agentLabel(agent.id),
+        detected: agent.detected,
+      })),
+    },
   }
 }
 
@@ -292,5 +526,7 @@ export {
   type ResolvedSkillset,
   type ResolvedMcpServer,
   type ResolvedSource,
+  type ResolvedPreference,
+  type ResolvedUniversalAgent,
   type Provenance,
 }
