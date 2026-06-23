@@ -100,7 +100,9 @@
               </td>
               <td class="action-cell">
                 {#if source.provenance === 'inherited'}
-                  <Lock />
+                  <span class="prov" title="Declared by the base config; remove it there">
+                    <Lock />inherited
+                  </span>
                 {:else}
                   <button
                     type="button"
@@ -184,7 +186,7 @@
     width: 7rem;
   }
   .c-action {
-    width: 5.5rem;
+    width: 6.5rem;
   }
 
   td {
@@ -263,10 +265,19 @@
     color: var(--critical-bg-emphasis);
   }
 
-  /* Lock and Remove share a right rail so the action edge is stable row to row. */
+  /* Inherited label and Remove share a right rail so the action edge is stable. */
   .action-cell {
     text-align: right;
     white-space: nowrap;
+  }
+
+  /* A labeled lock: the word makes "inherited" legible where a bare icon did not. */
+  .prov {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--default-fg-subdued);
+    font-size: 0.78em;
   }
 
   .remove {
