@@ -113,12 +113,14 @@ export type Source = {
   // files on disk but whose every match was already contributed by an earlier
   // pattern: it is redundant, not dead, and must not read as an error.
   // `resolution` is the single verdict the badge renders, decided in core.
+  // `contents` maps each matched file to its text (capped) for read-only display.
   match?: {
     files: string[]
     isGlob: boolean
     covered: boolean
     matched: string[]
     resolution: 'files' | 'covered' | 'matches-nothing' | 'not-found'
+    contents: Record<string, string>
   }
 }
 

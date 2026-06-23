@@ -67,12 +67,12 @@
     newPattern = ''
   }
 
-  // Only a glob with matches on disk fans out across files; that is the row worth
-  // drilling into. A literal resolves to itself and a glob that matches nothing
-  // has nothing to show, so both render flat with no disclosure control.
+  // Any pattern that resolves to at least one file fans out so you can read the
+  // content it contributes. A literal expands to its single file, a glob to each
+  // matched file. A pattern that matches nothing on disk has no content to show,
+  // so it stays a flat row with no disclosure control.
   function isExpandable(source: Source): boolean {
-    const match = source.match
-    return Boolean(match?.isGlob) && (match?.matched.length ?? 0) > 0
+    return (source.match?.matched.length ?? 0) > 0
   }
 </script>
 
@@ -80,7 +80,7 @@
   <section class="block">
     <PaneHeader
       title="Instruction patterns"
-      description="AGENTS.md is assembled from these patterns in order. Expand a resolved pattern to see and copy the exact files it contributes. Edits rewrite the composed file automatically."
+      description="AGENTS.md is assembled from these patterns in order. Expand a pattern to read the exact content it contributes. Edits rewrite the composed file automatically."
     />
 
     <div class="rows">
@@ -145,14 +145,20 @@
             <ol class="files">
               {#each matched as file (file)}
                 {@const contributes = files.includes(file)}
+                {@const content = source.match?.contents?.[file] ?? ''}
                 <li class="file" class:covered={!contributes}>
-                  <span class="file-path">{abs(file)}</span>
-                  {#if !contributes}
-                    <span class="covered-tag" title="Already contributed by an earlier pattern">
-                      covered
-                    </span>
+                  <div class="file-head">
+                    <span class="file-path">{abs(file)}</span>
+                    {#if !contributes}
+                      <span class="covered-tag" title="Already contributed by an earlier pattern">
+                        covered
+                      </span>
+                    {/if}
+                    <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
+                  </div>
+                  {#if content}
+                    <pre class="file-content">{content}</pre>
                   {/if}
-                  <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
                 </li>
               {/each}
             </ol>
@@ -263,6 +269,12 @@
 
   .file {
     display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .file-head {
+    display: flex;
     align-items: center;
     gap: 0.5rem;
   }
@@ -271,6 +283,22 @@
      reach is legible, but dimmed and tagged so it does not read as contributed. */
   .file.covered {
     color: var(--default-fg-subdued);
+  }
+
+  .file-content {
+    margin: 0.35rem 0 0.2rem;
+    max-height: 22rem;
+    overflow: auto;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--radius-sm);
+    background: var(--default-bg-subtle);
+    color: var(--default-fg-muted);
+    font-family: var(--mono);
+    font-size: 0.8em;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 2;
   }
 
   .file-path {

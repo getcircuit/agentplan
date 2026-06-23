@@ -193,7 +193,8 @@ type ResolvedSource = {
    * by an earlier pattern), which `covered` flags. A literal matches only itself
    * so `matched` equals `files` and the UI never drills into it. `resolution` is
    * the single verdict the badge renders, decided in core so the UI never
-   * re-derives it from the booleans.
+   * re-derives it from the booleans. `contents` maps each matched file to its
+   * text (capped) for read-only display.
    */
   match?: {
     files: string[]
@@ -201,6 +202,7 @@ type ResolvedSource = {
     covered: boolean
     matched: string[]
     resolution: InstructionResolution
+    contents: Record<string, string>
   }
 }
 
@@ -416,6 +418,32 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+/** A read cap so a large or binary instruction file cannot bloat the projection. */
+const MAX_INSTRUCTION_CHARS = 64 * 1024
+
+/**
+ * The text of each matched instruction file, for read-only display in the UI.
+ * Capped per file; unreadable files are omitted (the UI just shows no body).
+ */
+function instructionContents(
+  repoRoot: string,
+  files: string[],
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const file of files) {
+    try {
+      const text = fs.readFileSync(path.resolve(repoRoot, file), 'utf8')
+      out[file] =
+        text.length > MAX_INSTRUCTION_CHARS
+          ? `${text.slice(0, MAX_INSTRUCTION_CHARS)}\n\n... (truncated)`
+          : text
+    } catch {
+      continue
+    }
+  }
+  return out
+}
+
 /**
  * How a declared instruction pattern resolves. `files` are what it contributes
  * to AGENTS.md (from the lock, post-dedup). `matched` are all files it matches
@@ -443,6 +471,7 @@ function instructionMatch(
   covered: boolean
   matched: string[]
   resolution: InstructionResolution
+  contents: Record<string, string>
 } {
   const isGlob = pattern.includes('*')
   const files = resolved
@@ -460,6 +489,7 @@ function instructionMatch(
     covered,
     matched,
     resolution: instructionResolution({ files, isGlob, covered }),
+    contents: instructionContents(repoRoot, matched),
   }
 }
 

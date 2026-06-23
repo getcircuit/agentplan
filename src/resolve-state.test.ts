@@ -122,6 +122,7 @@ test('lists declared instruction patterns even when they match nothing', () => {
         covered: false,
         matched: [],
         resolution: 'matches-nothing',
+        contents: {},
       },
     },
     {
@@ -133,6 +134,7 @@ test('lists declared instruction patterns even when they match nothing', () => {
         covered: false,
         matched: [],
         resolution: 'not-found',
+        contents: {},
       },
     },
   ])
@@ -159,6 +161,7 @@ test('a glob that contributes nothing but matches a file on disk reads as covere
     covered: true,
     matched: ['AGENTS.role.md'],
     resolution: 'covered',
+    contents: { 'AGENTS.role.md': '# role' },
   })
 })
 

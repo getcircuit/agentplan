@@ -281,6 +281,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
         covered: false,
         matched: [],
         resolution: 'matches-nothing',
+        contents: {},
       },
     },
     {
@@ -292,6 +293,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
         covered: false,
         matched: [],
         resolution: 'not-found',
+        contents: {},
       },
     },
     {
@@ -303,6 +305,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
         covered: false,
         matched: ['AGENTS.base.md'],
         resolution: 'files',
+        contents: {},
       },
     },
   ]
@@ -326,9 +329,9 @@ test('instructions flag declared-but-unmatched patterns', async () => {
   await expect.element(page.getByText('1 file', { exact: true })).toBeInTheDocument()
   expect(container.querySelector('.lock')).not.toBeNull()
 
-  // None of these are expandable globs (two empty matches, one literal), so no
-  // disclosure control is rendered for any row.
-  expect(container.querySelector('.accordion')).toBeNull()
+  // The two rows that resolve to no file (matches-nothing, not-found) stay flat
+  // with no disclosure control; only the resolving literal is expandable.
+  expect(container.querySelectorAll('.accordion').length).toBe(1)
 })
 
 // 5. Inherited skill roots are surfaced with an existence flag; the user root
@@ -1008,6 +1011,7 @@ test('a covered glob renders as covered, not as an error', async () => {
         covered: true,
         matched: ['docs/one.md'],
         resolution: 'covered',
+        contents: {},
       },
     },
   ]
@@ -1027,9 +1031,9 @@ test('a covered glob renders as covered, not as an error', async () => {
   expect(container.querySelector('.badge.danger')).toBeNull()
 })
 
-// 9b. A literal pattern resolves to exactly itself, so it is rendered as a flat
-// row with no disclosure control: there is nothing to drill into.
-test('a literal pattern is not expandable', async () => {
+// 9b. A literal pattern that resolves to a file is expandable, and expanding it
+// reveals the read-only content that file contributes to AGENTS.md.
+test('a literal pattern expands to read its content', async () => {
   const state = seedState()
   state.config.sources.instructions = [
     {
@@ -1041,6 +1045,7 @@ test('a literal pattern is not expandable', async () => {
         covered: false,
         matched: ['AGENTS.role.md'],
         resolution: 'files',
+        contents: { 'AGENTS.role.md': '# Role\nProduct web engineer.' },
       },
     },
   ]
@@ -1050,12 +1055,18 @@ test('a literal pattern is not expandable', async () => {
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  // The row shows the pattern and its file count, but carries no accordion: a
-  // literal resolves to itself, so there is no disclosure toggle to click.
+  // The row shows the pattern and its file count, and carries a disclosure
+  // control: a resolving literal now expands to read the content it contributes.
   await expect.element(page.getByText('AGENTS.role.md')).toBeInTheDocument()
   await expect.element(page.getByText('1 file', { exact: true })).toBeInTheDocument()
-  expect(container.querySelector('.accordion')).toBeNull()
-  expect(container.querySelector('[aria-expanded]')).toBeNull()
+  const header = container.querySelector('button[aria-expanded]') as HTMLButtonElement
+  expect(header).not.toBeNull()
+  header.click()
+
+  // The file's content is rendered read-only below its path header.
+  await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
+  const body = container.querySelector('.file-content') as HTMLElement
+  expect(body).not.toBeNull()
 })
 
 // 9c. A covered glob fans out across files, so it IS expandable. Expanding it
@@ -1073,6 +1084,7 @@ test('a covered glob expands to show its matched files as covered', async () => 
         covered: true,
         matched: ['AGENTS.role.md', 'AGENTS.user.md'],
         resolution: 'covered',
+        contents: {},
       },
     },
   ]
