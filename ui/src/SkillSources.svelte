@@ -120,6 +120,9 @@
                     {exceptionsNote(rootExceptions)}
                   </span>
                 {/if}
+              {/snippet}
+
+              {#snippet trailing()}
                 {#if members.length > 0}
                   <Badge role="count" title="Skills this root loads">
                     {members.length} skill{members.length === 1 ? '' : 's'}
@@ -137,9 +140,6 @@
                     no skills
                   </Badge>
                 {/if}
-              {/snippet}
-
-              {#snippet trailing()}
                 {#if userRule}
                   <button
                     type="button"

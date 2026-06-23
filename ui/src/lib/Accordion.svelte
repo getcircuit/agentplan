@@ -41,9 +41,7 @@
 
 <div class="accordion" class:open={expandable && open} {id} {@attach (node) => attach?.(node)}>
   <div class="strip">
-    {#if lead}
-      <span class="lead">{@render lead()}</span>
-    {/if}
+    <span class="lead">{@render lead?.()}</span>
     {#if expandable}
       <button
         type="button"
@@ -57,6 +55,7 @@
       </button>
     {:else}
       <div class="header static">
+        <span class="chevron" aria-hidden="true"></span>
         <span class="header-body">{@render header()}</span>
       </div>
     {/if}
@@ -96,8 +95,10 @@
   .lead {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    padding-left: 0.5rem;
+    width: 1.1rem;
+    margin-left: 0.5rem;
   }
 
   .header {
@@ -129,6 +130,8 @@
 
   .chevron {
     flex-shrink: 0;
+    width: 1rem;
+    text-align: center;
     color: var(--default-fg-subdued);
     font-size: 1.05em;
     transition: transform 0.15s ease;
