@@ -1,16 +1,16 @@
 <script lang="ts">
-  // The one state control: on, off, or mixed. A row toggle and a group master are
-  // the same control; the master is just the Switch in its mixed state. Clicking
-  // flips it; the click never bubbles to the row or group header that owns the
-  // accordion. The caller owns the flip policy (it knows the ambient default, so
-  // it can resolve `mixed` to a real change rather than a no-op).
+  // The binary state control: on or off, nothing in between. One skill, server, or
+  // harness is either active or not, and the Switch says exactly that. A group
+  // master, which can be partially on, is a Checkbox instead (see Checkbox.svelte);
+  // the Switch never carries a mixed state. Clicking flips it; the click never
+  // bubbles to the row that owns the selection.
   //
   // In `presentational` mode it renders the same pill as a non-interactive,
   // aria-hidden span. Use it when an enclosing element is itself the switch (a
   // whole row that toggles): that element owns role/aria-checked/keyboard, and
   // this is only the visual indicator, so there is no second control to confuse
   // assistive tech.
-  type SwitchState = 'on' | 'off' | 'mixed'
+  type SwitchState = 'on' | 'off'
 
   let {
     state,
@@ -27,11 +27,10 @@
   } = $props()
 
   const on = $derived(state === 'on')
-  const mixed = $derived(state === 'mixed')
 </script>
 
 {#if presentational}
-  <span class="switch" class:on class:mixed aria-hidden="true">
+  <span class="switch" class:on aria-hidden="true">
     <span class="knob"></span>
   </span>
 {:else}
@@ -39,9 +38,8 @@
     type="button"
     class="switch"
     class:on
-    class:mixed
     role="switch"
-    aria-checked={mixed ? 'mixed' : on}
+    aria-checked={on}
     aria-label={label}
     {disabled}
     onclick={(event) => {
@@ -66,11 +64,8 @@
     transition: background 0.16s ease;
   }
 
-  /* On and mixed both fill the track (brand) so "some on" reads as engaged, not
-     off; off stays neutral. The knob position distinguishes them: left, centered,
-     right. */
-  .switch.on,
-  .switch.mixed {
+  /* On fills the track (brand); off stays neutral. The knob slides left to right. */
+  .switch.on {
     background: var(--brand-bg-emphasis);
   }
 
@@ -95,12 +90,7 @@
     transition: transform 0.16s ease;
   }
 
-  /* off: knob left (translateX 0). on: knob right. mixed: knob centered, so the
-     three states read distinctly at a glance. */
-  .switch.mixed .knob {
-    transform: translateX(0.375rem);
-  }
-
+  /* off: knob left (translateX 0). on: knob right. */
   .switch.on .knob {
     transform: translateX(0.75rem);
   }

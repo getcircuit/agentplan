@@ -7,7 +7,7 @@
   // and the collapse/expand are unchanged; only the body rows are now selectable.
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
-  import Switch from './lib/Switch.svelte'
+  import Checkbox from './lib/Checkbox.svelte'
   import SkillRow from './SkillRow.svelte'
   import { skillKey, exceptionsNote } from './skills'
   import type { Skill } from './types'
@@ -28,7 +28,7 @@
   onToggle={() => store.toggleGroup('ns:' + namespace)}
 >
   {#snippet lead()}
-    <Switch
+    <Checkbox
       state={masterState}
       label={`Toggle namespace ${namespace}`}
       onToggle={() => store.toggleGroupRule(nsKey, masterState)}

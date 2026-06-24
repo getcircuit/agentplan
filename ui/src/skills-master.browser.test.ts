@@ -47,7 +47,7 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
 
   // Both children are on, so the namespace master reads "on"; clicking it
   // disables the whole namespace via the single `shared:*` rule.
-  const master = page.getByRole('switch', { name: 'Toggle namespace shared' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
@@ -84,7 +84,7 @@ test('the namespace master reflects the group rule and annotates exceptions', as
   render(SkillsPane)
 
   // The master reads the rule (disabled -> off), never stuck on mixed.
-  const master = page.getByRole('switch', { name: 'Toggle namespace shared' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
   await expect.element(master).toHaveAttribute('aria-checked', 'false')
 
   // The one re-enabled member diverges from the disabled rule, so the group
@@ -141,7 +141,7 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
 
   // The master is clickable and writes a single enable rule against `<ns>:*`,
   // proving it is not stuck: clicking from the no-rule state enables the group.
-  const master = page.getByRole('switch', { name: 'Toggle namespace web-packages' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace web-packages' })
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
@@ -183,9 +183,9 @@ test('a mixed master with an enabling ambient commits to disabled, never a no-op
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   render(SkillsPane)
 
-  const master = page.getByRole('switch', { name: 'Toggle namespace frontend' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace frontend' })
   // No group rule with disagreeing children renders the master as mixed: the
-  // Switch carries aria-checked="mixed", distinct from a plain on/off.
+  // Checkbox carries aria-checked="mixed", distinct from a plain on/off.
   await expect.element(master).toHaveAttribute('aria-checked', 'mixed')
   await master.click()
 
@@ -223,7 +223,7 @@ test('toggling a group back to its ambient default unsets the rule', async () =>
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   render(SkillsPane)
 
-  const master = page.getByRole('switch', { name: 'Toggle namespace frontend' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace frontend' })
   await master.click()
 
   // Enabling restates the ambient `* enabled`, so the minimal op removes the rule.
@@ -266,7 +266,7 @@ test('master toggle writes a rule that overrides an inherited base default', asy
 
   // The inherited `shared:* disabled` makes the master read "off"; clicking it
   // targets `enabled`, which overrides the base default, so a rule is written.
-  const master = page.getByRole('switch', { name: 'Toggle namespace shared' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
@@ -300,7 +300,7 @@ test('master toggle writes a disable rule when the ambient default is enabled', 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   render(SkillsPane)
 
-  const master = page.getByRole('switch', { name: 'Toggle namespace frontend' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace frontend' })
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
