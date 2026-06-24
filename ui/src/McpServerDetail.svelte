@@ -1,23 +1,25 @@
 <script lang="ts">
-  // One MCP server: the collapsed strip (name, transport and build badges, the
-  // enabled toggle, the provenance lock) and, when expanded, the authority spine,
-  // "Resolves to" (command/url and the secret KEYS it reads), "On disk" (where it
-  // built), and a drift note. Inherited servers are read-only and can only be
-  // suppressed; a user server carries Edit/Remove, swapping in the field editor
-  // while editing. The edit-draft lifecycle is owned by the parent pane.
-  import { store, anchorFor } from './store.svelte'
-  import Accordion from './lib/Accordion.svelte'
+  // The detail panel for one selected MCP server: a DetailHeader (name, transport
+  // + built eyebrow badges, provenance, the enable Switch as the status line, and
+  // the action bar) over the body. The body is the read-only facts ("Resolves
+  // to", "On disk") and any drift note when not editing, or the secrets-aware
+  // McpServerEditor when editing. Inherited servers are read-only: their action
+  // bar carries only Suppress, never Edit or Remove. The edit-draft lifecycle is
+  // owned by the parent pane; this only renders the editor against the live draft.
+  import { store } from './store.svelte'
+  import DetailHeader from './lib/DetailHeader.svelte'
   import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import Provenance from './lib/Provenance.svelte'
   import McpServerEditor from './McpServerEditor.svelte'
-  import { scrollToOnPending } from './lib/attachments'
   import { secretKeysOf, type EditDraft } from './mcp-draft'
   import type { McpServer } from './types'
 
   let {
     server,
     drifted,
+    enabledOn,
+    inherited,
     draft = $bindable(),
     onStartEdit,
     onCancelEdit,
@@ -25,27 +27,19 @@
   }: {
     server: McpServer
     drifted: boolean
+    enabledOn: boolean
+    inherited: boolean
     draft: EditDraft | undefined
     onStartEdit: () => void
     onCancelEdit: () => void
     onSubmitEdit: () => void
   } = $props()
 
-  const inherited = $derived(server.provenance === 'inherited')
-  const enabledOn = $derived(store.mcpOn(server))
   const keys = $derived(secretKeysOf(server))
-  const rowId = $derived(anchorFor('mcp', server.name))
-  const rowKey = $derived('mcp:' + server.name)
 </script>
 
-<Accordion
-  id={rowId}
-  attach={scrollToOnPending(store.pendingScrollAnchor === rowId, () => store.clearPendingScroll())}
-  open={store.isRowExpanded(rowKey)}
-  onToggle={() => store.toggleRow(rowKey)}
->
-  {#snippet header()}
-    <span class="server-name">{server.name}</span>
+<DetailHeader title={server.name}>
+  {#snippet eyebrow()}
     <Badge
       role="quiet"
       title={server.type === 'remote'
@@ -62,27 +56,57 @@
     >
       {server.materializedTargets.length ? 'built' : 'not built'}
     </Badge>
-    {#if !enabledOn}
-      <Badge>suppressed</Badge>
-    {/if}
     {#if drifted}
       <Badge role="danger" title="Materialized config diverged from the plan">drift</Badge>
     {/if}
   {/snippet}
 
-  {#snippet trailing()}
-    <span class="provenance-slot">
-      <Provenance {inherited} label={false} />
-    </span>
+  {#snippet provenance()}
+    <Provenance {inherited} overridden={!inherited} label={true} />
+  {/snippet}
+
+  {#snippet actions()}
+    {#if inherited}
+      <button
+        type="button"
+        class="btn normal"
+        disabled={!enabledOn}
+        onclick={() => store.setMcpEnabled(server.name, false)}
+      >
+        Suppress
+      </button>
+    {:else if !draft}
+      <button type="button" class="btn normal" onclick={onStartEdit}>Edit fields</button>
+    {/if}
+  {/snippet}
+
+  {#snippet dangerAction()}
+    {#if !inherited}
+      <button
+        type="button"
+        class="btn normal danger"
+        onclick={() => store.removeMcpServer(server.name)}
+      >
+        Remove server
+      </button>
+    {/if}
+  {/snippet}
+
+  {#snippet status()}
     <Switch
       state={enabledOn ? 'on' : 'off'}
       label={`Toggle server ${server.name}`}
       disabled={inherited && !enabledOn}
       onToggle={() => store.setMcpEnabled(server.name, !enabledOn)}
     />
+    <span>{enabledOn ? 'Enabled' : 'Disabled'}</span>
   {/snippet}
+</DetailHeader>
 
-  <div class="detail">
+<div class="body">
+  {#if !inherited && draft}
+    <McpServerEditor bind:draft onSave={onSubmitEdit} onCancel={onCancelEdit} />
+  {:else}
     <dl class="facts">
       <dt>Resolves to</dt>
       <dd>
@@ -113,57 +137,19 @@
 
     {#if inherited}
       <p class="muted">Inherited from the base config. You can suppress it, but not edit or remove it.</p>
-      <div class="action">
-        <button
-          type="button"
-          class="btn normal"
-          disabled={!enabledOn}
-          onclick={() => store.setMcpEnabled(server.name, false)}
-        >
-          Suppress
-        </button>
-      </div>
-    {:else if draft}
-      <McpServerEditor bind:draft onSave={onSubmitEdit} onCancel={onCancelEdit} />
-      <div class="danger-zone">
-        <button
-          type="button"
-          class="btn normal danger"
-          onclick={() => store.removeMcpServer(server.name)}
-        >
-          Remove server
-        </button>
-      </div>
-    {:else}
-      <div class="action">
-        <button type="button" class="btn normal" onclick={onStartEdit}>
-          Edit fields
-        </button>
-        <span class="action-spacer"></span>
-        <button
-          type="button"
-          class="btn normal danger"
-          onclick={() => store.removeMcpServer(server.name)}
-        >
-          Remove server
-        </button>
-      </div>
     {/if}
-  </div>
-</Accordion>
+  {/if}
+</div>
 
 <style>
-  .server-name {
-    font-weight: 500;
-  }
-
-  .detail {
+  .body {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+    margin-top: var(--space-3);
   }
 
-  /* The grid + dt/dd term styling is shared in app.css (.facts). This card runs a
+  /* The grid + dt/dd term styling is shared in app.css (.facts). The detail runs a
      denser type size and lets long resolved values wrap. */
   .facts {
     font-size: var(--text-md);
@@ -193,26 +179,6 @@
     margin: 0;
     color: var(--critical-bg-emphasis);
     font-size: var(--text-md);
-  }
-
-  .action {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  /* Pushes the entity Remove to the trailing edge of the collapsed-card row, so a
-     destructive control never sits flush against the Edit fields button. */
-  .action-spacer {
-    flex: 1;
-  }
-
-  /* The server-level delete lives on its own, fenced off from the Save/Cancel
-     footer above by a rule, so a destructive action is never adjacent to Save. */
-  .danger-zone {
-    display: flex;
-    padding-top: var(--space-2);
-    border-top: 1px solid var(--default-border-subdued);
   }
 
   code {

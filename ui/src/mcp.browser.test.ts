@@ -47,8 +47,8 @@ test('mcp edit sends the changed command and never an unseen secret', async () =
   const McpPane = (await import('./McpPane.svelte')).default
   render(McpPane)
 
-  // Expand the server card, then open its editor.
-  await page.getByRole('button', { name: /knip/ }).click()
+  // Select the server row to open its detail, then open its editor.
+  await page.getByRole('button', { name: 'Select server knip' }).click()
   await page.getByRole('button', { name: 'Edit fields' }).click()
 
   // Change the command to a different value.
@@ -125,7 +125,7 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
   const McpPane = (await import('./McpPane.svelte')).default
   render(McpPane)
 
-  await page.getByRole('button', { name: /knip/ }).click()
+  await page.getByRole('button', { name: 'Select server knip' }).click()
   await page.getByRole('button', { name: 'Edit fields' }).click()
 
   // Remove the existing GITHUB_TOKEN key (its value is never read). Each secret
@@ -147,4 +147,57 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
   // Removed key -> null, added key -> its value, no other env keys.
   expect(op.changes.env).toEqual({ GITHUB_TOKEN: null, DOCS_KEY: 's3cr3t' })
   expect(op.changes.command).toBeUndefined()
+})
+
+// Master-detail: with nothing selected the list shows the educative empty
+// placeholder, and selecting a server row opens its detail (its "Resolves to"
+// and "On disk" facts). The detail is for explaining and doing; the list is for
+// finding.
+test('selecting a server opens its detail and the empty placeholder shows when nothing is selected', async () => {
+  const state = seedState()
+  state.config.mcp = [localMcpServer()]
+  store.state = state
+  store.section = 'mcp'
+
+  const McpPane = (await import('./McpPane.svelte')).default
+  render(McpPane)
+
+  // Nothing selected yet: the educative placeholder names what the right column
+  // is for, and no detail facts are shown.
+  await expect
+    .element(page.getByText('Select a server to see how it resolves and edit it.'))
+    .toBeInTheDocument()
+
+  // Selecting the row opens the detail: its resolution facts appear.
+  await page.getByRole('button', { name: 'Select server knip' }).click()
+  await expect.element(page.getByText('Resolves to')).toBeInTheDocument()
+  await expect.element(page.getByText('On disk')).toBeInTheDocument()
+})
+
+// The enable Switch lives inside the selectable row, but toggling it must NOT
+// select the row: the click stops propagating, so an enable flip sends the
+// `mcp.enable` op without opening the server's detail.
+test('toggling a row Switch enables the server without selecting the row', async () => {
+  const state = seedState()
+  state.config.mcp = [localMcpServer({ enabled: true })]
+  store.state = state
+  store.section = 'mcp'
+
+  const McpPane = (await import('./McpPane.svelte')).default
+  render(McpPane)
+
+  // The Switch is its own button inside the row; clicking it toggles enable.
+  await page.getByRole('switch', { name: 'Toggle server knip' }).click()
+
+  expect(applyConfigOp).toHaveBeenCalledTimes(1)
+  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'mcp.enable' }>
+  expect(op.kind).toBe('mcp.enable')
+  expect(op.name).toBe('knip')
+  expect(op.enabled).toBe(false)
+  // The toggle never selected the row, so the detail stayed closed: the empty
+  // placeholder is still showing.
+  expect(store.selectedId('mcp')).toBe(null)
+  await expect
+    .element(page.getByText('Select a server to see how it resolves and edit it.'))
+    .toBeInTheDocument()
 })
