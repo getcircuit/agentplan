@@ -51,7 +51,7 @@ export const targetReallyOn = (target: Target): boolean =>
   target.state === 'enabled' || (target.state === 'inherit' && target.active)
 
 /** The stable preference key for a skill, matching SkillRow's row key. */
-const skillKeyOf = (skill: Skill): string => skill.source ?? skill.name ?? ''
+export const skillKeyOf = (skill: Skill): string => skill.source ?? skill.name ?? ''
 
 // Stable keys for the optimistic-intent map, one namespace per toggle kind.
 export const skillIntentKey = (key: string): string => `skill:${key}`

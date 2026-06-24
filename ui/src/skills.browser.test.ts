@@ -79,7 +79,9 @@ test('pressing Escape closes the issues tray', async () => {
   await vi.waitFor(() => expect(store.trayOpen).toBe(false))
 })
 
-// 8a. Resetting a user-overridden skill unsets its exact key.
+// 8a. Resetting a user-overridden skill unsets its exact key. Reset now lives in
+// the detail panel, so the skill is selected first; selecting opens its detail
+// where the Reset to default action sits.
 test('reset-to-default on a skill calls skill.unset with the exact key', async () => {
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
@@ -96,7 +98,7 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   ]
   store.state = state
   store.section = 'skills'
-  store.expandedRows = new Set(['shared:pinned'])
+  store.selected = { skills: 'shared:pinned' }
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   render(SkillsPane)
@@ -107,4 +109,44 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.unset' }>
   expect(op.kind).toBe('skill.unset')
   expect(op.key).toBe('shared:pinned')
+})
+
+// Selecting a skill opens its detail with the plain-language why; with nothing
+// selected the educative empty placeholder shows instead.
+test('selecting a skill opens its detail and shows the why', async () => {
+  const state = seedState()
+  state.config.preferences = [
+    { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
+  ]
+  state.config.skills = [
+    seedSkill({
+      name: 'pr',
+      source: 'frontend:pr',
+      enabled: false,
+      reason: { pattern: '*:.agents/skills/pr', via: 'manifest', kind: 'cross-cutting', label: 'pr' },
+    }),
+  ]
+  store.state = state
+  store.section = 'skills'
+  store.selected = {}
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  // Nothing selected: the educative empty placeholder is shown.
+  await expect
+    .element(page.getByText('Select a skill to see why it resolves the way it does.'))
+    .toBeInTheDocument()
+
+  // Selecting the row opens its detail, which carries the plain-language why for
+  // the cross-cutting rule plus the winning preference key.
+  await page.getByRole('button', { name: 'Select skill pr' }).click()
+  await expect
+    .element(page.getByText('Off by the pr rule, which applies in every repo.'))
+    .toBeInTheDocument()
+  // The skill is off and inherited (not yet overridden), so its action offers to
+  // override-and-enable.
+  await expect
+    .element(page.getByRole('button', { name: 'Override and enable' }))
+    .toBeInTheDocument()
 })

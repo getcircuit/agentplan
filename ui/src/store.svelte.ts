@@ -326,6 +326,22 @@ class Store {
     this.section = issue.section
     this.trayOpen = false
     this.pendingScrollAnchor = issue.anchor
+    // In the master-detail sections selection drives the detail, so an issue that
+    // points at a skill row must select it: the detail is what scrolls into view
+    // and flashes. Resolve the anchor back to a skill by its stable key and select
+    // it, then reveal its namespace group so the row is on screen too.
+    if (issue.section === 'skills' && issue.anchor) {
+      const skill = this.state?.config.skills.find(
+        (candidate) => anchorId('skills', select.skillKeyOf(candidate)) === issue.anchor,
+      )
+      if (skill) {
+        this.selected = { ...this.selected, skills: select.skillKeyOf(skill) }
+        const namespace = skill.namespace ?? 'other'
+        this.collapsedGroups = new Set(
+          [...this.collapsedGroups].filter((key) => key !== 'ns:' + namespace),
+        )
+      }
+    }
   }
 
   /** Clears the pending scroll request once the carrying row has reacted to it. */

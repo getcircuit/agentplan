@@ -1,9 +1,10 @@
 <script lang="ts">
   // One namespace group: a CollapseGroup whose header carries a tri-state master
   // over `<ns>:*` and a quiet exceptions note for members held by a more-specific
-  // rule. The body is the group's skill rows. Writing the wildcard is minimal:
-  // toggling the master back to the ambient default unsets the rule, so the master
-  // doubles as the reset (no separate reset control).
+  // rule. The body is the group's selectable skill rows. Writing the wildcard is
+  // minimal: toggling the master back to the ambient default unsets the rule, so
+  // the master doubles as the reset (no separate reset control). The group master
+  // and the collapse/expand are unchanged; only the body rows are now selectable.
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
   import Switch from './lib/Switch.svelte'
@@ -17,6 +18,7 @@
   const exceptions = $derived(store.groupExceptions(nsKey, skills))
   const childOns = $derived(skills.map((skill) => store.skillOn(skill)))
   const masterState = $derived(store.groupRule(nsKey, childOns))
+  const selectedKey = $derived(store.selectedId('skills'))
 </script>
 
 <CollapseGroup
@@ -42,7 +44,16 @@
 
   <div class="skills">
     {#each skills as skill (skillKey(skill))}
-      <SkillRow {skill} />
+      {@const key = skillKey(skill)}
+      <SkillRow
+        {skill}
+        on={store.skillOn(skill)}
+        inherited={skill.provenance === 'inherited'}
+        overridden={store.isSkillOverridden(skill)}
+        selected={key === selectedKey}
+        onSelect={() => store.selectItem('skills', key)}
+        onToggle={() => store.setSkill(key, store.skillOn(skill) ? 'disabled' : 'enabled')}
+      />
     {/each}
   </div>
 </CollapseGroup>
