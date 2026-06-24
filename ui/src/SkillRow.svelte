@@ -85,7 +85,7 @@
     <div class="action">
       <button
         type="button"
-        class="secondary"
+        class="btn normal"
         onclick={() => store.setSkill(key, on ? 'disabled' : 'enabled')}
       >
         {#if on}
@@ -97,7 +97,7 @@
       {#if resetKey}
         <button
           type="button"
-          class="link"
+          class="btn quiet"
           title="Remove your rule; falls back to the namespace, source, or base default"
           onclick={() => store.unsetSkill(resetKey)}
         >

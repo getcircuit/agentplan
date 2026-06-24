@@ -99,7 +99,7 @@
                   <span class="issue-message">{issue.message}</span>
                 </button>
                 {#if issue.action === 'regenerate'}
-                  <button type="button" class="secondary issue-action" onclick={regenerate}>
+                  <button type="button" class="btn normal issue-action" onclick={regenerate}>
                     Regenerate
                   </button>
                 {/if}

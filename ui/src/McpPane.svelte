@@ -46,7 +46,7 @@
   <PaneHeader description="MCP servers go to all active harnesses.">
     {#snippet action()}
       {#if !adding}
-        <button type="button" class="primary" onclick={() => (adding = true)}>Add server</button>
+        <button type="button" class="btn lead" onclick={() => (adding = true)}>Add server</button>
       {/if}
     {/snippet}
   </PaneHeader>

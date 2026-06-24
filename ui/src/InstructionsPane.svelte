@@ -123,7 +123,7 @@
           {:else}
             <button
               type="button"
-              class="danger"
+              class="btn normal danger"
               onclick={(event) => {
                 event.stopPropagation()
                 store.removeInstructionSource(source.path)
@@ -186,14 +186,14 @@
       />
       <button
         type="button"
-        class="secondary browse"
+        class="btn normal browse"
         onclick={browse}
         disabled={picking}
         title="Pick a file on disk"
       >
         Browse
       </button>
-      <button type="submit" class="primary" disabled={!newPattern.trim()}>Add</button>
+      <button type="submit" class="btn lead" disabled={!newPattern.trim()}>Add</button>
     </form>
   </section>
 {/if}

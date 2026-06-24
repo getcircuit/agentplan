@@ -227,111 +227,95 @@ code {
   background-clip: content-box;
 }
 
-/* The button-role system. Every action button picks exactly one of four roles
-   so weight tracks stakes, not which pane it lives in.
-     .primary   filled brand call to action; the ONE prominent commit per cluster
-     .secondary quiet neutral button (subtle surface + border); the default action
-     .link      borderless text button; low-stakes inline actions only
-     .danger    outlined critical button for entity deletion; never a red link
-   .field-delete is the smaller, quieter inline delete for a single field key,
-   scoped tighter than an entity .danger so the two read as different stakes.
-   chip/copy are small secondary controls with their own look below. */
+/* The Button: one control on two axes. Prominence (lead, normal, quiet) sets
+   weight and chrome; tone (neutral by default, .danger for destructive) sets
+   color. Every action button is .btn plus exactly one prominence, optionally
+   .danger. This replaces the old five-class system:
+     .btn.lead          filled brand commit          (was .primary)
+     .btn.normal        subtle surface + border       (was .secondary)
+     .btn.quiet         borderless brand text         (was .link)
+     .btn.normal.danger outlined critical             (was .danger)
+     .btn.quiet.danger  critical text, no chrome      (was .field-delete)
+   chip/copy stay as their own quiet-family compact controls below. */
 
-.primary {
-  min-height: var(--control-height);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: var(--brand-bg-emphasis);
-  color: white;
+.btn {
   font: inherit;
-  font-weight: 600;
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.18) inset;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
-.primary:hover:not(:disabled) {
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  filter: none;
+}
+
+/* Prominence: lead is the filled brand commit, full control height. */
+.btn.lead {
+  height: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  background: var(--brand-bg-emphasis);
+  color: white;
+  font-weight: 600;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.18) inset;
+}
+
+.btn.lead:hover:not(:disabled) {
   filter: saturate(1.05) brightness(0.98);
 }
 
-.secondary {
+/* normal is the default neutral action: subtle surface + border, compact by
+   default, rising to full height inside a .field-row. */
+.btn.normal {
   min-height: var(--control-height-sm);
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--default-border-neutral);
-  border-radius: var(--radius-sm);
   background: var(--default-bg-subtle);
   color: var(--default-fg-emphasis);
-  font: inherit;
   font-weight: 500;
-  cursor: pointer;
 }
 
-.secondary:hover:not(:disabled) {
+.btn.normal:hover:not(:disabled) {
   background: var(--default-bg-hover);
 }
 
-button.link,
-.link {
+/* quiet is borderless text in brand color, no box height: low-stakes inline. */
+.btn.quiet {
   padding: 0;
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--brand-fg-emphasis);
-  font: inherit;
   text-underline-offset: 0.16em;
-  cursor: pointer;
 }
 
-button.link:hover:not(:disabled),
-.link:hover:not(:disabled) {
+.btn.quiet:hover:not(:disabled) {
   color: color-mix(in srgb, var(--brand-fg-emphasis) 82%, var(--default-fg-emphasis));
   text-decoration: underline;
 }
 
-/* Destructive, and it must NOT read as a link: an outlined critical button that
-   fills faintly on hover. Reserved for deleting a whole entity. */
-.danger {
-  min-height: var(--control-height-sm);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--critical-border-neutral);
-  border-radius: var(--radius-sm);
+/* Tone: .danger combined with a prominence sets critical colors. A normal
+   danger is the outlined critical entity-delete; it must NOT read as a link. */
+.btn.normal.danger {
+  border-color: var(--critical-border-neutral);
   background: transparent;
   color: var(--critical-fg-emphasis);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
 }
 
-.danger:hover:not(:disabled) {
+.btn.normal.danger:hover:not(:disabled) {
   background: var(--critical-bg-neutral);
 }
 
-/* A field-scoped delete (one env/header key): critical text with no chrome, kept
-   visibly smaller and quieter than an entity .danger so their scopes read apart. */
-.field-delete {
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: transparent;
+/* A quiet danger is critical text with no chrome, kept smaller and quieter than
+   the entity-level normal danger so the two stakes read apart (one field key). */
+.btn.quiet.danger {
   color: var(--critical-fg-emphasis);
-  font: inherit;
   font-size: var(--text-md);
-  text-underline-offset: 0.16em;
-  cursor: pointer;
 }
 
-.field-delete:hover:not(:disabled) {
-  text-decoration: underline;
-}
-
-.primary:disabled,
-.secondary:disabled,
-.link:disabled,
-.danger:disabled,
-.field-delete:disabled {
-  opacity: 0.5;
-  cursor: default;
-  filter: none;
+.btn.quiet.danger:hover:not(:disabled) {
+  color: var(--critical-fg-emphasis);
 }
 
 .copy,
@@ -365,9 +349,9 @@ button.link:hover:not(:disabled),
 
 /* A form row: a label, inputs, and action buttons on one baseline. Inputs and
    selects are already the full control height globally; this only bumps the
-   compact-role buttons (.secondary, .danger default to the short height) up to
-   match, so a .secondary Browse and a .primary Add stand level beside an input.
-   Use this class on any wrapper that puts a button next to an input or select. */
+   compact normal-prominence buttons (.btn.normal defaults to the short height)
+   up to match, so a .btn.normal Browse and a .btn.lead Add stand level beside an
+   input. Use this class on any wrapper that puts a button next to an input. */
 .field-row {
   display: flex;
   align-items: center;

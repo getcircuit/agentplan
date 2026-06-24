@@ -108,7 +108,7 @@
                 {:else}
                   <button
                     type="button"
-                    class="danger remove"
+                    class="btn normal danger remove"
                     onclick={() =>
                       store.removeSkillSource(source.exposure ?? 'global', source.path)}
                   >
@@ -142,12 +142,12 @@
         aria-label="New skill source path"
         {@attach autofocus}
       />
-      <button type="button" class="secondary" onclick={browse} disabled={picking}>Browse</button>
+      <button type="button" class="btn normal" onclick={browse} disabled={picking}>Browse</button>
       <select bind:value={newSourceExposure} aria-label="Exposure">
         <option value="global">global</option>
         <option value="scoped">scoped</option>
       </select>
-      <button type="submit" class="primary" disabled={!newSourcePath.trim()}>Add</button>
+      <button type="submit" class="btn lead" disabled={!newSourcePath.trim()}>Add</button>
     </form>
 
     <p class="sources-help">

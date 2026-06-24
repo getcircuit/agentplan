@@ -116,7 +116,7 @@
       <div class="action">
         <button
           type="button"
-          class="secondary"
+          class="btn normal"
           disabled={!enabledOn}
           onclick={() => store.setMcpEnabled(server.name, false)}
         >
@@ -128,7 +128,7 @@
       <div class="danger-zone">
         <button
           type="button"
-          class="danger"
+          class="btn normal danger"
           onclick={() => store.removeMcpServer(server.name)}
         >
           Remove server
@@ -136,13 +136,13 @@
       </div>
     {:else}
       <div class="action">
-        <button type="button" class="secondary" onclick={onStartEdit}>
+        <button type="button" class="btn normal" onclick={onStartEdit}>
           Edit fields
         </button>
         <span class="action-spacer"></span>
         <button
           type="button"
-          class="danger"
+          class="btn normal danger"
           onclick={() => store.removeMcpServer(server.name)}
         >
           Remove server

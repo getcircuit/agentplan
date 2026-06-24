@@ -16,7 +16,7 @@ All tokens live in the `:root` block of [app.css](src/app.css). That file is the
 - [Color Tokens](#color-tokens)
 - [Spacing and Radius](#spacing-and-radius)
 - [Control Heights and Form Rows](#control-heights-and-form-rows)
-- [Button Roles](#button-roles)
+- [The Button: Prominence x Tone](#the-button-prominence-x-tone)
 - [Type Scale](#type-scale)
 - [Badge Roles](#badge-roles)
 - [Provenance Display](#provenance-display)
@@ -30,9 +30,9 @@ All tokens live in the `:root` block of [app.css](src/app.css). That file is the
 
 - **One scale knob.** `:root { font-size }` in [app.css](src/app.css) sizes the whole dashboard. Every spacing, radius-relative, and control measurement is expressed in `rem` (anchored to the root) or `em` (anchored to local text). Do not hardcode pixel sizes for layout.
 - **Every single-line input and select is exactly `--control-height`.** This is a guarantee, not a floor: the global rule sets a definite `height`, never a `min-height`, so line-height can never grow one control taller than another. A `min-height` on a single-line control is a bug. Only a multi-line `<textarea>` floors at the control height and grows. This rule is enforced by a rendered-height test in [ui.browser.test.ts](src/ui.browser.test.ts).
-- **A button beside an input goes in a `.field-row`.** Inputs and selects are already full height globally; `.field-row` only bumps the compact-role buttons (`.secondary`, `.danger`) up to `--control-height` so they stand level with the input. Never place a bare compact-role button next to an input without it.
-- **Button height is contextual, not a property of the role.** A button's role (`.primary`, `.secondary`, `.danger`) sets its color and weight. `.primary` is full height; `.secondary` and `.danger` default to the compact height and rise to full height inside a `.field-row`. The small chip controls (`.copy`, `.chip`) and the dense table-row delete are deliberately compact and documented as such.
-- **Pick exactly one button role per action**, chosen by stakes, not by pane: `.primary` for the single commit in a cluster, `.secondary` for the default action, `.link` for low-stakes inline actions, `.danger` for entity deletion.
+- **A button beside an input goes in a `.field-row`.** Inputs and selects are already full height globally; `.field-row` only bumps the compact `.btn.normal` buttons up to `--control-height` so they stand level with the input. Never place a bare compact button next to an input without it.
+- **Button height is contextual, not a property of the cell.** A button is `.btn` plus a prominence (`.lead`, `.normal`, `.quiet`) and an optional `.danger` tone; the cell sets color and weight. `.lead` is full height; `.normal` defaults to the compact height and rises to full inside a `.field-row`; `.quiet` is text with no box height. The small chip controls (`.copy`, `.chip`) and the dense table-row delete are deliberately compact and documented as such.
+- **Pick exactly one button cell per action**, chosen by stakes, not by pane: `.btn.lead` for the single commit in a cluster, `.btn.normal` for the default action, `.btn.quiet` for low-stakes inline actions, and add `.danger` for destruction (`.btn.normal.danger` for an entity, `.btn.quiet.danger` for a single field).
 - **Pick exactly one badge role per tag**, chosen by the axis it communicates. Color is reserved: amber means a soft issue, red means a real failure, brand outline means a pending change.
 - **Inherited state is locked.** A row owned by the base config always shows a lock; it is not editable here. Where there is horizontal room the lock is paired with the word `inherited`; in a tight aligned control slot the lock alone carries it via its title. A user-owned row is removable or editable.
 - **Tokens are consumed, not copied.** Reach for an existing `--space-*`, `--radius-*`, color, or control token before introducing a raw value.
@@ -111,8 +111,8 @@ Two tokens define control height:
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--control-height` | 2.35rem | The one height for every single-line input, select, and `.primary` button, and any button in a form row |
-| `--control-height-sm` | 1.95rem | Compact height: the `.secondary` and `.danger` standalone defaults, the chip controls (`.copy`, `.chip`), and the dense table-row delete |
+| `--control-height` | 2.35rem | The one height for every single-line input, select, and `.btn.lead` button, and any button in a form row |
+| `--control-height-sm` | 1.95rem | Compact height: the `.btn.normal` standalone default, the chip controls (`.copy`, `.chip`), and the dense table-row delete |
 
 The governing rule: **a single-line input or select is exactly `--control-height`, by definite `height`, not `min-height`.** This is the guarantee. A `min-height` lets `line-height` grow an input past the control height, so it ends up taller than the select or button beside it; a definite `height` pins all of them to the same size. The global rule is:
 
@@ -127,7 +127,7 @@ textarea {
 }
 ```
 
-Buttons carry their height by role: `.primary` is `--control-height`; `.secondary` and `.danger` default to `--control-height-sm` because they also serve dense and standalone contexts. The moment a compact-role button sits beside an input, that default is wrong (a 1.95rem Browse next to a 2.35rem input is a ragged row), so the `.field-row` primitive bumps it up:
+Buttons carry their height by prominence: `.btn.lead` is `--control-height`; `.btn.normal` defaults to `--control-height-sm` because it also serves dense and standalone contexts. The moment a compact button sits beside an input, that default is wrong (a 1.95rem Browse next to a 2.35rem input is a ragged row), so the `.field-row` primitive bumps it up:
 
 ```css
 .field-row {
@@ -137,7 +137,7 @@ Buttons carry their height by role: `.primary` is `--control-height`; `.secondar
 }
 
 /* Inputs and selects are already full height globally; this only lifts the
-   compact-role buttons to match. */
+   compact .btn.normal buttons to match. */
 .field-row > button {
   height: var(--control-height);
 }
@@ -145,20 +145,40 @@ Buttons carry their height by role: `.primary` is `--control-height`; `.secondar
 
 Apply `.field-row` to any wrapper that places a button next to an input or select: the "Add root" form in [SkillSources.svelte](src/SkillSources.svelte), the "Add pattern" form in [InstructionsPane.svelte](src/InstructionsPane.svelte), and the add-server form and field editor in [McpAddForm.svelte](src/McpAddForm.svelte) and [McpServerEditor.svelte](src/McpServerEditor.svelte) all use it. Two rendered-height tests in [ui.browser.test.ts](src/ui.browser.test.ts) enforce this: one asserts the add-root controls share a height, and one asserts every single-line control in the MCP add form does. Add a like assertion for any new form rather than eyeballing it.
 
-## Button Roles
+## The Button: Prominence x Tone
 
-Every action button picks exactly one of four roles, chosen by stakes rather than by which pane it lives in. The role sets color and weight; height is set by context per the rule above.
+Every action button is one control on two axes. **Prominence** sets weight and chrome; **tone** sets color. The class is always `.btn` plus exactly one prominence, optionally `.danger`. A button picks its cell by stakes, not by which pane it lives in.
 
-| Role | Appearance | Use |
-| --- | --- | --- |
-| `.primary` | Filled brand | The one prominent commit per cluster |
-| `.secondary` | Subtle surface and border | The default neutral action |
-| `.link` | Borderless brand text | Low-stakes inline actions only |
-| `.danger` | Outlined critical, fills faintly on hover | Deleting a whole entity; never a red link |
+| Prominence | Class | Appearance | Use |
+| --- | --- | --- | --- |
+| Lead | `.btn.lead` | Filled brand, full control height | The one prominent commit per cluster |
+| Normal | `.btn.normal` | Subtle surface and border, compact by default | The default neutral action |
+| Quiet | `.btn.quiet` | Borderless text in brand color, no box height | Low-stakes inline actions only |
 
-`.field-delete` is a tighter variant for deleting a single field key, such as one environment variable on an MCP server. It is borderless critical text, kept visibly smaller and quieter than `.danger` so the two stakes read apart. The `.copy` and `.chip` controls are small secondary buttons with their own compact treatment for copy actions and inline toggles.
+Tone is neutral by default. Adding `.danger` to a prominence sets critical colors:
 
-A cluster of actions should contain at most one `.primary`. If two actions both feel primary, one of them is not.
+| Cell | Class | Appearance | Use |
+| --- | --- | --- | --- |
+| Normal + danger | `.btn.normal.danger` | Outlined critical, fills faintly on hover | Deleting a whole entity; never a red link |
+| Quiet + danger | `.btn.quiet.danger` | Critical text, no chrome, kept smaller | Deleting a single field key (one env var or header) |
+
+The quiet danger is kept visibly smaller and quieter than the normal danger so the two stakes read apart: removing one secret key is not the same act as removing the whole server.
+
+This matrix replaces the old five-class system one cell at a time:
+
+| Old class | New cell |
+| --- | --- |
+| `.primary` | `.btn.lead` |
+| `.secondary` | `.btn.normal` |
+| `.link` | `.btn.quiet` |
+| `.danger` (entity delete) | `.btn.normal.danger` |
+| `.field-delete` | `.btn.quiet.danger` |
+
+Height is set by context, not by the cell. `.lead` is `--control-height`. `.normal` defaults to the compact `--control-height-sm` and rises to full height inside a `.field-row`. `.quiet` is text with no box height. The `.field-row > button` rule still lifts every compact button to the full height beside an input.
+
+A cluster of actions should contain at most one `.lead`. If two actions both feel like the lead, one of them is not.
+
+The `.copy` and `.chip` controls stay outside the matrix for now as their own quiet-family compacts: small bordered controls with a compact height (`--control-height-sm`) and a subdued treatment, used for copy actions and inline facet toggles. They are quiet-prominence neutral in spirit but keep their own look until a later increment folds them in.
 
 ## Type Scale
 
@@ -218,7 +238,7 @@ Every control answers exactly one question, and each question binds to one primi
 
 **State, set it: the Switch.** On, off, or mixed. A row toggle and a group master are the same control; the master is just the Switch in its mixed state. Today `Toggle` and `MasterControl` are separate components folding into this one.
 
-**Action, do it: the Button.** One component on two axes: prominence (`lead`, `normal`, `quiet`) and tone (`neutral`, `danger`). That matrix is every action: a commit is `lead`, a default action is `normal`, an inline action like reset or change is `quiet`, a destructive action adds `danger`, and copy is `quiet` neutral with an icon. Today this is split across `.primary`, `.secondary`, `.link`, `.danger`, `.field-delete`, and `.copy`, which each map onto a cell of the matrix.
+**Action, do it: the Button.** One control on two axes: prominence (`lead`, `normal`, `quiet`) and tone (`neutral`, `danger`). That matrix is every action: a commit is `lead`, a default action is `normal`, an inline action like reset or change is `quiet`, a destructive action adds `danger`, and copy is `quiet` neutral with an icon. This is now built: `.btn` plus a prominence and optional `.danger`, replacing the old `.primary` / `.secondary` / `.link` / `.danger` / `.field-delete` classes (see The Button). The `.copy` and `.chip` compacts are the last cells still outside the matrix.
 
 **Status, read it: the Badge.** One family where the role is the single axis the tag encodes: a neutral fact, a resolution count, a soft warning, a hard failure, or a pending change. Provenance is a badge too (`inherited` with a lock, `yours` with a pip), not a separate marker.
 
@@ -240,7 +260,8 @@ The target layout is master-detail: the section rail, a scannable selectable lis
 
 These are known gaps between the canonical rules above and the current code. They are recorded here so the spec reads as the target and the gaps stay visible.
 
-- **Compact-height defaults live on the role.** `.secondary` and `.danger` carry `--control-height-sm` as their default height. This is correct for dense and standalone contexts and is overridden in form rows by `.field-row`, but it means height is still partly coupled to the role. A future cleanup could decouple height from role entirely and set it purely from context.
+- **Compact-height defaults live on the prominence.** `.btn.normal` carries `--control-height-sm` as its default height. This is correct for dense and standalone contexts and is overridden in form rows by `.field-row`, but it means height is still partly coupled to the cell. A future cleanup could decouple height entirely and set it purely from context.
+- **`.copy` and `.chip` stay outside the matrix.** They remain their own compact controls (quiet-family neutrals) until a later increment folds them into `.btn.quiet`. They are documented under The Button as the current exception.
 
 ## Shared Primitives and Utilities
 
@@ -250,7 +271,7 @@ The visual rules above are applied once, in shared code, rather than re-derived 
 - `.provenance-slot` (in [app.css](src/app.css)): the fixed-width gutter that holds the provenance marker so the toggle following it lands at the same x on every row.
 - `.form-card` (in [app.css](src/app.css)): the bordered card frame and column-stacked field labels the inline editor forms share ([McpAddForm.svelte](src/McpAddForm.svelte), [McpServerEditor.svelte](src/McpServerEditor.svelte)). A form keeps its own row, footer, and fieldset specifics local.
 - `.facts` (in [app.css](src/app.css)): the two-column term/value definition grid the expanded skill and MCP rows share. A component may override the type size locally.
-- `.field-row` (in [app.css](src/app.css)): the form row that lifts compact-role buttons to the full control height beside an input, per Control Heights and Form Rows.
+- `.field-row` (in [app.css](src/app.css)): the form row that lifts compact `.btn.normal` buttons to the full control height beside an input, per Control Heights and Form Rows.
 - `popoverDismiss` (in [lib/attachments.ts](src/lib/attachments.ts)): the keyboard-accessibility wiring for a transient popover opened from a trigger. The issues tray in [Header.svelte](src/Header.svelte) is a `role="dialog"` toggled open by an `{#if}` and applies this via `{@attach}`. On mount it records the focused trigger, moves focus into the popover (the dialog is `tabindex="-1"` so it can receive focus), and listens for Escape; Escape closes the popover, and on cleanup focus returns to the trigger. This keeps the dialog dismissable and non-trapping without an effect: mount/cleanup map to open/close because the node only exists while open. A browser test asserts Escape closes the tray.
 
 ## See Also

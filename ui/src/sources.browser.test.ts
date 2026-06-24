@@ -46,7 +46,7 @@ test('skill sources surface inherited roots with an existence flag', async () =>
   // locked), so exactly one Remove button is present.
   const removeButtons = page.getByRole('button', { name: 'Remove' })
   await expect.element(removeButtons).toBeInTheDocument()
-  expect(container.querySelectorAll('button.danger').length).toBe(1)
+  expect(container.querySelectorAll('button.btn.normal.danger').length).toBe(1)
 })
 
 // Every source shows the skills it loads (glob-aware via its matched dirs) and
@@ -220,8 +220,8 @@ test('the sources table aligns its columns across rows of differing widths', asy
   expect(spread(actions, (r) => r.right)).toBeLessThanOrEqual(0.5)
 })
 
-// The add-root form mixes a text input, a .secondary Browse, an exposure select,
-// and a .primary Add. The button roles carry different default heights, so a
+// The add-root form mixes a text input, a .btn.normal Browse, an exposure select,
+// and a .btn.lead Add. The prominence levels carry different default heights, so a
 // ragged row is the failure mode. .field-row forces every control onto the full
 // control height; measure the real rendered heights to prove they agree.
 test('the add-root controls share one height across input, buttons, and select', async () => {

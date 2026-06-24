@@ -41,7 +41,7 @@
   </div>
   <button
     type="button"
-    class="link collapse-all"
+    class="btn quiet collapse-all"
     onclick={() => store.setAllSkillGroupsCollapsed(!allCollapsed)}
   >
     {allCollapsed ? 'Expand all' : 'Collapse all'}

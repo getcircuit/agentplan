@@ -86,7 +86,7 @@
             {#if !secret.isNew && !secret.removed}
               <button
                 type="button"
-                class="link"
+                class="btn quiet"
                 aria-label={`${secret.changing ? 'Keep' : 'Change'} ${secret.key}`}
                 onclick={() => (secret.changing = !secret.changing)}
               >
@@ -96,7 +96,7 @@
             {#if secret.isNew}
               <button
                 type="button"
-                class="field-delete"
+                class="btn quiet danger"
                 aria-label={`Discard ${secret.key}`}
                 onclick={() =>
                   (draft.secrets = draft.secrets.filter((row) => row !== secret))}
@@ -106,7 +106,7 @@
             {:else}
               <button
                 type="button"
-                class={secret.removed ? 'link' : 'field-delete'}
+                class={secret.removed ? 'btn quiet' : 'btn quiet danger'}
                 aria-label={`${secret.removed ? 'Undo' : 'Remove'} ${secret.key}`}
                 onclick={() => (secret.removed = !secret.removed)}
               >
@@ -133,7 +133,7 @@
       />
       <button
         type="button"
-        class="secondary"
+        class="btn normal"
         disabled={!draft.newKey.trim()}
         onclick={addSecret}
       >
@@ -143,8 +143,8 @@
   </fieldset>
 
   <div class="action field-row">
-    <button type="submit" class="primary">Save</button>
-    <button type="button" class="secondary" onclick={onCancel}>
+    <button type="submit" class="btn lead">Save</button>
+    <button type="button" class="btn normal" onclick={onCancel}>
       Cancel
     </button>
   </div>

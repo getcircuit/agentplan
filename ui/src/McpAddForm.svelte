@@ -63,8 +63,8 @@
   {/if}
 
   <div class="actions field-row">
-    <button type="submit" class="primary" disabled={!draft.name.trim()}>Save server</button>
-    <button type="button" class="secondary" onclick={onCancel}>Cancel</button>
+    <button type="submit" class="btn lead" disabled={!draft.name.trim()}>Save server</button>
+    <button type="button" class="btn normal" onclick={onCancel}>Cancel</button>
   </div>
 </form>
 

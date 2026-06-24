@@ -5,7 +5,7 @@ import { render } from 'vitest-browser-svelte'
 import { page } from '@vitest/browser/context'
 import { expect, test, vi } from 'vitest'
 
-// Load the real global stylesheet so the .secondary button role and tokens are
+// Load the real global stylesheet so the .btn.normal button role and tokens are
 // actually applied, matching every other browser-test file.
 import './app.css'
 

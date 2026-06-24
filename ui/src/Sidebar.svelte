@@ -198,8 +198,9 @@
     font-size: var(--text-sm);
   }
 
-  /* The two-step confirm pair. Quiet text buttons sized down for the footer; the
-     danger step takes the critical color from the global .danger rule. */
+  /* The two-step confirm pair. Local footer buttons sized down to sit quietly
+     under the nav; the danger step sets its own critical color below. This is a
+     self-contained control, not the global .btn system. */
   .reset-action {
     min-height: var(--control-height-sm);
     padding: var(--space-1) var(--space-2);
