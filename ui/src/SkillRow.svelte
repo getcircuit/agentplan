@@ -110,6 +110,16 @@
     min-width: 0;
   }
 
+  /* A fixed leading gutter (matching the source rows' provenance column) so every
+     skill name lands on the same rail whether the row carries a lock, a pip, or
+     nothing, and so names align with the source paths above. */
+  .provenance-slot {
+    flex: none;
+    display: inline-flex;
+    justify-content: center;
+    width: 0.85rem;
+  }
+
   .skill-name {
     font-weight: 500;
     overflow: hidden;

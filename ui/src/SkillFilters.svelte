@@ -39,6 +39,16 @@
       </button>
     {/each}
   </div>
+</div>
+
+<div class="summary-row">
+  <p class="summary">
+    Showing {summary.shown} of {summary.total}
+    <span class="dot-sep">·</span>
+    {summary.enabled} enabled
+    <span class="dot-sep">·</span>
+    {summary.mine} yours
+  </p>
   <button
     type="button"
     class="btn quiet collapse-all"
@@ -48,21 +58,24 @@
   </button>
 </div>
 
-<p class="summary">
-  Showing {summary.shown} of {summary.total}
-  <span class="dot-sep">·</span>
-  {summary.enabled} enabled
-  <span class="dot-sep">·</span>
-  {summary.mine} yours
-</p>
-
 <style>
   .controls {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-2);
-    margin: 0 0 var(--space-3);
+    margin: 0 0 var(--space-2);
+  }
+
+  /* The summary and the collapse toggle share one line: the count reads on the
+     left, the toggle sits quietly on the right rail instead of dangling on its
+     own wrapped line. */
+  .summary-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin: 0;
   }
 
   .filter {
@@ -85,12 +98,23 @@
     font-weight: 600;
   }
 
+  /* A quiet utility toggle, not a brand link: muted by default, emphasis on hover,
+     so it never competes with the section headers. Scoped under .summary-row to
+     outrank the brand color the shared .btn.quiet sets. */
   .collapse-all {
     white-space: nowrap;
   }
 
+  .summary-row .collapse-all {
+    color: var(--default-fg-muted);
+  }
+
+  .summary-row .collapse-all:hover {
+    color: var(--default-fg-emphasis);
+  }
+
   .summary {
-    margin: 0 0 var(--space-5);
+    margin: 0;
     color: var(--default-fg-muted);
     font-size: var(--text-md);
     font-variant-numeric: tabular-nums;

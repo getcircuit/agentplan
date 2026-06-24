@@ -14,6 +14,7 @@
   import PaneHeader from './lib/PaneHeader.svelte'
   import MasterDetail from './lib/MasterDetail.svelte'
   import SkillSources from './SkillSources.svelte'
+  import SkillSourceAddForm from './SkillSourceAddForm.svelte'
   import SkillFilters from './SkillFilters.svelte'
   import SkillsetList from './SkillsetList.svelte'
   import SkillGroup from './SkillGroup.svelte'
@@ -42,6 +43,17 @@
       : null,
   )
 
+  // The add-source form is its own detail-panel state (like McpPane's `adding`).
+  // Opening it clears any selection; the moment a skill or source row is selected,
+  // `selectedSkill`/`selectedSource` becomes non-null and wins the detail dispatch
+  // below, so the form is replaced without an effect or any row rewiring.
+  let addingSource = $state(false)
+
+  function openAddSource() {
+    addingSource = true
+    store.clearSelection('skills')
+  }
+
   // Whether every shown group is collapsed, so the controls button reads expand
   // vs collapse.
   const allCollapsed = $derived(
@@ -61,44 +73,55 @@
 {#if config}
   <PaneHeader description="Toggle a skill, or set a whole namespace with its master control. An individual rule always wins over a group default." />
 
-  <MasterDetail selected={selectedSkill != null || selectedSource != null}>
+  <MasterDetail selected={selectedSkill != null || selectedSource != null || addingSource}>
     {#snippet list()}
-      <SkillSources sources={config.sources.skills} />
+      <div class="zone zone-sources">
+        <SkillSources sources={config.sources.skills} onAddRoot={openAddSource} />
+      </div>
 
       {#if !plan}
         <div class="placeholder">
           <p>No skill plan resolved yet.</p>
         </div>
       {:else}
-        <SkillFilters {allCollapsed} />
+        <div class="zone zone-controls">
+          <SkillFilters {allCollapsed} />
+        </div>
 
-        {#if config.skillsets.length > 0}
-          <SkillsetList skillsets={config.skillsets} />
-        {/if}
+        <div class="zone zone-skills">
+          {#if config.skillsets.length > 0}
+            <SkillsetList skillsets={config.skillsets} />
+          {/if}
 
-        {#if groups.length === 0}
-          <div class="placeholder">
-            {#if filtering}
-              <p>No skills match the current filters.</p>
-            {:else if store.allInherited}
-              <p>You have inherited everything. Add your own skill source or rule to start customizing.</p>
-            {:else}
-              <p>No skills resolved.</p>
-            {/if}
-          </div>
-        {:else}
-          {#each groups as group (group.namespace)}
-            <SkillGroup namespace={group.namespace} skills={group.skills} />
-          {/each}
-        {/if}
+          {#if groups.length === 0}
+            <div class="placeholder">
+              {#if filtering}
+                <p>No skills match the current filters.</p>
+              {:else if store.allInherited}
+                <p>You have inherited everything. Add your own skill source or rule to start customizing.</p>
+              {:else}
+                <p>No skills resolved.</p>
+              {/if}
+            </div>
+          {:else}
+            {#each groups as group (group.namespace)}
+              <SkillGroup namespace={group.namespace} skills={group.skills} />
+            {/each}
+          {/if}
+        </div>
       {/if}
     {/snippet}
 
     {#snippet detail()}
-      {#if selectedSource}
-        <SourceDetail source={selectedSource} />
-      {:else if selectedSkill}
+      {#if selectedSkill}
         <SkillDetail skill={selectedSkill} />
+      {:else if selectedSource}
+        <SourceDetail source={selectedSource} />
+      {:else if addingSource}
+        <SkillSourceAddForm
+          onSaved={() => (addingSource = false)}
+          onCancel={() => (addingSource = false)}
+        />
       {/if}
     {/snippet}
 
@@ -107,3 +130,30 @@
     {/snippet}
   </MasterDetail>
 {/if}
+
+<style>
+  /* The list column reads as three distinct blocks: (a) Sources, (b) the skills
+     controls + summary, (c) the namespace groups. A subtle divider plus one
+     consistent vertical rhythm sets each zone off from the next, so the column
+     scans as stacked blocks rather than one run-on list. All three share the same
+     left rail: their content (CollapseGroup eyebrows, source rows, filter input,
+     summary, group headers) already lands on the same edge, so the zones only add
+     vertical structure, never horizontal indentation. */
+  .zone-controls,
+  .zone-skills {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--default-border-subdued);
+  }
+
+  /* Each zone's last block carries its own trailing margin (the Sources
+     CollapseGroup, the controls' summary line); the divider on the next zone is
+     the real boundary, so drop those trailing margins and let the zone padding
+     own the rhythm evenly. */
+  .zone-sources :global(.group) {
+    margin-bottom: 0;
+  }
+
+  .zone-controls :global(.summary) {
+    margin-bottom: 0;
+  }
+</style>

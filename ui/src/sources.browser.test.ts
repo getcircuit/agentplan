@@ -141,9 +141,8 @@ test('a glob skill root that matches nothing reads as a warning', async () => {
   await expect.element(page.getByText('matches nothing')).toBeInTheDocument()
 })
 
-// A root's exposure is tagged inline and the table teaches the global/scoped
-// distinction once, in a single help line, instead of per-section blurbs.
-test('a root is tagged with its exposure and one help line explains the distinction', async () => {
+// A root's exposure is tagged inline on its list row.
+test('a root is tagged inline with its exposure', async () => {
   const state = seedState()
   state.config.sources.skills = [
     { path: 'my-skills', provenance: 'user', exposure: 'global', matched: ['my-skills'] },
@@ -155,11 +154,25 @@ test('a root is tagged with its exposure and one help line explains the distinct
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   const { container } = render(SkillsPane)
 
-  // Each root carries its own exposure tag.
-  const tags = [...container.querySelectorAll('.tag')].map((tag) => tag.textContent?.trim())
+  // Each root carries its own exposure tag on its row.
+  const tags = [...container.querySelectorAll('.source-row .tag')].map((tag) =>
+    tag.textContent?.trim(),
+  )
   expect(tags).toEqual(['global', 'scoped'])
+})
 
-  // One quiet help line explains global vs scoped, not two per-section blurbs.
+// The global/scoped distinction is taught once, in a single help line, and that
+// line lives in the add form beside the exposure choice it explains.
+test('the add form carries one help line explaining global vs scoped', async () => {
+  store.state = seedState()
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  // The help line is in the add form, which opens in the detail panel.
+  await page.getByRole('button', { name: 'Add root' }).click()
+
   await expect.element(page.getByText(/links a skill by its own name/)).toBeInTheDocument()
   await expect.element(page.getByText(/namespaces it by its folder/)).toBeInTheDocument()
 })
@@ -189,6 +202,8 @@ test('Browse fills the source path with the picked folder', async () => {
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   render(SkillsPane)
 
+  // Browse now lives in the add form, which opens in the detail panel.
+  await page.getByRole('button', { name: 'Add root' }).click()
   await page.getByRole('button', { name: 'Browse' }).click()
 
   await expect.element(page.getByLabelText('New skill source path')).toHaveValue('../skills')
@@ -204,6 +219,8 @@ test('cancelling Browse leaves the source path empty', async () => {
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   render(SkillsPane)
 
+  // Browse now lives in the add form, which opens in the detail panel.
+  await page.getByRole('button', { name: 'Add root' }).click()
   await page.getByRole('button', { name: 'Browse' }).click()
 
   await vi.waitFor(() => expect(pickPath).toHaveBeenCalledWith('folder'))
@@ -261,9 +278,10 @@ test('the sources list aligns its columns across rows of differing widths', asyn
 })
 
 // The add-root form mixes a text input, a .btn.normal Browse, an exposure select,
-// and a .btn.lead Add. The prominence levels carry different default heights, so a
-// ragged row is the failure mode. .field-row forces every control onto the full
-// control height; measure the real rendered heights to prove they agree.
+// a .btn.lead Add source, and a .btn.normal Cancel. The prominence levels carry
+// different default heights, so a ragged row is the failure mode. .field-row
+// forces every control onto the full control height; measure the real rendered
+// heights to prove they agree.
 test('the add-root controls share one height across input, buttons, and select', async () => {
   store.state = seedState()
   store.section = 'skills'
@@ -271,11 +289,14 @@ test('the add-root controls share one height across input, buttons, and select',
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   const { container } = render(SkillsPane)
 
+  // The form opens in the detail panel.
+  await page.getByRole('button', { name: 'Add root' }).click()
   await expect.element(page.getByLabelText('New skill source path')).toBeInTheDocument()
 
   const form = container.querySelector('.add-root') as HTMLElement
   const controls = [...form.querySelectorAll('input, select, button')]
-  expect(controls.length).toBe(4)
+  // input + Browse + select + Add source + Cancel.
+  expect(controls.length).toBe(5)
 
   const heights = controls.map((el) => el.getBoundingClientRect().height)
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(0.5)

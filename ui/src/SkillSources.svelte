@@ -6,41 +6,17 @@
   // not-found verdict). The row IS the selectable item, so it is a single
   // `role="button"` element with no nested interactive controls: selecting it
   // opens the source's detail (which carries Remove and the loaded-skill list).
-  // Below the list sits an Add root form and one quiet help line. There is no
-  // per-root master: a root's contribution is shown, not toggled here.
+  // A quiet "Add root" button sits at the foot of the list and opens the add form
+  // in the detail column; the help line and exposure choice live there too. There
+  // is no per-root master: a root's contribution is shown, not toggled here.
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
   import Provenance from './lib/Provenance.svelte'
-  import { autofocus } from './lib/attachments'
-  import type { Exposure, Source } from './types'
+  import type { Source } from './types'
 
-  let { sources }: { sources: Source[] } = $props()
-
-  let newSourcePath = $state('')
-  let newSourceExposure = $state<Exposure>('global')
-  let picking = $state(false)
+  let { sources, onAddRoot }: { sources: Source[]; onAddRoot: () => void } = $props()
 
   const selectedId = $derived(store.selectedId('skills'))
-
-  // Browse opens the OS folder dialog (server-side) and drops the chosen path,
-  // expressed relative to the workspace, straight into the field. A cancel
-  // returns null and leaves the field untouched.
-  async function browse() {
-    picking = true
-    try {
-      const picked = await store.pickPath('folder')
-      if (picked) newSourcePath = picked
-    } finally {
-      picking = false
-    }
-  }
-
-  function addSource() {
-    const path = newSourcePath.trim()
-    if (!path) return
-    store.addSkillSource(newSourceExposure, path)
-    newSourcePath = ''
-  }
 </script>
 
 <CollapseGroup
@@ -105,33 +81,24 @@
       </ul>
     {/if}
 
-    <form class="add-root field-row" onsubmit={(event) => { event.preventDefault(); addSource() }}>
-      <span class="add-label">Add root</span>
-      <input
-        type="text"
-        placeholder="Path to a skills folder"
-        bind:value={newSourcePath}
-        aria-label="New skill source path"
-        {@attach autofocus}
-      />
-      <button type="button" class="btn normal" onclick={browse} disabled={picking}>Browse</button>
-      <select bind:value={newSourceExposure} aria-label="Exposure">
-        <option value="global">global</option>
-        <option value="scoped">scoped</option>
-      </select>
-      <button type="submit" class="btn lead" disabled={!newSourcePath.trim()}>Add</button>
-    </form>
-
-    <p class="sources-help">
-      global links a skill by its own name; scoped namespaces it by its folder (frontend/pr becomes
-      frontend-pr)
-    </p>
+    <button
+      type="button"
+      class="btn quiet add-root-opener"
+      aria-label="Add root"
+      onclick={onAddRoot}
+    >
+      <span aria-hidden="true">+</span> Add root
+    </button>
   </div>
 </CollapseGroup>
 
 <style>
+  /* No left padding: the rows sit on the collapse body's own left rail, the same
+     rail the namespace group rows use, so source paths and skill names align. */
   .sources {
-    padding: var(--space-1) var(--space-1) var(--space-2);
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 var(--space-2);
   }
 
   .empty {
@@ -227,34 +194,13 @@
     color: var(--critical-bg-emphasis);
   }
 
-  /* Layout (flex, gap, baseline, control heights) comes from .field-row in
-     app.css; this rule adds the divider that sets the form off the list and the
-     left/right padding that lands the form on the same left edge as the row
-     content above it (the rows pad their content by space-2). */
-  .add-root {
-    margin-top: var(--space-3);
-    padding: var(--space-3) var(--space-2) 0;
-    border-top: 0.5px solid var(--default-border-neutral);
-  }
-
-  .add-label {
-    color: var(--default-fg-subdued);
-    font-size: var(--text-md);
-    white-space: nowrap;
-  }
-
-  .add-root input {
-    flex: 1;
-    min-width: 0;
-  }
-
-  /* The help line shares the rows' left edge (space-2), so it reads as part of the
-     same column rather than floating out to the block edge. */
-  .sources-help {
-    margin: var(--space-2) 0 0;
-    padding: 0 var(--space-2);
-    font-size: var(--text-sm);
-    line-height: 1.45;
-    color: var(--default-fg-subdued);
+  /* The "Add root" opener is a quiet, left-aligned button that lands its text on
+     the same left rail as the row content above it (the rows pad their content by
+     space-2), so the foot of the list reads as part of the same column. */
+  .add-root-opener {
+    align-self: flex-start;
+    margin-top: var(--space-1);
+    padding-left: var(--space-2);
+    padding-right: var(--space-2);
   }
 </style>
