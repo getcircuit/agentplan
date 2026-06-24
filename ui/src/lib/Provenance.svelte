@@ -23,7 +23,9 @@
 </script>
 
 {#if overridden}
-  <Badge role="yours" title={pipTitle} />
+  <Badge role="yours" title={pipTitle}>
+    {#if label}yours{/if}
+  </Badge>
 {:else if inherited}
   <Badge role="inherited" title={lockTitle}>
     {#if label}inherited{/if}

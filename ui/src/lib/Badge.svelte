@@ -74,7 +74,10 @@
     {#if children}{@render children()}{/if}
   </span>
 {:else if role === 'yours'}
-  <span class="badge yours pip" {title} aria-label={title}></span>
+  <span class="badge yours" {title} aria-label={children ? undefined : title}>
+    <span class="pip" aria-hidden="true"></span>
+    {#if children}{@render children()}{/if}
+  </span>
 {:else}
   <span
     class="badge"
@@ -165,12 +168,18 @@
   }
 
   /* User-owned provenance: a filled accent pip, distinct from the inherited lock.
-     "You edited this", at the list level. */
-  .badge.yours.pip {
+     Bare in a tight list row; paired with the word "yours" where there is room (a
+     detail header), mirroring how the inherited lock pairs with "inherited". */
+  .badge.yours {
+    gap: var(--space-1);
+    padding: 0;
+    color: var(--default-fg-muted);
+  }
+
+  .badge.yours .pip {
     flex-shrink: 0;
     width: 6px;
     height: 6px;
-    padding: 0;
     border-radius: 50%;
     background: var(--brand-bg-emphasis);
   }

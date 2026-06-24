@@ -1,8 +1,8 @@
 // DetailHeader is the reusable top of a master-detail detail panel: an identity
-// row (title, optional eyebrow, optional provenance pushed right) over an action
-// bar (benign actions left, a flexible gap, then the danger action and the
-// status line on the right). It encodes the grammar "identity, then what you can
-// do, then why". This is additive groundwork; no pane consumes it yet.
+// row (title, optional eyebrow, optional provenance, all inline) over an action
+// bar (the status line leads, benign actions follow, a flexible gap, then the
+// danger action isolated on the far right). It encodes the grammar "identity,
+// then what you can do, then why".
 import { render } from 'vitest-browser-svelte'
 import { createRawSnippet } from 'svelte'
 import { expect, test } from 'vitest'
@@ -50,10 +50,10 @@ test('the actions, dangerAction, and status snippets land in the action bar', ()
   expect(actionBar?.querySelector('.marker-status')).not.toBeNull()
 })
 
-// The danger action is separated to the right of the benign actions: it sits in
-// the auto-margined right cluster, so a destructive verb is never adjacent to a
-// benign one. Document order is actions, then dangerAction, then status.
-test('the danger action is set apart to the right, ordered after benign actions and before status', () => {
+// The status leads the action bar, benign actions follow, and the danger action
+// is isolated on the far right by a flexible gap, so a destructive verb is never
+// adjacent to a benign one. Document order is status, then actions, then danger.
+test('status leads, benign actions follow, and the danger action is isolated on the far right', () => {
   const { container } = render(DetailHeader, {
     title: 'my-skill',
     actions: markerSnippet('marker-action', 'Reset'),
@@ -61,43 +61,36 @@ test('the danger action is set apart to the right, ordered after benign actions 
     status: markerSnippet('marker-status', 'Enabled'),
   })
 
-  // The danger action lives in the right cluster, not among the benign actions,
-  // so the two stakes are structurally apart rather than adjacent siblings.
-  const right = container.querySelector('.right')
-  expect(right?.querySelector('.marker-danger')).not.toBeNull()
-  expect(right?.querySelector('.marker-status')).not.toBeNull()
+  // The danger action is not among the benign actions: the two stakes are
+  // structurally apart rather than adjacent siblings.
   const actions = container.querySelector('.actions')
   expect(actions?.querySelector('.marker-danger')).toBeNull()
 
-  // The benign actions and the right cluster are distinct siblings in the action
-  // bar, with the right cluster following the actions.
+  // The action bar's children, in order: the status line, the benign actions,
+  // then the danger action.
   const actionBar = container.querySelector('.action-bar')
-  expect([...actionBar!.children].map(leadClass)).toEqual(['actions', 'right'])
+  expect([...actionBar!.children].map(leadClass)).toEqual([
+    'status',
+    'actions',
+    'danger-action',
+  ])
 
-  // The right cluster is pushed off the benign actions: it begins to the right
-  // of where the benign actions end, so a destructive verb never sits adjacent
-  // to a benign one.
-  const actionsEnd = (actions as Element).getBoundingClientRect().right
-  const rightStart = (right as Element).getBoundingClientRect().left
-  expect(rightStart).toBeGreaterThan(actionsEnd)
-
-  // Reading order across the whole header: action, then danger, then status.
+  // Reading order across the bar: status, then action, then danger.
   const markers = [...container.querySelectorAll('[class^="marker-"]')].map(
     (el) => el.className,
   )
-  expect(markers).toEqual(['marker-action', 'marker-danger', 'marker-status'])
+  expect(markers).toEqual(['marker-status', 'marker-action', 'marker-danger'])
 
-  // The danger action precedes the status line inside the right cluster.
-  const danger = right?.querySelector('.marker-danger') as Element
-  const status = right?.querySelector('.marker-status') as Element
-  expect(
-    danger.compareDocumentPosition(status) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy()
+  // The danger action is pushed to the far right: it begins to the right of where
+  // the benign actions end, so a destructive verb never sits adjacent to one.
+  const dangerCell = container.querySelector('.danger-action') as Element
+  const actionsEnd = (actions as Element).getBoundingClientRect().right
+  expect(dangerCell.getBoundingClientRect().left).toBeGreaterThan(actionsEnd)
 })
 
 // The identity row shows the eyebrow tags right after the title, and the
-// provenance marker pushed to the right rail.
+// provenance marker inline right after the eyebrow (part of the identity, not
+// orphaned on a far rail).
 test('the identity row shows the eyebrow and the provenance', () => {
   const { container } = render(DetailHeader, {
     title: 'my-skill',
@@ -113,8 +106,8 @@ test('the identity row shows the eyebrow and the provenance', () => {
   const order = [...identity!.children].map(leadClass)
   expect(order).toEqual(['title', 'eyebrow', 'provenance'])
 
-  // Provenance is pushed to the right rail: it begins to the right of where the
-  // title-plus-eyebrow content ends.
+  // Provenance follows the eyebrow inline: it begins to the right of where the
+  // eyebrow ends, part of the identity cluster rather than a far rail.
   const eyebrow = container.querySelector('.eyebrow') as Element
   const provenance = container.querySelector('.provenance') as Element
   expect(provenance.getBoundingClientRect().left).toBeGreaterThan(
