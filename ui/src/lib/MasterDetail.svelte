@@ -10,9 +10,11 @@
   // per-section selection) and the snippets. This component renders structure,
   // never selection state, so it stays a pure layout primitive the panes adopt.
   //
-  // Layout: a fixed-width list column on the left and a detail column that fills
-  // the rest on the right, side by side. This is a desktop dev tool, so the two
-  // columns always show together; there is no narrow-width collapse.
+  // Layout: the list takes the free space on the left so long paths and skill
+  // names stay readable, and the detail is a capped-width column on the right (it
+  // holds short facts and a narrow editor, so it has no reason to grow). Side by
+  // side; this is a desktop dev tool, so the two columns always show together with
+  // no narrow-width collapse.
   import type { Snippet } from 'svelte'
 
   let {
@@ -46,12 +48,13 @@
 </div>
 
 <style>
-  /* Side-by-side: a fixed-width list column (17-22rem) and a detail column that
-     takes the rest. minmax(0, 1fr) on the detail track so a long path or wide
-     table never pushes the grid past its box. */
+  /* Side-by-side: the list takes the free space (minmax(0, 1fr) so its long
+     paths and names get the room and never push the grid past its box), and the
+     detail is capped at ~25rem (400px) so it does not stretch across a wide
+     window. The detail shrinks to 20rem before the list gives up its space. */
   .master-detail {
     display: grid;
-    grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 25rem);
     gap: var(--space-4);
     align-items: start;
   }
