@@ -7,7 +7,7 @@
   // while editing. The edit-draft lifecycle is owned by the parent pane.
   import { store, anchorFor } from './store.svelte'
   import Accordion from './lib/Accordion.svelte'
-  import Toggle from './lib/Toggle.svelte'
+  import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import Provenance from './lib/Provenance.svelte'
   import McpServerEditor from './McpServerEditor.svelte'
@@ -74,8 +74,8 @@
     <span class="provenance-slot">
       <Provenance {inherited} label={false} />
     </span>
-    <Toggle
-      on={enabledOn}
+    <Switch
+      state={enabledOn ? 'on' : 'off'}
       label={`Toggle server ${server.name}`}
       disabled={inherited && !enabledOn}
       onToggle={() => store.setMcpEnabled(server.name, !enabledOn)}

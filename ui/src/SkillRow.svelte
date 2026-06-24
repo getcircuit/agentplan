@@ -5,7 +5,7 @@
   // enable/disable action, and a reset-to-default when the user overrode it).
   import { store, anchorFor } from './store.svelte'
   import Accordion from './lib/Accordion.svelte'
-  import Toggle from './lib/Toggle.svelte'
+  import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import Provenance from './lib/Provenance.svelte'
   import { scrollToOnPending } from './lib/attachments'
@@ -48,8 +48,8 @@
         pipTitle="You overrode this skill"
       />
     </span>
-    <Toggle
-      {on}
+    <Switch
+      state={on ? 'on' : 'off'}
       label={`Toggle skill ${key}`}
       onToggle={() => store.setSkill(key, on ? 'disabled' : 'enabled')}
     />

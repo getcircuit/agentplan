@@ -6,7 +6,7 @@
   // doubles as the reset (no separate reset control).
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
-  import MasterControl from './lib/MasterControl.svelte'
+  import Switch from './lib/Switch.svelte'
   import SkillRow from './SkillRow.svelte'
   import { skillKey, exceptionsNote } from './skills'
   import type { Skill } from './types'
@@ -16,6 +16,7 @@
   const nsKey = $derived(namespace + ':*')
   const exceptions = $derived(store.groupExceptions(nsKey, skills))
   const childOns = $derived(skills.map((skill) => store.skillOn(skill)))
+  const masterState = $derived(store.groupRule(nsKey, childOns))
 </script>
 
 <CollapseGroup
@@ -25,10 +26,10 @@
   onToggle={() => store.toggleGroup('ns:' + namespace)}
 >
   {#snippet lead()}
-    <MasterControl
-      state={store.groupRule(nsKey, childOns)}
+    <Switch
+      state={masterState}
       label={`Toggle namespace ${namespace}`}
-      onToggle={(display) => store.toggleGroupRule(nsKey, display)}
+      onToggle={() => store.toggleGroupRule(nsKey, masterState)}
     />
   {/snippet}
   {#snippet trailing()}

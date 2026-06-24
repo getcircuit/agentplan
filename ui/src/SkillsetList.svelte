@@ -6,7 +6,7 @@
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
   import Accordion from './lib/Accordion.svelte'
-  import Toggle from './lib/Toggle.svelte'
+  import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import { skillKey } from './skills'
   import type { Skillset } from './types'
@@ -44,8 +44,8 @@
         {/snippet}
 
         {#snippet trailing()}
-          <Toggle
-            on={setOn}
+          <Switch
+            state={setOn ? 'on' : 'off'}
             label={`Toggle skillset ${skillset.name}`}
             onToggle={() =>
               store.setSkillset(skillset.name, setOn ? 'disabled' : 'enabled')}

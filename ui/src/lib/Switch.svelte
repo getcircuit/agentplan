@@ -1,30 +1,37 @@
 <script lang="ts">
-  // The on/off control. A compact pill-switch so a long list of rows reads as a
-  // column of states at a glance. Clicking flips it; the click never bubbles to
-  // the row that owns the accordion.
+  // The one state control: on, off, or mixed. A row toggle and a group master are
+  // the same control; the master is just the Switch in its mixed state. Clicking
+  // flips it; the click never bubbles to the row or group header that owns the
+  // accordion. The caller owns the flip policy (it knows the ambient default, so
+  // it can resolve `mixed` to a real change rather than a no-op).
   //
   // In `presentational` mode it renders the same pill as a non-interactive,
   // aria-hidden span. Use it when an enclosing element is itself the switch (a
   // whole row that toggles): that element owns role/aria-checked/keyboard, and
   // this is only the visual indicator, so there is no second control to confuse
   // assistive tech.
+  type SwitchState = 'on' | 'off' | 'mixed'
+
   let {
-    on,
+    state,
     label,
     disabled = false,
     onToggle,
     presentational = false,
   }: {
-    on: boolean
+    state: SwitchState
     label?: string
     disabled?: boolean
     onToggle?: () => void
     presentational?: boolean
   } = $props()
+
+  const on = $derived(state === 'on')
+  const mixed = $derived(state === 'mixed')
 </script>
 
 {#if presentational}
-  <span class="switch" class:on aria-hidden="true">
+  <span class="switch" class:on class:mixed aria-hidden="true">
     <span class="knob"></span>
   </span>
 {:else}
@@ -32,8 +39,9 @@
     type="button"
     class="switch"
     class:on
+    class:mixed
     role="switch"
-    aria-checked={on}
+    aria-checked={mixed ? 'mixed' : on}
     aria-label={label}
     {disabled}
     onclick={(event) => {
@@ -58,7 +66,11 @@
     transition: background 0.16s ease;
   }
 
-  .switch.on {
+  /* On and mixed both fill the track (brand) so "some on" reads as engaged, not
+     off; off stays neutral. The knob position distinguishes them: left, centered,
+     right. */
+  .switch.on,
+  .switch.mixed {
     background: var(--brand-bg-emphasis);
   }
 
@@ -81,6 +93,12 @@
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
     transform: translateX(0);
     transition: transform 0.16s ease;
+  }
+
+  /* off: knob left (translateX 0). on: knob right. mixed: knob centered, so the
+     three states read distinctly at a glance. */
+  .switch.mixed .knob {
+    transform: translateX(0.375rem);
   }
 
   .switch.on .knob {

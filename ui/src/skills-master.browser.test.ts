@@ -184,6 +184,9 @@ test('a mixed master with an enabling ambient commits to disabled, never a no-op
   render(SkillsPane)
 
   const master = page.getByRole('switch', { name: 'Toggle namespace frontend' })
+  // No group rule with disagreeing children renders the master as mixed: the
+  // Switch carries aria-checked="mixed", distinct from a plain on/off.
+  await expect.element(master).toHaveAttribute('aria-checked', 'mixed')
   await master.click()
 
   // Away from the enabling ambient: a real `frontend:* disabled` override, not the
@@ -233,7 +236,7 @@ test('toggling a group back to its ambient default unsets the rule', async () =>
 // 7e. A real override IS written: an inherited base `shared:* disabled` is the
 // ambient default, so toggling the master to "enabled" diverges from it and must
 // write the rule. The inherited rule makes the master read "off", so the click
-// targets `enabled` (MasterControl: off -> enabled).
+// targets `enabled` (Switch: off -> enabled).
 test('master toggle writes a rule that overrides an inherited base default', async () => {
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
@@ -276,7 +279,7 @@ test('master toggle writes a rule that overrides an inherited base default', asy
 // 7f. Disabling against an enabling ambient writes the override: `* enabled` makes
 // the namespace on, so toggling the master to "disabled" is a real divergence and
 // must write `<ns>:* disabled`. Children all on with no rule make the master read
-// "on", so the click targets `disabled` (MasterControl: on -> disabled).
+// "on", so the click targets `disabled` (Switch: on -> disabled).
 test('master toggle writes a disable rule when the ambient default is enabled', async () => {
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 

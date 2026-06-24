@@ -8,7 +8,7 @@
   // global "Reset changes" in the sidebar, not per row. There is no per-row reset
   // and no per-skill matrix; the pane header explains the spread.
   import { store, anchorFor } from './store.svelte'
-  import Toggle from './lib/Toggle.svelte'
+  import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import Provenance from './lib/Provenance.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
@@ -65,7 +65,7 @@
                 lockTitle="Inherited gate; suppress only"
               />
             </span>
-            <Toggle {on} presentational />
+            <Switch state={on ? 'on' : 'off'} presentational />
           </button>
         </li>
       {/each}
