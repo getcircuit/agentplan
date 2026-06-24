@@ -1,7 +1,8 @@
 // Instruction sources: declared-but-unmatched patterns are flagged, covered globs
-// read as covered rather than as errors, literals expand to their read-only
-// content, covered globs expand to their matched files, and the Browse affordance
-// picks a file into the pattern field.
+// read as covered rather than as errors, selecting a pattern opens a detail that
+// reads its read-only content, covered globs list their matched files as covered,
+// and the Browse affordance picks a file into the pattern field. The pane is
+// master-detail: a row IS a selectable item, and Copy / Remove live in the detail.
 import { render } from 'vitest-browser-svelte'
 import { page } from '@vitest/browser/context'
 import { expect, test, vi } from 'vitest'
@@ -65,6 +66,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
   state.config.sources.instructions = instructions
   store.state = state
   store.section = 'instructions'
+  store.selected = {}
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
@@ -80,13 +82,13 @@ test('instructions flag declared-but-unmatched patterns', async () => {
   // The inherited literal that resolves, shown with its file count and a lock.
   await expect.element(page.getByText('AGENTS.base.md')).toBeInTheDocument()
   await expect.element(page.getByText('1 file', { exact: true })).toBeInTheDocument()
+  // The inherited row renders its provenance lock in the list.
   expect(container.querySelector('.lock')).not.toBeNull()
 
-  // The two rows that resolve to no file (matches-nothing, not-found) stay flat
-  // with no disclosure control; only the resolving literal is expandable. Every
-  // row is an Accordion now, so expandability shows in the disclosure header
-  // (the only button carrying aria-expanded), present on just the one row.
-  expect(container.querySelectorAll('button[aria-expanded]').length).toBe(1)
+  // Every pattern is a selectable row (a single role="button" item); none nests
+  // a second control, so the count of selectable rows equals the pattern count.
+  const rows = container.querySelectorAll('[role="button"][aria-label^="Select pattern"]')
+  expect(rows.length).toBe(3)
 })
 
 // The same Browse affordance on Instructions picks a FILE (not a folder) and
@@ -94,6 +96,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
 test('Browse on instructions fills the pattern with the picked file', async () => {
   store.state = seedState()
   store.section = 'instructions'
+  store.selected = {}
   pickPath.mockResolvedValue('../shared/AGENTS.md')
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
@@ -105,6 +108,43 @@ test('Browse on instructions fills the pattern with the picked file', async () =
     .element(page.getByLabelText('New instruction pattern'))
     .toHaveValue('../shared/AGENTS.md')
   expect(pickPath).toHaveBeenCalledWith('file')
+})
+
+// The empty placeholder shows when nothing is selected, and selecting a pattern
+// opens its content detail.
+test('selecting a pattern opens its content detail; empty placeholder otherwise', async () => {
+  const state = seedState()
+  state.config.sources.instructions = [
+    {
+      path: 'AGENTS.role.md',
+      provenance: 'user',
+      match: {
+        files: ['AGENTS.role.md'],
+        isGlob: false,
+        covered: false,
+        matched: ['AGENTS.role.md'],
+        resolution: 'files',
+        contents: { 'AGENTS.role.md': '# Role\nProduct web engineer.' },
+      },
+    },
+  ]
+  store.state = state
+  store.section = 'instructions'
+  store.selected = {}
+
+  const InstructionsPane = (await import('./InstructionsPane.svelte')).default
+  render(InstructionsPane)
+
+  // Nothing selected: the educative empty placeholder is shown and the content
+  // is not yet rendered.
+  await expect
+    .element(page.getByText('Select a pattern to read the content it contributes.'))
+    .toBeInTheDocument()
+  expect(page.getByText('Product web engineer.').elements().length).toBe(0)
+
+  // Selecting the pattern opens its detail and reads the content it contributes.
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md$/ }).click()
+  await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
 })
 
 // 9. A covered glob (matches files already contributed by an earlier pattern) is
@@ -127,12 +167,12 @@ test('a covered glob renders as covered, not as an error', async () => {
   ]
   store.state = state
   store.section = 'instructions'
+  store.selected = {}
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  // The covered badge appears on the pattern row (a glob can also tag its files
-  // "covered" once expanded, so scope this assertion to the row's Badge).
+  // The covered badge appears on the pattern row.
   await expect.element(page.getByText('covered').first()).toBeInTheDocument()
   // It is neither of the failure states.
   expect(container.textContent).not.toContain('file not found')
@@ -141,9 +181,9 @@ test('a covered glob renders as covered, not as an error', async () => {
   expect(container.querySelector('.badge.danger')).toBeNull()
 })
 
-// 9b. A literal pattern that resolves to a file is expandable, and expanding it
-// reveals the read-only content that file contributes to AGENTS.md.
-test('a literal pattern expands to read its content', async () => {
+// 9b. A literal pattern that resolves to a file opens a detail that reads the
+// read-only content that file contributes to AGENTS.md.
+test('selecting a literal pattern reads its content', async () => {
   const state = seedState()
   state.config.sources.instructions = [
     {
@@ -161,17 +201,15 @@ test('a literal pattern expands to read its content', async () => {
   ]
   store.state = state
   store.section = 'instructions'
+  store.selected = {}
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  // The row shows the pattern and its file count, and carries a disclosure
-  // control: a resolving literal now expands to read the content it contributes.
+  // The row shows the pattern and its file count; selecting it opens the detail.
   await expect.element(page.getByText('AGENTS.role.md')).toBeInTheDocument()
   await expect.element(page.getByText('1 file', { exact: true })).toBeInTheDocument()
-  const header = container.querySelector('button[aria-expanded]') as HTMLButtonElement
-  expect(header).not.toBeNull()
-  header.click()
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md$/ }).click()
 
   // The file's content is rendered read-only below its path header.
   await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
@@ -179,10 +217,10 @@ test('a literal pattern expands to read its content', async () => {
   expect(body).not.toBeNull()
 })
 
-// 9b-bis. A literal resolves to itself, so expanding it must NOT add a second
-// Copy button: the file equals the pattern, whose own Copy already covers it.
-// Only the pattern row's Copy remains.
-test('a literal does not repeat its Copy button when expanded', async () => {
+// 9b-bis. A literal resolves to itself, so its detail must NOT add a second
+// Copy button: the file equals the pattern, whose own Copy (in the header) already
+// covers it. Only the header's pattern Copy remains.
+test('a literal does not repeat its Copy button in the detail', async () => {
   const state = seedState()
   state.config.sources.instructions = [
     {
@@ -200,16 +238,16 @@ test('a literal does not repeat its Copy button when expanded', async () => {
   ]
   store.state = state
   store.section = 'instructions'
+  store.selected = {}
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  const header = container.querySelector('button[aria-expanded]') as HTMLButtonElement
-  header.click()
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md$/ }).click()
   await expect.element(page.getByText('# Role')).toBeInTheDocument()
 
-  // Exactly one Copy (the pattern's). The expanded file row adds none, because the
-  // file IS the pattern; a second Copy of the same path would be redundant.
+  // Exactly one Copy (the header's pattern Copy). The file row adds none, because
+  // the file IS the pattern; a second Copy of the same path would be redundant.
   const copies = [...container.querySelectorAll('button.copy')]
   expect(copies.length).toBe(1)
   expect(copies[0].getAttribute('aria-label')).toMatch(/^Copy pattern/)
@@ -217,7 +255,7 @@ test('a literal does not repeat its Copy button when expanded', async () => {
 
 // 9b-ter. A glob fans out to concrete files whose paths differ from the glob
 // string, so each matched file keeps its own Copy (those are not redundant).
-test('a glob keeps a Copy on each matched file', async () => {
+test('a glob keeps a Copy on each matched file in the detail', async () => {
   const state = seedState()
   state.config.sources.instructions = [
     {
@@ -235,24 +273,24 @@ test('a glob keeps a Copy on each matched file', async () => {
   ]
   store.state = state
   store.section = 'instructions'
+  store.selected = {}
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  const header = container.querySelector('button[aria-expanded]') as HTMLButtonElement
-  header.click()
-  await expect.element(page.getByText('docs/a.md')).toBeInTheDocument()
+  await page.getByRole('button', { name: /^Select pattern .*docs\/\*\.md$/ }).click()
+  await expect.element(page.getByText(/docs\/a\.md$/)).toBeInTheDocument()
 
-  // The pattern Copy (the glob) plus one Copy per matched file: three total, all
-  // distinct values, so none is redundant.
+  // The header's pattern Copy (the glob) plus one Copy per matched file: three
+  // total, all distinct values, so none is redundant.
   const copies = [...container.querySelectorAll('button.copy')]
   expect(copies.length).toBe(3)
 })
 
-// 9c. A covered glob fans out across files, so it IS expandable. Expanding it
-// lists every file it matches, each marked covered because an earlier pattern
-// already contributed them all (the glob contributes none of its own).
-test('a covered glob expands to show its matched files as covered', async () => {
+// 9c. A covered glob fans out across files, so selecting it lists every file it
+// matches, each marked covered because an earlier pattern already contributed
+// them all (the glob contributes none of its own).
+test('a covered glob detail shows its matched files as covered', async () => {
   const state = seedState()
   state.config.sources.instructions = [
     {
@@ -270,22 +308,18 @@ test('a covered glob expands to show its matched files as covered', async () => 
   ]
   store.state = state
   store.section = 'instructions'
+  store.selected = {}
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  // The glob is expandable: clicking its disclosure header reveals the matched
-  // files. (Literals never render an accordion, so this one must be present.)
-  // The header is the only button carrying aria-expanded; the Copy button shares
-  // the pattern text, so scope to the disclosure control directly.
-  const header = container.querySelector('button[aria-expanded]') as HTMLButtonElement
-  expect(header).not.toBeNull()
-  header.click()
+  // Selecting the glob opens its detail, listing the matched files.
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.\*\.md$/ }).click()
 
   // Both matched files are revealed, and both are tagged covered because the
   // glob contributes none of them (every match was claimed earlier).
-  await expect.element(page.getByText('AGENTS.role.md')).toBeInTheDocument()
-  await expect.element(page.getByText('AGENTS.user.md')).toBeInTheDocument()
+  await expect.element(page.getByText(/AGENTS\.role\.md$/)).toBeInTheDocument()
+  await expect.element(page.getByText(/AGENTS\.user\.md$/)).toBeInTheDocument()
   const coveredFiles = container.querySelectorAll('.file.covered')
   expect(coveredFiles.length).toBe(2)
 })

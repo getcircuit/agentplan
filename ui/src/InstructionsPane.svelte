@@ -1,33 +1,35 @@
 <script lang="ts">
-  // The Instructions working column. Every declared instruction pattern is
-  // shown, inherited and user, in compose order. Each row carries its provenance
-  // (lock when inherited) and a resolve badge from `match`:
+  // The Instructions working column, now master-detail: a scannable list of
+  // selectable pattern rows on the left, and a detail panel on the right that
+  // opens for the selected pattern and reads the content it contributes. Every
+  // declared instruction pattern is shown, inherited and user, in compose order.
+  // Each row carries its provenance (lock when inherited) and a resolve badge
+  // from `match`:
   //   - resolves to files  -> `count` pill `N files`
   //   - covered            -> quiet `covered`: a glob whose matches were already
   //                           contributed by an earlier pattern (redundant, not
   //                           dead, NOT an error)
   //   - glob, no match     -> amber `matches nothing` (a warning)
   //   - literal, no file   -> red `file not found` (the only real failure here)
-  // Only a glob that matches something on disk is expandable, and it expands to
-  // every file it matches: the ones it contributes render plain, the ones an
-  // earlier pattern already claimed render muted with a `covered` tag. A literal
-  // resolves to exactly itself, so drilling into it is noise; it and a glob that
-  // matches nothing render as flat rows with no caret. The composed AGENTS.md is
-  // the concatenation of every contributed file. The pattern row carries a Copy
-  // button, and each matched file carries its own, EXCEPT a literal that resolves
-  // to itself (the file equals the pattern), where the pattern's Copy already
-  // covers it and a second would be redundant. Copy is the whole interaction here.
+  // Selecting a pattern opens its detail: the files it matches, each with its
+  // absolute path, a `covered` tag when an earlier pattern already claimed it, a
+  // per-file Copy, and the read-only content it contributes. The composed
+  // AGENTS.md is the concatenation of every contributed file. Copy and Remove
+  // live in the detail; the "Add pattern" form stays at the bottom of the list.
   import { store } from './store.svelte'
-  import type { Source } from './types'
-  import Accordion from './lib/Accordion.svelte'
-  import Provenance from './lib/Provenance.svelte'
-  import Badge from './lib/Badge.svelte'
-  import CopyButton from './lib/CopyButton.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
+  import MasterDetail from './lib/MasterDetail.svelte'
+  import InstructionRow from './InstructionRow.svelte'
+  import InstructionDetail from './InstructionDetail.svelte'
   import { autofocus } from './lib/attachments'
 
   const config = $derived(store.config)
   const sources = $derived(config?.sources.instructions ?? [])
+
+  const selectedPath = $derived(store.selectedId('instructions'))
+  const selectedSource = $derived(
+    sources.find((source) => source.path === selectedPath) ?? null,
+  )
 
   // Instruction patterns and the files they match render as absolute paths,
   // resolved against the workspace root (the directory holding agentplan.jsonc),
@@ -68,224 +70,85 @@
     store.addInstructionSource(pattern)
     newPattern = ''
   }
-
-  // Any pattern that resolves to at least one file fans out so you can read the
-  // content it contributes. A literal expands to its single file, a glob to each
-  // matched file. A pattern that matches nothing on disk has no content to show,
-  // so it stays a flat row with no disclosure control.
-  function isExpandable(source: Source): boolean {
-    return (source.match?.matched.length ?? 0) > 0
-  }
 </script>
 
 {#if config}
-  <section class="block">
-    <PaneHeader
-      title="Instruction patterns"
-      description="AGENTS.md is assembled from these patterns in order. Expand a pattern to read the exact content it contributes. Edits rewrite the composed file automatically."
-    />
+  <PaneHeader
+    title="Instruction patterns"
+    description="AGENTS.md is assembled from these patterns in order. Select a pattern to read the exact content it contributes. Edits rewrite the composed file automatically."
+  />
 
-    <div class="rows">
-      {#each sources as source (source.path)}
-        {@const inherited = source.provenance === 'inherited'}
-        {@const resolution = source.match?.resolution ?? 'not-found'}
-        {@const rowKey = 'instruction:' + source.path}
-
-        {#snippet badge()}
-          <span class="pattern" class:failed={resolution === 'not-found'}>{abs(source.path)}</span>
-          {#if resolution === 'files'}
-            {@const count = source.match?.files.length ?? 0}
-            <Badge role="count" title="Files this pattern contributes to AGENTS.md">
-              {count} file{count === 1 ? '' : 's'}
-            </Badge>
-          {:else if resolution === 'covered'}
-            <Badge
-              role="quiet"
-              title="Matches files already contributed by an earlier pattern"
-            >
-              covered
-            </Badge>
-          {:else if resolution === 'matches-nothing'}
-            <Badge role="warn" title="A glob that matches no files on disk">
-              matches nothing
-            </Badge>
-          {:else}
-            <Badge role="danger" title="A literal path that does not exist on disk">
-              file not found
-            </Badge>
-          {/if}
-        {/snippet}
-
-        {#snippet controls()}
-          <CopyButton value={abs(source.path)} label={`Copy pattern ${abs(source.path)}`} />
-          {#if inherited}
-            <Provenance inherited label />
-          {:else}
-            <button
-              type="button"
-              class="btn normal danger"
-              onclick={(event) => {
-                event.stopPropagation()
-                store.removeInstructionSource(source.path)
-              }}
-            >
-              Remove
-            </button>
-          {/if}
-        {/snippet}
-
-        {@const files = source.match?.files ?? []}
-        {@const matched = source.match?.matched ?? []}
-        <Accordion
-          expandable={isExpandable(source)}
-          open={store.isRowExpanded(rowKey)}
-          onToggle={() => store.toggleRow(rowKey)}
-        >
-          {#snippet header()}{@render badge()}{/snippet}
-          {#snippet trailing()}{@render controls()}{/snippet}
-
-          <ol class="files">
-            {#each matched as file (file)}
-              {@const contributes = files.includes(file)}
-              {@const content = source.match?.contents?.[file] ?? ''}
-              {@const isPatternItself = abs(file) === abs(source.path)}
-              <li class="file" class:covered={!contributes}>
-                <div class="file-head">
-                  <span class="file-path">{abs(file)}</span>
-                  {#if !contributes}
-                    <span class="covered-tag" title="Already contributed by an earlier pattern">
-                      covered
-                    </span>
-                  {/if}
-                  {#if !isPatternItself}
-                    <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
-                  {/if}
-                </div>
-                {#if content}
-                  <pre class="file-content">{content}</pre>
-                {/if}
-              </li>
-            {/each}
-          </ol>
-        </Accordion>
+  <MasterDetail selected={selectedSource != null}>
+    {#snippet list()}
+      {#if sources.length === 0}
+        <div class="placeholder">
+          <p>
+            No instruction patterns declared. Add a glob or path to compose
+            AGENTS.md from your own markdown.
+          </p>
+        </div>
       {:else}
-        <p class="intro">
-          No instruction patterns declared. Add a glob or path to compose
-          AGENTS.md from your own markdown.
-        </p>
-      {/each}
-    </div>
+        <div class="rows">
+          {#each sources as source (source.path)}
+            <InstructionRow
+              {source}
+              {abs}
+              inherited={source.provenance === 'inherited'}
+              selected={source.path === selectedPath}
+              onSelect={() => store.selectItem('instructions', source.path)}
+            />
+          {/each}
+        </div>
+      {/if}
 
-    <form class="add-form field-row" onsubmit={(event) => { event.preventDefault(); addPattern() }}>
-      <input
-        type="text"
-        placeholder="Glob or path, e.g. docs/agents/*.md"
-        bind:value={newPattern}
-        aria-label="New instruction pattern"
-        {@attach autofocus}
-      />
-      <button
-        type="button"
-        class="btn normal browse"
-        onclick={browse}
-        disabled={picking}
-        title="Pick a file on disk"
-      >
-        Browse
-      </button>
-      <button type="submit" class="btn lead" disabled={!newPattern.trim()}>Add</button>
-    </form>
-  </section>
+      <form class="add-form field-row" onsubmit={(event) => { event.preventDefault(); addPattern() }}>
+        <input
+          type="text"
+          placeholder="Glob or path, e.g. docs/agents/*.md"
+          bind:value={newPattern}
+          aria-label="New instruction pattern"
+          {@attach autofocus}
+        />
+        <button
+          type="button"
+          class="btn normal browse"
+          onclick={browse}
+          disabled={picking}
+          title="Pick a file on disk"
+        >
+          Browse
+        </button>
+        <button type="submit" class="btn lead" disabled={!newPattern.trim()}>Add</button>
+      </form>
+    {/snippet}
+
+    {#snippet detail()}
+      {#if selectedSource}
+        <InstructionDetail
+          source={selectedSource}
+          {abs}
+          inherited={selectedSource.provenance === 'inherited'}
+        />
+      {/if}
+    {/snippet}
+
+    {#snippet empty()}
+      <p>Select a pattern to read the content it contributes.</p>
+    {/snippet}
+  </MasterDetail>
 {/if}
 
 <style>
-  .block {
-    margin-bottom: var(--space-6);
-  }
-
-  .intro {
-    color: var(--default-fg-muted);
-    line-height: 1.5;
-    margin: 0 0 var(--space-2);
-  }
-
   .rows {
     display: flex;
     flex-direction: column;
     gap: var(--space-0);
   }
 
-  .pattern {
-    font-family: var(--mono);
-    font-size: var(--text-md);
-  }
-
-  .pattern.failed {
-    color: var(--critical-bg-emphasis);
-  }
-
-  .files {
-    margin: 0;
-    padding-left: var(--space-5);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    font-family: var(--mono);
-    font-size: var(--text-sm);
-    color: var(--default-fg-muted);
-  }
-
-  .file {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .file-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  /* A matched file an earlier pattern already claimed: present so the glob's
-     reach is legible, but dimmed and tagged so it does not read as contributed. */
-  .file.covered {
-    color: var(--default-fg-subdued);
-  }
-
-  .file-content {
-    margin: var(--space-1) 0 var(--space-1);
-    max-height: 22rem;
-    overflow: auto;
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-sm);
-    background: var(--default-bg-subtle);
-    color: var(--default-fg-muted);
-    font-family: var(--mono);
-    font-size: var(--text-sm);
-    line-height: 1.5;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    tab-size: 2;
-  }
-
-  .file-path {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .covered-tag {
-    flex-shrink: 0;
-    font-family: var(--sans);
-    font-size: var(--text-md);
-    color: var(--default-fg-subdued);
-  }
-
   /* Layout (flex, gap, baseline, control heights) comes from .field-row in
      app.css; this rule only sets the form off the rows above it. */
   .add-form {
-    margin-top: var(--space-2);
+    margin-top: var(--space-3);
   }
 
   .add-form input {
