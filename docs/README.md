@@ -86,6 +86,9 @@ features/agentplan/
     managed-packages.ts          # Managed package helpers
     skills/                      # Skill subsystem: discovery, preferences, and
       runtime-artifacts.ts       #   the runtime planner feeding the artifact engine
+    ui.ts                        # dashboard server: loopback + token gated; /state, /config-edit, /pick API
+    ui-dist/                     # built dashboard bundle the server ships (generated from ui/, committed)
+  ui/                            # Svelte 5 dashboard frontend source; DESIGN.md is its design-system spec
 ```
 
 ### Dependency direction
@@ -103,6 +106,10 @@ cli.ts
 ```
 
 `agents/index.ts` imports the per-agent builders, `output-families.ts`, the `McpConfig` type from `mcp/validator.ts`, and `validation.ts`. It does not import `mcp/targets.ts` or `generate.ts`. `mcp/targets.ts` reads `AGENTS` from `agents/index.ts` to derive `MCP_TARGETS` at module load time. The only edge back into `mcp/` is a type-only import of `McpConfig`, so there is no runtime cycle.
+
+### Dashboard
+
+The browser dashboard is a separate surface over the same engine. `src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `src/ui-dist/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), built by vite into the committed `ui-dist/` bundle. Edits made in the dashboard apply immediately, so it replaces the edit-then-`generate` loop while it is open. Launch it with `agentplan ui` or `make agentplan-ui`; see [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../../features/agentplan/ui/DESIGN.md) for the visual design system.
 
 The engine modules (`generate.ts`, `list.ts`, `verify.ts`) return plain data structures, and `apply.ts` owns the write transaction: the order of artifact writes, the ownership-proven materialization, and the single ledger write at the end. `cli.ts` is argv parsing, report formatting, and process exit codes; it never writes files itself. A second frontend, such as an MCP server, gets the same crash semantics for free because the transaction lives in the engine.
 

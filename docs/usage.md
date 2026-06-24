@@ -121,6 +121,25 @@ A drifted managed artifact (your edits to a file Agentplan owns) is an `Error`; 
 
 Exit codes: `0` when there are no errors (warnings are non-fatal), `1` when any error is present.
 
+### ui
+
+Opens the browser dashboard: a local editor for the whole agentplan setup (skills, skillsets, MCP servers, instruction sources, and harness gates). Edits apply immediately and regenerate the affected surfaces, so there is no separate `generate` step while the dashboard is open.
+
+```
+agentplan ui [--config <path>] [--no-open]
+```
+
+The workspace shortcut is `make agentplan-ui`, which forwards to `agentplan ui` (pass `ARGS="--no-open"` through it). `--no-open` starts the server and prints its tokenized URL to stdout without launching a browser.
+
+Because the server can trigger generation, it is locked down:
+
+- It binds to loopback only (`127.0.0.1`) and is never exposed on a network interface.
+- Every request carries a per-launch token; a request without it gets `403`.
+- The `Host` header must name a loopback host, which closes the DNS-rebinding hole even though the socket is already loopback-bound.
+- Mutations additionally require a loopback `Origin`, so no cross-site page can write.
+
+The dashboard's visual design system (tokens, control heights, button and badge roles, provenance display, the row and table chassis) is documented in [the dashboard design system](../../features/agentplan/ui/DESIGN.md).
+
 ## Config Reference
 
 MCP server config lives in the `mcp` top-level key of `agentplan.jsonc`, a bare map from server name to server definition. It is optional: a workspace with no `mcp` key declares no servers. Which agents receive files is controlled by the separate root `targets` map, keyed by `AgentId`.
