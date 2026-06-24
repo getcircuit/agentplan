@@ -210,17 +210,21 @@ Badges are the tag-role system defined in [Badge.svelte](src/lib/Badge.svelte). 
 | `danger` | A real failure (file not found, drift) | Red, the only red |
 | `new` | A pending addition about to be applied | Brand outline |
 | `willRemove` | A pending removal about to be applied | Critical outline |
+| `inherited` | Provenance: owned by the base config, not editable here | The lock glyph, subdued, optionally labeled |
+| `yours` | Provenance: user-owned (overridden) | The accent pip |
 
 Metadata is the default and the most common role: transport (`local`/`remote`), materialization, detection, OAuth, and the `covered` resolution are all `quiet`. Red is reserved strictly for failures, and the brand and critical outlines (`new`/`willRemove`) are reserved strictly for previews of a change that has not yet been applied. A settled fact never gets an outline.
 
+Provenance is a badge too, so status reads as one family. `inherited` renders the lock glyph (subdued, with the word `inherited` paired in where there is room, or icon-only in a tight slot) and `yours` renders the accent pip. The `Provenance` primitive composes these two roles; see Provenance Display.
+
 ## Provenance Display
 
-Every editable entity carries its provenance, because the dashboard edits one user config that extends a shared base, and the user can only change what they own. The [Provenance.svelte](src/lib/Provenance.svelte) primitive renders the marker for all four surfaces, so the rule is applied once rather than re-derived per pane.
+Every editable entity carries its provenance, because the dashboard edits one user config that extends a shared base, and the user can only change what they own. Provenance is part of the status family: it is two Badge roles, not a separate marker. The [Provenance.svelte](src/lib/Provenance.svelte) primitive maps an entity's ownership onto the `inherited` and `yours` roles of [Badge.svelte](src/lib/Badge.svelte), so the rule is applied once rather than re-derived per pane.
 
-- **Inherited** entities come from the base config. They always render a lock from [Lock.svelte](src/lib/Lock.svelte), and they expose no edit or remove control. Whether the lock is paired with the word `inherited` depends on the context:
-  - In a context with horizontal room (a table action cell, a row's trailing controls) the lock is paired with the word `inherited` (`Provenance` with `label`). The word makes the state legible where a bare icon would not.
+- **Inherited** entities come from the base config. They render the `inherited` Badge role (the lock glyph), and they expose no edit or remove control. Whether the lock is paired with the word `inherited` depends on the context:
+  - In a context with horizontal room (a table action cell, a row's trailing controls) the lock is paired with the word `inherited` (`Provenance` with `label`, which passes the word as the badge's children). The word makes the state legible where a bare icon would not.
   - In a tight aligned control slot (the toggle column, where the marker sits in the fixed-width `.provenance-slot` so the toggle lands at the same x on every row) the lock icon alone carries the meaning through its `title`; a word would break that alignment, so `label` stays false there.
-- **User** entities come from the user config. They render their edit affordance: a Remove button for a source, an editable field for a value, a toggle for a preference. A row the user has overridden shows the accent pip from [EditedPip.svelte](src/lib/EditedPip.svelte) instead of the lock.
+- **User** entities come from the user config. They render their edit affordance: a Remove button for a source, an editable field for a value, a toggle for a preference. A row the user has overridden shows the `yours` Badge role (the accent pip) instead of the lock.
 
 A user preference that overrides an inherited default is still user-owned and editable; its winning rule is surfaced through the reason chip rather than through the lock. Reserve the lock strictly for entities the user cannot change here.
 
@@ -267,7 +271,7 @@ These are known gaps between the canonical rules above and the current code. The
 
 The visual rules above are applied once, in shared code, rather than re-derived per pane. The reusable pieces a component should reach for:
 
-- [Provenance.svelte](src/lib/Provenance.svelte): the inherited-lock / overridden-pip marker, with the `label` switch for the labeled-vs-tight contexts described under Provenance Display. Wraps [Lock.svelte](src/lib/Lock.svelte) and [EditedPip.svelte](src/lib/EditedPip.svelte).
+- [Provenance.svelte](src/lib/Provenance.svelte): the inherited-lock / overridden-pip marker, with the `label` switch for the labeled-vs-tight contexts described under Provenance Display. It composes the `inherited` and `yours` roles of [Badge.svelte](src/lib/Badge.svelte); the lock glyph lives in Badge and there is no standalone lock or pip component.
 - `.provenance-slot` (in [app.css](src/app.css)): the fixed-width gutter that holds the provenance marker so the toggle following it lands at the same x on every row.
 - `.form-card` (in [app.css](src/app.css)): the bordered card frame and column-stacked field labels the inline editor forms share ([McpAddForm.svelte](src/McpAddForm.svelte), [McpServerEditor.svelte](src/McpServerEditor.svelte)). A form keeps its own row, footer, and fieldset specifics local.
 - `.facts` (in [app.css](src/app.css)): the two-column term/value definition grid the expanded skill and MCP rows share. A component may override the type size locally.
