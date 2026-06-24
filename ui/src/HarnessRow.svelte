@@ -85,7 +85,6 @@
     width: 100%;
     padding: var(--space-2) var(--space-2);
     border: none;
-    border-radius: var(--radius-md);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -97,12 +96,11 @@
     background: var(--default-bg-hover);
   }
 
-  /* The selected row is the one whose detail is open: a quiet brand wash plus an
-     inset accent rail on the leading edge, so the selection reads without a
-     second control. */
+  /* The selected row is the one whose detail is open: a flat, quiet brand wash
+     spanning the full row width, no rail and no radius, so selection and hover
+     read as clean full-width bands. */
   .harness-row.selected {
     background: var(--brand-bg-subtle);
-    box-shadow: inset 2px 0 0 var(--brand-bg-emphasis);
   }
 
   .harness-row:focus-visible {

@@ -1,15 +1,15 @@
 <script lang="ts">
-  // The Skills working column, an orchestrator, now master-detail below the
-  // controls. Top to bottom: the Sources block (skill roots), the controls bar
-  // (filter, facets, summary, collapse-all), the Skillsets block, then a
-  // MasterDetail whose list is the namespace groups (one SkillGroup each, whose
-  // bodies are selectable skill rows) and whose detail is EITHER the SkillDetail
-  // for the selected skill OR the SourceDetail for the selected source root. The
-  // two share the single detail column, dispatched by the selection key: a source
-  // selection carries a `source:` prefix, a skill selection is the bare skill key.
-  // Selection lives in the store; this pane wires the store's derived collections
-  // to the children and resolves the selection for the detail. The Sources block
-  // is also selectable now: its rows write `source:<path>` and open SourceDetail.
+  // The Skills working column, an orchestrator. Below a full-width PaneHeader sits
+  // a MasterDetail: the LIST column holds the whole index top to bottom (the
+  // Sources block, the controls bar, the Skillsets block, then the namespace
+  // groups, each a SkillGroup whose body is selectable skill rows), and the DETAIL
+  // column on the right shows EITHER the SkillDetail for the selected skill OR the
+  // SourceDetail for the selected source root. The two share the single detail
+  // column, dispatched by the selection key: a source selection carries a
+  // `source:` prefix, a skill selection is the bare skill key. Selection lives in
+  // the store; this pane wires the store's derived collections to the children and
+  // resolves the selection for the detail. The Sources block is also selectable:
+  // its rows write `source:<path>` and open SourceDetail.
   import { store } from './store.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
   import MasterDetail from './lib/MasterDetail.svelte'
@@ -61,24 +61,21 @@
 {#if config}
   <PaneHeader description="Toggle a skill, or set a whole namespace with its master control. An individual rule always wins over a group default." />
 
-  <SkillSources sources={config.sources.skills} />
+  <MasterDetail selected={selectedSkill != null || selectedSource != null}>
+    {#snippet list()}
+      <SkillSources sources={config.sources.skills} />
 
-  {#if !plan}
-    <div class="placeholder">
-      <p>No skill plan resolved yet.</p>
-    </div>
-  {:else}
-    <SkillFilters {allCollapsed} />
+      {#if !plan}
+        <div class="placeholder">
+          <p>No skill plan resolved yet.</p>
+        </div>
+      {:else}
+        <SkillFilters {allCollapsed} />
 
-    {#if config.skillsets.length > 0}
-      <SkillsetList skillsets={config.skillsets} />
-    {/if}
+        {#if config.skillsets.length > 0}
+          <SkillsetList skillsets={config.skillsets} />
+        {/if}
 
-    <MasterDetail
-      selected={selectedSkill != null || selectedSource != null}
-      onBack={() => store.clearSelection('skills')}
-    >
-      {#snippet list()}
         {#if groups.length === 0}
           <div class="placeholder">
             {#if filtering}
@@ -94,19 +91,19 @@
             <SkillGroup namespace={group.namespace} skills={group.skills} />
           {/each}
         {/if}
-      {/snippet}
+      {/if}
+    {/snippet}
 
-      {#snippet detail()}
-        {#if selectedSource}
-          <SourceDetail source={selectedSource} />
-        {:else if selectedSkill}
-          <SkillDetail skill={selectedSkill} />
-        {/if}
-      {/snippet}
+    {#snippet detail()}
+      {#if selectedSource}
+        <SourceDetail source={selectedSource} />
+      {:else if selectedSkill}
+        <SkillDetail skill={selectedSkill} />
+      {/if}
+    {/snippet}
 
-      {#snippet empty()}
-        <p>Select a skill or source to see details.</p>
-      {/snippet}
-    </MasterDetail>
-  {/if}
+    {#snippet empty()}
+      <p>Select a skill or source to see details.</p>
+    {/snippet}
+  </MasterDetail>
 {/if}

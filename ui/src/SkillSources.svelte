@@ -162,7 +162,6 @@
     width: 100%;
     padding: var(--space-2) var(--space-2);
     border: none;
-    border-radius: var(--radius-md);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -174,11 +173,11 @@
     background: var(--default-bg-hover);
   }
 
-  /* The selected row is the one whose detail is open: a quiet brand wash plus an
-     inset accent rail on the leading edge, matching the skill row treatment. */
+  /* The selected row is the one whose detail is open: a flat, quiet brand wash
+     spanning the full row width, no rail and no radius, matching the skill row
+     treatment. */
   .source-row.selected {
     background: var(--brand-bg-subtle);
-    box-shadow: inset 2px 0 0 var(--brand-bg-emphasis);
   }
 
   .source-row:focus-visible {
@@ -229,10 +228,12 @@
   }
 
   /* Layout (flex, gap, baseline, control heights) comes from .field-row in
-     app.css; this rule only adds the divider that sets the form off the list. */
+     app.css; this rule adds the divider that sets the form off the list and the
+     left/right padding that lands the form on the same left edge as the row
+     content above it (the rows pad their content by space-2). */
   .add-root {
     margin-top: var(--space-3);
-    padding-top: var(--space-3);
+    padding: var(--space-3) var(--space-2) 0;
     border-top: 0.5px solid var(--default-border-neutral);
   }
 
@@ -247,8 +248,11 @@
     min-width: 0;
   }
 
+  /* The help line shares the rows' left edge (space-2), so it reads as part of the
+     same column rather than floating out to the block edge. */
   .sources-help {
     margin: var(--space-2) 0 0;
+    padding: 0 var(--space-2);
     font-size: var(--text-sm);
     line-height: 1.45;
     color: var(--default-fg-subdued);

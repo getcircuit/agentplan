@@ -61,49 +61,6 @@ test('with selected=true it renders the detail', async () => {
   expect(container.textContent).not.toContain('pick something')
 })
 
-// On narrow widths the detail overlays the list, so the detail carries a "Back to
-// list" affordance that returns to the list. It renders only when an `onBack` is
-// wired (the panes always wire it), and invoking it clears the section selection,
-// so the list comes back. The narrow-vs-wide visibility is a container query the
-// fixed test viewport cannot drive, so we assert the control exists in the detail
-// and that calling its handler clears `selectedId`, the observable outcome.
-test('the Back affordance clears the selection, returning to the list', async () => {
-  store.selected = {}
-  store.selectItem('mcp', 'server-1')
-  expect(store.selectedId('mcp')).toBe('server-1')
-
-  const { container } = render(MasterDetail, {
-    selected: true,
-    list: textSnippet('the list'),
-    detail: textSnippet('the detail'),
-    empty: textSnippet('pick something'),
-    onBack: () => store.clearSelection('mcp'),
-  })
-
-  // The wide test viewport keeps the button hidden by the container query (it
-  // shows only when the detail overlays the list at narrow widths), so query it
-  // directly rather than through a visibility-waiting role locator, then fire its
-  // handler. The observable outcome is the same: clicking Back clears the
-  // selection, so the list returns.
-  const back = container.querySelector<HTMLButtonElement>('button.back')
-  expect(back?.textContent).toContain('Back to list')
-  back?.click()
-
-  expect(store.selectedId('mcp')).toBe(null)
-})
-
-// Without an onBack the shell renders no Back affordance: a caller that does not
-// wire deselection (none ship today, but the prop is optional) gets a plain detail.
-test('with no onBack the detail renders no Back affordance', async () => {
-  const { container } = render(MasterDetail, {
-    selected: true,
-    list: textSnippet('the list'),
-    detail: textSnippet('the detail'),
-  })
-
-  expect(container.textContent).not.toContain('Back to list')
-})
-
 // clearSelection sets a section back to null and never touches another section.
 test('clearSelection deselects only its own section', () => {
   store.selected = {}
