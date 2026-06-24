@@ -1,5 +1,8 @@
-// Harness rows: they render the human label and never the raw agent id, and the
-// whole row is the switch so clicking the label body flips the gate via target.set.
+// Harness rows: master-detail like the MCP and Skills panes. A row renders the
+// human label and never the raw agent id; the enable Switch sits on the right
+// rail; clicking the Switch toggles the gate without selecting the row; clicking
+// the row body selects it and opens the detail; an overridden gate's detail
+// carries a Reset-to-default that fires target.unset.
 import { render } from 'vitest-browser-svelte'
 import { page } from '@vitest/browser/context'
 import { expect, test, vi } from 'vitest'
@@ -40,12 +43,10 @@ test('harness rows show the pretty label, not the raw agent id', async () => {
   expect(container.textContent).not.toContain('claudeCode')
 })
 
-// 8c. The whole harness row IS the switch: clicking the row body (the label,
-// nowhere near the pill) flips the gate via target.set. The row is one accessible
-// control, so this is the same switch a keyboard user operates.
-test('clicking a harness row toggles the target', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
-
+// 8c. The enable Switch lives inside the selectable row, but toggling it must NOT
+// select the row: the click stops propagating, so a gate flip sends the
+// `target.set` op without opening the harness detail.
+test('toggling a row Switch toggles the gate without selecting the row', async () => {
   const state = seedState()
   state.config.targets = [
     {
@@ -62,12 +63,81 @@ test('clicking a harness row toggles the target', async () => {
   const HarnessesPane = (await import('./HarnessesPane.svelte')).default
   render(HarnessesPane)
 
-  // Click the label text, not the pill, to prove the whole strip is the target.
-  await page.getByText('Claude Code').click()
+  // The Switch is its own button inside the row; clicking it toggles the gate.
+  await page.getByRole('switch', { name: 'Toggle harness Claude Code' }).click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'target.set' }>
   expect(op.kind).toBe('target.set')
   expect(op.agentId).toBe('claudeCode')
   expect(op.state).toBe('disabled')
+
+  // The toggle never selected the row, so the detail stayed closed: the empty
+  // placeholder is still showing.
+  expect(store.selectedId('harnesses')).toBe(null)
+  await expect
+    .element(page.getByText('Select a harness to see what it receives.'))
+    .toBeInTheDocument()
+})
+
+// Selecting the row body (the label, nowhere near the pill) opens the harness
+// detail. Selection drives the detail, so revealing the detail reveals what the
+// harness receives.
+test('selecting a harness opens its detail and the empty placeholder shows when nothing is selected', async () => {
+  const state = seedState()
+  state.config.targets = [
+    {
+      agentId: 'claudeCode',
+      label: 'Claude Code',
+      state: 'enabled',
+      active: true,
+      provenance: 'user',
+    },
+  ]
+  store.state = state
+  store.section = 'harnesses'
+
+  const HarnessesPane = (await import('./HarnessesPane.svelte')).default
+  render(HarnessesPane)
+
+  // Nothing selected yet: the educative placeholder names what the right column
+  // is for.
+  await expect
+    .element(page.getByText('Select a harness to see what it receives.'))
+    .toBeInTheDocument()
+
+  // Selecting the row opens the detail: its receives line appears.
+  await page.getByRole('button', { name: 'Select harness Claude Code' }).click()
+  await expect.element(page.getByText('Receives', { exact: true })).toBeInTheDocument()
+})
+
+// 8a. An overridden gate's detail carries a Reset to default; clicking it reverts
+// the user gate to the inherited default via target.unset. The action lives in the
+// detail action bar, never on the inline row.
+test('reset-to-default on an overridden harness calls target.unset', async () => {
+  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+
+  const state = seedState()
+  state.config.targets = [
+    {
+      agentId: 'claudeCode',
+      label: 'Claude Code',
+      state: 'enabled',
+      active: true,
+      provenance: 'user',
+    },
+  ]
+  store.state = state
+  store.section = 'harnesses'
+  store.selected = { harnesses: 'claudeCode' }
+
+  const HarnessesPane = (await import('./HarnessesPane.svelte')).default
+  render(HarnessesPane)
+
+  await page.getByRole('button', { name: 'Reset to default' }).click()
+
+  expect(applyConfigOp).toHaveBeenCalledTimes(1)
+  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'target.unset' }>
+  expect(op.kind).toBe('target.unset')
+  expect(op.agentId).toBe('claudeCode')
 })

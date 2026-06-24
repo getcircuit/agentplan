@@ -374,6 +374,11 @@ class Store {
     return this.mutate({ kind: 'target.set', agentId, state })
   }
 
+  /** Removes the user gate for a harness, reverting it to the inherited default. */
+  unsetTarget(agentId: string) {
+    return this.mutate({ kind: 'target.unset', agentId })
+  }
+
   addSkillSource(exposure: Exposure, path: string) {
     return this.mutate({ kind: 'source.skill.add', exposure, path })
   }
