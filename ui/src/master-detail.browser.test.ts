@@ -61,6 +61,37 @@ test('with selected=true it renders the detail', async () => {
   expect(container.textContent).not.toContain('pick something')
 })
 
+// The Back affordance is rendered whenever a caller passes onBack (CSS reveals it
+// only in the collapsed single-column layout, which a fixed-width test cannot
+// exercise) and clicking it calls onBack, the deselect that returns to the list.
+test('the Back button renders when onBack is given and calls it on click', async () => {
+  let backs = 0
+  const { container } = render(MasterDetail, {
+    selected: true,
+    list: textSnippet('the list'),
+    detail: textSnippet('the detail'),
+    onBack: () => (backs += 1),
+  })
+
+  const back = container.querySelector('.back') as HTMLButtonElement
+  expect(back).not.toBeNull()
+  expect(back.textContent).toContain('Back to list')
+  back.click()
+  expect(backs).toBe(1)
+})
+
+// Without onBack there is no Back button: a caller that never collapses (or does
+// not want the affordance) gets a clean detail with no stray control.
+test('no Back button is rendered without onBack', async () => {
+  const { container } = render(MasterDetail, {
+    selected: true,
+    list: textSnippet('the list'),
+    detail: textSnippet('the detail'),
+  })
+
+  expect(container.querySelector('.back')).toBeNull()
+})
+
 // clearSelection sets a section back to null and never touches another section.
 test('clearSelection deselects only its own section', () => {
   store.selected = {}

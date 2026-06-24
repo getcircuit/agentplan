@@ -70,13 +70,19 @@
 {#if config}
   <PaneHeader description="MCP servers go to all active harnesses.">
     {#snippet action()}
-      {#if !adding}
-        <button type="button" class="btn lead" onclick={startAdd}>Add server</button>
-      {/if}
+      <!-- Stays in place while adding (disabled, not hidden), so opening the add
+           form never shifts the header layout. -->
+      <button type="button" class="btn lead" onclick={startAdd} disabled={adding}>Add server</button>
     {/snippet}
   </PaneHeader>
 
-  <MasterDetail selected={adding || selectedServer != null}>
+  <MasterDetail
+    selected={adding || selectedServer != null}
+    onBack={() => {
+      adding = false
+      store.clearSelection('mcp')
+    }}
+  >
     {#snippet list()}
       {#if config.mcp.length === 0}
         <div class="placeholder">

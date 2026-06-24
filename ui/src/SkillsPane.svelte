@@ -73,7 +73,13 @@
 {#if config}
   <PaneHeader description="Toggle a skill, or set a whole namespace with its master control. An individual rule always wins over a group default." />
 
-  <MasterDetail selected={selectedSkill != null || selectedSource != null || addingSource}>
+  <MasterDetail
+    selected={selectedSkill != null || selectedSource != null || addingSource}
+    onBack={() => {
+      addingSource = false
+      store.clearSelection('skills')
+    }}
+  >
     {#snippet list()}
       <div class="zone zone-sources">
         <SkillSources sources={config.sources.skills} onAddRoot={openAddSource} />
