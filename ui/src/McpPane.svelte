@@ -1,13 +1,14 @@
 <script lang="ts">
-  // The MCP working column, now master-detail: a scannable list of selectable
-  // server rows on the left, and a detail panel on the right that opens for the
-  // selected server (its facts, drift note, and field editor) or, while adding,
-  // the add form. This pane owns two pieces of state: whether the add form is
-  // open (adding is itself a selection state, taking over the detail panel), and
-  // the per-server edit-draft map keyed by server name. A server enters edit mode
-  // when its draft exists, seeded value-blind from its non-secret fields. Saving
-  // sends an `mcp.edit` patch carrying ONLY changed fields, so untouched secret
-  // values survive on disk. Selection itself lives in the store.
+  // The MCP working column, master-detail: a scannable list of selectable server
+  // rows on the left, and a detail panel on the right that opens for the selected
+  // server or, while adding, the add form. A non-inherited server edits in place:
+  // selecting it seeds an edit draft, so the detail column is its editor with no
+  // separate "edit" step. This pane owns two pieces of state: whether the add form
+  // is open (adding is itself a selection state, taking over the detail panel),
+  // and the per-server edit-draft map keyed by server name, seeded value-blind
+  // from each server's non-secret fields. Saving sends an `mcp.edit` patch
+  // carrying ONLY changed fields, so untouched secret values survive on disk.
+  // Selection itself lives in the store.
   import { store } from './store.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
   import MasterDetail from './lib/MasterDetail.svelte'
@@ -15,7 +16,6 @@
   import McpServerRow from './McpServerRow.svelte'
   import McpServerDetail from './McpServerDetail.svelte'
   import { editDraftFor, buildEdit, type EditDraft } from './mcp-draft'
-  import type { McpServer } from './types'
 
   const config = $derived(store.config)
   const drifted = $derived(store.driftedMcpServers)
@@ -26,36 +26,44 @@
 
   let adding = $state(false)
 
-  // Per-server edit drafts, keyed by server name. A server is in edit mode while
-  // its entry exists; seeded the moment editing starts and cleared on save or
-  // cancel.
+  // Per-server edit drafts, keyed by server name. A non-inherited server's draft
+  // is seeded the moment it is selected and kept thereafter; an inherited server
+  // gets none (it is read-only).
   let editDrafts = $state<Record<string, EditDraft>>({})
 
   function startAdd() {
     adding = true
   }
 
+  // Seeds (or re-seeds) a draft value-blind from the server's current non-secret
+  // fields. Only non-inherited servers are editable.
+  function seedDraft(name: string) {
+    const server = config?.mcp.find((s) => s.name === name)
+    if (server && server.provenance !== 'inherited') {
+      editDrafts = { ...editDrafts, [name]: editDraftFor(server) }
+    }
+  }
+
   function selectServer(name: string) {
     adding = false
     store.selectItem('mcp', name)
+    if (!editDrafts[name]) seedDraft(name)
   }
 
-  function startEdit(server: McpServer) {
-    editDrafts = { ...editDrafts, [server.name]: editDraftFor(server) }
-  }
-
-  function cancelEdit(name: string) {
-    const { [name]: _removed, ...rest } = editDrafts
-    editDrafts = rest
+  // Revert drops the unsaved edits by re-seeding from the server's current values.
+  function revertEdit(name: string) {
+    seedDraft(name)
   }
 
   function submitEdit(name: string) {
     const draft = editDrafts[name]
     if (!draft) return
     const changes = buildEdit(draft)
-    // An edit with no changes is a no-op; just close the form.
+    // An edit with no changes is a no-op.
     if (Object.keys(changes).length) store.editMcpServer(name, changes)
-    cancelEdit(name)
+    // Re-seed so the editor reflects the saved state: added secrets become plain
+    // rows and any "change" inputs return to masked.
+    seedDraft(name)
   }
 </script>
 
@@ -101,8 +109,7 @@
           enabledOn={store.mcpOn(selectedServer)}
           inherited={selectedServer.provenance === 'inherited'}
           bind:draft={editDrafts[selectedServer.name]}
-          onStartEdit={() => startEdit(selectedServer)}
-          onCancelEdit={() => cancelEdit(selectedServer.name)}
+          onRevertEdit={() => revertEdit(selectedServer.name)}
           onSubmitEdit={() => submitEdit(selectedServer.name)}
         />
       {/if}

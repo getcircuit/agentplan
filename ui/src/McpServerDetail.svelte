@@ -1,11 +1,12 @@
 <script lang="ts">
   // The detail panel for one selected MCP server: a DetailHeader (name, transport
   // + built eyebrow badges, provenance, the enable Switch as the status line, and
-  // the action bar) over the body. The body is the read-only facts ("Resolves
-  // to", "On disk") and any drift note when not editing, or the secrets-aware
-  // McpServerEditor when editing. Inherited servers are read-only: their action
-  // bar carries only Suppress, never Edit or Remove. The edit-draft lifecycle is
-  // owned by the parent pane; this only renders the editor against the live draft.
+  // the action bar) over the body. A non-inherited server edits in place: the
+  // body IS the secrets-aware McpServerEditor, live the moment the server is
+  // selected, so there is no separate "edit" step. An inherited server is
+  // read-only: its body shows the resolution facts and its action bar carries
+  // only Suppress, never Remove. The edit-draft lifecycle is owned by the parent
+  // pane; this only renders the editor against the live draft.
   import { store } from './store.svelte'
   import DetailHeader from './lib/DetailHeader.svelte'
   import Switch from './lib/Switch.svelte'
@@ -21,8 +22,7 @@
     enabledOn,
     inherited,
     draft = $bindable(),
-    onStartEdit,
-    onCancelEdit,
+    onRevertEdit,
     onSubmitEdit,
   }: {
     server: McpServer
@@ -30,8 +30,7 @@
     enabledOn: boolean
     inherited: boolean
     draft: EditDraft | undefined
-    onStartEdit: () => void
-    onCancelEdit: () => void
+    onRevertEdit: () => void
     onSubmitEdit: () => void
   } = $props()
 
@@ -75,8 +74,6 @@
       >
         Suppress
       </button>
-    {:else if !draft}
-      <button type="button" class="btn normal" onclick={onStartEdit}>Edit fields</button>
     {/if}
   {/snippet}
 
@@ -105,7 +102,7 @@
 
 <div class="body">
   {#if !inherited && draft}
-    <McpServerEditor bind:draft onSave={onSubmitEdit} onCancel={onCancelEdit} />
+    <McpServerEditor bind:draft onSave={onSubmitEdit} onRevert={onRevertEdit} />
   {:else}
     <dl class="facts">
       <dt>Resolves to</dt>
@@ -131,13 +128,13 @@
       </dd>
     </dl>
 
-    {#if drifted}
-      <p class="drift-msg">The materialized config drifted from the plan. Run <code>make generate</code> to restore it.</p>
-    {/if}
-
     {#if inherited}
       <p class="muted">Inherited from the base config. You can suppress it, but not edit or remove it.</p>
     {/if}
+  {/if}
+
+  {#if drifted}
+    <p class="drift-msg">The materialized config drifted from the plan. Run <code>make generate</code> to restore it.</p>
   {/if}
 </div>
 

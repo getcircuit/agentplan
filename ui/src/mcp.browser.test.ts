@@ -47,9 +47,9 @@ test('mcp edit sends the changed command and never an unseen secret', async () =
   const McpPane = (await import('./McpPane.svelte')).default
   render(McpPane)
 
-  // Select the server row to open its detail, then open its editor.
+  // Selecting a non-inherited server opens its detail as a live editor; there is
+  // no separate "edit" step.
   await page.getByRole('button', { name: 'Select server knip' }).click()
-  await page.getByRole('button', { name: 'Edit fields' }).click()
 
   // Change the command to a different value.
   const commandInput = page.getByRole('textbox', { name: 'Command' })
@@ -126,7 +126,6 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
   render(McpPane)
 
   await page.getByRole('button', { name: 'Select server knip' }).click()
-  await page.getByRole('button', { name: 'Edit fields' }).click()
 
   // Remove the existing GITHUB_TOKEN key (its value is never read). Each secret
   // action is labeled with its key, so this targets the field-level Remove for
@@ -150,10 +149,10 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
 })
 
 // Master-detail: with nothing selected the list shows the educative empty
-// placeholder, and selecting a server row opens its detail (its "Resolves to"
-// and "On disk" facts). The detail is for explaining and doing; the list is for
-// finding.
-test('selecting a server opens its detail and the empty placeholder shows when nothing is selected', async () => {
+// placeholder, and selecting a non-inherited server row opens its detail as a
+// live editor (the Command field), with no separate "edit" step. The detail is
+// for explaining and doing; the list is for finding.
+test('selecting a server opens its editor and the empty placeholder shows when nothing is selected', async () => {
   const state = seedState()
   state.config.mcp = [localMcpServer()]
   store.state = state
@@ -163,15 +162,15 @@ test('selecting a server opens its detail and the empty placeholder shows when n
   render(McpPane)
 
   // Nothing selected yet: the educative placeholder names what the right column
-  // is for, and no detail facts are shown.
+  // is for, and no editor is shown.
   await expect
     .element(page.getByText('Select a server to see how it resolves and edit it.'))
     .toBeInTheDocument()
 
-  // Selecting the row opens the detail: its resolution facts appear.
+  // Selecting the row opens the detail as its live editor: the Command field is
+  // present immediately, no "Edit fields" click required.
   await page.getByRole('button', { name: 'Select server knip' }).click()
-  await expect.element(page.getByText('Resolves to')).toBeInTheDocument()
-  await expect.element(page.getByText('On disk')).toBeInTheDocument()
+  await expect.element(page.getByRole('textbox', { name: 'Command' })).toBeInTheDocument()
 })
 
 // The enable Switch lives inside the selectable row, but toggling it must NOT

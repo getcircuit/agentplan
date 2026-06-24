@@ -2,17 +2,18 @@
   // The secrets-aware field editor for one existing server. It binds the live
   // edit draft: command line/cwd (or url), plus the secret key rows with their
   // Change/Remove/Add affordances. It never sees a secret value; each existing
-  // key is a value-blind row that the user can remove or overwrite. Save and
-  // Cancel are owned by the parent, which holds the draft lifecycle.
+  // key is a value-blind row that the user can remove or overwrite. The detail
+  // column edits in place, so this is always live for a non-inherited server;
+  // Save persists, Revert drops unsaved edits. Both are owned by the parent,
+  // which holds the draft lifecycle.
   import Badge from './lib/Badge.svelte'
-  import { autofocus } from './lib/attachments'
   import type { EditDraft } from './mcp-draft'
 
   let {
     draft = $bindable(),
     onSave,
-    onCancel,
-  }: { draft: EditDraft; onSave: () => void; onCancel: () => void } = $props()
+    onRevert,
+  }: { draft: EditDraft; onSave: () => void; onRevert: () => void } = $props()
 
   // Appends a typed key/value as a committed new-secret row so it persists and
   // is sent on save. Duplicate keys overwrite the existing row's intent.
@@ -41,7 +42,7 @@
   {#if draft.transport === 'local'}
     <label>
       <span>Command</span>
-      <input type="text" bind:value={draft.command} placeholder="npx -y @sveltejs/mcp" {@attach autofocus} />
+      <input type="text" bind:value={draft.command} placeholder="npx -y @sveltejs/mcp" />
     </label>
     <label>
       <span>Working directory</span>
@@ -50,7 +51,7 @@
   {:else}
     <label>
       <span>URL</span>
-      <input type="text" bind:value={draft.url} placeholder="https://…" {@attach autofocus} />
+      <input type="text" bind:value={draft.url} placeholder="https://…" />
     </label>
   {/if}
 
@@ -144,8 +145,8 @@
 
   <div class="action field-row">
     <button type="submit" class="btn lead">Save</button>
-    <button type="button" class="btn normal" onclick={onCancel}>
-      Cancel
+    <button type="button" class="btn normal" onclick={onRevert}>
+      Revert
     </button>
   </div>
   <p class="muted small">
