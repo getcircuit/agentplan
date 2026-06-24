@@ -295,6 +295,22 @@ code {
   text-decoration: underline;
 }
 
+/* .btn.muted: the same borderless text button as .quiet, but in muted neutral
+   instead of brand. For utility toggles and secondary actions (collapse all, add
+   source) that should sit quietly beside a heading rather than read as a brand
+   link. */
+.btn.muted {
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--default-fg-muted);
+}
+
+.btn.muted:hover:not(:disabled) {
+  color: var(--default-fg-emphasis);
+}
+
 /* Tone: .danger combined with a prominence sets critical colors. A normal
    danger is the outlined critical entity-delete; it must NOT read as a link. */
 .btn.normal.danger {

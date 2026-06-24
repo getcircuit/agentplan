@@ -36,7 +36,7 @@
       <span class="chevron" class:open={!collapsed} aria-hidden="true">›</span>
       <span class="title">{title}</span>
       {#if count !== undefined}
-        <span class="count">{count}</span>
+        <span class="count">({count})</span>
       {/if}
     </button>
     {#if trailing}
@@ -107,13 +107,12 @@
     letter-spacing: 0.06em;
   }
 
-  /* Counts are an orientation fact, so legible and tabular, pinned to the right
-     edge of the toggle button. */
+  /* The count reads as "(n)" right after the label, not pinned to the far right:
+     it is part of the heading, so it sits with it. Quiet and tabular. */
   .count {
-    margin-left: auto;
-    color: var(--default-fg-muted);
+    color: var(--default-fg-subdued);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: 500;
     font-size: var(--text-md);
   }
 

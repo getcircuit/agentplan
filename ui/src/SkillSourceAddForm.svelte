@@ -66,7 +66,7 @@
   </label>
 
   <div class="actions field-row">
-    <button type="submit" class="btn lead" disabled={!path.trim()}>Add source</button>
+    <button type="submit" class="btn lead" disabled={!path.trim()}>Add</button>
     <button type="button" class="btn normal" onclick={onCancel}>Cancel</button>
   </div>
 </form>

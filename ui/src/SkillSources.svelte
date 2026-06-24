@@ -1,14 +1,15 @@
 <script lang="ts">
-  // The SOURCES list: one selectable row per declared skill root, in declared
-  // order regardless of exposure. Each row shows the provenance marker, the root
-  // path, an exposure tag (global links the skill by its own name, scoped
-  // namespaces it), and how many skills the root loads (or the matches-nothing /
-  // not-found verdict). The row IS the selectable item, so it is a single
-  // `role="button"` element with no nested interactive controls: selecting it
-  // opens the source's detail (which carries Remove and the loaded-skill list).
-  // A quiet "Add root" button sits at the foot of the list and opens the add form
-  // in the detail column; the help line and exposure choice live there too. There
-  // is no per-root master: a root's contribution is shown, not toggled here.
+  // The SOURCES list: one selectable row per declared skill root, inherited roots
+  // first and the user's own after (the order the user reads them in: the base,
+  // then what you added). Each row shows the provenance marker, the root path, an
+  // exposure tag (global links the skill by its own name, scoped namespaces it),
+  // and how many skills the root loads (or the matches-nothing / not-found
+  // verdict). The row IS the selectable item, so it is a single `role="button"`
+  // element with no nested interactive controls: selecting it opens the source's
+  // detail (which carries Remove and the loaded-skill list). A small "Add source"
+  // button sits in the section header and opens the add form in the detail column;
+  // the help line and exposure choice live there too. There is no per-root master:
+  // a root's contribution is shown, not toggled here.
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
   import Provenance from './lib/Provenance.svelte'
@@ -17,6 +18,13 @@
   let { sources, onAddRoot }: { sources: Source[]; onAddRoot: () => void } = $props()
 
   const selectedId = $derived(store.selectedId('skills'))
+
+  // Inherited roots first, then the user's, preserving declared order within each
+  // (a stable partition, not a full sort).
+  const ordered = $derived([
+    ...sources.filter((source) => source.provenance === 'inherited'),
+    ...sources.filter((source) => source.provenance !== 'inherited'),
+  ])
 </script>
 
 <CollapseGroup
@@ -25,12 +33,18 @@
   collapsed={store.isGroupCollapsed('skills-sources')}
   onToggle={() => store.toggleGroup('skills-sources')}
 >
+  {#snippet trailing()}
+    <button type="button" class="btn muted add-source" aria-label="Add source" onclick={onAddRoot}>
+      <span aria-hidden="true">+</span> Add source
+    </button>
+  {/snippet}
+
   <div class="sources">
     {#if sources.length === 0}
       <p class="empty">No skill roots declared yet.</p>
     {:else}
       <ul class="source-list">
-        {#each sources as source (source.path)}
+        {#each ordered as source (source.path)}
           {@const exposure = source.exposure ?? 'global'}
           {@const members = store.sourceMembers(source)}
           {@const isGlob = source.isGlob ?? false}
@@ -81,14 +95,6 @@
       </ul>
     {/if}
 
-    <button
-      type="button"
-      class="btn quiet add-root-opener"
-      aria-label="Add root"
-      onclick={onAddRoot}
-    >
-      <span aria-hidden="true">+</span> Add root
-    </button>
   </div>
 </CollapseGroup>
 
@@ -197,10 +203,8 @@
   /* The "Add root" opener is a quiet, left-aligned button that lands its text on
      the same left rail as the row content above it (the rows pad their content by
      space-2), so the foot of the list reads as part of the same column. */
-  .add-root-opener {
-    align-self: flex-start;
-    margin-top: var(--space-1);
-    padding-left: var(--space-2);
-    padding-right: var(--space-2);
+  .add-source {
+    white-space: nowrap;
+    font-size: var(--text-sm);
   }
 </style>

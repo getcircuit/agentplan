@@ -171,7 +171,7 @@ test('the add form carries one help line explaining global vs scoped', async () 
   render(SkillsPane)
 
   // The help line is in the add form, which opens in the detail panel.
-  await page.getByRole('button', { name: 'Add root' }).click()
+  await page.getByRole('button', { name: 'Add source' }).click()
 
   await expect.element(page.getByText(/links a skill by its own name/)).toBeInTheDocument()
   await expect.element(page.getByText(/namespaces it by its folder/)).toBeInTheDocument()
@@ -203,7 +203,7 @@ test('Browse fills the source path with the picked folder', async () => {
   render(SkillsPane)
 
   // Browse now lives in the add form, which opens in the detail panel.
-  await page.getByRole('button', { name: 'Add root' }).click()
+  await page.getByRole('button', { name: 'Add source' }).click()
   await page.getByRole('button', { name: 'Browse' }).click()
 
   await expect.element(page.getByLabelText('New skill source path')).toHaveValue('../skills')
@@ -220,7 +220,7 @@ test('cancelling Browse leaves the source path empty', async () => {
   render(SkillsPane)
 
   // Browse now lives in the add form, which opens in the detail panel.
-  await page.getByRole('button', { name: 'Add root' }).click()
+  await page.getByRole('button', { name: 'Add source' }).click()
   await page.getByRole('button', { name: 'Browse' }).click()
 
   await vi.waitFor(() => expect(pickPath).toHaveBeenCalledWith('folder'))
@@ -278,7 +278,7 @@ test('the sources list aligns its columns across rows of differing widths', asyn
 })
 
 // The add-root form mixes a text input, a .btn.normal Browse, an exposure select,
-// a .btn.lead Add source, and a .btn.normal Cancel. The prominence levels carry
+// a .btn.lead Add, and a .btn.normal Cancel. The prominence levels carry
 // different default heights, so a ragged row is the failure mode. .field-row
 // forces every control onto the full control height; measure the real rendered
 // heights to prove they agree.
@@ -290,12 +290,12 @@ test('the add-root controls share one height across input, buttons, and select',
   const { container } = render(SkillsPane)
 
   // The form opens in the detail panel.
-  await page.getByRole('button', { name: 'Add root' }).click()
+  await page.getByRole('button', { name: 'Add source' }).click()
   await expect.element(page.getByLabelText('New skill source path')).toBeInTheDocument()
 
   const form = container.querySelector('.add-root') as HTMLElement
   const controls = [...form.querySelectorAll('input, select, button')]
-  // input + Browse + select + Add source + Cancel.
+  // input + Browse + select + Add + Cancel.
   expect(controls.length).toBe(5)
 
   const heights = controls.map((el) => el.getBoundingClientRect().height)

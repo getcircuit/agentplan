@@ -51,7 +51,7 @@
   </p>
   <button
     type="button"
-    class="btn quiet collapse-all"
+    class="btn muted collapse-all"
     onclick={() => store.setAllSkillGroupsCollapsed(!allCollapsed)}
   >
     {allCollapsed ? 'Expand all' : 'Collapse all'}
@@ -98,19 +98,8 @@
     font-weight: 600;
   }
 
-  /* A quiet utility toggle, not a brand link: muted by default, emphasis on hover,
-     so it never competes with the section headers. Scoped under .summary-row to
-     outrank the brand color the shared .btn.quiet sets. */
   .collapse-all {
     white-space: nowrap;
-  }
-
-  .summary-row .collapse-all {
-    color: var(--default-fg-muted);
-  }
-
-  .summary-row .collapse-all:hover {
-    color: var(--default-fg-emphasis);
   }
 
   .summary {

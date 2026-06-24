@@ -186,7 +186,7 @@
      status + actions sit on a stable right rail. Balance over a ragged flex row. */
   .secret-grid {
     display: grid;
-    grid-template-columns: auto minmax(8rem, 1fr) auto;
+    grid-template-columns: minmax(0, auto) minmax(4rem, 1fr) auto;
     align-items: center;
     gap: var(--space-1) var(--space-2);
   }
@@ -225,18 +225,27 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
   }
 
+  /* The add-secret row wraps in the narrow detail column: the KEY and value inputs
+     share the first line, and the Add button drops to its own line rather than
+     overflowing the panel. */
   .add-secret {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
     margin-top: var(--space-1);
   }
 
   .add-secret input {
-    flex: 1;
+    flex: 1 1 7rem;
     min-width: 0;
+  }
+
+  .add-secret button {
+    flex: 0 0 auto;
   }
 
   .action {
