@@ -68,7 +68,13 @@
     {/snippet}
   </PaneHeader>
 
-  <MasterDetail selected={adding || selectedServer != null}>
+  <MasterDetail
+    selected={adding || selectedServer != null}
+    onBack={() => {
+      adding = false
+      store.clearSelection('mcp')
+    }}
+  >
     {#snippet list()}
       {#if config.mcp.length === 0}
         <div class="placeholder">

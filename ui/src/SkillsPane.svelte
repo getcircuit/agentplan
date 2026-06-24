@@ -74,7 +74,10 @@
       <SkillsetList skillsets={config.skillsets} />
     {/if}
 
-    <MasterDetail selected={selectedSkill != null || selectedSource != null}>
+    <MasterDetail
+      selected={selectedSkill != null || selectedSource != null}
+      onBack={() => store.clearSelection('skills')}
+    >
       {#snippet list()}
         {#if groups.length === 0}
           <div class="placeholder">

@@ -21,11 +21,17 @@
     list,
     detail,
     empty,
+    onBack,
   }: {
     selected: boolean
     list: Snippet
     detail?: Snippet
     empty?: Snippet
+    // Called by the narrow-width "Back to list" affordance, which returns to the
+    // list by deselecting. The affordance only renders on narrow widths (where the
+    // detail overlays the list); wide layouts keep the list beside the detail, so
+    // there is nothing to go back to and the control stays hidden.
+    onBack?: () => void
   } = $props()
 </script>
 
@@ -33,6 +39,25 @@
   <div class="list">{@render list()}</div>
   <div class="detail">
     {#if selected}
+      {#if onBack}
+        <button type="button" class="btn quiet back" onclick={onBack}>
+          <svg
+            class="back-icon"
+            viewBox="0 0 16 16"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M10 3 5 8l5 5" />
+          </svg>
+          Back to list
+        </button>
+      {/if}
       {@render detail?.()}
     {:else}
       <div class="placeholder">
@@ -70,6 +95,21 @@
     padding-left: var(--space-4);
   }
 
+  /* Back to list is only meaningful when the detail overlays the list (narrow).
+     Wide layouts keep the list beside the detail, so hide it by default and let
+     the narrow container query reveal it. Driven purely by the container query,
+     no JS width measurement. */
+  .back {
+    display: none;
+    align-items: center;
+    gap: var(--space-1);
+    margin-bottom: var(--space-3);
+  }
+
+  .back-icon {
+    flex: none;
+  }
+
   /* Narrow: a single column. The detail overlays the list by taking the whole
      width when something is selected; otherwise the list owns the column. The
      border/padding the side-by-side detail carries would be dead chrome stacked,
@@ -91,6 +131,12 @@
 
     .master-detail:not(.has-selection) .detail {
       display: none;
+    }
+
+    /* Narrow: the detail overlays the list, so the Back affordance is the only
+       way back. Reveal it at the top of the detail column. */
+    .back {
+      display: inline-flex;
     }
   }
 </style>

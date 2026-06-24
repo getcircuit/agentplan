@@ -182,6 +182,18 @@ class Store {
     this.selected = { ...this.selected, [section]: current === id ? null : id }
   }
 
+  /**
+   * Clears a section's selection back to null. The narrow master-detail layout
+   * overlays the detail over the list, so the detail's "Back to list" affordance
+   * calls this to return to the list. Unconditional, unlike `selectItem`'s
+   * re-select toggle, so callers that only want to deselect do not have to know
+   * the current id.
+   */
+  clearSelection(section: SectionId) {
+    if (this.selected[section] == null) return
+    this.selected = { ...this.selected, [section]: null }
+  }
+
   /** The selected item id for a section, or null when nothing is selected. */
   selectedId(section: SectionId): string | null {
     return this.selected[section] ?? null

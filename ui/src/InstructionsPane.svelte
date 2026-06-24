@@ -78,7 +78,10 @@
     description="AGENTS.md is assembled from these patterns in order. Select a pattern to read the exact content it contributes. Edits rewrite the composed file automatically."
   />
 
-  <MasterDetail selected={selectedSource != null}>
+  <MasterDetail
+    selected={selectedSource != null}
+    onBack={() => store.clearSelection('instructions')}
+  >
     {#snippet list()}
       {#if sources.length === 0}
         <div class="placeholder">

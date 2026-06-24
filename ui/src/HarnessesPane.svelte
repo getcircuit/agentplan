@@ -22,7 +22,10 @@
     description="Enabled harnesses receive all active skills and MCP servers."
   />
 
-  <MasterDetail selected={selectedTarget != null}>
+  <MasterDetail
+    selected={selectedTarget != null}
+    onBack={() => store.clearSelection('harnesses')}
+  >
     {#snippet list()}
       {#if targets.length === 0}
         <div class="placeholder">
