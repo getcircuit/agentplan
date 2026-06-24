@@ -3,7 +3,7 @@
 // something is, and the store's per-section selection round-trips and stays
 // independent across sections. This is groundwork; no pane consumes it yet.
 import { render } from 'vitest-browser-svelte'
-import { createRawSnippet } from 'svelte'
+import { createRawSnippet, tick } from 'svelte'
 import { expect, test } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens and the .placeholder
@@ -90,6 +90,30 @@ test('no Back button is rendered without onBack', async () => {
   })
 
   expect(container.querySelector('.back')).toBeNull()
+})
+
+// The detail column is resizable via a focusable separator: Left widens it (it
+// grows leftward), and the chosen width persists so it survives a reload.
+test('the resize separator nudges the detail width with arrow keys and persists it', async () => {
+  localStorage.removeItem('agentplan:detail-width')
+
+  const { container } = render(MasterDetail, {
+    selected: true,
+    list: textSnippet('the list'),
+    detail: textSnippet('the detail'),
+  })
+
+  const sep = container.querySelector('[role="separator"]') as HTMLElement
+  expect(sep).not.toBeNull()
+  const before = Number(sep.getAttribute('aria-valuenow'))
+
+  sep.focus()
+  sep.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+  await tick()
+
+  const after = Number(sep.getAttribute('aria-valuenow'))
+  expect(after).toBe(before + 1)
+  expect(localStorage.getItem('agentplan:detail-width')).toBe(String(after))
 })
 
 // clearSelection sets a section back to null and never touches another section.

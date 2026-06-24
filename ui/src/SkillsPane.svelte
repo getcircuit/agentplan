@@ -139,27 +139,17 @@
 
 <style>
   /* The list column reads as three distinct blocks: (a) Sources, (b) the skills
-     controls + summary, (c) the namespace groups. A subtle divider plus one
-     consistent vertical rhythm sets each zone off from the next, so the column
-     scans as stacked blocks rather than one run-on list. All three share the same
-     left rail: their content (CollapseGroup eyebrows, source rows, filter input,
-     summary, group headers) already lands on the same edge, so the zones only add
-     vertical structure, never horizontal indentation. */
+     controls + summary, (c) the namespace groups. A subtle divider sets each zone
+     off from the next. Breathability: every divider gets equal room on BOTH sides
+     (space-5 above via the zone's margin, space-5 below via its padding), so no
+     line ever hugs the content above or below it. The two margins collapse against
+     the previous block's own trailing margin, so the gap stays a single space-5
+     rather than stacking. All three zones share the same left rail, so the zones
+     add vertical structure only, never horizontal indentation. */
   .zone-controls,
   .zone-skills {
-    padding-top: var(--space-4);
+    margin-top: var(--space-5);
+    padding-top: var(--space-5);
     border-top: 1px solid var(--default-border-subdued);
-  }
-
-  /* Each zone's last block carries its own trailing margin (the Sources
-     CollapseGroup, the controls' summary line); the divider on the next zone is
-     the real boundary, so drop those trailing margins and let the zone padding
-     own the rhythm evenly. */
-  .zone-sources :global(.group) {
-    margin-bottom: 0;
-  }
-
-  .zone-controls :global(.summary) {
-    margin-bottom: 0;
   }
 </style>
