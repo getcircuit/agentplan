@@ -260,6 +260,8 @@ Each surface speaks only its allowed parts, so structure is identical across pan
 
 The target layout is master-detail: the section rail, a scannable selectable list, and a detail panel that opens for the selected item. The list is for finding; the detail is for doing and for explaining. This makes a row a selectable item rather than a button wrapping buttons, which removes the nested-control and inline-clutter problems at the source. This is the direction, not the current build (panes still expand inline), recorded here so the consolidation has a destination. On narrow widths the detail becomes an overlay over the list.
 
+The chassis for this now exists, though no pane consumes it yet. Two pieces are in place as additive groundwork: [MasterDetail.svelte](src/lib/MasterDetail.svelte), the two-column layout shell that takes a `list` snippet, an optional `detail` snippet shown only when something is selected, and an optional educative `empty` placeholder shown when nothing is, with a container-query fallback that stacks to one column and overlays the detail over the list on narrow widths; and the store's per-section `selected` state, with `selectItem(section, id)` (re-selecting the open id clears it) and `selectedId(section)`, independent across sections. The pane migrations that adopt this are later increments; until then the panes keep expanding inline and these two pieces stay unused.
+
 ## Current Deviations
 
 These are known gaps between the canonical rules above and the current code. They are recorded here so the spec reads as the target and the gaps stay visible.

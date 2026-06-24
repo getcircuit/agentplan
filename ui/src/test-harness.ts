@@ -73,6 +73,7 @@ export function setupStore(store: Awaited<ReturnType<typeof importStore>>) {
     store.error = null
     store.expandedRows = new Set()
     store.collapsedGroups = new Set()
+    store.selected = {}
     store.optimistic = new Map()
     store.skillFilter = ''
   })

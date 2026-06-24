@@ -74,6 +74,14 @@ class Store {
   expandedRows = $state<Set<string>>(new Set())
   collapsedGroups = $state<Set<string>>(new Set())
 
+  // The selected item per section, keyed by section id. This is the master-detail
+  // chassis state: a section's detail panel opens for its selected id, and a
+  // missing or null entry means nothing is selected (the empty placeholder shows).
+  // Selection is independent across sections, so switching panes keeps each
+  // section's own selection. Plain reactive state, mirroring the open-set fields
+  // above. Unused by panes today; this is the API the pane migrations will adopt.
+  selected = $state<Record<string, string | null>>({})
+
   // Pending toggle intents, keyed by `skill:<key>` / `skillset:<name>` /
   // `target:<id>` / `mcp:<name>`. A toggle writes its intended value here for an
   // instant optimistic flip, and the whole map clears once the authoritative
@@ -160,6 +168,23 @@ class Store {
 
   isGroupCollapsed(key: string): boolean {
     return this.collapsedGroups.has(key)
+  }
+
+  /**
+   * Sets the selected item for a section. Selecting the already-selected id
+   * clears the selection (a click on the open row closes its detail), so this
+   * doubles as the deselect path. Named `selectItem` because `select` is already
+   * the section switcher above; the master-detail chassis reads through
+   * `selectedId`.
+   */
+  selectItem(section: SectionId, id: string) {
+    const current = this.selected[section] ?? null
+    this.selected = { ...this.selected, [section]: current === id ? null : id }
+  }
+
+  /** The selected item id for a section, or null when nothing is selected. */
+  selectedId(section: SectionId): string | null {
+    return this.selected[section] ?? null
   }
 
   /** Flips one skills-pane facet on or off. Facets compose with the text filter. */
