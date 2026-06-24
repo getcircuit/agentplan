@@ -11,6 +11,7 @@ All tokens live in the `:root` block of [app.css](src/app.css). That file is the
 ## Contents
 
 - [Rules at a Glance](#rules-at-a-glance)
+- [Design Principles](#design-principles)
 - [Token Source and the Scale Knob](#token-source-and-the-scale-knob)
 - [Color Tokens](#color-tokens)
 - [Spacing and Radius](#spacing-and-radius)
@@ -20,6 +21,7 @@ All tokens live in the `:root` block of [app.css](src/app.css). That file is the
 - [Badge Roles](#badge-roles)
 - [Provenance Display](#provenance-display)
 - [The Sources Table and Row Chassis](#the-sources-table-and-row-chassis)
+- [The Control Language](#the-control-language)
 - [Current Deviations](#current-deviations)
 - [Shared Primitives and Utilities](#shared-primitives-and-utilities)
 - [See Also](#see-also)
@@ -34,6 +36,16 @@ All tokens live in the `:root` block of [app.css](src/app.css). That file is the
 - **Pick exactly one badge role per tag**, chosen by the axis it communicates. Color is reserved: amber means a soft issue, red means a real failure, brand outline means a pending change.
 - **Inherited state is locked.** A row owned by the base config always shows a lock; it is not editable here. Where there is horizontal room the lock is paired with the word `inherited`; in a tight aligned control slot the lock alone carries it via its title. A user-owned row is removable or editable.
 - **Tokens are consumed, not copied.** Reach for an existing `--space-*`, `--radius-*`, color, or control token before introducing a raw value.
+
+## Design Principles
+
+Three rules govern how the pieces sit together, above any single token. They are the reason the tokens and controls below take the shape they do.
+
+**Balance.** Every row and panel distributes its weight rather than crowding one edge. A list row reads left to right: identity on the left, state on the right, and the space between does real work, with the toggle landing on a fixed right rail so a column of rows reads as one aligned stack. A detail panel reads top to bottom: identity and actions at the top, explanation below. Whitespace is structural, not leftover. If one side is dense and the other bare, the layout is unbalanced and wrong.
+
+**Weight.** Visual weight tracks importance, carried by only three levers: size (the type scale), color (the foreground contrast steps), and font weight (400 or 500, never heavier). A name is 500 at body size; secondary text is muted; metadata is subdued and small; the one primary action is filled while quiet actions are bare text. Importance is never signalled by inventing a new size or a third font weight.
+
+**Conversation between components.** Components answer to each other through the shared grid, they are not assembled in isolation. Every toggle aligns to the same right rail, every badge sits on the same baseline, the detail action bar lines up with the row edge it came from, and the gap between siblings is always a `--space-*` step, so rhythm stays consistent across panes. Two components that serve the same intent share a treatment; two that differ contrast on purpose. A control that does not converse with its neighbors, a one-off size, an off-rail edge, a bespoke gap, is the thing to remove.
 
 ## Token Source and the Scale Knob
 
@@ -199,6 +211,30 @@ The skill Sources block in [SkillSources.svelte](src/SkillSources.svelte) is a f
 The column tracks are: a chevron gutter (1.5rem), the path column (takes the remaining width and ellipsizes), an exposure tag column (4.75rem), a count column (7rem), and an action column (6.5rem). Counts sit on a clean left rail with their text left edges aligned. The inherited label and the Remove button share a right rail so the action edge is stable. Column alignment across rows of differing widths is verified by a rendered-position measurement test in [ui.browser.test.ts](src/ui.browser.test.ts).
 
 Expandable rows use the [Accordion.svelte](src/lib/Accordion.svelte) primitive, which reserves fixed gutters for its lead slot and chevron so a row with a disclosure control and a row without one still align their content. A non-expandable row mirrors the same chrome minus the caret, padding its body into the chevron gutter so the two row types line up.
+
+## The Control Language
+
+Every control answers exactly one question, and each question binds to one primitive. This is the canonical vocabulary; the button-role and badge-role sections above are its current expression, mid-consolidation toward it.
+
+**State, set it: the Switch.** On, off, or mixed. A row toggle and a group master are the same control; the master is just the Switch in its mixed state. Today `Toggle` and `MasterControl` are separate components folding into this one.
+
+**Action, do it: the Button.** One component on two axes: prominence (`lead`, `normal`, `quiet`) and tone (`neutral`, `danger`). That matrix is every action: a commit is `lead`, a default action is `normal`, an inline action like reset or change is `quiet`, a destructive action adds `danger`, and copy is `quiet` neutral with an icon. Today this is split across `.primary`, `.secondary`, `.link`, `.danger`, `.field-delete`, and `.copy`, which each map onto a cell of the matrix.
+
+**Status, read it: the Badge.** One family where the role is the single axis the tag encodes: a neutral fact, a resolution count, a soft warning, a hard failure, or a pending change. Provenance is a badge too (`inherited` with a lock, `yours` with a pip), not a separate marker.
+
+**Show more: Disclosure.** A chevron expands a group; selecting a row opens its detail. Two patterns, no third.
+
+### The grammar
+
+Each surface speaks only its allowed parts, so structure is identical across panes:
+
+- A **list row**: a provenance badge, the name, a status badge, and the Switch. Identity, state, status. No editing control, no destructive control.
+- The **detail action bar**, at the top of the detail panel: Buttons only, ordered by prominence, with any `danger` action right-aligned and set apart so proximity never invites a misclick. Actions sit high because the reader scans top down: what is this, then what can I do to it, then why.
+- The **detail body**: read-only badges and prose that explain the selection. Controls do not scatter here.
+
+### Layout direction: master-detail
+
+The target layout is master-detail: the section rail, a scannable selectable list, and a detail panel that opens for the selected item. The list is for finding; the detail is for doing and for explaining. This makes a row a selectable item rather than a button wrapping buttons, which removes the nested-control and inline-clutter problems at the source. This is the direction, not the current build (panes still expand inline), recorded here so the consolidation has a destination. On narrow widths the detail becomes an overlay over the list.
 
 ## Current Deviations
 

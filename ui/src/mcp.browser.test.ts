@@ -13,11 +13,28 @@ import './app.css'
 import type { ConfigOp } from './types'
 import { applyConfigOp, importStore, setupStore } from './test-harness'
 import { seedState, localMcpServer } from './test-fixtures'
+import { splitCommand, joinCommand } from './mcp-draft'
 
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
 setupStore(store)
+
+// splitCommand is the quote-aware tokenizer that turns a single command-line
+// field into command + args; joinCommand is its inverse for prefilling the edit
+// form. They must round-trip a quoted span (inner spaces preserved).
+test('splitCommand tokenizes a plain command line', () => {
+  expect(splitCommand('npx -y @sveltejs/mcp')).toEqual(['npx', '-y', '@sveltejs/mcp'])
+})
+
+test('splitCommand keeps a double-quoted span intact and strips the quotes', () => {
+  expect(splitCommand('cmd --path "a b"')).toEqual(['cmd', '--path', 'a b'])
+})
+
+test('joinCommand round-trips a token with spaces back through splitCommand', () => {
+  const joined = joinCommand('cmd', ['--path', 'a b'])
+  expect(splitCommand(joined)).toEqual(['cmd', '--path', 'a b'])
+})
 
 // 2. The most important test: editing a server's command must never carry the
 // untouched secret value. The op's `changes` has the new command and NO env.
@@ -47,6 +64,31 @@ test('mcp edit sends the changed command and never an unseen secret', async () =
   expect(op.changes.command).toBe('node')
   // The untouched GITHUB_TOKEN secret is never sent.
   expect('env' in op.changes).toBe(false)
+})
+
+// The add form's single Command field accepts a whole command line and is
+// shell-split into command + args, written with NO `type` and NO `enabled`.
+test('mcp add splits the command line into command and args', async () => {
+  const state = seedState()
+  state.config.mcp = []
+  store.state = state
+  store.section = 'mcp'
+
+  const McpPane = (await import('./McpPane.svelte')).default
+  render(McpPane)
+
+  await page.getByRole('button', { name: 'Add server' }).click()
+  await page.getByLabelText('Name').fill('svelte')
+  await page.getByRole('textbox', { name: 'Command' }).fill('npx -y @sveltejs/mcp')
+  await page.getByRole('button', { name: 'Save server' }).click()
+
+  expect(applyConfigOp).toHaveBeenCalledTimes(1)
+  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'mcp.set' }>
+  expect(op.kind).toBe('mcp.set')
+  expect(op.name).toBe('svelte')
+  expect(op.server).toEqual({ command: 'npx', args: ['-y', '@sveltejs/mcp'] })
+  expect('type' in op.server).toBe(false)
+  expect('enabled' in op.server).toBe(false)
 })
 
 // Every single-line control in the MCP add form (inputs, the transport select,
@@ -81,23 +123,15 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
   store.section = 'mcp'
 
   const McpPane = (await import('./McpPane.svelte')).default
-  const { container } = render(McpPane)
+  render(McpPane)
 
   await page.getByRole('button', { name: /knip/ }).click()
   await page.getByRole('button', { name: 'Edit fields' }).click()
 
-  // Remove the existing GITHUB_TOKEN key (its value is never read). Scope to the
-  // secret row that owns GITHUB_TOKEN so this is the field-level Remove, not the
-  // whole-server "Remove server" entity delete.
-  const secretRow = [...container.querySelectorAll('.secret-row')].find((row) =>
-    row.querySelector('.secret-key')?.textContent?.includes('GITHUB_TOKEN'),
-  ) as HTMLElement
-  expect(secretRow).toBeTruthy()
-  const removeKey = [...secretRow.querySelectorAll('button')].find(
-    (button) => button.textContent?.trim() === 'Remove',
-  ) as HTMLButtonElement
-  expect(removeKey).toBeTruthy()
-  removeKey.click()
+  // Remove the existing GITHUB_TOKEN key (its value is never read). Each secret
+  // action is labeled with its key, so this targets the field-level Remove for
+  // GITHUB_TOKEN, not the whole-server "Remove server" entity delete.
+  await page.getByRole('button', { name: 'Remove GITHUB_TOKEN' }).click()
 
   // Add a brand-new key with a value via the add-secret row controls.
   await page.getByRole('textbox', { name: 'New secret key' }).fill('DOCS_KEY')

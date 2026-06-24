@@ -83,8 +83,10 @@ test('instructions flag declared-but-unmatched patterns', async () => {
   expect(container.querySelector('.lock')).not.toBeNull()
 
   // The two rows that resolve to no file (matches-nothing, not-found) stay flat
-  // with no disclosure control; only the resolving literal is expandable.
-  expect(container.querySelectorAll('.accordion').length).toBe(1)
+  // with no disclosure control; only the resolving literal is expandable. Every
+  // row is an Accordion now, so expandability shows in the disclosure header
+  // (the only button carrying aria-expanded), present on just the one row.
+  expect(container.querySelectorAll('button[aria-expanded]').length).toBe(1)
 })
 
 // The same Browse affordance on Instructions picks a FILE (not a folder) and

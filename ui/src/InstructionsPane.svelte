@@ -134,46 +134,40 @@
           {/if}
         {/snippet}
 
-        {#if isExpandable(source)}
-          {@const files = source.match?.files ?? []}
-          {@const matched = source.match?.matched ?? []}
-          <Accordion
-            open={store.isRowExpanded(rowKey)}
-            onToggle={() => store.toggleRow(rowKey)}
-          >
-            {#snippet header()}{@render badge()}{/snippet}
-            {#snippet trailing()}{@render controls()}{/snippet}
+        {@const files = source.match?.files ?? []}
+        {@const matched = source.match?.matched ?? []}
+        <Accordion
+          expandable={isExpandable(source)}
+          open={store.isRowExpanded(rowKey)}
+          onToggle={() => store.toggleRow(rowKey)}
+        >
+          {#snippet header()}{@render badge()}{/snippet}
+          {#snippet trailing()}{@render controls()}{/snippet}
 
-            <ol class="files">
-              {#each matched as file (file)}
-                {@const contributes = files.includes(file)}
-                {@const content = source.match?.contents?.[file] ?? ''}
-                {@const isPatternItself = abs(file) === abs(source.path)}
-                <li class="file" class:covered={!contributes}>
-                  <div class="file-head">
-                    <span class="file-path">{abs(file)}</span>
-                    {#if !contributes}
-                      <span class="covered-tag" title="Already contributed by an earlier pattern">
-                        covered
-                      </span>
-                    {/if}
-                    {#if !isPatternItself}
-                      <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
-                    {/if}
-                  </div>
-                  {#if content}
-                    <pre class="file-content">{content}</pre>
+          <ol class="files">
+            {#each matched as file (file)}
+              {@const contributes = files.includes(file)}
+              {@const content = source.match?.contents?.[file] ?? ''}
+              {@const isPatternItself = abs(file) === abs(source.path)}
+              <li class="file" class:covered={!contributes}>
+                <div class="file-head">
+                  <span class="file-path">{abs(file)}</span>
+                  {#if !contributes}
+                    <span class="covered-tag" title="Already contributed by an earlier pattern">
+                      covered
+                    </span>
                   {/if}
-                </li>
-              {/each}
-            </ol>
-          </Accordion>
-        {:else}
-          <div class="flat-row">
-            <span class="flat-body">{@render badge()}</span>
-            <div class="trailing">{@render controls()}</div>
-          </div>
-        {/if}
+                  {#if !isPatternItself}
+                    <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
+                  {/if}
+                </div>
+                {#if content}
+                  <pre class="file-content">{content}</pre>
+                {/if}
+              </li>
+            {/each}
+          </ol>
+        </Accordion>
       {:else}
         <p class="intro">
           No instruction patterns declared. Add a glob or path to compose
@@ -228,37 +222,6 @@
 
   .pattern.failed {
     color: var(--critical-bg-emphasis);
-  }
-
-  /* A non-expandable row mirrors the Accordion strip chrome, minus the caret and
-     the toggle. The left pad lines its pattern up with the expandable rows whose
-     chevron sits in that gutter. */
-  .flat-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding-right: var(--space-2);
-    border-radius: var(--radius-md);
-  }
-
-  .flat-row:hover {
-    background: var(--default-bg-hover);
-  }
-
-  .flat-body {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex: 1;
-    min-width: 0;
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
-  }
-
-  .trailing {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    flex-shrink: 0;
   }
 
   .files {

@@ -11,12 +11,13 @@ import type { McpServer, McpServerDef, McpServerEdit } from './types'
 export type Transport = 'local' | 'remote'
 
 // The add-server draft. A new server has no pre-existing secrets, so its
-// env/header values are typed here and written whole with `mcp.set`.
+// env/header values are typed here and written whole with `mcp.set`. `command`
+// holds the whole command line (eg. `npx -y @sveltejs/mcp`); it is shell-split
+// into command + args at write time.
 export type AddDraft = {
   name: string
   transport: Transport
   command: string
-  args: string
   cwd: string
   env: string
   url: string
@@ -24,7 +25,64 @@ export type AddDraft = {
 }
 
 export function emptyAddDraft(): AddDraft {
-  return { name: '', transport: 'local', command: '', args: '', cwd: '', env: '', url: '', headers: '' }
+  return { name: '', transport: 'local', command: '', cwd: '', env: '', url: '', headers: '' }
+}
+
+// Quote-aware tokenizer for a command line. Splits on runs of whitespace, but
+// keeps single- and double-quoted spans intact (inner spaces preserved), and
+// strips the surrounding quotes. The first token is the command, the rest args.
+export function splitCommand(line: string): string[] {
+  const tokens: string[] = []
+  let current = ''
+  let inToken = false
+  let quote: '"' | "'" | null = null
+
+  let escaped = false
+  for (const char of line) {
+    if (escaped) {
+      current += char
+      escaped = false
+      continue
+    }
+    if (quote === '"' && char === '\\') {
+      escaped = true
+      continue
+    }
+    if (quote) {
+      if (char === quote) quote = null
+      else current += char
+      continue
+    }
+    if (char === '"' || char === "'") {
+      quote = char
+      inToken = true
+      continue
+    }
+    if (char === ' ' || char === '\t' || char === '\n' || char === '\r') {
+      if (inToken) {
+        tokens.push(current)
+        current = ''
+        inToken = false
+      }
+      continue
+    }
+    current += char
+    inToken = true
+  }
+  if (inToken) tokens.push(current)
+  return tokens
+}
+
+// Joins a command and its args back into a single command line that round-trips
+// through `splitCommand`. A token containing whitespace or a quote is wrapped in
+// double quotes, with inner double quotes escaped.
+export function joinCommand(command: string, args: string[]): string {
+  return [command, ...args]
+    .map((token) => {
+      if (/[\s"']/.test(token)) return `"${token.replace(/"/g, '\\"')}"`
+      return token
+    })
+    .join(' ')
 }
 
 // One secret key row in the edit form. `isNew` marks a key added this session
@@ -39,27 +97,19 @@ export type SecretRow = {
 }
 
 // The edit draft for one existing server. `orig*` snapshots the pre-filled
-// value so we can send only what actually changed.
+// value so we can send only what actually changed. `command` holds the whole
+// command line (command + args joined), shell-split again at write time.
 export type EditDraft = {
   transport: Transport
   command: string
-  args: string
   cwd: string
   url: string
   origCommand: string
-  origArgs: string
   origCwd: string
   origUrl: string
   secrets: SecretRow[]
   newKey: string
   newValue: string
-}
-
-function parseArgs(text: string): string[] {
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
 }
 
 // Parses `KEY=value` lines into a record; blank lines and lines without `=`
@@ -76,22 +126,27 @@ function parseRecord(text: string): Record<string, string> {
   return out
 }
 
+// Builds the minimal server definition written to agentplan.jsonc. `type` is
+// NEVER written: the engine infers local vs remote from command vs url, and the
+// validator rejects an explicit `type`. `enabled` is omitted too, since a
+// declared server is enabled by default; the toggle writes `enabled: false` only
+// to suppress. Empty optionals (args, cwd, env, headers) are dropped so the
+// config stays minimal.
 export function buildAddServer(draft: AddDraft): McpServerDef {
   if (draft.transport === 'remote') {
     const headers = parseRecord(draft.headers)
     return {
-      enabled: true,
-      type: 'remote',
       url: draft.url.trim() || undefined,
       ...(Object.keys(headers).length ? { headers } : {}),
     }
   }
+  const [command, ...args] = splitCommand(draft.command.trim())
+  const cwd = draft.cwd.trim()
   const env = parseRecord(draft.env)
   return {
-    enabled: true,
-    type: 'local',
-    command: draft.command.trim() || undefined,
-    args: parseArgs(draft.args),
+    command: command || undefined,
+    ...(args.length ? { args } : {}),
+    ...(cwd ? { cwd } : {}),
     ...(Object.keys(env).length ? { env } : {}),
   }
 }
@@ -105,19 +160,16 @@ export function secretKeysOf(server: McpServer): string[] {
 // never read; each known key becomes an untouched, value-blind row.
 export function editDraftFor(server: McpServer): EditDraft {
   const transport: Transport = server.type === 'remote' ? 'remote' : 'local'
-  const command = server.command ?? ''
-  const args = (server.args ?? []).join('\n')
+  const command = joinCommand(server.command ?? '', server.args ?? [])
   const cwd = server.cwd ?? ''
   const url = server.url ?? ''
   const keys = transport === 'remote' ? server.headerKeys ?? [] : server.envKeys ?? []
   return {
     transport,
     command,
-    args,
     cwd,
     url,
     origCommand: command,
-    origArgs: args,
     origCwd: cwd,
     origUrl: url,
     secrets: keys.map((key) => ({ key, isNew: false, removed: false, changing: false, value: '' })),
@@ -127,9 +179,10 @@ export function editDraftFor(server: McpServer): EditDraft {
 }
 
 // Builds the field-level patch from a draft, including ONLY what changed. A
-// cleared scalar becomes null; an emptied args textarea clears args. Secret
-// keys contribute only when touched: a value sets the key, removal nulls it,
-// and untouched keys are omitted so their on-disk values are preserved.
+// cleared scalar becomes null; a changed command line re-sends command + args
+// (both non-secret). Secret keys contribute only when touched: a value sets the
+// key, removal nulls it, and untouched keys are omitted so their on-disk values
+// are preserved.
 export function buildEdit(draft: EditDraft): McpServerEdit {
   const changes: McpServerEdit = {}
   const scalar = (next: string, orig: string): string | null | undefined => {
@@ -142,13 +195,14 @@ export function buildEdit(draft: EditDraft): McpServerEdit {
     const url = scalar(draft.url, draft.origUrl)
     if (url !== undefined) changes.url = url
   } else {
-    const command = scalar(draft.command, draft.origCommand)
-    if (command !== undefined) changes.command = command
     const cwd = scalar(draft.cwd, draft.origCwd)
     if (cwd !== undefined) changes.cwd = cwd
-    if (draft.args.trim() !== draft.origArgs.trim()) {
-      const parsed = parseArgs(draft.args)
-      changes.args = parsed.length ? parsed : null
+    // command + args are non-secret, so on any command-line change we re-send
+    // both: the first token as command, the rest as args.
+    if (draft.command.trim() !== draft.origCommand.trim()) {
+      const [command, ...args] = splitCommand(draft.command.trim())
+      changes.command = command || null
+      changes.args = args.length ? args : null
     }
   }
 

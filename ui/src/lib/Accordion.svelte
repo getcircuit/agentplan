@@ -8,6 +8,11 @@
   // an attachment on the root (used to scroll-and-flash the row an issue points
   // at).
   //
+  // The lead gutter is reserved only when a `lead` snippet is passed OR
+  // `reserveLead` is set; otherwise it collapses so the row owns no dead space.
+  // `reserveLead` lets a row that nests under a parent's master control align to
+  // it without owning a control of its own (skill rows under a group master).
+  //
   // When `expandable` is false the row has nothing to drill into: no chevron, no
   // body, and the header is a plain element (not a button) so it never looks
   // clickable. `open`/`onToggle` are ignored in that mode.
@@ -22,6 +27,7 @@
     expandable = true,
     toggleLabel,
     lead,
+    reserveLead = false,
     header,
     trailing,
     children,
@@ -33,15 +39,20 @@
     expandable?: boolean
     toggleLabel?: string
     lead?: Snippet
+    reserveLead?: boolean
     header: Snippet
     trailing?: Snippet
     children?: Snippet
   } = $props()
+
+  const showLead = $derived(!!lead || reserveLead)
 </script>
 
 <div class="accordion" class:open={expandable && open} {id} {@attach (node) => attach?.(node)}>
   <div class="strip">
-    <span class="lead">{@render lead?.()}</span>
+    {#if showLead}
+      <span class="lead">{@render lead?.()}</span>
+    {/if}
     {#if expandable}
       <button
         type="button"

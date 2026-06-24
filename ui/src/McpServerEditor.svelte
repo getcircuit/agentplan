@@ -1,6 +1,6 @@
 <script lang="ts">
   // The secrets-aware field editor for one existing server. It binds the live
-  // edit draft: command/args/cwd (or url), plus the secret key rows with their
+  // edit draft: command line/cwd (or url), plus the secret key rows with their
   // Change/Remove/Add affordances. It never sees a secret value; each existing
   // key is a value-blind row that the user can remove or overwrite. Save and
   // Cancel are owned by the parent, which holds the draft lifecycle.
@@ -41,11 +41,7 @@
   {#if draft.transport === 'local'}
     <label>
       <span>Command</span>
-      <input type="text" bind:value={draft.command} placeholder="npx" {@attach autofocus} />
-    </label>
-    <label>
-      <span>Args (one per line)</span>
-      <textarea bind:value={draft.args} rows="2"></textarea>
+      <input type="text" bind:value={draft.command} placeholder="npx -y @sveltejs/mcp" {@attach autofocus} />
     </label>
     <label>
       <span>Working directory</span>
@@ -63,58 +59,64 @@
     {#if draft.secrets.length === 0}
       <p class="muted small">None yet.</p>
     {/if}
-    {#each draft.secrets as secret (secret.key)}
-      <div class="secret-row" class:removed={secret.removed}>
-        <code class="secret-key">{secret.key}</code>
-        {#if secret.isNew}
-          <Badge role="new">new</Badge>
-        {:else if secret.removed}
-          <Badge role="willRemove">will remove</Badge>
-        {:else}
-          <span class="masked">••••• (set)</span>
-        {/if}
+    {#if draft.secrets.length > 0}
+      <div class="secret-grid">
+        {#each draft.secrets as secret (secret.key)}
+          <code class="secret-key" class:removed={secret.removed} title={secret.key}>{secret.key}</code>
 
-        {#if secret.changing || secret.isNew}
-          <input
-            class="secret-value"
-            type="text"
-            bind:value={secret.value}
-            placeholder="New value"
-            aria-label={`Value for ${secret.key}`}
-          />
-        {/if}
+          <div class="secret-value">
+            {#if secret.changing || secret.isNew}
+              <input
+                type="text"
+                bind:value={secret.value}
+                placeholder="New value"
+                aria-label={`Value for ${secret.key}`}
+              />
+            {:else if !secret.removed}
+              <span class="masked">••••• (set)</span>
+            {/if}
+          </div>
 
-        <span class="secret-actions">
-          {#if !secret.isNew && !secret.removed}
-            <button
-              type="button"
-              class="link"
-              onclick={() => (secret.changing = !secret.changing)}
-            >
-              {secret.changing ? 'Keep' : 'Change'}
-            </button>
-          {/if}
-          {#if secret.isNew}
-            <button
-              type="button"
-              class="field-delete"
-              onclick={() =>
-                (draft.secrets = draft.secrets.filter((row) => row !== secret))}
-            >
-              Discard
-            </button>
-          {:else}
-            <button
-              type="button"
-              class={secret.removed ? 'link' : 'field-delete'}
-              onclick={() => (secret.removed = !secret.removed)}
-            >
-              {secret.removed ? 'Undo' : 'Remove'}
-            </button>
-          {/if}
-        </span>
+          <div class="secret-meta">
+            {#if secret.isNew}
+              <Badge role="new">new</Badge>
+            {:else if secret.removed}
+              <Badge role="willRemove">will remove</Badge>
+            {/if}
+            {#if !secret.isNew && !secret.removed}
+              <button
+                type="button"
+                class="link"
+                aria-label={`${secret.changing ? 'Keep' : 'Change'} ${secret.key}`}
+                onclick={() => (secret.changing = !secret.changing)}
+              >
+                {secret.changing ? 'Keep' : 'Change'}
+              </button>
+            {/if}
+            {#if secret.isNew}
+              <button
+                type="button"
+                class="field-delete"
+                aria-label={`Discard ${secret.key}`}
+                onclick={() =>
+                  (draft.secrets = draft.secrets.filter((row) => row !== secret))}
+              >
+                Discard
+              </button>
+            {:else}
+              <button
+                type="button"
+                class={secret.removed ? 'link' : 'field-delete'}
+                aria-label={`${secret.removed ? 'Undo' : 'Remove'} ${secret.key}`}
+                onclick={() => (secret.removed = !secret.removed)}
+              >
+                {secret.removed ? 'Undo' : 'Remove'}
+              </button>
+            {/if}
+          </div>
+        {/each}
       </div>
-    {/each}
+    {/if}
 
     <div class="add-secret field-row">
       <input
@@ -178,21 +180,36 @@
     letter-spacing: 0.05em;
   }
 
-  .secret-row {
-    display: flex;
+  /* Key, value, and meta as three aligned columns: the key column sizes to the
+     widest key across rows, so every value input starts at the same x and the
+     status + actions sit on a stable right rail. Balance over a ragged flex row. */
+  .secret-grid {
+    display: grid;
+    grid-template-columns: auto minmax(8rem, 1fr) auto;
     align-items: center;
-    gap: var(--space-2);
-    flex-wrap: wrap;
-  }
-
-  .secret-row.removed .secret-key {
-    text-decoration: line-through;
-    color: var(--default-fg-subdued);
+    gap: var(--space-1) var(--space-2);
   }
 
   .secret-key {
     font-family: var(--mono);
     font-size: var(--text-md);
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .secret-key.removed {
+    text-decoration: line-through;
+    color: var(--default-fg-subdued);
+  }
+
+  .secret-value {
+    min-width: 0;
+  }
+
+  .secret-value input {
+    width: 100%;
   }
 
   .masked {
@@ -201,15 +218,13 @@
     letter-spacing: 0.05em;
   }
 
-  .secret-value {
-    flex: 1;
-    min-width: 8rem;
-  }
-
-  .secret-actions {
+  /* The new / will-remove status and the row actions, grouped on the right rail
+     so they never push the key or value columns out of alignment. */
+  .secret-meta {
     display: flex;
+    align-items: center;
+    justify-content: flex-end;
     gap: var(--space-2);
-    margin-left: auto;
   }
 
   .add-secret {

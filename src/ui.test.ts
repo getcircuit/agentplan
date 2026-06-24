@@ -11,6 +11,7 @@ import {
   workspacePath,
   type RequestLike,
 } from './ui.ts'
+import { generateWorkspace } from './generate-workspace.ts'
 
 const TOKEN = 'a'.repeat(48)
 
@@ -117,6 +118,34 @@ test('the server refuses /state without a token and serves it with one', async (
   expect(allowed.status).toBe(200)
   const body = await allowed.json()
   expect(body.config.path).toBe(path.resolve(configPath))
+})
+
+test('an invalid config yields a 500 from /state, never a server crash', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  // Start from a valid config and generate it, so a lock exists: list (which
+  // resolveState calls) only reaches the MCP validation once a prior generate
+  // has run. This mirrors the real crash, where the file was hand-edited to an
+  // invalid state after a good generate.
+  const valid = '{ "mcp": { "svelte": { "command": "npx" } }, "targets": { "opencode": "enabled" } }'
+  fs.writeFileSync(configPath, valid)
+  generateWorkspace({ configPath })
+  // Poison it: `type` is rejected by the MCP validator (inferred from
+  // command/url), so resolveState now throws. The server must surface that as a
+  // 500 and stay up, not crash the process.
+  fs.writeFileSync(
+    configPath,
+    '{ "mcp": { "svelte": { "type": "local", "command": "npx" } }, "targets": { "opencode": "enabled" } }',
+  )
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await fetch(`http://127.0.0.1:${port}/state?token=${TOKEN}`)
+  expect(res.status).toBe(500)
+  expect(await res.text()).toContain('type is inferred')
+
+  // Still alive: a second request returns a response rather than a dead socket.
+  const again = await fetch(`http://127.0.0.1:${port}/state?token=${TOKEN}`)
+  expect(again.status).toBe(500)
 })
 
 test('the server serves the dashboard page at / with a token', async () => {

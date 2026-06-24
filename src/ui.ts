@@ -659,8 +659,19 @@ function createUiServer({
     }
 
     if (req.method === 'GET' && url.pathname === '/state') {
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(resolveState({ configPath })))
+      // An invalid agentplan.jsonc makes resolveState throw. Build the body
+      // before writing the status line and catch the error into a 500, so a bad
+      // config surfaces in the UI as a readable message instead of crashing the
+      // server process (which would take the whole dashboard down on load).
+      try {
+        const body = JSON.stringify(resolveState({ configPath }))
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(body)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to resolve config'
+        res.writeHead(500, { 'content-type': 'text/plain' })
+        res.end(message)
+      }
       return
     }
 

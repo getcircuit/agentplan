@@ -28,6 +28,7 @@
   attach={scrollToOnPending(store.pendingScrollAnchor === anchor, () => store.clearPendingScroll())}
   open={store.isRowExpanded(key)}
   onToggle={() => store.toggleRow(key)}
+  reserveLead
 >
   {#snippet header()}
     <span class="skill-name">{skill.name ?? key}</span>

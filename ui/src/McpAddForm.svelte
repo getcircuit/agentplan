@@ -1,8 +1,9 @@
 <script lang="ts">
   // The add-server form. A new server has no pre-existing secrets, so its
   // env/header values are typed here and written whole with `mcp.set`. The
-  // transport select swaps the visible fields between local (command/args/cwd/
-  // env) and remote (url/headers).
+  // transport select swaps the visible fields between local (command/cwd/env)
+  // and remote (url/headers). The local "Command" field takes a whole command
+  // line that is shell-split into command + args at write time.
   import { store } from './store.svelte'
   import { emptyAddDraft, buildAddServer, type AddDraft } from './mcp-draft'
   import { autofocus } from './lib/attachments'
@@ -40,11 +41,7 @@
   {#if draft.transport === 'local'}
     <label>
       <span>Command</span>
-      <input type="text" bind:value={draft.command} placeholder="npx" />
-    </label>
-    <label>
-      <span>Args (one per line)</span>
-      <textarea bind:value={draft.args} rows="2"></textarea>
+      <input type="text" bind:value={draft.command} placeholder="npx -y @sveltejs/mcp" />
     </label>
     <label>
       <span>Working directory (optional)</span>

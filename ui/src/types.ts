@@ -203,9 +203,11 @@ export type ResolvedState = {
 // The MCP server definition the server writes when you save an mcp.set op (ADD
 // only). We only send the fields the chosen transport needs; the server fills
 // defaults. New servers have no pre-existing secrets, so a whole-def write is safe.
+// `type` is never written (inferred from command/url; the validator rejects it),
+// and `enabled` is omitted because a declared server is enabled by default.
 export type McpServerDef =
-  | { enabled: true; type: 'local'; command?: string; args: string[]; env?: Record<string, string> }
-  | { enabled: true; type: 'remote'; url?: string; headers?: Record<string, string> }
+  | { command?: string; args?: string[]; cwd?: string; env?: Record<string, string> }
+  | { url?: string; headers?: Record<string, string> }
 
 // A field-level patch of an existing MCP server. Only present keys are written;
 // absent keys are left untouched, so secret values the UI never saw survive. A
