@@ -148,6 +148,41 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
   expect(op.changes.command).toBeUndefined()
 })
 
+// The editor never offers a silent no-op. With a freshly-opened (unchanged)
+// editor, Save and Revert are disabled and a hint says so; a real edit enables
+// them; clearing the required Command field is an error state that re-disables
+// Save, not a swallowed submit.
+test('Save and Revert are gated on a real, valid change', async () => {
+  const state = seedState()
+  state.config.mcp = [localMcpServer()]
+  store.state = state
+  store.section = 'mcp'
+
+  const McpPane = (await import('./McpPane.svelte')).default
+  render(McpPane)
+
+  await page.getByRole('button', { name: 'Select server knip' }).click()
+
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  const revert = page.getByRole('button', { name: 'Revert' })
+  const command = page.getByRole('textbox', { name: 'Command' })
+
+  // Unchanged: nothing to commit and nothing to undo.
+  await expect.element(save).toBeDisabled()
+  await expect.element(revert).toBeDisabled()
+  await expect.element(page.getByText('No changes yet.')).toBeInTheDocument()
+
+  // A real change enables both.
+  await command.fill('node server.js')
+  await expect.element(save).toBeEnabled()
+  await expect.element(revert).toBeEnabled()
+
+  // Clearing the required field is an error, not a silent rejection.
+  await command.fill('')
+  await expect.element(page.getByText('Command is required.')).toBeInTheDocument()
+  await expect.element(save).toBeDisabled()
+})
+
 // Master-detail: with nothing selected the list shows the educative empty
 // placeholder, and selecting a non-inherited server row opens its detail as a
 // live editor (the Command field), with no separate "edit" step. The detail is

@@ -7,13 +7,24 @@
   // Save persists, Revert drops unsaved edits. Both are owned by the parent,
   // which holds the draft lifecycle.
   import Badge from './lib/Badge.svelte'
-  import type { EditDraft } from './mcp-draft'
+  import { buildEdit, type EditDraft } from './mcp-draft'
 
   let {
     draft = $bindable(),
     onSave,
     onRevert,
   }: { draft: EditDraft; onSave: () => void; onRevert: () => void } = $props()
+
+  // The form's live state, so Save and Revert are never silent no-ops:
+  //  - `dirty` is true only when the draft diverges from the server on disk
+  //    (buildEdit emits an empty patch otherwise). Save and Revert are disabled
+  //    when clean, so a click always does something visible.
+  //  - `missingRequired` flags the one required field (command for local, url for
+  //    remote) being blank: an error state that blocks Save until it is filled.
+  const dirty = $derived(Object.keys(buildEdit(draft)).length > 0)
+  const missingRequired = $derived(
+    draft.transport === 'remote' ? draft.url.trim() === '' : draft.command.trim() === '',
+  )
 
   // Appends a typed key/value as a committed new-secret row so it persists and
   // is sent on save. Duplicate keys overwrite the existing row's intent.
@@ -42,7 +53,16 @@
   {#if draft.transport === 'local'}
     <label>
       <span>Command</span>
-      <input type="text" bind:value={draft.command} placeholder="npx -y @sveltejs/mcp" />
+      <input
+        type="text"
+        bind:value={draft.command}
+        placeholder="npx -y @sveltejs/mcp"
+        aria-invalid={missingRequired}
+        aria-describedby={missingRequired ? 'mcp-command-error' : undefined}
+      />
+      {#if missingRequired}
+        <span id="mcp-command-error" class="field-error">Command is required.</span>
+      {/if}
     </label>
     <label>
       <span>Working directory</span>
@@ -51,7 +71,16 @@
   {:else}
     <label>
       <span>URL</span>
-      <input type="text" bind:value={draft.url} placeholder="https://…" />
+      <input
+        type="text"
+        bind:value={draft.url}
+        placeholder="https://…"
+        aria-invalid={missingRequired}
+        aria-describedby={missingRequired ? 'mcp-url-error' : undefined}
+      />
+      {#if missingRequired}
+        <span id="mcp-url-error" class="field-error">URL is required.</span>
+      {/if}
     </label>
   {/if}
 
@@ -144,10 +173,13 @@
   </fieldset>
 
   <div class="action field-row">
-    <button type="submit" class="btn lead">Save</button>
-    <button type="button" class="btn normal" onclick={onRevert}>
+    <button type="submit" class="btn lead" disabled={!dirty || missingRequired}>Save</button>
+    <button type="button" class="btn normal" onclick={onRevert} disabled={!dirty}>
       Revert
     </button>
+    {#if !dirty}
+      <span class="action-hint">No changes yet.</span>
+    {/if}
   </div>
   <p class="muted small">
     Only fields you change are sent. Secret values you do not touch stay exactly as they are.
@@ -252,6 +284,13 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+  }
+
+  /* A quiet hint beside the disabled Save/Revert, so the disabled state is
+     explained rather than just inert. */
+  .action-hint {
+    color: var(--default-fg-subdued);
+    font-size: var(--text-sm);
   }
 
   code {

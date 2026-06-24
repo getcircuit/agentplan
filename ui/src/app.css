@@ -334,6 +334,20 @@ code {
   color: var(--critical-fg-emphasis);
 }
 
+/* Error states. A field flagged aria-invalid gets a critical border, and its
+   message reads in .field-error below it. Forms gate their commit on validity, so
+   an invalid field is always shown as such, never a silently rejected submit. */
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: var(--critical-fg-emphasis);
+}
+
+.field-error {
+  font-size: var(--text-sm);
+  color: var(--critical-fg-emphasis);
+}
+
 .copy,
 .chip {
   min-height: var(--control-height-sm);
