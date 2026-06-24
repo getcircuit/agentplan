@@ -17,8 +17,12 @@
 
   --default-fg-emphasis: light-dark(#15161a, #f4f5f7);
   --default-fg-neutral: color-mix(in srgb, var(--default-fg-emphasis) 76%, transparent);
-  --default-fg-muted: color-mix(in srgb, var(--default-fg-emphasis) 58%, transparent);
-  --default-fg-subdued: color-mix(in srgb, var(--default-fg-emphasis) 38%, transparent);
+  /* The muted and subdued steps are real text (secondary copy, counts, captions,
+     the inherited label), so they must clear WCAG AA 4.5:1 on the light surfaces.
+     At 58%/38% they measured 4.26 and 2.38 over the subtle background; 70%/60%
+     bring them to 6.3 and 4.5 while keeping a visible step between the tiers. */
+  --default-fg-muted: color-mix(in srgb, var(--default-fg-emphasis) 70%, transparent);
+  --default-fg-subdued: color-mix(in srgb, var(--default-fg-emphasis) 60%, transparent);
 
   --default-border-subdued: color-mix(in srgb, var(--default-fg-emphasis) 10%, transparent);
   --default-border-neutral: color-mix(in srgb, var(--default-fg-emphasis) 16%, transparent);
@@ -36,7 +40,9 @@
 
   --warning-bg-emphasis: light-dark(#b46a00, #f2b24b);
   --warning-bg-neutral: color-mix(in srgb, var(--warning-bg-emphasis) 16%, transparent);
-  --warning-fg-emphasis: light-dark(#925400, #ffd08a);
+  /* The light value is darkened from #925400 so warn text clears AA on its own
+     pale fill (3.36 to 6.0); the dark value is already legible on dark. */
+  --warning-fg-emphasis: light-dark(#7d4800, #ffd08a);
 
   --critical-bg-emphasis: light-dark(#c93636, #ff6b6b);
   --critical-bg-neutral: color-mix(in srgb, var(--critical-bg-emphasis) 14%, transparent);

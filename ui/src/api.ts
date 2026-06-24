@@ -42,3 +42,13 @@ async function postJson<T>(path: string, body: string): Promise<T> {
 export function applyConfigOp(op: ConfigOp): Promise<MutationResponse> {
   return postJson<MutationResponse>('/config-edit', JSON.stringify(op))
 }
+
+/**
+ * Runs a full server-side regenerate over the current config without editing it,
+ * returning fresh state. Used to resync after agentplan.jsonc was edited outside
+ * the dashboard. The body is an empty object: the server reads no input, but the
+ * shared poster always sends a JSON body.
+ */
+export function regenerate(): Promise<MutationResponse> {
+  return postJson<MutationResponse>('/regenerate', '{}')
+}

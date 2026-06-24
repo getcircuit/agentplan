@@ -22,6 +22,9 @@ import type { ConfigOp } from './types'
 // last op it received. `applyConfigOp` resolves with the current seed so the
 // store re-renders from authoritative state, mirroring the real server.
 export const applyConfigOp = vi.fn<(op: ConfigOp) => Promise<unknown>>()
+// Captor for the no-body regenerate resync, mirroring applyConfigOp so tests can
+// assert the Regenerate action fired and stub its returned state.
+export const regenerate = vi.fn<() => Promise<unknown>>()
 // Captor for the native folder/file picker so Browse tests can stub the chosen path.
 export const pickPath = vi.fn<(kind: 'folder' | 'file') => Promise<string | null>>()
 
@@ -30,6 +33,7 @@ export const pickPath = vi.fn<(kind: 'folder' | 'file') => Promise<string | null
 export function buildApiMock() {
   return {
     applyConfigOp: (op: ConfigOp) => applyConfigOp(op),
+    regenerate: () => regenerate(),
     fetchState: vi.fn(),
     pickPath: (kind: 'folder' | 'file') => pickPath(kind),
     ApiError: class extends Error {},
@@ -49,11 +53,16 @@ export async function importStore() {
 export function setupStore(store: Awaited<ReturnType<typeof importStore>>) {
   beforeEach(() => {
     applyConfigOp.mockReset()
+    regenerate.mockReset()
     pickPath.mockReset()
     pickPath.mockResolvedValue(null)
     // Default: resolve immediately with the current authoritative state so the
     // optimistic map clears and the UI reconciles. Individual tests override.
     applyConfigOp.mockImplementation(async () => ({
+      state: store.state ?? seedState(),
+      warnings: [],
+    }))
+    regenerate.mockImplementation(async () => ({
       state: store.state ?? seedState(),
       warnings: [],
     }))

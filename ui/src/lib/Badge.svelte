@@ -73,17 +73,19 @@
     font-weight: 500;
   }
 
+  /* Text uses the fg-emphasis role (tuned for legibility on the pale fill), not
+     the bg-emphasis fill color, which fails AA as text. */
   .badge.warn {
     padding-inline: var(--space-2);
     background: color-mix(in srgb, var(--warning-bg-emphasis) 18%, transparent);
-    color: var(--warning-bg-emphasis);
+    color: var(--warning-fg-emphasis);
     font-weight: 500;
   }
 
   .badge.danger {
     padding-inline: var(--space-2);
     background: color-mix(in srgb, var(--critical-bg-emphasis) 16%, transparent);
-    color: var(--critical-bg-emphasis);
+    color: var(--critical-fg-emphasis);
     font-weight: 500;
   }
 

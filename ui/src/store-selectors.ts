@@ -26,7 +26,9 @@ export type SectionId = 'skills' | 'mcp' | 'instructions' | 'harnesses'
 export type GroupRule = 'on' | 'off' | 'mixed'
 
 // One problem worth a row in the issues tray. `section` routes the sidebar dot
-// and the scroll target; `anchor` is the DOM id of the offending row.
+// and the scroll target; `anchor` is the DOM id of the offending row. `action`
+// is an optional one-click remedy the tray renders a button for (currently only
+// `regenerate`, which resyncs the runtime after an out-of-band config edit).
 export type Issue = {
   id: string
   section: SectionId
@@ -34,6 +36,7 @@ export type Issue = {
   entity: string
   message: string
   anchor: string | null
+  action?: 'regenerate'
 }
 
 // The skill facets composed with the text filter (all active facets must match).
@@ -120,13 +123,22 @@ export function collectIssues(state: ResolvedState | null): Issue[] {
   const out: Issue[] = []
 
   for (const problem of state.plan.skills?.problems ?? []) {
+    // The "<config> changed after <lock>" problem is a true external-edit
+    // staleness: the user (or a CLI) edited agentplan.jsonc outside the dashboard,
+    // so the lock is behind. That is not a failure, it is a resync the dashboard
+    // can do in one click, so it reads as an actionable warning rather than a raw
+    // red CLI error. Every other skills problem stays a hard error verbatim.
+    const isExternalStaleness = problem.includes('changed after')
     out.push({
       id: `skill-problem-${out.length}`,
       section: 'skills',
-      severity: 'error',
+      severity: isExternalStaleness ? 'warning' : 'error',
       entity: 'Skills plan',
-      message: problem,
+      message: isExternalStaleness
+        ? 'Config was edited outside the dashboard. Regenerate to resync.'
+        : problem,
       anchor: null,
+      ...(isExternalStaleness ? { action: 'regenerate' as const } : {}),
     })
   }
 

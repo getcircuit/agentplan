@@ -61,7 +61,7 @@ Colors are organized into five families, each exposing background, foreground, a
 | `warning` | Soft issue, not a failure | `--warning-bg-emphasis`, `--warning-fg-emphasis` |
 | `critical` | Real failure and destructive action | `--critical-bg-emphasis`, `--critical-fg-emphasis`, `--critical-border-neutral` |
 
-Neutral foreground has four contrast steps: `emphasis` (primary text), `neutral`, `muted` (secondary text), and `subdued` (metadata and placeholders). Step down the contrast as information drops in importance rather than picking an arbitrary opacity.
+Neutral foreground has four contrast steps: `emphasis` (primary text), `neutral`, `muted` (secondary text), and `subdued` (metadata and placeholders). Step down the contrast as information drops in importance rather than picking an arbitrary opacity. All four carry real text, so their light values are tuned to clear WCAG AA (4.5:1) on the light backgrounds; `muted` and `subdued` sit at 70% and 60% of `emphasis` for that reason. Do not lower them. The `warn` and `danger` badges paint their text with the matching `*-fg-emphasis` role, never the `*-bg-emphasis` fill color, which fails AA as text.
 
 Color carries meaning, so spend it deliberately. Amber (`warning`) is for a soft issue the user can ignore. Red (`critical`) is for a real failure or a destructive control, and nothing else. A neutral fact gets a neutral color.
 

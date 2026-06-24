@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import { skillPreferenceConflicts } from './skills/index.ts'
 import { applyConfigEdit } from './config-pipeline.ts'
+import { generateWorkspace } from './generate-workspace.ts'
 import { type ConfigOp, type McpServerEdit } from './config-edit.ts'
 import { resolveState, type ResolvedState } from './resolve-state.ts'
 import { isRecord } from './validation.ts'
@@ -14,10 +15,11 @@ import { isRecord } from './validation.ts'
 /**
  * The browser-facing UI for Agentplan. It is a second frontend over the same
  * engine the CLI drives: GET /state returns the authority-tiered resolveState
- * projection, and POST /config-edit mutates agentplan.jsonc through the shared
- * config pipeline (applyConfigEdit). Because the server reads config and
- * triggers generation, it is bound to loopback only and gated by a per-launch
- * token; see authorizeRequest.
+ * projection, POST /config-edit mutates agentplan.jsonc through the shared
+ * config pipeline (applyConfigEdit), and POST /regenerate runs a full generate
+ * over the current config without editing it (to resync after an out-of-band
+ * config edit). Because the server reads config and triggers generation, it is
+ * bound to loopback only and gated by a per-launch token; see authorizeRequest.
  */
 
 type RequestLike = {
@@ -37,7 +39,13 @@ const DEFAULT_UI_DIST = path.join(
 )
 
 /** The data API and the app shell are token-gated; static assets are loopback-only (they carry no secrets). */
-const API_PATHS = new Set(['/', '/state', '/config-edit', '/pick'])
+const API_PATHS = new Set([
+  '/',
+  '/state',
+  '/config-edit',
+  '/regenerate',
+  '/pick',
+])
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -304,6 +312,24 @@ function applyConfigOp({
   return { ok: true, state: resolveState({ configPath }), warnings }
 }
 
+/**
+ * Runs a full generate over the current config WITHOUT editing it, then returns
+ * fresh dashboard state in the same shape as a config edit. This is the one-click
+ * resync for when agentplan.jsonc was edited outside the dashboard: the config is
+ * already what the user wants, so there is nothing to write; we only need to
+ * rematerialize AGENTS.md, MCP files, bridges, and the skills lock from it. A
+ * failed generate mirrors the edit path's runtime-stale shape (ok with a warning,
+ * never a silent 500) so the error surfaces in the dashboard.
+ */
+function regenerate({ configPath }: { configPath: string }): ConfigEditResponse {
+  const warnings: string[] = []
+  const generated = generateWorkspace({ configPath })
+  if (!generated.ok) {
+    warnings.push(`Runtime not regenerated: ${generated.error}`)
+  }
+  return { ok: true, state: resolveState({ configPath }), warnings }
+}
+
 /** Reads a request body to a string, capping it so a stray client cannot exhaust memory. */
 function readBody(
   req: http.IncomingMessage,
@@ -536,6 +562,16 @@ async function handleConfigEdit(
   }
 }
 
+/** Runs a full regenerate over the current config and responds with fresh state. */
+function handleRegenerate(res: http.ServerResponse, configPath: string): void {
+  try {
+    respondState(res, regenerate({ configPath }))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    respondState(res, { ok: false, status: 500, message })
+  }
+}
+
 type PickKind = 'folder' | 'file'
 
 /**
@@ -630,6 +666,11 @@ function createUiServer({
 
     if (req.method === 'POST' && url.pathname === '/config-edit') {
       handleConfigEdit(req, res, configPath)
+      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/regenerate') {
+      handleRegenerate(res, configPath)
       return
     }
 

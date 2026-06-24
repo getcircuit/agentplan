@@ -28,6 +28,14 @@
   function goTo(issue: Issue) {
     store.goToIssue(issue)
   }
+
+  // The one-click remedy for the external-staleness warning: resync the runtime
+  // and close the tray. The button is a sibling of the navigation button, not
+  // nested, so this never also triggers the row's goTo.
+  function regenerate() {
+    store.closeTray()
+    void store.regenerate()
+  }
 </script>
 
 <header class="topbar">
@@ -81,7 +89,7 @@
           </div>
           <ul class="tray-list">
             {#each issues as issue (issue.id)}
-              <li>
+              <li class="issue-row">
                 <button type="button" class="issue" onclick={() => goTo(issue)}>
                   <span class="issue-top">
                     <Dot tone={issue.severity} />
@@ -90,6 +98,11 @@
                   </span>
                   <span class="issue-message">{issue.message}</span>
                 </button>
+                {#if issue.action === 'regenerate'}
+                  <button type="button" class="secondary issue-action" onclick={regenerate}>
+                    Regenerate
+                  </button>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -223,11 +236,21 @@
     padding: var(--space-1);
   }
 
+  /* The row holds the navigable summary and, when present, a one-click action
+     button beside it. They are siblings so the action never triggers navigation. */
+  .issue-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-right: var(--space-2);
+  }
+
   .issue {
     display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
     flex-direction: column;
     gap: var(--space-1);
-    width: 100%;
     padding: var(--space-2) var(--space-2);
     border: none;
     border-radius: var(--radius-sm);
@@ -240,6 +263,10 @@
 
   .issue:hover {
     background: var(--default-bg-hover);
+  }
+
+  .issue-action {
+    flex-shrink: 0;
   }
 
   .issue-top {

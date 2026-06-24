@@ -1,4 +1,4 @@
-import { applyConfigOp, fetchState, pickPath } from './api'
+import { applyConfigOp, fetchState, pickPath, regenerate } from './api'
 import type {
   ConfigOp,
   Exposure,
@@ -375,6 +375,18 @@ class Store {
   /** Strips every user override, reverting all surfaces to the inherited base. */
   resetChanges() {
     return this.mutate({ kind: 'config.reset' })
+  }
+
+  /**
+   * Runs a full server-side regenerate over the current config and re-renders
+   * from the returned state. The config is not edited, so there is no optimistic
+   * entry to clear; this is a full resync after an out-of-band config edit.
+   */
+  async regenerate() {
+    await this.run(async () => {
+      const result = await regenerate()
+      return { state: result.state }
+    })
   }
 
   private setOptimistic(key: string, value: boolean) {

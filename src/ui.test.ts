@@ -270,6 +270,59 @@ test('POST /config-edit from a cross-site origin is refused', async () => {
   expect(res.status).toBe(403)
 })
 
+function postRegenerate(
+  port: number,
+  origin: string | undefined = `http://127.0.0.1:${port}`,
+): Promise<Response> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (origin !== undefined) headers.origin = origin
+  return fetch(`http://127.0.0.1:${port}/regenerate?token=${TOKEN}`, {
+    method: 'POST',
+    headers,
+    body: '{}',
+  })
+}
+
+test('POST /regenerate resyncs the lock from the current config without editing it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  const original = '{\n  "skills": {}\n}\n'
+  fs.writeFileSync(configPath, original)
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postRegenerate(port)
+
+  expect(res.status).toBe(200)
+  const body = await res.json()
+  expect(body.state.config.path).toBe(path.resolve(configPath))
+  expect(Array.isArray(body.warnings)).toBe(true)
+  // It is a generate, not an edit: the config text is byte-for-byte unchanged.
+  expect(fs.readFileSync(configPath, 'utf8')).toBe(original)
+  // A full generate writes the lock, so the resync actually happened on disk.
+  expect(fs.existsSync(path.join(dir, 'agentplan.lock.json'))).toBe(true)
+})
+
+test('POST /regenerate is gated like a mutation: token and loopback origin required', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(configPath, '{\n  "skills": {}\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  // No token at all.
+  const noToken = await fetch(`http://127.0.0.1:${port}/regenerate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` },
+    body: '{}',
+  })
+  expect(noToken.status).toBe(403)
+
+  // Token present but a cross-site origin. (The missing-origin case is covered by
+  // the authorizeRequest unit tests above; the fetch client always sets an origin
+  // over the wire, so it cannot be exercised here.)
+  const crossSite = await postRegenerate(port, 'https://evil.example.com')
+  expect(crossSite.status).toBe(403)
+})
+
 // The OS picker hands back an absolute path. Inside the workspace we record a
 // clean relative path; outside we keep the absolute path (a `..` chain reads
 // worse), and a trailing slash from the picker is normalized away.

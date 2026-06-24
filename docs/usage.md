@@ -129,7 +129,7 @@ Opens the browser dashboard: a local editor for the whole agentplan setup (skill
 agentplan ui [--config <path>] [--no-open]
 ```
 
-The workspace shortcut is `make agentplan-ui`, which forwards to `agentplan ui` (pass `ARGS="--no-open"` through it). `--no-open` starts the server and prints its tokenized URL to stdout without launching a browser.
+`--no-open` starts the server and prints its tokenized URL to stdout instead of launching a browser.
 
 Because the server can trigger generation, it is locked down:
 
