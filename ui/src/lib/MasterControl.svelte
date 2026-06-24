@@ -45,6 +45,9 @@
     width: 1.1rem;
     height: 1.1rem;
     padding: 0;
+    /* ponytail: 1.5px is an intentional sub-token hairline for this small
+       checkbox-like glyph, treated like the 0.5px row dividers; a 1px border
+       reads too thin at this size and a token would overweight it. */
     border: 1.5px solid var(--default-border-neutral);
     border-radius: var(--radius-xs);
     background: var(--default-bg-canvas);
@@ -81,6 +84,9 @@
   }
 
   .master.mixed .glyph {
+    /* ponytail: 1.5px/1px are intentional sub-token hairlines for the mixed dash,
+       like the 0.5px dividers; the dash is a 0.6rem-wide indicator glyph, so its
+       thickness is hairline-class and stays off the spacing scale on purpose. */
     height: 1.5px;
     border-radius: 1px;
     background: light-dark(#ffffff, #f5f5f7);

@@ -7,8 +7,7 @@
   import Accordion from './lib/Accordion.svelte'
   import Toggle from './lib/Toggle.svelte'
   import Badge from './lib/Badge.svelte'
-  import Lock from './lib/Lock.svelte'
-  import EditedPip from './lib/EditedPip.svelte'
+  import Provenance from './lib/Provenance.svelte'
   import { scrollToOnPending } from './lib/attachments'
   import { skillKey, ruleChip, whyText } from './skills'
   import type { Skill } from './types'
@@ -41,11 +40,12 @@
 
   {#snippet trailing()}
     <span class="provenance-slot">
-      {#if overridden}
-        <EditedPip title="You overrode this skill" />
-      {:else if inherited}
-        <Lock />
-      {/if}
+      <Provenance
+        {inherited}
+        {overridden}
+        label={false}
+        pipTitle="You overrode this skill"
+      />
     </span>
     <Toggle
       {on}
@@ -120,17 +120,6 @@
     color: var(--default-fg-subdued);
   }
 
-  /* The trailing edge is a fixed pipeline: a reserved provenance column (lock or
-     pip, transparent when neither) then the toggle, so the toggle lands at the
-     same x on every row. */
-  .provenance-slot {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 0.85rem;
-    flex-shrink: 0;
-  }
-
   .detail {
     display: flex;
     flex-direction: column;
@@ -141,25 +130,6 @@
     margin: 0;
     color: var(--default-fg-emphasis);
     line-height: 1.5;
-  }
-
-  .facts {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-1) var(--space-3);
-    margin: 0;
-  }
-
-  .facts dt {
-    color: var(--default-fg-subdued);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    font-size: var(--text-xs);
-    padding-top: var(--space-0);
-  }
-
-  .facts dd {
-    margin: 0;
   }
 
   .action {

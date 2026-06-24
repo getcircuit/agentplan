@@ -25,3 +25,29 @@ export function scrollToOnPending(isPending: boolean, clear: () => void): Attach
     return () => clearTimeout(timer)
   }
 }
+
+// Makes a transient popover (the issues tray) keyboard-accessible without a focus
+// trap. On mount it records the element that had focus (the trigger), moves focus
+// into the popover, and listens for Escape; pressing Escape calls onClose. On
+// cleanup it removes the listener and returns focus to the trigger, so closing
+// the popover by any path lands the user back where they opened it. The popover
+// is mounted only while open (an `{#if}`), so mount/cleanup map to open/close.
+export function popoverDismiss(onClose: () => void): Attachment<HTMLElement> {
+  return (node) => {
+    const previouslyFocused = document.activeElement
+    node.focus()
+
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeydown)
+
+    return () => {
+      window.removeEventListener('keydown', onKeydown)
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus()
+    }
+  }
+}

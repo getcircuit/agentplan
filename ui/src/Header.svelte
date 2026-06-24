@@ -7,6 +7,7 @@
   // sidebar footer, not here.
   import { store, type Issue } from './store.svelte'
   import Dot from './lib/Dot.svelte'
+  import { popoverDismiss } from './lib/attachments'
 
   const issues = $derived(store.issues)
   const issueCount = $derived(issues.length)
@@ -59,7 +60,16 @@
       </button>
 
       {#if store.trayOpen && issueCount > 0}
-        <div class="tray" role="dialog" aria-label="Issues">
+        <!-- The tray is keyboard-accessible without a trap: popoverDismiss focuses
+             it on open, closes it on Escape, and returns focus to the pill on close.
+             tabindex makes the dialog container itself focusable for that handoff. -->
+        <div
+          class="tray"
+          role="dialog"
+          aria-label="Issues"
+          tabindex="-1"
+          {@attach popoverDismiss(() => store.closeTray())}
+        >
           <div class="tray-head">
             <span>Issues</span>
             <button
@@ -115,7 +125,7 @@
     white-space: nowrap;
     min-width: 0;
     font-family: var(--mono);
-    font-size: 0.92rem;
+    font-size: var(--text-title);
   }
 
   .repo-dir {
@@ -181,7 +191,7 @@
     background: var(--default-bg-surface);
     border: 1px solid var(--default-border-neutral);
     border-radius: var(--radius-md);
-    box-shadow: 0 12px 30px rgb(0 0 0 / 0.22);
+    box-shadow: var(--shadow-popover);
     z-index: 40;
   }
 
@@ -202,7 +212,7 @@
     border: none;
     background: transparent;
     color: inherit;
-    font-size: 1.1rem;
+    font-size: var(--text-glyph);
     line-height: 1;
     cursor: pointer;
   }

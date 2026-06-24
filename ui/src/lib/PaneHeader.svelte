@@ -38,7 +38,7 @@
 
   h2 {
     margin: 0 0 var(--space-1);
-    font-size: 0.95rem;
+    font-size: var(--text-title);
     font-weight: 600;
   }
 

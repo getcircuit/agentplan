@@ -5,11 +5,11 @@
   // built), and a drift note. Inherited servers are read-only and can only be
   // suppressed; a user server carries Edit/Remove, swapping in the field editor
   // while editing. The edit-draft lifecycle is owned by the parent pane.
-  import { store } from './store.svelte'
+  import { store, anchorFor } from './store.svelte'
   import Accordion from './lib/Accordion.svelte'
   import Toggle from './lib/Toggle.svelte'
   import Badge from './lib/Badge.svelte'
-  import Lock from './lib/Lock.svelte'
+  import Provenance from './lib/Provenance.svelte'
   import McpServerEditor from './McpServerEditor.svelte'
   import { scrollToOnPending } from './lib/attachments'
   import { secretKeysOf, type EditDraft } from './mcp-draft'
@@ -34,7 +34,7 @@
   const inherited = $derived(server.provenance === 'inherited')
   const enabledOn = $derived(store.mcpOn(server))
   const keys = $derived(secretKeysOf(server))
-  const rowId = $derived('row-mcp-' + server.name.replace(/[^a-zA-Z0-9_-]/g, '_'))
+  const rowId = $derived(anchorFor('mcp', server.name))
   const rowKey = $derived('mcp:' + server.name)
 </script>
 
@@ -72,9 +72,7 @@
 
   {#snippet trailing()}
     <span class="provenance-slot">
-      {#if inherited}
-        <Lock />
-      {/if}
+      <Provenance {inherited} label={false} />
     </span>
     <Toggle
       on={enabledOn}
@@ -165,24 +163,13 @@
     gap: var(--space-2);
   }
 
+  /* The grid + dt/dd term styling is shared in app.css (.facts). This card runs a
+     denser type size and lets long resolved values wrap. */
   .facts {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-1) var(--space-3);
-    margin: 0;
     font-size: var(--text-md);
   }
 
-  .facts dt {
-    color: var(--default-fg-subdued);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    font-size: var(--text-xs);
-    padding-top: var(--space-0);
-  }
-
   .facts dd {
-    margin: 0;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -200,15 +187,6 @@
   .reads {
     display: block;
     margin-top: var(--space-0);
-  }
-
-  /* A reserved provenance column so the toggle lands at the same x across cards. */
-  .provenance-slot {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 0.85rem;
-    flex-shrink: 0;
   }
 
   .drift-msg {

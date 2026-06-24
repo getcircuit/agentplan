@@ -96,7 +96,7 @@
     border-radius: var(--radius-md);
     background: color-mix(in srgb, var(--critical-bg-emphasis) 16%, var(--default-bg-surface));
     border: 1px solid color-mix(in srgb, var(--critical-bg-emphasis) 45%, transparent);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+    box-shadow: var(--shadow-raised);
     z-index: 50;
   }
 
@@ -111,7 +111,7 @@
     border: none;
     background: transparent;
     color: inherit;
-    font-size: 1.2rem;
+    font-size: var(--text-glyph);
     line-height: 1;
     cursor: pointer;
   }

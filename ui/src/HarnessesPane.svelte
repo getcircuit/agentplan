@@ -4,14 +4,13 @@
   // badge, then on the trailing edge the provenance marker (an accent pip when
   // you set the gate, a lock when it is inherited) and the on/off toggle.
   //
-  // A user-set gate offers "Reset to default", which reverts it to inherit
-  // (default detection) via target.unset. No per-skill matrix; the pane header
-  // explains the spread.
-  import { store } from './store.svelte'
+  // A user-set gate is marked with the edited pip; it is reverted through the
+  // global "Reset changes" in the sidebar, not per row. There is no per-row reset
+  // and no per-skill matrix; the pane header explains the spread.
+  import { store, anchorFor } from './store.svelte'
   import Toggle from './lib/Toggle.svelte'
   import Badge from './lib/Badge.svelte'
-  import Lock from './lib/Lock.svelte'
-  import EditedPip from './lib/EditedPip.svelte'
+  import Provenance from './lib/Provenance.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
 
   const targets = $derived(store.config?.targets ?? [])
@@ -33,11 +32,11 @@
         {@const on = store.targetOn(target)}
         {@const inherited = target.provenance === 'inherited'}
         {@const overridden = store.isTargetOverridden(target)}
-        <li class="row" id={'row-harnesses-' + target.agentId.replace(/[^a-zA-Z0-9_-]/g, '_')}>
+        <li class="row" id={anchorFor('harnesses', target.agentId)}>
           <!-- The whole strip IS the switch: a single focusable control that is
                clickable and keyboard-operable across its full width, with the
-               pill as its visual indicator. Reset is a distinct action, so it
-               lives OUTSIDE the switch as a sibling rather than nested in it. -->
+               pill as its visual indicator and the provenance marker showing
+               whether the gate is user-set (pip) or inherited (lock). -->
           <button
             type="button"
             class="gate"
@@ -58,11 +57,13 @@
             {/if}
             <span class="spacer"></span>
             <span class="provenance-slot">
-              {#if overridden}
-                <EditedPip title="You set this harness gate" />
-              {:else if inherited}
-                <Lock title="Inherited gate; suppress only" />
-              {/if}
+              <Provenance
+                {inherited}
+                {overridden}
+                label={false}
+                pipTitle="You set this harness gate"
+                lockTitle="Inherited gate; suppress only"
+              />
             </span>
             <Toggle {on} presentational />
           </button>
@@ -123,15 +124,4 @@
   .spacer {
     flex: 1;
   }
-
-  /* A reserved provenance column so the toggle lands at the same x on every row,
-     whether the row is yours, inherited, or neither. */
-  .provenance-slot {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 0.85rem;
-    flex-shrink: 0;
-  }
-
 </style>

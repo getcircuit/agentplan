@@ -13,12 +13,14 @@
   // earlier pattern already claimed render muted with a `covered` tag. A literal
   // resolves to exactly itself, so drilling into it is noise; it and a glob that
   // matches nothing render as flat rows with no caret. The composed AGENTS.md is
-  // the concatenation of every contributed file. Each path (and the pattern) has
-  // a Copy button; this is a local dashboard, so copy is the whole interaction.
+  // the concatenation of every contributed file. The pattern row carries a Copy
+  // button, and each matched file carries its own, EXCEPT a literal that resolves
+  // to itself (the file equals the pattern), where the pattern's Copy already
+  // covers it and a second would be redundant. Copy is the whole interaction here.
   import { store } from './store.svelte'
   import type { Source } from './types'
   import Accordion from './lib/Accordion.svelte'
-  import Lock from './lib/Lock.svelte'
+  import Provenance from './lib/Provenance.svelte'
   import Badge from './lib/Badge.svelte'
   import CopyButton from './lib/CopyButton.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
@@ -117,7 +119,7 @@
         {#snippet controls()}
           <CopyButton value={abs(source.path)} label={`Copy pattern ${abs(source.path)}`} />
           {#if inherited}
-            <Lock />
+            <Provenance inherited label />
           {:else}
             <button
               type="button"
@@ -146,6 +148,7 @@
               {#each matched as file (file)}
                 {@const contributes = files.includes(file)}
                 {@const content = source.match?.contents?.[file] ?? ''}
+                {@const isPatternItself = abs(file) === abs(source.path)}
                 <li class="file" class:covered={!contributes}>
                   <div class="file-head">
                     <span class="file-path">{abs(file)}</span>
@@ -154,7 +157,9 @@
                         covered
                       </span>
                     {/if}
-                    <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
+                    {#if !isPatternItself}
+                      <CopyButton value={abs(file)} label={`Copy path ${abs(file)}`} />
+                    {/if}
                   </div>
                   {#if content}
                     <pre class="file-content">{content}</pre>
@@ -309,7 +314,7 @@
 
   .covered-tag {
     flex-shrink: 0;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-family: var(--sans);
     font-size: var(--text-md);
     color: var(--default-fg-subdued);
   }

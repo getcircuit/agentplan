@@ -18,6 +18,7 @@ import {
   collectIssues,
   indexPreferences,
   mcpIntentKey,
+  optimisticOn,
   skillIntentKey,
   skillsetIntentKey,
   targetIntentKey,
@@ -195,15 +196,15 @@ class Store {
   }
 
   skillsetOn(skillset: Skillset): boolean {
-    return this.optimistic.get(skillsetIntentKey(skillset.name)) ?? skillset.state === 'enabled'
+    return optimisticOn(this.optimistic, skillsetIntentKey(skillset.name), skillset.state === 'enabled')
   }
 
   targetOn(target: Target): boolean {
-    return this.optimistic.get(targetIntentKey(target.agentId)) ?? targetReallyOn(target)
+    return optimisticOn(this.optimistic, targetIntentKey(target.agentId), targetReallyOn(target))
   }
 
   mcpOn(server: McpServer): boolean {
-    return this.optimistic.get(mcpIntentKey(server.name)) ?? server.enabled
+    return optimisticOn(this.optimistic, mcpIntentKey(server.name), server.enabled)
   }
 
   // Preference readers. They read the merged rule map, never config files.
@@ -330,11 +331,6 @@ class Store {
   setTarget(agentId: string, state: 'enabled' | 'disabled') {
     this.setOptimistic(targetIntentKey(agentId), state === 'enabled')
     return this.mutate({ kind: 'target.set', agentId, state })
-  }
-
-  /** Reverts a harness gate to inherit (default detection). */
-  unsetTarget(agentId: string) {
-    return this.mutate({ kind: 'target.unset', agentId })
   }
 
   addSkillSource(exposure: Exposure, path: string) {

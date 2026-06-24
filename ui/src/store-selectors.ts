@@ -60,10 +60,16 @@ export const mcpIntentKey = (name: string): string => `mcp:${name}`
 export const anchorId = (section: SectionId, key: string): string =>
   `row-${section}-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`
 
+// The single "intent overrides authoritative" rule: a pending optimistic intent
+// for this key wins, else the authoritative value. Every effective on/off reader
+// routes through this so the rule lives in one place.
+export const optimisticOn = (optimistic: Optimistic, key: string, fallback: boolean): boolean =>
+  optimistic.get(key) ?? fallback
+
 // Effective on/off readers: the pending optimistic intent when present, else the
 // authoritative value. The store's public readers delegate to these.
 export const skillOn = (skill: Skill, optimistic: Optimistic): boolean =>
-  optimistic.get(skillIntentKey(skillKeyOf(skill))) ?? skill.enabled === true
+  optimisticOn(optimistic, skillIntentKey(skillKeyOf(skill)), skill.enabled === true)
 
 /**
  * Whether a skill's winning rule is the user's own exact-key rule (an "edited"

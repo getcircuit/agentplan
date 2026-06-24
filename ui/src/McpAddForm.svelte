@@ -20,7 +20,7 @@
   }
 </script>
 
-<form class="form" onsubmit={(event) => { event.preventDefault(); submit() }}>
+<form class="form form-card" onsubmit={(event) => { event.preventDefault(); submit() }}>
   <!-- Name carries the form; Transport is a 2-option select, so they share a row
        instead of each taking a full line. -->
   <div class="pair">
@@ -72,27 +72,8 @@
 </form>
 
 <style>
-  .form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin-bottom: var(--space-4);
-    padding: var(--space-3);
-    border: 1px solid var(--default-border-subdued);
-    border-radius: var(--radius-md);
-    background: var(--default-bg-subtle);
-  }
-
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    font-size: var(--text-md);
-  }
-
-  label span {
-    color: var(--default-fg-muted);
-  }
+  /* The card frame and field-label styling come from .form-card in app.css; only
+     this form's two-up Name + Transport row and its footer offset live here. */
 
   /* Name + Transport on one line: Name takes the room, Transport stays compact. */
   .pair {

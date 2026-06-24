@@ -33,7 +33,7 @@
   }
 </script>
 
-<form class="form" onsubmit={(event) => { event.preventDefault(); onSave() }}>
+<form class="form form-card" onsubmit={(event) => { event.preventDefault(); onSave() }}>
   <p class="form-note">
     Transport is <strong>{draft.transport}</strong>. To change it, remove and re-add the server.
   </p>
@@ -152,32 +152,12 @@
 </form>
 
 <style>
-  .form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin-bottom: var(--space-4);
-    padding: var(--space-3);
-    border: 1px solid var(--default-border-subdued);
-    border-radius: var(--radius-md);
-    background: var(--default-bg-subtle);
-  }
-
+  /* The card frame and field-label styling come from .form-card in app.css; this
+     editor keeps only its own note, secrets fieldset, and secret-row rules. */
   .form-note {
     margin: 0;
     color: var(--default-fg-muted);
     font-size: var(--text-md);
-  }
-
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    font-size: var(--text-md);
-  }
-
-  label span {
-    color: var(--default-fg-muted);
   }
 
   .secrets {

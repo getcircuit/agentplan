@@ -21,6 +21,7 @@ All tokens live in the `:root` block of [app.css](src/app.css). That file is the
 - [Provenance Display](#provenance-display)
 - [The Sources Table and Row Chassis](#the-sources-table-and-row-chassis)
 - [Current Deviations](#current-deviations)
+- [Shared Primitives and Utilities](#shared-primitives-and-utilities)
 - [See Also](#see-also)
 
 ## Rules at a Glance
@@ -31,7 +32,7 @@ All tokens live in the `:root` block of [app.css](src/app.css). That file is the
 - **Button height is contextual, not a property of the role.** A button's role (`.primary`, `.secondary`, `.danger`) sets its color and weight. `.primary` is full height; `.secondary` and `.danger` default to the compact height and rise to full height inside a `.field-row`. The small chip controls (`.copy`, `.chip`) and the dense table-row delete are deliberately compact and documented as such.
 - **Pick exactly one button role per action**, chosen by stakes, not by pane: `.primary` for the single commit in a cluster, `.secondary` for the default action, `.link` for low-stakes inline actions, `.danger` for entity deletion.
 - **Pick exactly one badge role per tag**, chosen by the axis it communicates. Color is reserved: amber means a soft issue, red means a real failure, brand outline means a pending change.
-- **Inherited state is locked and labeled.** A row owned by the base config shows a lock and the word `inherited`; it is not editable here. A user-owned row is removable or editable.
+- **Inherited state is locked.** A row owned by the base config always shows a lock; it is not editable here. Where there is horizontal room the lock is paired with the word `inherited`; in a tight aligned control slot the lock alone carries it via its title. A user-owned row is removable or editable.
 - **Tokens are consumed, not copied.** Reach for an existing `--space-*`, `--radius-*`, color, or control token before introducing a raw value.
 
 ## Token Source and the Scale Knob
@@ -149,7 +150,7 @@ A cluster of actions should contain at most one `.primary`. If two actions both 
 
 ## Type Scale
 
-Type sizes come from tokens, not from a per-component judgment call. The scale is four steps below body plus one above; body is the unset `1em`. Each token is an `em` so it scales with its local context and tracks the root knob.
+Type sizes come from tokens, not from a per-component judgment call. The scale is four steps below body plus one above, then a heading step and a decorative-glyph step; body is the unset `1em`. Each token is an `em` so it scales with its local context and tracks the root knob.
 
 | Token | Value | Use |
 | --- | --- | --- |
@@ -157,9 +158,13 @@ Type sizes come from tokens, not from a per-component judgment call. The scale i
 | `--text-sm` | 0.8em | Tags, captions, secondary mono, help text |
 | `--text-md` | 0.85em | Secondary text, labels, paths, struck source names |
 | (body) | 1em | Default body text, left unset |
+| `--text-title` | 0.95em | Pane titles (the `PaneHeader` `h2`) and the header's config-path title |
 | `--text-lg` | 1.05em | A deliberately enlarged glyph, such as an open chevron |
+| `--text-glyph` | 1.15em | The decorative `×` close glyph on the issues tray and the error toast |
 
 A new `font-size` maps onto one of these tokens. Introducing a fresh fractional `em` value is the violation this scale exists to prevent: two pieces of text at the same level should look the same across panes.
+
+`--text-title` is the one heading step: a pane's `h2` and the header's monospace config path (the most important orientation fact) both render at it, so titles read at one size across panes. `--text-glyph` is purely decorative `×` sizing for the two transient-surface close affordances (the issues tray and the error toast); it is icon sizing, not running text, and is the only type token above `--text-lg`.
 
 ## Badge Roles
 
@@ -178,10 +183,12 @@ Metadata is the default and the most common role: transport (`local`/`remote`), 
 
 ## Provenance Display
 
-Every editable entity carries its provenance, because the dashboard edits one user config that extends a shared base, and the user can only change what they own.
+Every editable entity carries its provenance, because the dashboard edits one user config that extends a shared base, and the user can only change what they own. The [Provenance.svelte](src/lib/Provenance.svelte) primitive renders the marker for all four surfaces, so the rule is applied once rather than re-derived per pane.
 
-- **Inherited** entities come from the base config. They render a lock from [Lock.svelte](src/lib/Lock.svelte) and the word `inherited`, and they expose no edit or remove control. The label matters: a bare lock icon alone is not legible enough, so the canonical treatment pairs the icon with the word.
-- **User** entities come from the user config. They render their edit affordance: a Remove button for a source, an editable field for a value, a toggle for a preference.
+- **Inherited** entities come from the base config. They always render a lock from [Lock.svelte](src/lib/Lock.svelte), and they expose no edit or remove control. Whether the lock is paired with the word `inherited` depends on the context:
+  - In a context with horizontal room (a table action cell, a row's trailing controls) the lock is paired with the word `inherited` (`Provenance` with `label`). The word makes the state legible where a bare icon would not.
+  - In a tight aligned control slot (the toggle column, where the marker sits in the fixed-width `.provenance-slot` so the toggle lands at the same x on every row) the lock icon alone carries the meaning through its `title`; a word would break that alignment, so `label` stays false there.
+- **User** entities come from the user config. They render their edit affordance: a Remove button for a source, an editable field for a value, a toggle for a preference. A row the user has overridden shows the accent pip from [EditedPip.svelte](src/lib/EditedPip.svelte) instead of the lock.
 
 A user preference that overrides an inherited default is still user-owned and editable; its winning rule is surfaced through the reason chip rather than through the lock. Reserve the lock strictly for entities the user cannot change here.
 
@@ -197,11 +204,21 @@ Expandable rows use the [Accordion.svelte](src/lib/Accordion.svelte) primitive, 
 
 These are known gaps between the canonical rules above and the current code. They are recorded here so the spec reads as the target and the gaps stay visible.
 
-- **Provenance label is not uniform.** The skill Sources rows render the lock with the `inherited` label, which is canonical. Inherited instruction-pattern rows in [InstructionsPane.svelte](src/InstructionsPane.svelte) still render a bare lock without the word. They should adopt the labeled treatment.
 - **Compact-height defaults live on the role.** `.secondary` and `.danger` carry `--control-height-sm` as their default height. This is correct for dense and standalone contexts and is overridden in form rows by `.field-row`, but it means height is still partly coupled to the role. A future cleanup could decouple height from role entirely and set it purely from context.
+
+## Shared Primitives and Utilities
+
+The visual rules above are applied once, in shared code, rather than re-derived per pane. The reusable pieces a component should reach for:
+
+- [Provenance.svelte](src/lib/Provenance.svelte): the inherited-lock / overridden-pip marker, with the `label` switch for the labeled-vs-tight contexts described under Provenance Display. Wraps [Lock.svelte](src/lib/Lock.svelte) and [EditedPip.svelte](src/lib/EditedPip.svelte).
+- `.provenance-slot` (in [app.css](src/app.css)): the fixed-width gutter that holds the provenance marker so the toggle following it lands at the same x on every row.
+- `.form-card` (in [app.css](src/app.css)): the bordered card frame and column-stacked field labels the inline editor forms share ([McpAddForm.svelte](src/McpAddForm.svelte), [McpServerEditor.svelte](src/McpServerEditor.svelte)). A form keeps its own row, footer, and fieldset specifics local.
+- `.facts` (in [app.css](src/app.css)): the two-column term/value definition grid the expanded skill and MCP rows share. A component may override the type size locally.
+- `.field-row` (in [app.css](src/app.css)): the form row that lifts compact-role buttons to the full control height beside an input, per Control Heights and Form Rows.
+- `popoverDismiss` (in [lib/attachments.ts](src/lib/attachments.ts)): the keyboard-accessibility wiring for a transient popover opened from a trigger. The issues tray in [Header.svelte](src/Header.svelte) is a `role="dialog"` toggled open by an `{#if}` and applies this via `{@attach}`. On mount it records the focused trigger, moves focus into the popover (the dialog is `tabindex="-1"` so it can receive focus), and listens for Escape; Escape closes the popover, and on cleanup focus returns to the trigger. This keeps the dialog dismissable and non-trapping without an effect: mount/cleanup map to open/close because the node only exists while open. A browser test asserts Escape closes the tray.
 
 ## See Also
 
-- [app.css](src/app.css): the token definitions and global element styling this document describes.
+- [app.css](src/app.css): the token definitions, shared utilities, and global element styling this document describes.
 - [Badge.svelte](src/lib/Badge.svelte): the badge-role implementation and inline axis documentation.
 - [ui.browser.test.ts](src/ui.browser.test.ts): the rendered-measurement tests that protect control-height and column alignment.

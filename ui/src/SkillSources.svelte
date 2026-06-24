@@ -8,7 +8,7 @@
   // no per-root master: a root's contribution is shown, not toggled here.
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
-  import Lock from './lib/Lock.svelte'
+  import Provenance from './lib/Provenance.svelte'
   import { autofocus } from './lib/attachments'
   import { skillKey } from './skills'
   import type { Exposure, Source } from './types'
@@ -100,9 +100,11 @@
               </td>
               <td class="action-cell">
                 {#if source.provenance === 'inherited'}
-                  <span class="prov" title="Declared by the base config; remove it there">
-                    <Lock />inherited
-                  </span>
+                  <Provenance
+                    inherited
+                    label
+                    lockTitle="Declared by the base config; remove it there"
+                  />
                 {:else}
                   <button
                     type="button"
@@ -239,10 +241,13 @@
     color: var(--critical-bg-emphasis);
   }
 
+  /* The exposure chip is a meaningful indicator (global vs scoped), so it keeps
+     its brand/neutral colors; only its padding and radius snap onto the badge
+     scale so it sits level with the Badge chips beside it. */
   .tag {
     font-size: var(--text-xs);
-    padding: 1px 7px;
-    border-radius: var(--radius-sm);
+    padding: var(--space-0) var(--space-2);
+    border-radius: var(--radius-xs);
     white-space: nowrap;
     background: color-mix(in srgb, var(--brand-bg-emphasis) 12%, transparent);
     color: var(--brand-fg-emphasis);
@@ -271,18 +276,9 @@
     white-space: nowrap;
   }
 
-  /* A labeled lock: the word makes "inherited" legible where a bare icon did not. */
-  .prov {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--default-fg-subdued);
-    font-size: var(--text-sm);
-  }
-
   .remove {
     font-size: var(--text-sm);
-    padding: 2px 8px;
+    padding: var(--space-0) var(--space-2);
   }
 
   /* The skills a root loads, indented under it. A name struck through and
