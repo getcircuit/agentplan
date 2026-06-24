@@ -135,7 +135,7 @@ test('selecting a skill opens its detail and shows the why', async () => {
 
   // Nothing selected: the educative empty placeholder is shown.
   await expect
-    .element(page.getByText('Select a skill to see why it resolves the way it does.'))
+    .element(page.getByText('Select a skill or source to see details.'))
     .toBeInTheDocument()
 
   // Selecting the row opens its detail, which carries the plain-language why for

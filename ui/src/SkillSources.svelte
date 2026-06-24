@@ -1,16 +1,17 @@
 <script lang="ts">
-  // The SOURCES block: one aligned table of every declared skill root, in
-  // declared order regardless of exposure. Each row shows the root path, an
-  // exposure tag (global links the skill by its own name, scoped namespaces it),
-  // how many skills the root loads, and a lock (inherited) or Remove (user).
-  // A row that loads at least one skill expands inline to list those skills by
-  // name. Below the table sits an Add root row and one quiet help line. There is
-  // no per-root master: a root's contribution is shown, not toggled here.
+  // The SOURCES list: one selectable row per declared skill root, in declared
+  // order regardless of exposure. Each row shows the provenance marker, the root
+  // path, an exposure tag (global links the skill by its own name, scoped
+  // namespaces it), and how many skills the root loads (or the matches-nothing /
+  // not-found verdict). The row IS the selectable item, so it is a single
+  // `role="button"` element with no nested interactive controls: selecting it
+  // opens the source's detail (which carries Remove and the loaded-skill list).
+  // Below the list sits an Add root form and one quiet help line. There is no
+  // per-root master: a root's contribution is shown, not toggled here.
   import { store } from './store.svelte'
   import CollapseGroup from './lib/CollapseGroup.svelte'
   import Provenance from './lib/Provenance.svelte'
   import { autofocus } from './lib/attachments'
-  import { skillKey } from './skills'
   import type { Exposure, Source } from './types'
 
   let { sources }: { sources: Source[] } = $props()
@@ -18,6 +19,8 @@
   let newSourcePath = $state('')
   let newSourceExposure = $state<Exposure>('global')
   let picking = $state(false)
+
+  const selectedId = $derived(store.selectedId('skills'))
 
   // Browse opens the OS folder dialog (server-side) and drops the chosen path,
   // expressed relative to the workspace, straight into the field. A cancel
@@ -50,44 +53,42 @@
     {#if sources.length === 0}
       <p class="empty">No skill roots declared yet.</p>
     {:else}
-      <table>
-        <colgroup>
-          <col class="c-chevron" />
-          <col class="c-path" />
-          <col class="c-tag" />
-          <col class="c-count" />
-          <col class="c-action" />
-        </colgroup>
-        <tbody>
-          {#each sources as source (source.path)}
-            {@const exposure = source.exposure ?? 'global'}
-            {@const members = store.sourceMembers(source)}
-            {@const isGlob = source.isGlob ?? false}
-            {@const matchedCount = (source.matched ?? []).length}
-            {@const missing = !isGlob && matchedCount === 0}
-            {@const expandKey = 'source-skills:' + source.path}
-            {@const expanded = store.isRowExpanded(expandKey)}
-            <tr>
-              <td class="chevron-cell">
-                {#if members.length > 0}
-                  <button
-                    type="button"
-                    class="chevron-btn"
-                    aria-expanded={expanded}
-                    aria-label={`Show skills loaded from ${source.path}`}
-                    onclick={() => store.toggleRow(expandKey)}
-                  >
-                    <span class="chevron" class:open={expanded} aria-hidden="true">›</span>
-                  </button>
-                {/if}
-              </td>
-              <td class="path-cell">
-                <span class="path" class:missing>{source.path}</span>
-              </td>
-              <td class="tag-cell">
-                <span class="tag" class:scoped={exposure === 'scoped'}>{exposure}</span>
-              </td>
-              <td class="count-cell">
+      <ul class="source-list">
+        {#each sources as source (source.path)}
+          {@const exposure = source.exposure ?? 'global'}
+          {@const members = store.sourceMembers(source)}
+          {@const isGlob = source.isGlob ?? false}
+          {@const matchedCount = (source.matched ?? []).length}
+          {@const missing = !isGlob && matchedCount === 0}
+          {@const inherited = source.provenance === 'inherited'}
+          {@const id = 'source:' + source.path}
+          {@const selected = selectedId === id}
+          <li>
+            <div
+              class="source-row"
+              class:selected
+              role="button"
+              tabindex="0"
+              aria-label={`Select source ${source.path}`}
+              aria-current={selected ? 'true' : undefined}
+              onclick={() => store.selectItem('skills', id)}
+              onkeydown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  store.selectItem('skills', id)
+                }
+              }}
+            >
+              <span class="provenance-slot">
+                <Provenance
+                  {inherited}
+                  label={false}
+                  lockTitle="Declared by the base config; remove it there"
+                />
+              </span>
+              <span class="path" class:missing>{source.path}</span>
+              <span class="tag" class:scoped={exposure === 'scoped'}>{exposure}</span>
+              <span class="count">
                 {#if members.length > 0}
                   {members.length} skill{members.length === 1 ? '' : 's'}
                 {:else if isGlob}
@@ -97,40 +98,11 @@
                 {:else}
                   <span class="quiet">no skills</span>
                 {/if}
-              </td>
-              <td class="action-cell">
-                {#if source.provenance === 'inherited'}
-                  <Provenance
-                    inherited
-                    label
-                    lockTitle="Declared by the base config; remove it there"
-                  />
-                {:else}
-                  <button
-                    type="button"
-                    class="btn normal danger remove"
-                    onclick={() =>
-                      store.removeSkillSource(source.exposure ?? 'global', source.path)}
-                  >
-                    Remove
-                  </button>
-                {/if}
-              </td>
-            </tr>
-            {#if expanded && members.length > 0}
-              <tr class="skills-row">
-                <td colspan="5">
-                  <ol class="source-skills">
-                    {#each members as skill (skillKey(skill))}
-                      <li class="source-skill" class:off={!store.skillOn(skill)}>{skill.name}</li>
-                    {/each}
-                  </ol>
-                </td>
-              </tr>
-            {/if}
-          {/each}
-        </tbody>
-      </table>
+              </span>
+            </div>
+          </li>
+        {/each}
+      </ul>
     {/if}
 
     <form class="add-root field-row" onsubmit={(event) => { event.preventDefault(); addSource() }}>
@@ -169,67 +141,53 @@
     color: var(--default-fg-subdued);
   }
 
-  /* Fixed column tracks: every row's path, tag, count, and action land on the
-     same rails no matter how wide the content is. The path column takes the rest
-     and ellipsizes. This is what makes the columns actually align. */
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-  }
-
-  .c-chevron {
-    width: 1.5rem;
-  }
-  .c-tag {
-    width: 4.75rem;
-  }
-  .c-count {
-    width: 7rem;
-  }
-  .c-action {
-    width: 6.5rem;
-  }
-
-  td {
-    padding: var(--space-2) 0;
-    vertical-align: middle;
-  }
-
-  /* A subtle divider between roots; the expanded skills row reads as part of the
-     row above it, so it carries no border of its own. */
-  tbody tr:not(.skills-row) td {
-    border-bottom: 0.5px solid var(--default-border-neutral);
-  }
-
-  .chevron-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.5rem;
+  .source-list {
+    list-style: none;
+    margin: 0;
     padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* A fixed-column grid so every row's path, tag, and count land on the same rails
+     no matter how wide the content is: a provenance gutter, the path column (takes
+     the rest and ellipsizes), an exposure tag column, and a count column. An
+     auto-sized layout would reflow per row and produce ragged columns; this is
+     what keeps them aligned. */
+  .source-row {
+    display: grid;
+    grid-template-columns: 0.85rem minmax(0, 1fr) 4.75rem 7rem;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-2) var(--space-2);
     border: none;
+    border-radius: var(--radius-md);
     background: transparent;
     color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
   }
 
-  .chevron {
-    color: var(--default-fg-subdued);
-    font-size: var(--text-lg);
-    transition: transform 0.15s ease;
+  .source-row:hover {
+    background: var(--default-bg-hover);
   }
 
-  .chevron.open {
-    transform: rotate(90deg);
+  /* The selected row is the one whose detail is open: a quiet brand wash plus an
+     inset accent rail on the leading edge, matching the skill row treatment. */
+  .source-row.selected {
+    background: var(--brand-bg-subtle);
+    box-shadow: inset 2px 0 0 var(--brand-bg-emphasis);
   }
 
-  .path-cell {
-    padding-right: var(--space-3);
-    overflow: hidden;
+  .source-row:focus-visible {
+    outline: 2px solid var(--brand-bg-emphasis);
+    outline-offset: -2px;
   }
 
   .path {
-    display: block;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -243,8 +201,9 @@
 
   /* The exposure chip is a meaningful indicator (global vs scoped), so it keeps
      its brand/neutral colors; only its padding and radius snap onto the badge
-     scale so it sits level with the Badge chips beside it. */
+     scale so it sits level with the Badge chips beside it. Left on its own rail. */
   .tag {
+    justify-self: start;
     font-size: var(--text-xs);
     padding: var(--space-0) var(--space-2);
     border-radius: var(--radius-xs);
@@ -258,54 +217,19 @@
     color: var(--default-fg-subdued);
   }
 
-  /* Counts sit on a clean LEFT rail (text left edges aligned), not right-aligned
-     with ragged left edges. */
-  .count-cell {
+  /* Counts sit on a clean LEFT rail (text left edges aligned). */
+  .count {
     white-space: nowrap;
     color: var(--default-fg-subdued);
     font-size: var(--text-sm);
   }
 
-  .count-cell .bad {
+  .count .bad {
     color: var(--critical-bg-emphasis);
   }
 
-  /* Inherited label and Remove share a right rail so the action edge is stable. */
-  .action-cell {
-    text-align: right;
-    white-space: nowrap;
-  }
-
-  .remove {
-    font-size: var(--text-sm);
-    padding: var(--space-0) var(--space-2);
-  }
-
-  /* The skills a root loads, indented under it. A name struck through and
-     subdued reads as "what this root could contribute" without implying the
-     skill is currently active. */
-  .source-skills {
-    list-style: none;
-    margin: 0;
-    padding: 0 0 0 var(--space-6);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-0);
-  }
-
-  .source-skill {
-    font-family: var(--mono);
-    font-size: var(--text-sm);
-    color: var(--default-fg-muted);
-  }
-
-  .source-skill.off {
-    color: var(--default-fg-subdued);
-    text-decoration: line-through;
-  }
-
   /* Layout (flex, gap, baseline, control heights) comes from .field-row in
-     app.css; this rule only adds the divider that sets the form off the table. */
+     app.css; this rule only adds the divider that sets the form off the list. */
   .add-root {
     margin-top: var(--space-3);
     padding-top: var(--space-3);

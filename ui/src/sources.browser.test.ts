@@ -1,8 +1,8 @@
-// Skill source roots: inherited roots surface with an existence flag, a root
-// lists the skills it loads and expands them, globs that match nothing read as
-// warnings, exposure is tagged inline with one help line, the empty state is a
-// muted line, Browse fills the path, the table aligns its columns, and the
-// add-root controls share one height.
+// Skill source roots: inherited roots surface with an existence flag, selecting a
+// root opens its detail listing the skills it loads (with Remove for a user root),
+// globs that match nothing read as warnings, exposure is tagged inline with one
+// help line, the empty state is a muted line, Browse fills the path, the source
+// list aligns its columns, and the add-root controls share one height.
 import { render } from 'vitest-browser-svelte'
 import { page } from '@vitest/browser/context'
 import { expect, test, vi } from 'vitest'
@@ -20,8 +20,9 @@ vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 const store = await importStore()
 setupStore(store)
 
-// 5. Inherited skill roots are surfaced with an existence flag; the user root
-// keeps its remove control.
+// 5. Inherited skill roots are surfaced with an existence flag and a lock; the
+// remove control lives in the selected root's detail and is offered only for a
+// user root, never an inherited one.
 test('skill sources surface inherited roots with an existence flag', async () => {
   const state = seedState()
   state.config.sources.skills = [
@@ -42,16 +43,27 @@ test('skill sources surface inherited roots with an existence flag', async () =>
   await expect.element(page.getByText('not found')).toBeInTheDocument()
   expect(container.querySelector('.lock')).not.toBeNull()
 
-  // The user root has a remove control; the inherited one does not (it is
-  // locked), so exactly one Remove button is present.
-  const removeButtons = page.getByRole('button', { name: 'Remove' })
-  await expect.element(removeButtons).toBeInTheDocument()
-  expect(container.querySelectorAll('button.btn.normal.danger').length).toBe(1)
+  // No Remove sits inline on a list row anymore; it lives in the detail.
+  expect(container.querySelectorAll('button.btn.normal.danger').length).toBe(0)
+
+  // Selecting the inherited root opens a locked detail with no Remove.
+  await page.getByRole('button', { name: 'Select source base-skills' }).click()
+  await vi.waitFor(() =>
+    expect(container.querySelectorAll('button.btn.normal.danger').length).toBe(0),
+  )
+
+  // Selecting the user root opens its detail, which offers exactly one Remove.
+  await page.getByRole('button', { name: 'Select source my-skills' }).click()
+  await expect.element(page.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+  await vi.waitFor(() =>
+    expect(container.querySelectorAll('button.btn.normal.danger').length).toBe(1),
+  )
 })
 
-// Every source shows the skills it loads (glob-aware via its matched dirs) and
-// expands to list them by name, so a root's contribution is visible.
-test('a source root shows the skills it loads and expands to list them', async () => {
+// Every source shows the skills it loads (glob-aware via its matched dirs), and
+// selecting it opens a detail that lists them by name, so a root's contribution
+// is visible.
+test('selecting a source root opens a detail listing the skills it loads', async () => {
   const state = seedState()
   state.config.sources.skills = [
     {
@@ -78,15 +90,39 @@ test('a source root shows the skills it loads and expands to list them', async (
   // The count reflects loaded skills, not matched directories.
   await expect.element(page.getByText('2 skills')).toBeInTheDocument()
 
-  // Expanding lists the skills the root loads, by name. Scope to the source's own
-  // list, since these skills also render in the namespace groups below.
-  await page.getByRole('button', { name: /Show skills loaded from/ }).click()
+  // Selecting the source opens its detail, which lists the skills the root loads,
+  // by name. The `.source-skill` class is unique to the detail, so the namespace
+  // groups below do not leak into this assertion.
+  await page.getByRole('button', { name: 'Select source */.agents/skills' }).click()
   await vi.waitFor(() => {
     const names = [...container.querySelectorAll('.source-skill')].map((li) =>
       li.textContent?.trim(),
     )
     expect(names).toEqual(['domain-pr', 'frontend-pr'])
   })
+})
+
+// Selecting a user root opens a detail whose Remove calls source.skill.remove with
+// the root's exposure and path, so the destructive action moved cleanly off the
+// list row into the detail.
+test('the source detail Remove calls source.skill.remove for a user root', async () => {
+  const state = seedState()
+  state.config.sources.skills = [
+    { path: 'my-skills', provenance: 'user', exposure: 'scoped', matched: ['my-skills'] },
+  ]
+  store.state = state
+  store.section = 'skills'
+
+  const remove = vi.spyOn(store, 'removeSkillSource')
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  render(SkillsPane)
+
+  await page.getByRole('button', { name: 'Select source my-skills' }).click()
+  await page.getByRole('button', { name: 'Remove' }).click()
+
+  await vi.waitFor(() => expect(remove).toHaveBeenCalledWith('scoped', 'my-skills'))
+  remove.mockRestore()
 })
 
 // A glob that resolves to no directory is a warning (it may be intentional,
@@ -174,10 +210,11 @@ test('cancelling Browse leaves the source path empty', async () => {
   await expect.element(page.getByLabelText('New skill source path')).toHaveValue('')
 })
 
-// The sources table is fixed-column: every row's tag, count, and action land on
-// the same rail no matter how wide the path or count is. Measure real rendered
-// positions across rows of deliberately different widths.
-test('the sources table aligns its columns across rows of differing widths', async () => {
+// The sources list is fixed-column: every row's tag and count land on the same
+// rail no matter how wide the path or count is. The action column and inline
+// expansion are gone, so the remaining rails are path / tag / count. Measure real
+// rendered positions across rows of deliberately different widths.
+test('the sources list aligns its columns across rows of differing widths', async () => {
   const state = seedState()
   state.config.sources.skills = [
     { path: 'x', provenance: 'inherited', exposure: 'global', matched: ['x'], isGlob: false },
@@ -209,15 +246,18 @@ test('the sources table aligns its columns across rows of differing widths', asy
     const xs = els.map((el) => edge(el.getBoundingClientRect()))
     return Math.max(...xs) - Math.min(...xs)
   }
-  const tags = [...container.querySelectorAll('.tag')]
-  const counts = [...container.querySelectorAll('.count-cell')]
-  const actions = [...container.querySelectorAll('.action-cell')]
+  // Scope to the list rows so the detail's own .tag (if a row is selected) cannot
+  // leak in; the detail is unselected here, but scoping keeps the intent clear.
+  const tags = [...container.querySelectorAll('.source-row .tag')]
+  const paths = [...container.querySelectorAll('.source-row .path')]
+  const counts = [...container.querySelectorAll('.source-row .count')]
   expect(tags.length).toBe(3)
 
-  // Tags on one left rail, counts on one left rail, actions on one right rail.
+  // Paths on one left rail, tags on one left rail, counts on one left rail: a
+  // fixed-column grid keeps every rail aligned across rows of differing widths.
+  expect(spread(paths, (r) => r.left)).toBeLessThanOrEqual(0.5)
   expect(spread(tags, (r) => r.left)).toBeLessThanOrEqual(0.5)
   expect(spread(counts, (r) => r.left)).toBeLessThanOrEqual(0.5)
-  expect(spread(actions, (r) => r.right)).toBeLessThanOrEqual(0.5)
 })
 
 // The add-root form mixes a text input, a .btn.normal Browse, an exposure select,
