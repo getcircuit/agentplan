@@ -80,16 +80,16 @@
 
 <style>
   .precedence {
-    margin: 0.1rem 0 var(--space-3);
+    margin: var(--space-0) 0 var(--space-3);
     color: var(--default-fg-muted);
-    font-size: 0.84em;
+    font-size: var(--text-md);
     line-height: 1.45;
   }
 
   .skillsets {
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--space-0);
   }
 
   .skillset-name {
@@ -98,7 +98,7 @@
 
   .member-count {
     color: var(--default-fg-subdued);
-    font-size: 0.82em;
+    font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
   }
 
@@ -108,13 +108,13 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.25rem;
+    gap: var(--space-1);
   }
 
   .member {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
 
   .member-name {

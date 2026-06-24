@@ -56,7 +56,7 @@
   .head-row {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-2);
   }
 
   .lead {
@@ -68,10 +68,10 @@
   .head {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-2);
     flex: 1;
     min-width: 0;
-    padding: 0.35rem 0.4rem;
+    padding: var(--space-1) var(--space-2);
     border: none;
     background: transparent;
     color: var(--default-fg-muted);
@@ -88,12 +88,12 @@
   .head:focus-visible {
     outline: 2px solid var(--brand-bg-emphasis);
     outline-offset: -2px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
   }
 
   .chevron {
     color: var(--default-fg-subdued);
-    font-size: 1.05em;
+    font-size: var(--text-lg);
     transition: transform 0.15s ease;
   }
 
@@ -103,7 +103,7 @@
 
   .title {
     text-transform: uppercase;
-    font-size: 0.78em;
+    font-size: var(--text-sm);
     letter-spacing: 0.06em;
   }
 
@@ -114,7 +114,7 @@
     color: var(--default-fg-muted);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
-    font-size: 0.85em;
+    font-size: var(--text-md);
   }
 
   .trailing {
@@ -125,6 +125,6 @@
 
   .body {
     padding-top: var(--space-2);
-    padding-left: 0.3rem;
+    padding-left: var(--space-1);
   }
 </style>

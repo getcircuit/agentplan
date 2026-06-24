@@ -46,7 +46,7 @@
     height: 1.1rem;
     padding: 0;
     border: 1.5px solid var(--default-border-neutral);
-    border-radius: 4px;
+    border-radius: var(--radius-xs);
     background: var(--default-bg-canvas);
     cursor: pointer;
     transition:

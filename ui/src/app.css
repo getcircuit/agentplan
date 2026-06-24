@@ -43,6 +43,7 @@
   --critical-fg-emphasis: light-dark(#b12f2f, #ff9b9b);
   --critical-border-neutral: color-mix(in srgb, var(--critical-bg-emphasis) 42%, transparent);
 
+  --space-0: 0.125rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -63,6 +64,18 @@
   --control-height: 2.35rem;
   --control-height-sm: 1.95rem;
   --control-padding-inline: 0.78rem;
+
+  /* The type scale, relative to the element's own context so it tracks the root
+     knob. Four steps below body plus one above; body itself is the unset 1em.
+     Every component font-size maps onto one of these, never an ad-hoc em value.
+       --text-xs   eyebrows, count pills, the smallest metadata
+       --text-sm   tags, captions, secondary mono, help text
+       --text-md   secondary text, labels, paths, struck source names
+       --text-lg   a deliberately enlarged glyph (an open chevron) */
+  --text-xs: 0.72em;
+  --text-sm: 0.8em;
+  --text-md: 0.85em;
+  --text-lg: 1.05em;
 
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -136,8 +149,7 @@ textarea:focus-visible,
 input,
 select,
 textarea {
-  min-height: var(--control-height);
-  padding: 0.5rem 0.7rem;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--default-border-neutral);
   border-radius: var(--radius-sm);
   background: var(--default-bg-surface);
@@ -145,12 +157,24 @@ textarea {
   caret-color: var(--brand-bg-emphasis);
 }
 
+/* Single-line controls are EXACTLY the control height: a definite height, never
+   a min-height. A min-height lets line-height grow an input taller than the
+   select or button beside it, which is the one way a control drifts off the
+   system. A definite height pins every input and select to the same size as the
+   buttons in their row. Multi-line textareas are the sole exception below. */
+input,
+select {
+  height: var(--control-height);
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--default-fg-subdued);
 }
 
+/* A textarea is multi-line: it floors at the control height and grows from there. */
 textarea {
+  min-height: var(--control-height);
   font-family: var(--mono);
   resize: vertical;
 }
@@ -168,7 +192,7 @@ pre {
 code {
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--default-fg-emphasis) 7%, transparent);
-  padding: 0.05rem 0.22rem;
+  padding: var(--space-0) var(--space-1);
 }
 
 ::selection {
@@ -204,7 +228,7 @@ code {
 
 .primary {
   min-height: var(--control-height);
-  padding: 0.3rem 0.8rem;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--brand-bg-emphasis);
@@ -221,7 +245,7 @@ code {
 
 .secondary {
   min-height: var(--control-height-sm);
-  padding: 0.3rem 0.8rem;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--default-border-neutral);
   border-radius: var(--radius-sm);
   background: var(--default-bg-subtle);
@@ -257,7 +281,7 @@ button.link:hover:not(:disabled),
    fills faintly on hover. Reserved for deleting a whole entity. */
 .danger {
   min-height: var(--control-height-sm);
-  padding: 0.3rem 0.8rem;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--critical-border-neutral);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -280,7 +304,7 @@ button.link:hover:not(:disabled),
   background: transparent;
   color: var(--critical-fg-emphasis);
   font: inherit;
-  font-size: 0.86em;
+  font-size: var(--text-md);
   text-underline-offset: 0.16em;
   cursor: pointer;
 }
@@ -318,14 +342,29 @@ button.link:hover:not(:disabled),
 
 .copy {
   flex-shrink: 0;
-  padding: 0.05rem 0.4rem;
-  font-size: 0.74em;
+  padding: var(--space-0) var(--space-2);
+  font-size: var(--text-xs);
 }
 
 .chip {
-  padding: 0.2rem 0.6rem;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-pill);
-  font-size: 0.8em;
+  font-size: var(--text-sm);
+}
+
+/* A form row: a label, inputs, and action buttons on one baseline. Inputs and
+   selects are already the full control height globally; this only bumps the
+   compact-role buttons (.secondary, .danger default to the short height) up to
+   match, so a .secondary Browse and a .primary Add stand level beside an input.
+   Use this class on any wrapper that puts a button next to an input or select. */
+.field-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.field-row > button {
+  height: var(--control-height);
 }
 
 .muted {
@@ -333,11 +372,11 @@ button.link:hover:not(:disabled),
 }
 
 .small {
-  font-size: 0.84em;
+  font-size: var(--text-md);
 }
 
 .placeholder {
-  padding: 2rem 0.5rem;
+  padding: 2rem var(--space-2);
   border: 1px dashed var(--default-border-neutral);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--default-bg-surface) 64%, transparent);

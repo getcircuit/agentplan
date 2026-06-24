@@ -50,14 +50,14 @@
   .skills {
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--space-0);
   }
 
   /* A quiet note that some group members are governed by a more specific rule, so
      the master toggle does not control them. Kept muted, never a loud badge. */
   .exceptions {
     color: var(--default-fg-subdued);
-    font-size: 0.78em;
+    font-size: var(--text-sm);
     white-space: nowrap;
   }
 </style>

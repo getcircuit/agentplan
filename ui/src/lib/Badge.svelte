@@ -54,11 +54,11 @@
   .badge {
     display: inline-flex;
     align-items: center;
-    padding: 0.05rem 0.15rem;
-    border-radius: 4px;
+    padding: var(--space-0) var(--space-0);
+    border-radius: var(--radius-xs);
     background: transparent;
     color: var(--default-fg-subdued);
-    font-size: 0.78em;
+    font-size: var(--text-sm);
     font-weight: 400;
     letter-spacing: 0.01em;
     white-space: nowrap;
@@ -67,21 +67,21 @@
   /* Resolution count: a neutral filled pill, the loudest neutral, but still not a
      state and never colored. */
   .badge.count {
-    padding-inline: 0.4rem;
+    padding-inline: var(--space-2);
     background: color-mix(in srgb, var(--default-fg-emphasis) 8%, transparent);
     color: var(--default-fg-muted);
     font-weight: 500;
   }
 
   .badge.warn {
-    padding-inline: 0.4rem;
+    padding-inline: var(--space-2);
     background: color-mix(in srgb, var(--warning-bg-emphasis) 18%, transparent);
     color: var(--warning-bg-emphasis);
     font-weight: 500;
   }
 
   .badge.danger {
-    padding-inline: 0.4rem;
+    padding-inline: var(--space-2);
     background: color-mix(in srgb, var(--critical-bg-emphasis) 16%, transparent);
     color: var(--critical-bg-emphasis);
     font-weight: 500;
@@ -90,7 +90,7 @@
   /* Pending addition: a brand outline, so it reads as an incoming change rather
      than a settled fact. */
   .badge.new {
-    padding-inline: 0.4rem;
+    padding-inline: var(--space-2);
     border: 1px solid var(--brand-border-neutral);
     color: var(--brand-fg-emphasis);
     font-weight: 500;
@@ -99,7 +99,7 @@
   /* Pending removal: a danger outline, the mirror of `new`. Outlined, not filled,
      so it stays a preview and never reads as a hard failure. */
   .badge.will-remove {
-    padding-inline: 0.4rem;
+    padding-inline: var(--space-2);
     border: 1px solid var(--critical-border-neutral);
     color: var(--critical-fg-emphasis);
     font-weight: 500;

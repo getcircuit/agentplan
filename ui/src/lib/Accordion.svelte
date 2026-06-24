@@ -81,8 +81,8 @@
   .strip {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding-right: 0.6rem;
+    gap: var(--space-2);
+    padding-right: var(--space-2);
   }
 
   .strip:hover {
@@ -98,16 +98,16 @@
     justify-content: center;
     flex-shrink: 0;
     width: 1.1rem;
-    margin-left: 0.5rem;
+    margin-left: var(--space-2);
   }
 
   .header {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-2);
     flex: 1;
     min-width: 0;
-    padding: 0.55rem 0.5rem;
+    padding: var(--space-2) var(--space-2);
     border: none;
     background: transparent;
     color: inherit;
@@ -133,7 +133,7 @@
     width: 1rem;
     text-align: center;
     color: var(--default-fg-subdued);
-    font-size: 1.05em;
+    font-size: var(--text-lg);
     transition: transform 0.15s ease;
   }
 
@@ -144,7 +144,7 @@
   .header-body {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     flex: 1;
     min-width: 0;
   }
@@ -152,11 +152,11 @@
   .trailing {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     flex-shrink: 0;
   }
 
   .body {
-    padding: 0.2rem 0.7rem 0.8rem 1.5rem;
+    padding: var(--space-1) var(--space-3) var(--space-3) var(--space-6);
   }
 </style>

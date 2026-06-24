@@ -2,34 +2,48 @@
   // The on/off control. A compact pill-switch so a long list of rows reads as a
   // column of states at a glance. Clicking flips it; the click never bubbles to
   // the row that owns the accordion.
+  //
+  // In `presentational` mode it renders the same pill as a non-interactive,
+  // aria-hidden span. Use it when an enclosing element is itself the switch (a
+  // whole row that toggles): that element owns role/aria-checked/keyboard, and
+  // this is only the visual indicator, so there is no second control to confuse
+  // assistive tech.
   let {
     on,
     label,
     disabled = false,
     onToggle,
+    presentational = false,
   }: {
     on: boolean
-    label: string
+    label?: string
     disabled?: boolean
-    onToggle: () => void
+    onToggle?: () => void
+    presentational?: boolean
   } = $props()
 </script>
 
-<button
-  type="button"
-  class="switch"
-  class:on
-  role="switch"
-  aria-checked={on}
-  aria-label={label}
-  {disabled}
-  onclick={(event) => {
-    event.stopPropagation()
-    onToggle()
-  }}
->
-  <span class="knob"></span>
-</button>
+{#if presentational}
+  <span class="switch" class:on aria-hidden="true">
+    <span class="knob"></span>
+  </span>
+{:else}
+  <button
+    type="button"
+    class="switch"
+    class:on
+    role="switch"
+    aria-checked={on}
+    aria-label={label}
+    {disabled}
+    onclick={(event) => {
+      event.stopPropagation()
+      onToggle?.()
+    }}
+  >
+    <span class="knob"></span>
+  </button>
+{/if}
 
 <style>
   .switch {
@@ -38,7 +52,7 @@
     height: 1.1rem;
     padding: 2px;
     border: none;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--default-border-neutral);
     cursor: pointer;
     transition: background 0.16s ease;

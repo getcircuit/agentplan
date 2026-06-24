@@ -45,14 +45,14 @@
 {#if config}
   <PaneHeader description="MCP servers go to all active harnesses.">
     {#snippet action()}
-      <button type="button" class="primary" onclick={() => (adding = !adding)}>
-        {adding ? 'Cancel' : 'Add server'}
-      </button>
+      {#if !adding}
+        <button type="button" class="primary" onclick={() => (adding = true)}>Add server</button>
+      {/if}
     {/snippet}
   </PaneHeader>
 
   {#if adding}
-    <McpAddForm onSaved={() => (adding = false)} />
+    <McpAddForm onSaved={() => (adding = false)} onCancel={() => (adding = false)} />
   {/if}
 
   {#if config.mcp.length === 0}
@@ -79,6 +79,6 @@
   .cards {
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--space-0);
   }
 </style>

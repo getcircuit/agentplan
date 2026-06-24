@@ -28,8 +28,8 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 0.9rem;
+    gap: var(--space-4);
+    margin-bottom: var(--space-4);
   }
 
   .text {
@@ -37,7 +37,7 @@
   }
 
   h2 {
-    margin: 0 0 0.2rem;
+    margin: 0 0 var(--space-1);
     font-size: 0.95rem;
     font-weight: 600;
   }
@@ -45,7 +45,7 @@
   .description {
     margin: 0;
     color: var(--default-fg-muted);
-    font-size: 0.88em;
+    font-size: var(--text-md);
     line-height: 1.5;
   }
 

@@ -116,7 +116,7 @@
       </div>
     {/each}
 
-    <div class="add-secret">
+    <div class="add-secret field-row">
       <input
         type="text"
         bind:value={draft.newKey}
@@ -140,7 +140,7 @@
     </div>
   </fieldset>
 
-  <div class="action">
+  <div class="action field-row">
     <button type="submit" class="primary">Save</button>
     <button type="button" class="secondary" onclick={onCancel}>
       Cancel
@@ -155,9 +155,9 @@
   .form {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-    padding: 0.8rem;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+    padding: var(--space-3);
     border: 1px solid var(--default-border-subdued);
     border-radius: var(--radius-md);
     background: var(--default-bg-subtle);
@@ -166,14 +166,14 @@
   .form-note {
     margin: 0;
     color: var(--default-fg-muted);
-    font-size: 0.86em;
+    font-size: var(--text-md);
   }
 
   label {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
-    font-size: 0.86em;
+    gap: var(--space-1);
+    font-size: var(--text-md);
   }
 
   label span {
@@ -183,17 +183,17 @@
   .secrets {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: var(--space-2);
     margin: 0;
-    padding: 0.6rem;
+    padding: var(--space-2);
     border: 1px solid var(--default-border-subdued);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
   }
 
   .secrets legend {
-    padding: 0 0.3rem;
+    padding: 0 var(--space-1);
     color: var(--default-fg-muted);
-    font-size: 0.8em;
+    font-size: var(--text-sm);
     text-transform: uppercase;
     letter-spacing: 0.05em;
   }
@@ -201,7 +201,7 @@
   .secret-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     flex-wrap: wrap;
   }
 
@@ -212,12 +212,12 @@
 
   .secret-key {
     font-family: var(--mono);
-    font-size: 0.85em;
+    font-size: var(--text-md);
   }
 
   .masked {
     color: var(--default-fg-subdued);
-    font-size: 0.82em;
+    font-size: var(--text-sm);
     letter-spacing: 0.05em;
   }
 
@@ -228,14 +228,14 @@
 
   .secret-actions {
     display: flex;
-    gap: 0.6rem;
+    gap: var(--space-2);
     margin-left: auto;
   }
 
   .add-secret {
     display: flex;
-    gap: 0.4rem;
-    margin-top: 0.2rem;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
   }
 
   .add-secret input {
@@ -246,11 +246,11 @@
   .action {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
+    gap: var(--space-3);
   }
 
   code {
     font-family: var(--mono);
-    font-size: 0.85em;
+    font-size: var(--text-md);
   }
 </style>

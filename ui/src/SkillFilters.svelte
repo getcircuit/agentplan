@@ -72,7 +72,7 @@
 
   .facets {
     display: flex;
-    gap: 0.3rem;
+    gap: var(--space-1);
   }
 
   /* The active facet keeps its brand tint even on hover; the shared chip hover
@@ -92,12 +92,12 @@
   .summary {
     margin: 0 0 var(--space-5);
     color: var(--default-fg-muted);
-    font-size: 0.84em;
+    font-size: var(--text-md);
     font-variant-numeric: tabular-nums;
   }
 
   .dot-sep {
     color: var(--default-fg-subdued);
-    margin: 0 0.15rem;
+    margin: 0 var(--space-0);
   }
 </style>

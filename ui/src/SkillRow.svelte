@@ -115,8 +115,8 @@
   /* The raw winning key, kept in the expanded detail for the curious. Quiet and
      monospace so it reads as a reference, not the primary explanation. */
   .rule-key {
-    margin-left: 0.4rem;
-    font-size: 0.82em;
+    margin-left: var(--space-2);
+    font-size: var(--text-sm);
     color: var(--default-fg-subdued);
   }
 
@@ -134,7 +134,7 @@
   .detail {
     display: flex;
     flex-direction: column;
-    gap: 0.7rem;
+    gap: var(--space-3);
   }
 
   .desc {
@@ -146,7 +146,7 @@
   .facts {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 0.2rem 0.8rem;
+    gap: var(--space-1) var(--space-3);
     margin: 0;
   }
 
@@ -154,8 +154,8 @@
     color: var(--default-fg-subdued);
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    font-size: 0.74em;
-    padding-top: 0.1rem;
+    font-size: var(--text-xs);
+    padding-top: var(--space-0);
   }
 
   .facts dd {
@@ -164,7 +164,7 @@
 
   .action {
     display: flex;
-    gap: 0.7rem;
+    gap: var(--space-3);
     align-items: center;
   }
 </style>

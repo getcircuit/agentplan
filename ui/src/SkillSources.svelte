@@ -131,7 +131,7 @@
       </table>
     {/if}
 
-    <form class="add-root" onsubmit={(event) => { event.preventDefault(); addSource() }}>
+    <form class="add-root field-row" onsubmit={(event) => { event.preventDefault(); addSource() }}>
       <span class="add-label">Add root</span>
       <input
         type="text"
@@ -157,12 +157,12 @@
 
 <style>
   .sources {
-    padding: 0.2rem 0.3rem 0.4rem;
+    padding: var(--space-1) var(--space-1) var(--space-2);
   }
 
   .empty {
     margin: 0;
-    font-size: 0.82em;
+    font-size: var(--text-sm);
     font-style: italic;
     color: var(--default-fg-subdued);
   }
@@ -190,7 +190,7 @@
   }
 
   td {
-    padding: 0.55rem 0;
+    padding: var(--space-2) 0;
     vertical-align: middle;
   }
 
@@ -213,7 +213,7 @@
 
   .chevron {
     color: var(--default-fg-subdued);
-    font-size: 1.05em;
+    font-size: var(--text-lg);
     transition: transform 0.15s ease;
   }
 
@@ -222,7 +222,7 @@
   }
 
   .path-cell {
-    padding-right: 0.75rem;
+    padding-right: var(--space-3);
     overflow: hidden;
   }
 
@@ -232,7 +232,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--mono);
-    font-size: 0.85em;
+    font-size: var(--text-md);
   }
 
   .path.missing {
@@ -240,7 +240,7 @@
   }
 
   .tag {
-    font-size: 0.72em;
+    font-size: var(--text-xs);
     padding: 1px 7px;
     border-radius: var(--radius-sm);
     white-space: nowrap;
@@ -258,7 +258,7 @@
   .count-cell {
     white-space: nowrap;
     color: var(--default-fg-subdued);
-    font-size: 0.82em;
+    font-size: var(--text-sm);
   }
 
   .count-cell .bad {
@@ -275,13 +275,13 @@
   .prov {
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: var(--space-1);
     color: var(--default-fg-subdued);
-    font-size: 0.78em;
+    font-size: var(--text-sm);
   }
 
   .remove {
-    font-size: 0.78em;
+    font-size: var(--text-sm);
     padding: 2px 8px;
   }
 
@@ -291,15 +291,15 @@
   .source-skills {
     list-style: none;
     margin: 0;
-    padding: 0 0 0 1.6rem;
+    padding: 0 0 0 var(--space-6);
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--space-0);
   }
 
   .source-skill {
     font-family: var(--mono);
-    font-size: 0.8em;
+    font-size: var(--text-sm);
     color: var(--default-fg-muted);
   }
 
@@ -308,18 +308,17 @@
     text-decoration: line-through;
   }
 
+  /* Layout (flex, gap, baseline, control heights) comes from .field-row in
+     app.css; this rule only adds the divider that sets the form off the table. */
   .add-root {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
-    margin-top: 0.7rem;
-    padding-top: 0.7rem;
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
     border-top: 0.5px solid var(--default-border-neutral);
   }
 
   .add-label {
     color: var(--default-fg-subdued);
-    font-size: 0.85em;
+    font-size: var(--text-md);
     white-space: nowrap;
   }
 
@@ -329,8 +328,8 @@
   }
 
   .sources-help {
-    margin: 0.6rem 0 0;
-    font-size: 0.78em;
+    margin: var(--space-2) 0 0;
+    font-size: var(--text-sm);
     line-height: 1.45;
     color: var(--default-fg-subdued);
   }

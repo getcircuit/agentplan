@@ -90,9 +90,9 @@
     transform: translateX(-50%);
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: var(--space-3);
     max-width: min(40rem, 90vw);
-    padding: 0.6rem 0.9rem;
+    padding: var(--space-2) var(--space-4);
     border-radius: var(--radius-md);
     background: color-mix(in srgb, var(--critical-bg-emphasis) 16%, var(--default-bg-surface));
     border: 1px solid color-mix(in srgb, var(--critical-bg-emphasis) 45%, transparent);
@@ -101,13 +101,13 @@
   }
 
   .toast-message {
-    font-size: 0.9em;
+    font-size: var(--text-md);
     word-break: break-word;
   }
 
   .toast-dismiss {
     flex-shrink: 0;
-    padding: 0 0.25rem;
+    padding: 0 var(--space-1);
     border: none;
     background: transparent;
     color: inherit;

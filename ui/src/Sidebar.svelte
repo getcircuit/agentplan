@@ -42,8 +42,7 @@
                 <Dot />
               {/if}
             </span>
-            <span class="label">{item.label}</span>
-            <span class="count">{counts[item.id]}</span>
+            <span class="label">{item.label} <span class="count">({counts[item.id]})</span></span>
           </button>
         </li>
       {/each}
@@ -87,7 +86,7 @@
     min-height: 0;
     border-right: 1px solid var(--default-border-subdued);
     background: var(--default-bg-subtle);
-    padding: 0.6rem 0.5rem;
+    padding: var(--space-2) var(--space-2);
   }
 
   .nav {
@@ -102,17 +101,17 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: var(--space-0);
   }
 
   .dest {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     width: 100%;
-    padding: 0.45rem 0.65rem;
+    padding: var(--space-2) var(--space-3);
     border: none;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--default-fg-emphasis);
     font: inherit;
@@ -145,12 +144,11 @@
     min-width: 0;
   }
 
+  /* The count rides right after the label as "(n)", not pinned to the far edge. */
   .count {
-    min-width: 1.5rem;
-    text-align: right;
     color: var(--default-fg-muted);
     font-variant-numeric: tabular-nums;
-    font-size: 0.88em;
+    font-size: var(--text-md);
   }
 
   .dest.active .count {
@@ -163,18 +161,18 @@
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    padding: var(--space-3) 0.65rem 0.1rem;
+    padding: var(--space-3) var(--space-3) var(--space-0);
     margin-top: var(--space-2);
     border-top: 1px solid var(--default-border-subdued);
   }
 
   .reset-link {
-    padding: 0.2rem 0;
+    padding: var(--space-1) 0;
     border: none;
     background: transparent;
     color: var(--default-fg-muted);
     font: inherit;
-    font-size: 0.84em;
+    font-size: var(--text-md);
     text-align: left;
     cursor: pointer;
   }
@@ -192,25 +190,25 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-2);
   }
 
   .reset-prompt {
     color: var(--default-fg-muted);
-    font-size: 0.82em;
+    font-size: var(--text-sm);
   }
 
   /* The two-step confirm pair. Quiet text buttons sized down for the footer; the
      danger step takes the critical color from the global .danger rule. */
   .reset-action {
     min-height: var(--control-height-sm);
-    padding: 0.2rem 0.5rem;
+    padding: var(--space-1) var(--space-2);
     border: 1px solid var(--default-border-subdued);
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--default-fg-emphasis);
     font: inherit;
-    font-size: 0.84em;
+    font-size: var(--text-md);
     font-weight: 500;
     cursor: pointer;
   }

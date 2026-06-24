@@ -11,6 +11,11 @@ import { render } from 'vitest-browser-svelte'
 import { page } from '@vitest/browser/context'
 import { expect, test, vi, beforeEach } from 'vitest'
 
+// Load the real global stylesheet so design-system tokens (--control-height),
+// the .field-row form layout, and the button roles are actually applied. Without
+// it the suite renders unstyled controls and any layout assertion is meaningless.
+import './app.css'
+
 import type {
   ConfigOp,
   McpServer,
@@ -222,6 +227,29 @@ test('mcp edit sends the changed command and never an unseen secret', async () =
   expect(op.changes.command).toBe('node')
   // The untouched GITHUB_TOKEN secret is never sent.
   expect('env' in op.changes).toBe(false)
+})
+
+// Every single-line control in the MCP add form (inputs, the transport select,
+// and the footer buttons) must render at the one design-system control height.
+// Textareas are multi-line and excluded. This is the guarantee that no control
+// drifts off the system, which is exactly what min-height-plus-line-height let
+// happen before (inputs grew taller than the select and buttons).
+test('every control in the MCP add form shares the control height', async () => {
+  const state = seedState()
+  state.config.mcp = []
+  store.state = state
+  store.section = 'mcp'
+
+  const McpPane = (await import('./McpPane.svelte')).default
+  const { container } = render(McpPane)
+
+  await page.getByRole('button', { name: 'Add server' }).click()
+  await expect.element(page.getByLabelText('Name')).toBeInTheDocument()
+
+  const form = container.querySelector('.form') as HTMLElement
+  const controls = [...form.querySelectorAll('input, select, button')]
+  const heights = controls.map((el) => el.getBoundingClientRect().height)
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(0.5)
 })
 
 // 3. Secret keys are editable value-blind: remove an existing key (-> null),
@@ -550,6 +578,27 @@ test('the sources table aligns its columns across rows of differing widths', asy
   expect(spread(tags, (r) => r.left)).toBeLessThanOrEqual(0.5)
   expect(spread(counts, (r) => r.left)).toBeLessThanOrEqual(0.5)
   expect(spread(actions, (r) => r.right)).toBeLessThanOrEqual(0.5)
+})
+
+// The add-root form mixes a text input, a .secondary Browse, an exposure select,
+// and a .primary Add. The button roles carry different default heights, so a
+// ragged row is the failure mode. .field-row forces every control onto the full
+// control height; measure the real rendered heights to prove they agree.
+test('the add-root controls share one height across input, buttons, and select', async () => {
+  store.state = seedState()
+  store.section = 'skills'
+
+  const SkillsPane = (await import('./SkillsPane.svelte')).default
+  const { container } = render(SkillsPane)
+
+  await expect.element(page.getByLabelText('New skill source path')).toBeInTheDocument()
+
+  const form = container.querySelector('.add-root') as HTMLElement
+  const controls = [...form.querySelectorAll('input, select, button')]
+  expect(controls.length).toBe(4)
+
+  const heights = controls.map((el) => el.getBoundingClientRect().height)
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(0.5)
 })
 
 // The row chip speaks plain language and appears only when a non-obvious rule
@@ -926,8 +975,10 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   expect(op.key).toBe('shared:pinned')
 })
 
-// 8b. Resetting a user-set harness gate reverts it via target.unset.
-test('reset-to-default on a harness calls target.unset', async () => {
+// 8c. The whole harness row IS the switch: clicking the row body (the label,
+// nowhere near the pill) flips the gate via target.set. The row is one accessible
+// control, so this is the same switch a keyboard user operates.
+test('clicking a harness row toggles the target', async () => {
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
@@ -935,7 +986,7 @@ test('reset-to-default on a harness calls target.unset', async () => {
     {
       agentId: 'claudeCode',
       label: 'Claude Code',
-      state: 'disabled',
+      state: 'enabled',
       active: true,
       provenance: 'user',
     },
@@ -946,12 +997,14 @@ test('reset-to-default on a harness calls target.unset', async () => {
   const HarnessesPane = (await import('./HarnessesPane.svelte')).default
   render(HarnessesPane)
 
-  await page.getByRole('button', { name: 'Reset to default' }).click()
+  // Click the label text, not the pill, to prove the whole strip is the target.
+  await page.getByText('Claude Code').click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
-  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'target.unset' }>
-  expect(op.kind).toBe('target.unset')
+  const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'target.set' }>
+  expect(op.kind).toBe('target.set')
   expect(op.agentId).toBe('claudeCode')
+  expect(op.state).toBe('disabled')
 })
 
 // 8c. The global "Reset changes" control is enabled when the user has any

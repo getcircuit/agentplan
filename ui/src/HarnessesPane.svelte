@@ -34,39 +34,38 @@
         {@const inherited = target.provenance === 'inherited'}
         {@const overridden = store.isTargetOverridden(target)}
         <li class="row" id={'row-harnesses-' + target.agentId.replace(/[^a-zA-Z0-9_-]/g, '_')}>
-          <span class="agent">{target.label}</span>
-          {#if target.active}
-            <Badge role="quiet" title="This tool looks installed and its bridge is active">
-              detected
-            </Badge>
-          {:else}
-            <Badge role="quiet" title="This tool was not detected on this host">
-              not detected
-            </Badge>
-          {/if}
-          <span class="spacer"></span>
-          {#if overridden}
-            <button
-              type="button"
-              class="link"
-              title="Revert this gate to inherit (default detection)"
-              onclick={() => store.unsetTarget(target.agentId)}
-            >
-              Reset to default
-            </button>
-          {/if}
-          <span class="provenance-slot">
-            {#if overridden}
-              <EditedPip title="You set this harness gate" />
-            {:else if inherited}
-              <Lock title="Inherited gate; suppress only" />
+          <!-- The whole strip IS the switch: a single focusable control that is
+               clickable and keyboard-operable across its full width, with the
+               pill as its visual indicator. Reset is a distinct action, so it
+               lives OUTSIDE the switch as a sibling rather than nested in it. -->
+          <button
+            type="button"
+            class="gate"
+            role="switch"
+            aria-checked={on}
+            aria-label={`Toggle harness ${target.label}`}
+            onclick={() => store.setTarget(target.agentId, on ? 'disabled' : 'enabled')}
+          >
+            <span class="agent">{target.label}</span>
+            {#if target.active}
+              <Badge role="quiet" title="This tool looks installed and its bridge is active">
+                detected
+              </Badge>
+            {:else}
+              <Badge role="quiet" title="This tool was not detected on this host">
+                not detected
+              </Badge>
             {/if}
-          </span>
-          <Toggle
-            {on}
-            label={`Toggle harness ${target.label}`}
-            onToggle={() => store.setTarget(target.agentId, on ? 'disabled' : 'enabled')}
-          />
+            <span class="spacer"></span>
+            <span class="provenance-slot">
+              {#if overridden}
+                <EditedPip title="You set this harness gate" />
+              {:else if inherited}
+                <Lock title="Inherited gate; suppress only" />
+              {/if}
+            </span>
+            <Toggle {on} presentational />
+          </button>
         </li>
       {/each}
     </ul>
@@ -80,19 +79,41 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--space-0);
   }
 
   .row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.55rem 0.6rem;
-    border-radius: var(--radius-md);
+    gap: var(--space-2);
   }
 
-  .row:hover {
+  /* The row strip is the switch: it owns the click, the keyboard, and the focus
+     ring, and stretches to fill the row so the whole strip is the hit target. */
+  .gate {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-2) var(--space-2);
+    border: none;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .gate:hover {
     background: var(--default-bg-hover);
+  }
+
+  .gate:focus-visible {
+    outline: 2px solid var(--brand-bg-emphasis);
+    outline-offset: -2px;
+    border-radius: var(--radius-md);
   }
 
   .agent {
@@ -113,8 +134,4 @@
     flex-shrink: 0;
   }
 
-  /* Only a size delta on the shared link affordance; the base look is global. */
-  .link {
-    font-size: 0.86em;
-  }
 </style>

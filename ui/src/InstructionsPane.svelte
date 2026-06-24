@@ -177,7 +177,7 @@
       {/each}
     </div>
 
-    <form class="add-form" onsubmit={(event) => { event.preventDefault(); addPattern() }}>
+    <form class="add-form field-row" onsubmit={(event) => { event.preventDefault(); addPattern() }}>
       <input
         type="text"
         placeholder="Glob or path, e.g. docs/agents/*.md"
@@ -201,24 +201,24 @@
 
 <style>
   .block {
-    margin-bottom: 1.6rem;
+    margin-bottom: var(--space-6);
   }
 
   .intro {
     color: var(--default-fg-muted);
     line-height: 1.5;
-    margin: 0 0 0.6rem;
+    margin: 0 0 var(--space-2);
   }
 
   .rows {
     display: flex;
     flex-direction: column;
-    gap: 0.1rem;
+    gap: var(--space-0);
   }
 
   .pattern {
     font-family: var(--mono);
-    font-size: 0.85em;
+    font-size: var(--text-md);
   }
 
   .pattern.failed {
@@ -231,8 +231,8 @@
   .flat-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding-right: 0.6rem;
+    gap: var(--space-2);
+    padding-right: var(--space-2);
     border-radius: var(--radius-md);
   }
 
@@ -243,27 +243,27 @@
   .flat-body {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     flex: 1;
     min-width: 0;
-    padding: 0.4rem 0.5rem 0.4rem 1.3rem;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
   }
 
   .trailing {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
     flex-shrink: 0;
   }
 
   .files {
     margin: 0;
-    padding-left: 1.2rem;
+    padding-left: var(--space-5);
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: var(--space-1);
     font-family: var(--mono);
-    font-size: 0.82em;
+    font-size: var(--text-sm);
     color: var(--default-fg-muted);
   }
 
@@ -276,7 +276,7 @@
   .file-head {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
 
   /* A matched file an earlier pattern already claimed: present so the glob's
@@ -286,15 +286,15 @@
   }
 
   .file-content {
-    margin: 0.35rem 0 0.2rem;
+    margin: var(--space-1) 0 var(--space-1);
     max-height: 22rem;
     overflow: auto;
-    padding: 0.6rem 0.75rem;
+    padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--default-bg-subtle);
     color: var(--default-fg-muted);
     font-family: var(--mono);
-    font-size: 0.8em;
+    font-size: var(--text-sm);
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -310,14 +310,14 @@
   .covered-tag {
     flex-shrink: 0;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    font-size: 0.85em;
+    font-size: var(--text-md);
     color: var(--default-fg-subdued);
   }
 
+  /* Layout (flex, gap, baseline, control heights) comes from .field-row in
+     app.css; this rule only sets the form off the rows above it. */
   .add-form {
-    display: flex;
-    gap: 0.4rem;
-    margin-top: 0.6rem;
+    margin-top: var(--space-2);
   }
 
   .add-form input {

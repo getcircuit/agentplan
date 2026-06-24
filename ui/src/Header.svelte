@@ -94,8 +94,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    padding: 0.55rem 1rem;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-4);
     background: var(--default-bg-surface);
     border-bottom: 1px solid var(--default-border-subdued);
   }
@@ -105,7 +105,7 @@
   .identity {
     display: flex;
     align-items: baseline;
-    gap: 0.6rem;
+    gap: var(--space-2);
     min-width: 0;
   }
 
@@ -131,7 +131,7 @@
     flex-shrink: 0;
     color: var(--default-fg-subdued);
     font-weight: 500;
-    font-size: 0.74em;
+    font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.06em;
   }
@@ -139,7 +139,7 @@
   .actions {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
+    gap: var(--space-3);
     flex-shrink: 0;
   }
 
@@ -150,15 +150,15 @@
   .issues-pill {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.28rem 0.7rem;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
     border: 1px solid var(--default-border-subdued);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--default-bg-canvas);
     color: var(--default-fg-emphasis);
     font: inherit;
     font-weight: 600;
-    font-size: 0.82em;
+    font-size: var(--text-sm);
     cursor: pointer;
   }
 
@@ -189,12 +189,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.5rem 0.75rem;
+    padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--default-border-subdued);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    font-size: 0.74em;
+    font-size: var(--text-xs);
     color: var(--default-fg-muted);
   }
 
@@ -210,17 +210,17 @@
   .tray-list {
     list-style: none;
     margin: 0;
-    padding: 0.3rem;
+    padding: var(--space-1);
   }
 
   .issue {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: var(--space-1);
     width: 100%;
-    padding: 0.5rem 0.6rem;
+    padding: var(--space-2) var(--space-2);
     border: none;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -235,7 +235,7 @@
   .issue-top {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: var(--space-2);
   }
 
   .issue-entity {
@@ -246,13 +246,13 @@
     margin-left: auto;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    font-size: 0.72em;
+    font-size: var(--text-xs);
     color: var(--default-fg-subdued);
   }
 
   .issue-message {
     color: var(--default-fg-muted);
-    font-size: 0.88em;
+    font-size: var(--text-md);
     line-height: 1.4;
   }
 </style>

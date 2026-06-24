@@ -162,23 +162,23 @@
   .detail {
     display: flex;
     flex-direction: column;
-    gap: 0.6rem;
+    gap: var(--space-2);
   }
 
   .facts {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 0.25rem 0.8rem;
+    gap: var(--space-1) var(--space-3);
     margin: 0;
-    font-size: 0.9em;
+    font-size: var(--text-md);
   }
 
   .facts dt {
     color: var(--default-fg-subdued);
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    font-size: 0.72em;
-    padding-top: 0.15rem;
+    font-size: var(--text-xs);
+    padding-top: var(--space-0);
   }
 
   .facts dd {
@@ -190,16 +190,16 @@
   .cwd,
   .reads {
     color: var(--default-fg-muted);
-    font-size: 0.92em;
+    font-size: var(--text-md);
   }
 
   .cwd {
-    margin-left: 0.3rem;
+    margin-left: var(--space-1);
   }
 
   .reads {
     display: block;
-    margin-top: 0.15rem;
+    margin-top: var(--space-0);
   }
 
   /* A reserved provenance column so the toggle lands at the same x across cards. */
@@ -214,13 +214,13 @@
   .drift-msg {
     margin: 0;
     color: var(--critical-bg-emphasis);
-    font-size: 0.9em;
+    font-size: var(--text-md);
   }
 
   .action {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
+    gap: var(--space-3);
   }
 
   /* Pushes the entity Remove to the trailing edge of the collapsed-card row, so a
@@ -233,12 +233,12 @@
      footer above by a rule, so a destructive action is never adjacent to Save. */
   .danger-zone {
     display: flex;
-    padding-top: 0.6rem;
+    padding-top: var(--space-2);
     border-top: 1px solid var(--default-border-subdued);
   }
 
   code {
     font-family: var(--mono);
-    font-size: 0.85em;
+    font-size: var(--text-md);
   }
 </style>

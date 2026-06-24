@@ -7,7 +7,7 @@
   import { emptyAddDraft, buildAddServer, type AddDraft } from './mcp-draft'
   import { autofocus } from './lib/attachments'
 
-  let { onSaved }: { onSaved: () => void } = $props()
+  let { onSaved, onCancel }: { onSaved: () => void; onCancel: () => void } = $props()
 
   let draft = $state<AddDraft>(emptyAddDraft())
 
@@ -21,17 +21,21 @@
 </script>
 
 <form class="form" onsubmit={(event) => { event.preventDefault(); submit() }}>
-  <label>
-    <span>Name</span>
-    <input type="text" bind:value={draft.name} placeholder="my-server" {@attach autofocus} />
-  </label>
-  <label>
-    <span>Transport</span>
-    <select bind:value={draft.transport}>
-      <option value="local">local</option>
-      <option value="remote">remote</option>
-    </select>
-  </label>
+  <!-- Name carries the form; Transport is a 2-option select, so they share a row
+       instead of each taking a full line. -->
+  <div class="pair">
+    <label class="grow">
+      <span>Name</span>
+      <input type="text" bind:value={draft.name} placeholder="my-server" {@attach autofocus} />
+    </label>
+    <label class="transport">
+      <span>Transport</span>
+      <select bind:value={draft.transport}>
+        <option value="local">local</option>
+        <option value="remote">remote</option>
+      </select>
+    </label>
+  </div>
 
   {#if draft.transport === 'local'}
     <label>
@@ -61,16 +65,19 @@
     </label>
   {/if}
 
-  <button type="submit" class="primary" disabled={!draft.name.trim()}>Save server</button>
+  <div class="actions field-row">
+    <button type="submit" class="primary" disabled={!draft.name.trim()}>Save server</button>
+    <button type="button" class="secondary" onclick={onCancel}>Cancel</button>
+  </div>
 </form>
 
 <style>
   .form {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
-    padding: 0.8rem;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
+    padding: var(--space-3);
     border: 1px solid var(--default-border-subdued);
     border-radius: var(--radius-md);
     background: var(--default-bg-subtle);
@@ -79,11 +86,32 @@
   label {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
-    font-size: 0.86em;
+    gap: var(--space-1);
+    font-size: var(--text-md);
   }
 
   label span {
     color: var(--default-fg-muted);
+  }
+
+  /* Name + Transport on one line: Name takes the room, Transport stays compact. */
+  .pair {
+    display: flex;
+    gap: var(--space-3);
+  }
+
+  .pair .grow {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .pair .transport {
+    flex: 0 0 9rem;
+  }
+
+  /* Save and Cancel sit together in a content-width footer (heights aligned by
+     .field-row), never a full-width bar. */
+  .actions {
+    margin-top: var(--space-1);
   }
 </style>
