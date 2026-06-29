@@ -5,10 +5,10 @@ import {
   type ArtifactOutcome,
 } from '../artifacts/materialize.ts'
 import { type McpMaterializationPlan } from './targets.ts'
-import { type AgentId } from '../agents/index.ts'
 
 type McpArtifact = {
-  targetId: AgentId
+  /** The surface this artifact materializes. Unique across all surfaces. */
+  surfaceId: string
   rootRelativePath: string
   content: string
   contentHash: string
@@ -27,8 +27,8 @@ function planToArtifactOperations({
   artifacts: McpArtifact[]
   plan: McpMaterializationPlan
 }): ArtifactOperations {
-  const artifactsByTarget = new Map(
-    artifacts.map((artifact) => [artifact.targetId, artifact]),
+  const artifactsBySurface = new Map(
+    artifacts.map((artifact) => [artifact.surfaceId, artifact]),
   )
 
   const operations: ArtifactOperations = emptyOperations()
@@ -49,7 +49,7 @@ function planToArtifactOperations({
       continue
     }
 
-    const artifact = artifactsByTarget.get(target.targetId)
+    const artifact = artifactsBySurface.get(target.surfaceId)
     if (!artifact) continue
 
     operations.writes.push({

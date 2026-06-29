@@ -6,9 +6,8 @@
 // The on/override readers take the optimistic-intent map explicitly so a pending
 // toggle is reflected the same way the store's own readers reflect it.
 import type {
-  Diagnostic,
-  McpServer,
   Preference,
+  ProjectedIssue,
   ResolvedState,
   Skill,
   Target,
@@ -16,7 +15,12 @@ import type {
 
 // The four concept destinations. Overview is folded into the header, so it is
 // not one of these.
-export type SectionId = 'skills' | 'mcp' | 'instructions' | 'harnesses'
+export type SectionId =
+  | 'skills'
+  | 'mcp'
+  | 'instructions'
+  | 'harnesses'
+  | 'custom-agents'
 
 // The tri-state a group master control reads. It is rule-first: when a group
 // rule is set, `on`/`off` reflect that rule directly, so the master is always a
@@ -25,19 +29,11 @@ export type SectionId = 'skills' | 'mcp' | 'instructions' | 'harnesses'
 // become annotated exceptions instead.
 export type GroupRule = 'on' | 'off' | 'mixed'
 
-// One problem worth a row in the issues tray. `section` routes the sidebar dot
-// and the scroll target; `anchor` is the DOM id of the offending row. `action`
-// is an optional one-click remedy the tray renders a button for (currently only
-// `regenerate`, which resyncs the runtime after an out-of-band config edit).
-export type Issue = {
-  id: string
-  section: SectionId
-  severity: 'error' | 'warning'
-  entity: string
-  message: string
-  anchor: string | null
-  action?: 'regenerate'
-}
+// One problem worth a row in the issues tray, as rendered by the UI. This is the
+// engine's ProjectedIssue with its stable `anchorKey` resolved to the DOM
+// `anchor` id the tray scrolls to. Severity, entity, and message are all decided
+// in core; the UI only renders them and computes the DOM anchor.
+export type Issue = Omit<ProjectedIssue, 'anchorKey'> & { anchor: string | null }
 
 // The skill facets composed with the text filter (all active facets must match).
 export type SkillFacets = { on: boolean; off: boolean; mine: boolean; unmaterialized: boolean }
@@ -46,9 +42,13 @@ export type SkillFacets = { on: boolean; off: boolean; mine: boolean; unmaterial
 // over the authoritative one so a toggle flips instantly.
 export type Optimistic = Map<string, boolean>
 
-/** A target is on when explicitly enabled, or detected and not disabled. */
-export const targetReallyOn = (target: Target): boolean =>
-  target.state === 'enabled' || (target.state === 'inherit' && target.active)
+/**
+ * Whether a target's gate is effectively on. The engine resolved this via its
+ * gate logic and projected it as `effectiveEnabled`, so the UI reads it directly
+ * instead of re-deriving from `state` and `active`. A pending optimistic toggle
+ * is layered on top of this by the store readers.
+ */
+export const targetReallyOn = (target: Target): boolean => target.effectiveEnabled
 
 /** The stable preference key for a skill, matching SkillRow's row key. */
 export const skillKeyOf = (skill: Skill): string => skill.source ?? skill.name ?? ''
@@ -117,67 +117,20 @@ export function harnessLabels(state: ResolvedState | null): Map<string, string> 
   return map
 }
 
-/** Every issue across every section, the one source of truth for problems. */
+/**
+ * Every issue across every section, the one source of truth for problems. The
+ * engine projects the full list on /state (severity, entity, and message all
+ * decided in core from the same skills/MCP/custom-agent facts the CLI formats);
+ * this is a thin projection that resolves each issue's stable `anchorKey` to the
+ * DOM `anchor` the tray scrolls to. No diagnostics are re-parsed and no messages
+ * are synthesized here.
+ */
 export function collectIssues(state: ResolvedState | null): Issue[] {
   if (!state) return []
-  const out: Issue[] = []
-
-  for (const problem of state.plan.skills?.problems ?? []) {
-    // The "<config> changed after <lock>" problem is a true external-edit
-    // staleness: the user (or a CLI) edited agentplan.jsonc outside the dashboard,
-    // so the lock is behind. That is not a failure, it is a resync the dashboard
-    // can do in one click, so it reads as an actionable warning rather than a raw
-    // red CLI error. Every other skills problem stays a hard error verbatim.
-    const isExternalStaleness = problem.includes('changed after')
-    out.push({
-      id: `skill-problem-${out.length}`,
-      section: 'skills',
-      severity: isExternalStaleness ? 'warning' : 'error',
-      entity: 'Skills plan',
-      message: isExternalStaleness
-        ? 'Config was edited outside the dashboard. Regenerate to resync.'
-        : problem,
-      anchor: null,
-      ...(isExternalStaleness ? { action: 'regenerate' as const } : {}),
-    })
-  }
-
-  const mcp = state.disk.mcp
-  if (mcp) {
-    for (const artifact of mcp.divergedManagedArtifacts) {
-      out.push({
-        id: `mcp-diverged-${artifact}`,
-        section: 'mcp',
-        severity: 'error',
-        entity: serverForArtifact(artifact, state.config.mcp) ?? artifact,
-        message: `Materialized config drifted from the plan at ${artifact}.`,
-        anchor: mcpAnchorForArtifact(artifact, state.config.mcp),
-      })
-    }
-    for (const artifact of mcp.staleManagedArtifacts) {
-      out.push({
-        id: `mcp-stale-${artifact}`,
-        section: 'mcp',
-        severity: 'warning',
-        entity: artifact,
-        message: `Stale managed artifact left on disk: ${artifact}. Run make generate to clean it up.`,
-        anchor: null,
-      })
-    }
-    for (const [index, diagnostic] of mcp.diagnostics.entries()) {
-      if (diagnostic.severity === 'notice') continue
-      out.push({
-        id: `mcp-diag-${index}`,
-        section: 'mcp',
-        severity: diagnostic.severity === 'error' ? 'error' : 'warning',
-        entity: diagnostic.source ?? 'MCP',
-        message: messageFor(diagnostic),
-        anchor: diagnostic.source ? mcpAnchorForArtifact(diagnostic.source, state.config.mcp) : null,
-      })
-    }
-  }
-
-  return out
+  return state.issues.map(({ anchorKey, ...issue }) => ({
+    ...issue,
+    anchor: anchorKey ? anchorId(issue.section, anchorKey) : null,
+  }))
 }
 
 /** Whether each section has at least one issue, for the sidebar health dot. */
@@ -187,6 +140,7 @@ export function sectionHasIssue(issues: Issue[]): Record<SectionId, boolean> {
     mcp: false,
     instructions: false,
     harnesses: false,
+    'custom-agents': false,
   }
   for (const issue of issues) map[issue.section] = true
   return map
@@ -200,6 +154,7 @@ export function sectionCounts(state: ResolvedState | null): Record<SectionId, nu
     mcp: config?.mcp.length ?? 0,
     instructions: config?.sources.instructions.length ?? 0,
     harnesses: config?.targets.length ?? 0,
+    'custom-agents': state?.customAgents.agents.length ?? 0,
   }
 }
 
@@ -261,15 +216,13 @@ export function skillsetMembers(state: ResolvedState | null): Map<string, Skill[
   return map
 }
 
-/** Names of MCP servers whose materialized artifact diverged from the plan. */
+/**
+ * Names of MCP servers whose materialized artifact diverged from the plan. The
+ * engine resolved the artifact-to-server membership and projected the drifted
+ * server names, so this is a plain read of `disk.mcp.driftedServers`.
+ */
 export function driftedMcpServers(state: ResolvedState | null): Set<string> {
-  const out = new Set<string>()
-  if (!state?.disk.mcp) return out
-  for (const artifact of state.disk.mcp.divergedManagedArtifacts) {
-    const name = serverForArtifact(artifact, state.config.mcp)
-    if (name) out.add(name)
-  }
-  return out
+  return new Set(state?.disk.mcp?.driftedServers ?? [])
 }
 
 /** True once the user has no skills, mcp, or sources of their own. */
@@ -370,30 +323,4 @@ export function skillsetMemberStatus(
   if (skill.reason?.pattern === `skillset:${setName}`) return 'via-set'
   if (isSkillOverridden(skill)) return 'your-override'
   return 'more-specific'
-}
-
-/** Maps a materialized artifact path back to the server that owns it, best effort. */
-function serverForArtifact(artifact: string, servers: McpServer[]): string | null {
-  const match = servers.find((server) =>
-    server.materializedTargets.some((target) => artifact.includes(target)),
-  )
-  return match?.name ?? null
-}
-
-function mcpAnchorForArtifact(artifact: string, servers: McpServer[]): string | null {
-  const name = serverForArtifact(artifact, servers)
-  return name ? anchorId('mcp', name) : null
-}
-
-function messageFor(diagnostic: Diagnostic): string {
-  if (diagnostic.fix?.kind === 'run') {
-    return `${diagnostic.summary} Fix: ${diagnostic.fix.command}`
-  }
-  if (diagnostic.fix?.kind === 'edit') {
-    return `${diagnostic.summary} Edit ${diagnostic.fix.path}: ${diagnostic.fix.instruction}`
-  }
-  if (diagnostic.fix?.kind === 'note') {
-    return `${diagnostic.summary} ${diagnostic.fix.text}`
-  }
-  return diagnostic.summary
 }

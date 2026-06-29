@@ -84,10 +84,13 @@ test('authorize rejects a POST with a cross-site or missing origin', () => {
   }
 })
 
-test('renderHtml embeds the token so the page can call /state', () => {
+test('renderHtml returns a non-interactive stub when the dashboard is not built', () => {
   const html = renderHtml(TOKEN)
-  expect(html).toContain(JSON.stringify(TOKEN))
-  expect(html).toContain("'?token=' + encodeURIComponent(TOKEN)")
+  expect(html).toContain('<title>Agentplan</title>')
+  expect(html).toContain('npm run build:ui')
+  expect(html).not.toContain('fetch(')
+  expect(html).not.toContain('applyOp')
+  expect(html).not.toContain(TOKEN)
 })
 
 const servers: http.Server[] = []
@@ -127,7 +130,8 @@ test('an invalid config yields a 500 from /state, never a server crash', async (
   // resolveState calls) only reaches the MCP validation once a prior generate
   // has run. This mirrors the real crash, where the file was hand-edited to an
   // invalid state after a good generate.
-  const valid = '{ "mcp": { "svelte": { "command": "npx" } }, "targets": { "opencode": "enabled" } }'
+  const valid =
+    '{ "mcp": { "svelte": { "command": "npx" } }, "targets": { "opencode": "enabled" } }'
   fs.writeFileSync(configPath, valid)
   generateWorkspace({ configPath })
   // Poison it: `type` is rejected by the MCP validator (inferred from
@@ -331,6 +335,41 @@ test('POST /regenerate resyncs the lock from the current config without editing 
   expect(fs.existsSync(path.join(dir, 'agentplan.lock.json'))).toBe(true)
 })
 
+test('POST /regenerate carries a custom-agent capability-skip warning to the dashboard', async () => {
+  // codex cannot express the readonly restriction, so a readonly agent is dropped
+  // for codex with a non-error warning. The CLI prints it; the regenerate channel
+  // must relay it in `warnings` so the dashboard surfaces it too (CLI/UI parity).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-skip-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      sources: {
+        instructions: [],
+        customAgents: { global: ['.agents/agents'] },
+      },
+      targets: { codex: 'enabled' },
+      skills: {},
+    }),
+  )
+  const agentFile = path.join(dir, '.agents/agents/scout.md')
+  fs.mkdirSync(path.dirname(agentFile), { recursive: true })
+  fs.writeFileSync(
+    agentFile,
+    '---\nname: scout\ndescription: recon\nreadonly: true\n---\nBody for scout.\n',
+  )
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postRegenerate(port)
+
+  expect(res.status).toBe(200)
+  const body = await res.json()
+  const warnings: string[] = body.warnings
+  expect(
+    warnings.some((w) => w.includes('scout') && w.includes('readonly')),
+  ).toBe(true)
+})
+
 test('POST /regenerate is gated like a mutation: token and loopback origin required', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
@@ -340,7 +379,10 @@ test('POST /regenerate is gated like a mutation: token and loopback origin requi
   // No token at all.
   const noToken = await fetch(`http://127.0.0.1:${port}/regenerate`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${port}` },
+    headers: {
+      'content-type': 'application/json',
+      origin: `http://127.0.0.1:${port}`,
+    },
     body: '{}',
   })
   expect(noToken.status).toBe(403)

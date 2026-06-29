@@ -39,6 +39,38 @@ function generateToFs(configPath: string) {
   return result
 }
 
+/**
+ * The MCP ownership entries from a lock's unified `artifacts[]`, normalized to
+ * the `{ surfaceId, artifactPath, contentHash }` ownership facts. MCP ownership
+ * lives under `mcp:<surfaceId>` ids in the unified ledger; there is no separate
+ * `mcp` lock section.
+ */
+function mcpLedgerEntries(lock: {
+  artifacts?: Array<{ id?: unknown; path?: unknown; contentHash?: unknown }>
+}): Array<{ surfaceId: string; artifactPath: unknown; contentHash: unknown }> {
+  return (lock.artifacts ?? [])
+    .filter(
+      (entry) => typeof entry.id === 'string' && entry.id.startsWith('mcp:'),
+    )
+    .map((entry) => ({
+      surfaceId: (entry.id as string).slice('mcp:'.length),
+      artifactPath: entry.path,
+      contentHash: entry.contentHash,
+    }))
+}
+
+/** The surface ids owned by a lock's MCP ledger entries. */
+function mcpLedgerSurfaceIds(lock: {
+  artifacts?: Array<{ id?: unknown }>
+}): string[] {
+  return (lock.artifacts ?? [])
+    .map((entry) => entry.id)
+    .filter(
+      (id): id is string => typeof id === 'string' && id.startsWith('mcp:'),
+    )
+    .map((id) => id.slice('mcp:'.length))
+}
+
 // Basic generation
 
 test('generates AGENTS.md with header when no sources', () => {
@@ -673,15 +705,13 @@ test('writes secret-safe MCP metadata to lock', () => {
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
-  expect(lock.mcp.targets).toContainEqual(
-    expect.objectContaining({
-      targetId: 'opencode',
-      artifactPath: 'opencode.json',
-      contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-    }),
-  )
-  // The lock carries no servers section; server state is recomputed live.
-  expect(lock.mcp.servers).toBeUndefined()
+  expect(mcpLedgerEntries(lock)).toContainEqual({
+    surfaceId: 'opencode',
+    artifactPath: 'opencode.json',
+    contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+  })
+  // MCP ownership lives in the unified ledger; there is no separate mcp section.
+  expect(lock.mcp).toBeUndefined()
   const serializedLock = JSON.stringify(lock)
   for (const unsafeValue of [
     '/bin/secret-tool',
@@ -817,13 +847,11 @@ test('materializes root opencode.json when missing', () => {
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
-  expect(lock.mcp.targets).toContainEqual(
-    expect.objectContaining({
-      targetId: 'opencode',
-      artifactPath: 'opencode.json',
-      contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-    }),
-  )
+  expect(mcpLedgerEntries(lock)).toContainEqual({
+    surfaceId: 'opencode',
+    artifactPath: 'opencode.json',
+    contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+  })
 })
 
 test('preserves existing user-owned opencode.json', () => {
@@ -853,9 +881,7 @@ test('preserves existing user-owned opencode.json', () => {
     ),
   ).toBeDefined()
   // Preserved user-owned targets get no ledger entry; their state is recomputed live.
-  expect(
-    result.lock?.mcp.targets.map((target) => target.targetId),
-  ).not.toContain('opencode')
+  expect(mcpLedgerSurfaceIds(result.lock ?? {})).not.toContain('opencode')
 })
 
 test('ignores prior MCP lock entries with non-canonical artifact paths', () => {
@@ -904,9 +930,7 @@ test('ignores prior MCP lock entries with non-canonical artifact paths', () => {
   )
   // The non-canonical entry confers no ownership: the artifact stays preserved
   // as user-owned and gets no ledger entry.
-  expect(
-    result.lock?.mcp.targets.map((target) => target.targetId),
-  ).not.toContain('opencode')
+  expect(mcpLedgerSurfaceIds(result.lock ?? {})).not.toContain('opencode')
 })
 
 test('updates lock-owned opencode.json when current hash still matches lock', () => {
@@ -946,14 +970,14 @@ test('updates lock-owned opencode.json when current hash still matches lock', ()
       .filter((d) => d.code !== 'no-instruction-sources'),
   ).toEqual([])
   expect(
-    result.lock?.mcp.targets.find((target) => target.targetId === 'opencode'),
-  ).toEqual(
-    expect.objectContaining({
-      targetId: 'opencode',
-      artifactPath: 'opencode.json',
-      contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
-    }),
-  )
+    mcpLedgerEntries(result.lock ?? {}).find(
+      (entry) => entry.surfaceId === 'opencode',
+    ),
+  ).toEqual({
+    surfaceId: 'opencode',
+    artifactPath: 'opencode.json',
+    contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+  })
   expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toContain(
     'new.js',
   )
@@ -961,13 +985,12 @@ test('updates lock-owned opencode.json when current hash still matches lock', ()
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
   expect(
-    nextLock.mcp.targets.find(
-      (target: { targetId: string }) => target.targetId === 'opencode',
-    ).contentHash,
+    mcpLedgerEntries(nextLock).find((entry) => entry.surfaceId === 'opencode')
+      ?.contentHash,
   ).not.toBe(
-    previousLock.mcp.targets.find(
-      (target: { targetId: string }) => target.targetId === 'opencode',
-    ).contentHash,
+    mcpLedgerEntries(previousLock).find(
+      (entry) => entry.surfaceId === 'opencode',
+    )?.contentHash,
   )
 })
 
@@ -999,9 +1022,7 @@ test('preserves diverged lock-owned opencode.json', () => {
     ),
   ).toBeDefined()
   // Drift-preserved targets get no ledger entry; their state is recomputed live.
-  expect(
-    result.lock?.mcp.targets.map((target) => target.targetId),
-  ).not.toContain('opencode')
+  expect(mcpLedgerSurfaceIds(result.lock ?? {})).not.toContain('opencode')
 })
 
 test('removes stale lock-owned opencode.json when MCP config is removed', () => {
@@ -1028,9 +1049,247 @@ test('removes stale lock-owned opencode.json when MCP config is removed', () => 
 
   expect(fs.existsSync('/workspace/opencode.json')).toBe(false)
   // Removed targets get no ledger entry; ownership ends with the artifact.
+  expect(mcpLedgerSurfaceIds(result.lock ?? {})).not.toContain('opencode')
+})
+
+// MCP lock format migration: an OLD lock (mcp.targets[], no mcp: entries in
+// artifacts[]) must not orphan or clobber managed MCP files across the format
+// change. These tests rewrite a freshly generated unified lock back into the
+// legacy shape, so the recorded content hashes are real, then regenerate.
+
+const LOCK_PATH = '/workspace/agentplan.lock.json'
+
+/**
+ * Rewrites the on-disk lock into the legacy shape: the `mcp:` ledger entries
+ * move out of `artifacts[]` into a top-level `mcp.targets[]` section, exactly as
+ * a pre-migration agentplan version wrote them. Returns the migrated surface
+ * ids for assertions. `mutate` can tweak the legacy section (e.g. relocate a
+ * path) before it is written.
+ */
+function downgradeLockToLegacy(
+  mutate?: (
+    targets: Array<{
+      targetId: string
+      artifactPath: string
+      contentHash: string
+    }>,
+  ) => void,
+): string[] {
+  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
+  const mcpEntries = mcpLedgerEntries(lock)
+  const legacyTargets = mcpEntries.map((entry) => ({
+    targetId: entry.surfaceId,
+    artifactPath: entry.artifactPath as string,
+    contentHash: entry.contentHash as string,
+  }))
+  mutate?.(legacyTargets)
+  const downgraded = {
+    ...lock,
+    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
+      (entry) => !entry.id.startsWith('mcp:'),
+    ),
+    mcp: { targets: legacyTargets },
+  }
+  fs.writeFileSync(LOCK_PATH, `${JSON.stringify(downgraded, null, 2)}\n`)
+  return legacyTargets.map((target) => target.targetId)
+}
+
+test('migration (a): does not clobber an unchanged managed MCP file from a legacy lock', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+
+  generateToFs(configPath)
+  const managedBefore = fs.readFileSync('/workspace/opencode.json', 'utf8')
+  expect(downgradeLockToLegacy()).toContain('opencode')
+
+  const result = generate({ configPath })
+  executeGenerateResult(configPath, result)
+
+  // The unchanged file is re-adopted, not preserved-as-user or rewritten.
+  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(managedBefore)
   expect(
-    result.lock?.mcp.targets.map((target) => target.targetId),
-  ).not.toContain('opencode')
+    result.diagnostics.find((d) => d.code === 'mcp-preserve-user-owned'),
+  ).toBeUndefined()
+  expect(mcpLedgerSurfaceIds(result.lock ?? {})).toContain('opencode')
+})
+
+test('migration (b): updates a managed MCP file whose desired bytes changed from a legacy lock', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node', args: ['old.js'] } },
+    },
+  })
+
+  generateToFs(configPath)
+  downgradeLockToLegacy()
+
+  writeJson({
+    filePath: configPath,
+    data: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node', args: ['new.js'] } },
+    },
+  })
+
+  const result = generate({ configPath })
+  executeGenerateResult(configPath, result)
+
+  // Ownership from the legacy section lets the update land instead of being
+  // preserved as user-owned.
+  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toContain('new.js')
+  expect(
+    result.diagnostics.find((d) => d.code === 'mcp-preserve-drifted'),
+  ).toBeUndefined()
+  expect(mcpLedgerSurfaceIds(result.lock ?? {})).toContain('opencode')
+})
+
+test('migration (c): preserves a user-edited (drifted) MCP file across a legacy lock', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+
+  generateToFs(configPath)
+  downgradeLockToLegacy()
+  // The user edits the managed file after the legacy lock recorded it.
+  writeText({
+    filePath: '/workspace/opencode.json',
+    text: '{"theme":"hand-edited"}\n',
+  })
+
+  const result = generate({ configPath })
+  executeGenerateResult(configPath, result)
+
+  // The legacy ownership hash no longer matches on disk, so the drift is
+  // detected and the user edit is preserved, not overwritten.
+  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(
+    '{"theme":"hand-edited"}\n',
+  )
+  expect(
+    result.diagnostics.find(
+      (d) => d.code === 'mcp-preserve-drifted' && d.source === 'opencode.json',
+    ),
+  ).toBeDefined()
+  expect(mcpLedgerSurfaceIds(result.lock ?? {})).not.toContain('opencode')
+})
+
+test('migration (d): cleans up a relocated stale MCP artifact recorded in a legacy lock', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+
+  generateToFs(configPath)
+  const staleContent = fs.readFileSync('/workspace/opencode.json', 'utf8')
+  // Simulate a relocated artifact: the legacy lock records opencode at an old
+  // path, and that old file still sits on disk with the recorded content.
+  writeText({ filePath: '/workspace/old-opencode.json', text: staleContent })
+  downgradeLockToLegacy((targets) => {
+    const opencode = targets.find((target) => target.targetId === 'opencode')
+    if (opencode) opencode.artifactPath = 'old-opencode.json'
+  })
+
+  const result = generate({ configPath })
+  executeGenerateResult(configPath, result)
+
+  // The relocated old file is lock-owned cleanup; the current path is written.
+  expect(fs.existsSync('/workspace/old-opencode.json')).toBe(false)
+  expect(fs.existsSync('/workspace/opencode.json')).toBe(true)
+})
+
+test('migration (e): writes the new unified lock with mcp: entries and no mcp section', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+
+  generateToFs(configPath)
+  downgradeLockToLegacy()
+
+  const result = generate({ configPath })
+  executeGenerateResult(configPath, result)
+
+  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
+  expect(mcpLedgerSurfaceIds(lock)).toContain('opencode')
+  expect(lock.mcp).toBeUndefined()
+})
+
+test('migration union: a partially-migrated lock keeps both unified and legacy ownership', () => {
+  // claudeCode is detected so two MCP surfaces materialize; the lock is then
+  // split so one surface is recorded only in the unified ledger and the other
+  // only in the legacy section. Neither half may be orphaned.
+  fs.mkdirSync('/home/agent/.claude', { recursive: true })
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      targets: { opencode: 'enabled', claudeCode: 'enabled' },
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+
+  generateToFs(configPath)
+
+  // Build a mixed lock: opencode stays unified in artifacts[], claudeCode is
+  // moved into a legacy mcp.targets[] section.
+  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
+  const claudeEntry = mcpLedgerEntries(lock).find(
+    (entry) => entry.surfaceId === 'claudeCode',
+  )
+  const mixed = {
+    ...lock,
+    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
+      (entry) => entry.id !== 'mcp:claudeCode',
+    ),
+    mcp: {
+      targets: [
+        {
+          targetId: 'claudeCode',
+          artifactPath: claudeEntry?.artifactPath,
+          contentHash: claudeEntry?.contentHash,
+        },
+      ],
+    },
+  }
+  fs.writeFileSync(LOCK_PATH, `${JSON.stringify(mixed, null, 2)}\n`)
+
+  // Change the desired bytes for BOTH surfaces (add a second server) so the
+  // re-adoption is load-bearing, not masked by byte-identical self-heal. The
+  // legacy-only surface (claudeCode) can only be UPDATED if its ownership was
+  // recovered from the legacy mcp.targets[] section; without the migration it
+  // would have no proof, be treated as user-owned, and keep its old content.
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      $schema: './agentplan.schema.json',
+      targets: { opencode: 'enabled', claudeCode: 'enabled' },
+      mcp: { docs: { command: 'node' }, extra: { command: 'node' } },
+    }),
+  )
+
+  const result = generate({ configPath })
+  executeGenerateResult(configPath, result)
+
+  // Both surfaces are re-adopted and updated to the new desired content: neither
+  // managed file is preserved-as-user (which would drop the new `extra` server).
+  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toContain('extra')
+  expect(fs.readFileSync('/workspace/.mcp.json', 'utf8')).toContain('extra')
+  expect(
+    result.diagnostics.find((d) => d.code === 'mcp-preserve-user-owned'),
+  ).toBeUndefined()
+  const surfaceIds = mcpLedgerSurfaceIds(result.lock ?? {})
+  expect(surfaceIds).toContain('opencode')
+  expect(surfaceIds).toContain('claudeCode')
 })
 
 // Harness materialization
@@ -1420,4 +1679,71 @@ test('returns default user config content if missing', () => {
   const content = fs.readFileSync(configPath, 'utf8')
   expect(content).toContain('"instructions"')
   expect(content).toContain('"skills"')
+})
+
+// Parse-boundary validation
+
+test('generate fails with UserFacingError when sources.instructions is a string', () => {
+  // A string value for sources.instructions must be caught at the parse
+  // boundary so it never reaches mergeStringArrays, which would spread it
+  // per-character into the source pattern list.
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      sources: { instructions: 'bad-string-not-an-array' },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /sources\.instructions.*must be an array/i,
+  )
+
+  // Confirm no per-character source entries were produced (the real blast radius).
+  expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
+})
+
+test('generate fails with UserFacingError when a targets value is not enabled or disabled', () => {
+  // A misspelled or wrong targets value must be rejected before generate
+  // silently ignores it or passes it to the gate resolver.
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      targets: { claudeCode: 'yes' },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /targets\.claudeCode.*must be "enabled" or "disabled"/i,
+  )
+})
+
+test('generate fails with UserFacingError when sources.instructions contains a non-string element', () => {
+  // A non-string item inside sources.instructions must be caught at the parse
+  // boundary before it reaches any path-resolution logic.
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      sources: { instructions: ['./../a.md', 42] },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /sources\.instructions\[1\].*must be a string/i,
+  )
+
+  expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
+})
+
+test('generate fails with UserFacingError when sources.customAgents.global is a string', () => {
+  // The headline per-character bug: spreading a string into source paths produces
+  // one "source" per character. The shape validator must catch this before
+  // mergeCustomAgentSources spreads it.
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      sources: { customAgents: { global: '.agents/agents' } },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /sources\.customAgents\.global.*must be an array/i,
+  )
+
+  expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
 })

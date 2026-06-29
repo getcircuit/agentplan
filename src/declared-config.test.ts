@@ -22,9 +22,26 @@ test('configLayer extracts the declared sections, ignoring noise', () => {
   expect(layer).toEqual({
     instructions: ['AGENTS.md', 'docs/*.md'],
     skillSources: { global: ['g'], scoped: ['s'] },
+    customAgentSources: { global: [] },
     skills: {},
     mcp: { knip: { command: 'npx' } },
     targets: { cursor: 'disabled' },
+  })
+})
+
+test('configLayer extracts customAgents sources (global-only)', () => {
+  const layer = configLayer({
+    sources: {
+      customAgents: {
+        global: ['.agents/agents', '*/.agents/agents'],
+        // A `scoped` key is not part of the custom-agents shape; it is dropped
+        // here and rejected by the custom-agents config validator.
+        scoped: ['ignored'],
+      },
+    },
+  })
+  expect(layer.customAgentSources).toEqual({
+    global: ['.agents/agents', '*/.agents/agents'],
   })
 })
 
@@ -39,6 +56,7 @@ test('configLayer degrades to empty sections for a non-object', () => {
   expect(configLayer(null)).toEqual({
     instructions: [],
     skillSources: { global: [], scoped: [] },
+    customAgentSources: { global: [] },
     skills: {},
     mcp: {},
     targets: {},

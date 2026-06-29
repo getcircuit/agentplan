@@ -18,6 +18,7 @@ beforeEach(() => {
 })
 
 import { generateSkills } from './generate-skills.ts'
+import { managedPackageHash } from '../managed-packages.ts'
 import {
   createSkillWorkspace,
   executePlans,
@@ -170,9 +171,15 @@ test('standalone legacy managed packages migrate to directory symlinks on genera
     '../../../skills/workspace-meta/SKILL.md',
     path.posix.join(runtimeDir, 'SKILL.md'),
   )
+  // Record the real content hash the marker era wrote, so cleanup can prove it
+  // owns the package and migrate it. A placeholder hash would (correctly) read
+  // as drifted and preserve the directory, defeating the migration this checks.
   fs.writeFileSync(
     path.posix.join(runtimeDir, '.agentplan-owned'),
-    '{"schemaVersion":1,"packageSha256":"legacy"}\n',
+    `${JSON.stringify({
+      schemaVersion: 1,
+      packageSha256: managedPackageHash(runtimeDir),
+    })}\n`,
   )
 
   executePlans(generateSkills(options))

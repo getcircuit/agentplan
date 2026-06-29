@@ -8,8 +8,7 @@ import {
   finalizeArtifactContent,
   formatValidationIssues,
   isRecord,
-  validateStringRecord,
-  type ValidationIssue,
+  validateStringRecordForOutput,
 } from '../validation.ts'
 
 type McpServersLocalEntry = {
@@ -187,18 +186,6 @@ function validateMcpServersOutput(
   }
 
   return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [] }
-}
-
-function validateStringRecordForOutput(
-  value: unknown,
-  path: string,
-  errors: string[],
-): void {
-  const issues: ValidationIssue[] = []
-  validateStringRecord(value, path, issues, {
-    objectMessage: 'must be an object',
-  })
-  errors.push(...issues.map((issue) => `${issue.path} ${issue.message}`))
 }
 
 export {

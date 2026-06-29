@@ -16,11 +16,12 @@ import {
 } from './output-families.ts'
 
 describe('MCP output families', () => {
-  test('declares opencode and common mcpServers adapters', () => {
+  test('declares opencode, common mcpServers, and vscodeServers adapters', () => {
     expect(Object.keys(MCP_OUTPUT_FAMILIES).sort()).toEqual([
       'codexToml',
       'mcpServers',
       'opencode',
+      'vscodeServers',
     ])
     expect(MCP_OUTPUT_FAMILIES.codexToml.validateArtifact).toBeNull()
     expect(typeof MCP_OUTPUT_FAMILIES.codexToml.validateContent).toBe(
@@ -32,6 +33,51 @@ describe('MCP output families', () => {
     expect(typeof MCP_OUTPUT_FAMILIES.mcpServers.validateArtifact).toBe(
       'function',
     )
+    expect(typeof MCP_OUTPUT_FAMILIES.vscodeServers.validateArtifact).toBe(
+      'function',
+    )
+  })
+
+  test('validates vscodeServers artifacts under the servers root key', () => {
+    // VS Code requires explicit `type` on every entry.
+    expect(
+      validateMcpOutputFamilyArtifact('vscodeServers', {
+        servers: {
+          docs: {
+            type: 'stdio',
+            command: 'node',
+            args: ['docs.js'],
+            env: { DOCS_TOKEN: '${DOCS_TOKEN}' },
+          },
+          github: { type: 'http', url: 'https://api.githubcopilot.com/mcp/' },
+        },
+      }),
+    ).toEqual([])
+
+    // Root must be `servers`, not `mcpServers`, and error paths must name `servers`.
+    expect(
+      validateMcpOutputFamilyArtifact('vscodeServers', {
+        mcpServers: { docs: { type: 'stdio', command: 'node' } },
+      }),
+    ).toEqual(['servers must be an object'])
+
+    // Remote entries require a valid http(s) url.
+    expect(
+      validateMcpOutputFamilyArtifact('vscodeServers', {
+        servers: { remote: { type: 'http', url: 'ftp://mcp.example.com' } },
+      }),
+    ).toEqual(['servers.remote.url must be an http(s) URL'])
+
+    // Entries without a type are rejected.
+    expect(
+      validateMcpOutputFamilyArtifact('vscodeServers', {
+        servers: { docs: { command: 'node' } },
+      }),
+    ).toEqual([
+      expect.stringContaining(
+        'servers.docs.type must be "stdio", "http", or "sse"',
+      ),
+    ])
   })
 
   test('validates common local and remote mcpServers artifacts', () => {

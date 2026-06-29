@@ -110,7 +110,7 @@ function collectOpencodeMcpDiagnostics(
     )
     .map(({ name }) => ({
       severity: 'warning' as const,
-      code: 'opencode-remote-oauth-runtime',
+      code: 'mcp-remote-oauth-runtime',
       summary: 'Remote OAuth MCP server may need provider-side client support',
       detail:
         'opencode authorizes remote MCP servers at runtime, and provider OAuth compatibility can be client-specific. The generated opencode.json is syntactically valid but the handshake may still fail.',

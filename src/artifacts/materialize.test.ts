@@ -44,6 +44,40 @@ test('reports a byte-identical file write as unchanged and leaves its mtime alon
   expect(fs.statSync(filePath).mtimeMs).toBe(originalMtime)
 })
 
+test('declines an operation whose path escapes the root, leaving the outside file untouched', () => {
+  // Defense in depth: artifacts are parsed with a containment guard, but if an
+  // escaping path ever reaches the executor (a regressed caller, a hand-edited
+  // or corrupt lock), it must never write or unlink outside the workspace root.
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-outside-'))
+  const victimPath = path.join(outsideDir, 'victim.txt')
+  const victimContent = 'do not touch\n'
+  fs.writeFileSync(victimPath, victimContent)
+  const escape = path.join('..', path.basename(outsideDir), 'victim.txt')
+
+  try {
+    const operations = emptyOperations()
+    operations.removals.push({
+      rootRelativePath: escape,
+      previousContentHash: hashText(victimContent),
+      prune: false,
+    })
+    operations.writes.push({
+      rootRelativePath: escape,
+      content: 'overwritten\n',
+      previousContentHash: hashText(victimContent),
+    })
+
+    const outcomes = materializeArtifacts({ operations, rootDir })
+
+    expect(outcomes.every((o) => o.result === 'declined')).toBe(true)
+    // The file outside the root survives both the removal and the write.
+    expect(fs.existsSync(victimPath)).toBe(true)
+    expect(fs.readFileSync(victimPath, 'utf8')).toBe(victimContent)
+  } finally {
+    fs.rmSync(outsideDir, { force: true, recursive: true })
+  }
+})
+
 test('writes a file whose content drifted from the desired bytes', () => {
   const previousContent = 'old instructions\n'
   const desiredContent = 'new instructions\n'
@@ -67,6 +101,26 @@ test('writes a file whose content drifted from the desired bytes', () => {
     },
   ])
   expect(fs.readFileSync(filePath, 'utf8')).toBe(desiredContent)
+})
+
+test('an applied write leaves no temp file behind', () => {
+  // executeWrite goes through writeAtomic (temp file + rename). After a
+  // successful write the temp sibling must be gone: a leftover .tmp-* file
+  // would mean the rename never ran, i.e. the write was not atomic.
+  const filePath = path.join(rootDir, 'managed.json')
+  const operations = emptyOperations()
+  operations.writes.push({
+    rootRelativePath: 'managed.json',
+    content: '{"ok":true}\n',
+  })
+
+  materializeArtifacts({ operations, rootDir })
+
+  expect(fs.readFileSync(filePath, 'utf8')).toBe('{"ok":true}\n')
+  const leftovers = fs
+    .readdirSync(rootDir)
+    .filter((name) => name.startsWith('managed.json.tmp-'))
+  expect(leftovers).toEqual([])
 })
 
 test('reports a symlink already pointing at the desired target as unchanged', () => {

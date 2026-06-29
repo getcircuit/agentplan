@@ -1,7 +1,7 @@
 // Shared, pure fixtures for the dashboard browser tests. No api mock, no store:
 // these build fresh, fully-valid domain objects that each test overrides slices
 // of before rendering. Building them fresh per test keeps tests independent.
-import type { McpServer, ResolvedState, Skill } from './types'
+import type { CustomAgent, McpServer, ResolvedState, Skill } from './types'
 
 // A full, valid ResolvedState. Tests override slices of the returned object
 // before rendering. Building it fresh per test keeps them independent.
@@ -31,9 +31,29 @@ export function seedState(): ResolvedState {
     },
     disk: {
       mcp: null,
-      harnesses: {},
     },
     environment: { agents: [] },
+    customAgents: { sources: [], agents: [] },
+    issues: [],
+  }
+}
+
+// A resolved custom agent with sensible defaults and one written harness row.
+// Tests override slices (harness statuses, sources) before rendering.
+export function seedCustomAgent(overrides: Partial<CustomAgent> = {}): CustomAgent {
+  return {
+    name: 'reviewer',
+    description: 'A demo custom agent.',
+    sourcePath: '.agents/agents/reviewer.md',
+    harnesses: [
+      {
+        surfaceId: 'claudeCode',
+        label: 'Claude Code',
+        status: 'written',
+        artifactPath: '.claude/agents/reviewer.md',
+      },
+    ],
+    ...overrides,
   }
 }
 

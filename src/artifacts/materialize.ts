@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { hashText } from '../validation.ts'
+import { writeAtomic } from '../write-atomic.ts'
 
 /**
  * One managed file write. Executed only when ownership can be proven at write
@@ -23,9 +24,9 @@ type ArtifactRemoval = {
   previousContentHash?: string
   /**
    * Whether to remove now-empty parent directories after the unlink. MCP
-   * artifacts prune (they own nested paths like `.junie/mcp/`); harness
-   * surfaces do not, because their parents (`.junie/`, `.claude/`) are shared
-   * homes for files Agentplan does not manage.
+   * artifacts prune (they own nested paths under a dedicated subdirectory);
+   * harness surfaces do not, because their parents are shared harness home
+   * directories holding files Agentplan does not manage.
    */
   prune: boolean
   /**
@@ -99,6 +100,19 @@ function emptyOperations(): ArtifactOperations {
  * new one is written. The returned outcomes let reports describe what was
  * done rather than what was planned.
  */
+/**
+ * True when joining a root-relative path onto rootDir stays inside rootDir.
+ * Operations are built from parsed artifacts whose paths are already contained,
+ * so this is a structural backstop: a path that escaped the parser (a regressed
+ * caller, a hand-edited or corrupt lock) can never write or unlink outside the
+ * workspace root.
+ */
+function staysWithinRoot(rootDir: string, rootRelativePath: string): boolean {
+  const root = path.resolve(rootDir)
+  const resolved = path.resolve(root, rootRelativePath)
+  return resolved === root || resolved.startsWith(root + path.sep)
+}
+
 function materializeArtifacts({
   operations,
   rootDir,
@@ -109,6 +123,7 @@ function materializeArtifacts({
   const outcomes: ArtifactOutcome[] = []
 
   for (const dir of operations.ensureDirs) {
+    if (!staysWithinRoot(rootDir, dir)) continue
     fs.mkdirSync(path.join(rootDir, dir), { recursive: true })
   }
   for (const removal of operations.removals) {
@@ -127,34 +142,65 @@ function materializeArtifacts({
   return outcomes
 }
 
+/**
+ * The result a file removal would produce against current disk state, with no
+ * filesystem change. The executor calls this to decide whether to unlink, and
+ * the dry-run path (clean --dry-run) calls it directly to report the would-be
+ * outcome, so both share one decision tree and cannot drift.
+ */
+function planRemovalResult(
+  removal: ArtifactRemoval,
+  rootDir: string,
+): ArtifactOutcome['result'] {
+  if (!staysWithinRoot(rootDir, removal.rootRelativePath)) {
+    return 'declined'
+  }
+  const absolutePath = path.join(rootDir, removal.rootRelativePath)
+  // lstat (not exists/stat) so the proof never follows a symlink: a user who
+  // replaced a managed file with a symlink keeps it, even if the symlink's
+  // target bytes happen to match the recorded hash. A dangling symlink lstats
+  // fine here but is not a regular file, so it is declined rather than read as
+  // missing, which would otherwise let an uninstall delete the lock while the
+  // user's symlink survives.
+  let stats: fs.Stats
+  try {
+    stats = fs.lstatSync(absolutePath)
+  } catch {
+    // Nothing at the path: the desired end state, reached another way.
+    return 'missing'
+  }
+  // Only a real regular file can satisfy a file removal proof. A symlink,
+  // directory, FIFO, socket, or device at this path is the user's and is
+  // preserved.
+  if (!stats.isFile()) {
+    return 'declined'
+  }
+  if (!canModifyArtifact(absolutePath, removal.previousContentHash)) {
+    return 'declined'
+  }
+  return 'applied'
+}
+
 function executeRemoval(
   removal: ArtifactRemoval,
   rootDir: string,
 ): ArtifactOutcome {
   const absolutePath = path.join(rootDir, removal.rootRelativePath)
-  const outcome = (result: ArtifactOutcome['result']): ArtifactOutcome => ({
+  const result = planRemovalResult(removal, rootDir)
+  if (result === 'applied') {
+    fs.unlinkSync(absolutePath)
+    if (removal.prune) {
+      pruneEmptyParentDirs(
+        path.dirname(absolutePath),
+        removal.pruneWithin ? path.join(rootDir, removal.pruneWithin) : rootDir,
+      )
+    }
+  }
+  return {
     rootRelativePath: removal.rootRelativePath,
     operation: 'remove',
     result,
-  })
-
-  // canModifyArtifact treats a missing file as modifiable (correct for the
-  // write path), so check existence first: the artifact may have vanished
-  // between planning and materialization.
-  if (!fs.existsSync(absolutePath)) {
-    return outcome('missing')
   }
-  if (!canModifyArtifact(absolutePath, removal.previousContentHash)) {
-    return outcome('declined')
-  }
-  fs.unlinkSync(absolutePath)
-  if (removal.prune) {
-    pruneEmptyParentDirs(
-      path.dirname(absolutePath),
-      removal.pruneWithin ? path.join(rootDir, removal.pruneWithin) : rootDir,
-    )
-  }
-  return outcome('applied')
 }
 
 function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
@@ -165,12 +211,16 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
     result,
   })
 
+  if (!staysWithinRoot(rootDir, write.rootRelativePath)) {
+    return outcome('declined')
+  }
   if (!canModifyArtifact(absolutePath, write.previousContentHash)) {
     return outcome('declined')
   }
 
-  // A non-directory squatting on the parent path (e.g. a file named `.junie`)
-  // means the artifact's home cannot exist; the squatter is the user's.
+  // A non-directory squatting on the parent path (e.g. a file where the
+  // artifact's home directory should be) means the artifact's home cannot
+  // exist; the squatter is the user's.
   const parentDir = path.dirname(absolutePath)
   if (fs.existsSync(parentDir) && !fs.statSync(parentDir).isDirectory()) {
     return outcome('declined')
@@ -189,7 +239,7 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
   }
 
   fs.mkdirSync(parentDir, { recursive: true })
-  fs.writeFileSync(absolutePath, write.content)
+  writeAtomic(absolutePath, write.content)
   return outcome('applied')
 }
 
@@ -203,6 +253,10 @@ function executeLinkWrite(
     operation: 'link',
     result,
   })
+
+  if (!staysWithinRoot(rootDir, write.rootRelativePath)) {
+    return outcome('declined')
+  }
 
   const currentTarget = readLinkTarget(absolutePath)
   if (currentTarget !== null) {
@@ -236,30 +290,45 @@ function executeLinkWrite(
   return outcome('applied')
 }
 
+/**
+ * The result a symlink removal would produce against current disk state, with
+ * no filesystem change. Shared by the executor and the dry-run path, like
+ * planRemovalResult, so a clean --dry-run cannot drift from a real clean.
+ */
+function planLinkRemovalResult(
+  removal: ArtifactLinkRemoval,
+  rootDir: string,
+): ArtifactOutcome['result'] {
+  if (!staysWithinRoot(rootDir, removal.rootRelativePath)) {
+    return 'declined'
+  }
+  const absolutePath = path.join(rootDir, removal.rootRelativePath)
+  const currentTarget = readLinkTarget(absolutePath)
+  if (currentTarget === null) {
+    // Either nothing there (the desired end state) or a non-symlink the user
+    // placed; existence decides which word the report uses.
+    return fs.existsSync(absolutePath) ? 'declined' : 'missing'
+  }
+  if (!removal.acceptedTargets.includes(currentTarget)) {
+    return 'declined'
+  }
+  return 'applied'
+}
+
 function executeLinkRemoval(
   removal: ArtifactLinkRemoval,
   rootDir: string,
 ): ArtifactOutcome {
   const absolutePath = path.join(rootDir, removal.rootRelativePath)
-  const outcome = (result: ArtifactOutcome['result']): ArtifactOutcome => ({
+  const result = planLinkRemovalResult(removal, rootDir)
+  if (result === 'applied') {
+    fs.unlinkSync(absolutePath)
+  }
+  return {
     rootRelativePath: removal.rootRelativePath,
     operation: 'unlink',
     result,
-  })
-
-  const currentTarget = readLinkTarget(absolutePath)
-  if (currentTarget === null) {
-    // Either nothing there (the desired end state) or a non-symlink the user
-    // placed; existence decides which word the report uses.
-    return fs.existsSync(absolutePath)
-      ? outcome('declined')
-      : outcome('missing')
   }
-  if (!removal.acceptedTargets.includes(currentTarget)) {
-    return outcome('declined')
-  }
-  fs.unlinkSync(absolutePath)
-  return outcome('applied')
 }
 
 /** The symlink's target, or null when the path is absent or not a symlink. */
@@ -272,8 +341,8 @@ function readLinkTarget(absolutePath: string): string | null {
 }
 
 /**
- * Removes now-empty parent directories left by a nested artifact (e.g.
- * `.junie/mcp/mcp.json`), walking upward but never removing a non-empty
+ * Removes now-empty parent directories left by a nested artifact (one written
+ * under a dedicated subdirectory), walking upward but never removing a non-empty
  * directory or escaping the project root.
  */
 function pruneEmptyParentDirs(startDir: string, rootDir: string): void {
@@ -312,7 +381,12 @@ function canModifyArtifact(
   return hashText(fs.readFileSync(artifactPath, 'utf8')) === previousContentHash
 }
 
-export { emptyOperations, materializeArtifacts }
+export {
+  emptyOperations,
+  materializeArtifacts,
+  planLinkRemovalResult,
+  planRemovalResult,
+}
 export type {
   ArtifactLinkRemoval,
   ArtifactLinkWrite,

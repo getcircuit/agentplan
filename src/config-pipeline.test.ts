@@ -81,3 +81,48 @@ test('a missing config is reported, not thrown', () => {
   })
   expect(result).toMatchObject({ ok: false, status: 400 })
 })
+
+test('the result carries pre-edit conflict warnings for a skill.set op', () => {
+  const configPath = tempConfig(config)
+
+  const result = applyConfigEdit({
+    configPath,
+    op: { kind: 'skill.set', key: 'frontend:demo', state: 'disabled' },
+  })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok || result.dryRun) return
+  // The pre-edit `*: enabled` rule is an opposite-state match for the new
+  // disabled override, so the pipeline surfaces the overlap warning.
+  expect(result.warnings[0]).toContain(
+    'frontend:demo is also matched by existing *: enabled',
+  )
+})
+
+test('a skillset.set op keys its conflict warning under skillset:', () => {
+  // The broad `*: enabled` rule is an opposite-state match for the new disabled
+  // skillset override, and the warning names the `skillset:`-prefixed key.
+  const configPath = tempConfig(config)
+
+  const result = applyConfigEdit({
+    configPath,
+    op: { kind: 'skillset.set', name: 'web', state: 'disabled' },
+  })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok || result.dryRun) return
+  expect(result.warnings[0]).toContain('skillset:web is also matched')
+})
+
+test('a non-skill op produces no conflict warnings', () => {
+  const configPath = tempConfig(config)
+
+  const result = applyConfigEdit({
+    configPath,
+    op: { kind: 'target.set', agentId: 'opencode', state: 'enabled' },
+  })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok || result.dryRun) return
+  expect(result.warnings).toEqual([])
+})

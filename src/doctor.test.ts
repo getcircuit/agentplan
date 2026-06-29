@@ -63,6 +63,50 @@ test('doctor passes after a clean generate', () => {
   expect(status).toBe(0)
 })
 
+test('array extends passes doctor and resolves inherited config from both bases', () => {
+  // `extends` accepts a list of base configs merged in order. Doctor must accept
+  // the array shape and resolve targets/sources from every base, not just one.
+  writeJson({
+    data: { sources: { instructions: ['a.md'] } },
+    filePath: '/workspace/.acme-workspace/a.json',
+  })
+  writeJson({
+    data: {
+      sources: { instructions: ['b.md'] },
+      targets: { claudeCode: 'enabled' },
+    },
+    filePath: '/workspace/.acme-workspace/b.json',
+  })
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      extends: ['.acme-workspace/a.json', '.acme-workspace/b.json'],
+      sources: { instructions: ['user.md'] },
+    },
+    sourceFiles: {
+      'a.md': '# A',
+      'b.md': '# B',
+      'user.md': '# User',
+    },
+  })
+
+  generateToFs(configPath)
+
+  // Instructions from both bases plus the user config all reach the lock, in
+  // merge order, proving array extends resolves every base.
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+  const paths = lock.instructions.sources.map((s: { path: string }) => s.path)
+  expect(paths).toEqual(['a.md', 'b.md', 'user.md'])
+
+  // The array shape is valid and the per-target gate from base b resolves, so
+  // doctor reports no errors.
+  const { status, messages } = runVerify(configPath)
+  expect(messages.join('\n')).not.toContain('must be a string')
+  expect(status).toBe(0)
+})
+
 test('doctor surfaces no-instruction-sources when AGENTS.md would be empty', () => {
   // The user-facing motivation for routing the warning through verify is so
   // `agentplan doctor` reports the same misconfiguration as `agentplan
@@ -148,6 +192,9 @@ test('doctor fails when AGENTS.md is missing', () => {
 })
 
 test('doctor fails when config has unknown keys', () => {
+  // Generate tolerates an unknown key (it shape-validates but does not reject
+  // unknown top-level keys, so a forward/legacy key never bricks generation);
+  // doctor is the surface that flags it.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -186,7 +233,8 @@ test('doctor rejects the v1 root harnesses key as unknown', () => {
   // v2 unifies the bridge gate and the MCP gate under the root "targets" map.
   // The old root "harnesses" gate has no v2 meaning, so it is not in the
   // allowed key set and verify reports it as an unknown key rather than
-  // silently honoring a stale gate.
+  // silently honoring a stale gate. Generate tolerates the stale key, so this
+  // pre-generates and then doctor flags it.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -735,6 +783,166 @@ test('doctor reports owned artifacts from every surface through one ledger', () 
       (d) => d.code === 'owned-artifact-diverged' && d.source === 'CLAUDE.md',
     ),
   ).toBeDefined()
+})
+
+test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocated) path', () => {
+  // Generate so opencode.json is written with a real content hash in the lock.
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+  generateToFs(configPath)
+
+  // Read the generated opencode.json and its lock entry.
+  const staleContent = fs.readFileSync('/workspace/opencode.json', 'utf8')
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+
+  // Simulate relocation: replace the unified mcp: ledger entry with a legacy
+  // mcp.targets[] entry pointing to 'old-opencode.json'. The generator's
+  // splitMcpOwnership will classify it as orphaned because the surface
+  // registry says the current path is 'opencode.json', not 'old-opencode.json'.
+  const mcpEntry = (lock.artifacts as Array<{ id: string; contentHash?: string }>).find(
+    (entry) => entry.id === 'mcp:opencode',
+  )
+  const recordedHash = mcpEntry?.contentHash
+  const relocatedLock = {
+    ...lock,
+    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
+      (entry) => entry.id !== 'mcp:opencode',
+    ),
+    mcp: {
+      targets: [
+        {
+          targetId: 'opencode',
+          artifactPath: 'old-opencode.json',
+          contentHash: recordedHash,
+        },
+      ],
+    },
+  }
+  writeJson({ filePath: '/workspace/agentplan.lock.json', data: relocatedLock })
+
+  // Put the stale file at the old path with matching content.
+  writeText({ filePath: '/workspace/old-opencode.json', text: staleContent })
+
+  const { status, diagnostics: diags } = runVerify(configPath)
+
+  // Doctor must warn (not error) about the stale orphaned artifact.
+  expect(status).toBe(0)
+  const finding = diags.find((d) => d.code === 'mcp-stale-orphaned-artifact')
+  expect(finding).toBeDefined()
+  expect(finding?.severity).toBe('warning')
+  expect(finding?.source).toBe('old-opencode.json')
+  expect(finding?.fix).toEqual({ kind: 'run', command: 'agentplan generate' })
+})
+
+test('doctor warns (not errors) on a foreign lock schemaVersion, treating it as stale', () => {
+  // A lock a newer agentplan wrote (a future schemaVersion bump) must not hard-
+  // fail an older checkout's doctor: agentplan.jsonc and its lock are per-checkout
+  // state shared across branch switches. Warn and point at regenerate, exit 0,
+  // matching the documented round-trip-green policy.
+  const { configPath } = createAgentplanWorkspace()
+  generateToFs(configPath)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+  writeJson({
+    filePath: '/workspace/agentplan.lock.json',
+    data: { ...lock, schemaVersion: 2 },
+  })
+
+  const { status, diagnostics: diags } = runVerify(configPath)
+
+  expect(status).toBe(0)
+  const finding = diags.find((d) => d.code === 'lock-schema-version')
+  expect(finding?.severity).toBe('warning')
+  expect(finding?.fix).toEqual({ kind: 'run', command: 'agentplan generate' })
+})
+
+test('doctor does not report an orphaned MCP artifact whose file is missing', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+  generateToFs(configPath)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+  const mcpEntry = (lock.artifacts as Array<{ id: string; contentHash?: string }>).find(
+    (entry) => entry.id === 'mcp:opencode',
+  )
+  const relocatedLock = {
+    ...lock,
+    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
+      (entry) => entry.id !== 'mcp:opencode',
+    ),
+    mcp: {
+      targets: [
+        {
+          targetId: 'opencode',
+          artifactPath: 'old-opencode.json',
+          contentHash: mcpEntry?.contentHash,
+        },
+      ],
+    },
+  }
+  writeJson({ filePath: '/workspace/agentplan.lock.json', data: relocatedLock })
+
+  // The old file does NOT exist on disk; nothing to report.
+  const { status, diagnostics: diags } = runVerify(configPath)
+
+  expect(status).toBe(0)
+  expect(diags.find((d) => d.code === 'mcp-stale-orphaned-artifact')).toBeUndefined()
+})
+
+test('doctor does not report an orphaned MCP artifact whose content has drifted', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: { docs: { command: 'node' } },
+    },
+  })
+  generateToFs(configPath)
+
+  const lock = JSON.parse(
+    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
+  )
+  const mcpEntry = (lock.artifacts as Array<{ id: string; contentHash?: string }>).find(
+    (entry) => entry.id === 'mcp:opencode',
+  )
+  const relocatedLock = {
+    ...lock,
+    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
+      (entry) => entry.id !== 'mcp:opencode',
+    ),
+    mcp: {
+      targets: [
+        {
+          targetId: 'opencode',
+          artifactPath: 'old-opencode.json',
+          contentHash: mcpEntry?.contentHash,
+        },
+      ],
+    },
+  }
+  writeJson({ filePath: '/workspace/agentplan.lock.json', data: relocatedLock })
+
+  // File exists at the old path but its content differs from the recorded hash;
+  // Agentplan no longer owns it, so nothing to report.
+  writeText({ filePath: '/workspace/old-opencode.json', text: '{"user":"edited"}\n' })
+
+  const { status, diagnostics: diags } = runVerify(configPath)
+
+  expect(status).toBe(0)
+  expect(diags.find((d) => d.code === 'mcp-stale-orphaned-artifact')).toBeUndefined()
 })
 
 test('doctor reports stale instruction copies when the config moved on', () => {

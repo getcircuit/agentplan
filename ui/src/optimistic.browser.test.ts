@@ -33,6 +33,7 @@ test('toggle flips instantly while the mutation is still pending', async () => {
       state: 'enabled',
       active: true,
       provenance: 'user',
+      effectiveEnabled: true,
     },
   ]
   store.state = state
@@ -63,6 +64,7 @@ test('App working column is not dimmed while a mutation is in flight', async () 
       state: 'enabled',
       active: true,
       provenance: 'user',
+      effectiveEnabled: true,
     },
   ]
   store.state = state

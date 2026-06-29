@@ -11,7 +11,11 @@ import {
   emptyOperations,
   type ArtifactOperations,
 } from '../artifacts/materialize.ts'
-import { MANAGED_MARKER } from '../managed-packages.ts'
+import {
+  MANAGED_MARKER,
+  managedPackageHash,
+  type ManagedRuntimeMarker,
+} from '../managed-packages.ts'
 import { hashText } from '../validation.ts'
 import { generatedProxyShapeMatches } from './runtime-skill-state.ts'
 
@@ -515,9 +519,14 @@ function classifyRuntimeDir(runtimeDir: string): RuntimeDirState {
 }
 
 /**
- * Removes deprecated `.agentplan-owned` marker packages wholesale. The marker
- * is re-verified at removal time, mirroring how the executor re-proves
- * hashes: a directory that lost its marker since planning is left alone.
+ * Removes deprecated `.agentplan-owned` marker packages, but only the ones
+ * Agentplan can still prove it generated. Ownership is re-proven at removal
+ * time the same way list/status proves it (`legacyMarkerIsHealthy` in
+ * list-skills.ts): the marker's recorded `packageSha256` must equal the hash
+ * recomputed over the directory's current non-marker content. A user file
+ * dropped into a legacy package changes that hash, so the proof fails and the
+ * directory is preserved (and a warning is emitted) rather than recursively
+ * deleted. A directory that lost its marker since planning is also left alone.
  * Returns the root-relative paths actually removed so reports can surface
  * legacy cleanup alongside the file-granular outcomes.
  */
@@ -528,11 +537,47 @@ function removeLegacySkillPackages(
   const removed: string[] = []
   for (const relativePath of legacyRemovals) {
     const absolutePath = path.join(rootDir, relativePath)
-    if (!fs.existsSync(path.join(absolutePath, MANAGED_MARKER))) continue
+    if (!legacyPackageOwnershipProven(absolutePath)) {
+      if (fs.existsSync(path.join(absolutePath, MANAGED_MARKER))) {
+        process.stderr.write(
+          `agentplan: preserving legacy skill package ${relativePath} ` +
+            'because its contents no longer match what Agentplan generated ' +
+            '(a user-added or edited file is present); remove it manually if ' +
+            'Agentplan should own it.\n',
+        )
+      }
+      continue
+    }
     fs.rmSync(absolutePath, { force: true, recursive: true })
     removed.push(relativePath)
   }
   return removed
+}
+
+/**
+ * True when a legacy `.agentplan-owned` package still matches the content hash
+ * recorded in its marker, so removing it cannot destroy user-added content.
+ * Mirrors `legacyMarkerIsHealthy` in list-skills.ts. Best-effort: a missing,
+ * malformed, or unreadable marker proves nothing and returns false.
+ */
+function legacyPackageOwnershipProven(packageDir: string): boolean {
+  const markerPath = path.join(packageDir, MANAGED_MARKER)
+  if (!fs.existsSync(markerPath)) return false
+  try {
+    const marker: unknown = JSON.parse(fs.readFileSync(markerPath, 'utf8'))
+    if (!isManagedRuntimeMarker(marker)) return false
+    return (
+      marker.schemaVersion === 1 &&
+      marker.packageSha256 === managedPackageHash(packageDir)
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Narrows parsed marker JSON to the marker record shape before reading it. */
+function isManagedRuntimeMarker(value: unknown): value is ManagedRuntimeMarker {
+  return typeof value === 'object' && value !== null
 }
 
 function emptySkillRuntimePlan(): SkillRuntimePlan {

@@ -1310,6 +1310,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
 
 export {
   type GeneratorOptions as SkillGeneratorOptions,
+  type GenerateResult,
   UserFacingError,
   generateSkills,
   resolvedSourcesFromConfig,

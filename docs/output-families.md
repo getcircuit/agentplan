@@ -1,20 +1,23 @@
 ---
-description: How Agentplan renders canonical MCP server config into per-harness artifacts. Covers the three real output families, their exact generated shapes, OAuth and disabled-server handling per family, secret safety, and how to add or reuse a family.
+description: How Agentplan renders canonical MCP server config into per-harness artifacts. Covers the four output families, their exact generated shapes, OAuth and disabled-server handling per family, secret safety, and how to add or reuse a family.
 ---
 
 # Agentplan MCP Output Families
 
 An output family is the rendering layer between the canonical MCP server model and a harness-specific artifact. It is decoupled from harnesses: one family can serve multiple harness targets that share the same file format and root key, so the serialization logic and output validator are written once and reused.
 
-The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists three entries:
+The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists four entries:
 
-| Family id    | Format        | Harness targets                 |
-| ------------ | ------------- | ------------------------------- |
-| `mcpServers` | JSON          | `claudeCode`, `cursor`, `junie` |
-| `codexToml`  | TOML (subset) | `codex`                         |
-| `opencode`   | JSON          | `opencode`                      |
+| Family id       | Format        | Harness targets                                    |
+| --------------- | ------------- | -------------------------------------------------- |
+| `mcpServers`    | JSON          | `claudeCode`, `cursor`, `junie`, `gemini`          |
+| `codexToml`     | TOML (subset) | `codex`                                            |
+| `opencode`      | JSON          | `opencode`                                         |
+| `vscodeServers` | JSON          | `copilot`                                          |
 
-`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is completely separate because it uses TOML, has no shared serializer with JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, and Junie all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The one difference within the family is the remote transport marker: Claude Code emits `type: "http"` on remote entries while Cursor and Junie omit it. A per-build option selects which shape is rendered, so the family stays one builder.
+`vscodeServers` is the VS Code MCP shape GitHub Copilot reads from `.vscode/mcp.json`. Its root key is `servers` instead of `mcpServers`, and VS Code requires an explicit transport `type` on every entry: `"stdio"` for local servers and `"http"` (or `"sse"`) for remote servers. The canonical McpConfig has no http/sse discriminant, so all remote entries default to `type: "http"`. The family owns its own mapper and `validateVscodeServersOutput` validator that accept and require `type` on all entries. It cannot reuse `validateMcpServersOutput`, which rejects `type` on local entries.
+
+`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is completely separate because it uses TOML, has no shared serializer with JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The one difference within the family is the remote transport marker: Claude Code emits `type: "http"` on remote entries while Cursor, Junie, and Gemini omit it. A per-build option selects which shape is rendered, so the family stays one builder.
 
 Each family entry holds:
 
@@ -26,7 +29,7 @@ Validation belongs to the family registry. The `doctor` command calls `validateM
 
 ## The `mcpServers` family
 
-Used by: `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`).
+Used by: `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), `gemini` (`.gemini/settings.json`).
 
 ### Local server
 
@@ -141,7 +144,7 @@ Disabled servers are filtered out before mapping in `mapMcpToMcpServersConfig`:
 - Remote entries: `url` must be an `http(s)` string; `headers` when present must be a string record; `type` when present must be `"http"` (the Claude Code shape). A remote entry with no `type` is also valid (the Cursor and Junie shape).
 - Local entries: `command` must be a non-empty string; `args` when present must be a string array; `env` when present must be a string record. A `type` is rejected on local entries.
 
-Verify runs this validator against artifacts from all three `mcpServers` harnesses, so it must accept both the with-type (Claude Code) and without-type (Cursor and Junie) remote shapes.
+Verify runs this validator against artifacts from all four `mcpServers` harnesses, so it must accept both the with-type (Claude Code) and without-type (Cursor, Junie, and Gemini) remote shapes.
 
 The same function is re-run after serialization so mapper drift between the two hand-rolled schemas is caught immediately.
 
@@ -392,7 +395,7 @@ Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested
 
 | Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport                                 |
 | ------------ | --------------------------------------------- | ------------------------- | ------------------------------------------------------------ |
-| `mcpServers` | Dropped entirely                              | Written as-is             | `type: "http"` for Claude Code; omitted for Cursor and Junie |
+| `mcpServers` | Dropped entirely                              | Written as-is             | `type: "http"` for Claude Code; omitted for Cursor, Junie, and Gemini |
 | `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                          |
 | `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                          |
 

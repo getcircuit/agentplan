@@ -32,6 +32,7 @@ export type { SectionId, GroupRule, Issue }
 
 export const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'skills', label: 'Skills' },
+  { id: 'custom-agents', label: 'Custom Agents' },
   { id: 'mcp', label: 'MCP' },
   { id: 'instructions', label: 'Instructions' },
   { id: 'harnesses', label: 'Harnesses' },
@@ -45,6 +46,13 @@ class Store {
   busy = $state(false)
   /** A hard error from the last request. Surfaced as a transient toast. */
   error = $state<string | null>(null)
+  /**
+   * Non-error notices from the last mutation or regenerate (a custom-agent
+   * capability skip, a stale-runtime warning). The server returns these in the
+   * response `warnings` channel; surfaced as a transient toast the same way as
+   * `error`, so the dashboard tells the user what the CLI would have printed.
+   */
+  notices = $state<string[]>([])
 
   section = $state<SectionId>('skills')
   /** Whether the floating issues tray is open. */
@@ -92,6 +100,9 @@ class Store {
   plan = $derived(this.state?.plan.skills ?? null)
   disk = $derived(this.state?.disk ?? null)
   configPath = $derived(this.state?.config.path ?? '')
+
+  /** The custom-agents surface: declared source roots and resolved canonical agents. */
+  customAgents = $derived(this.state?.customAgents ?? null)
 
   /** The merged skill rule map, the source of truth for group rules and overrides. */
   preferences = $derived<Preference[]>(this.state?.config.preferences ?? [])
@@ -352,6 +363,17 @@ class Store {
         )
       }
     }
+    // The custom-agents section is also master-detail: an agent selection is the
+    // bare agent name, so resolve the anchor back to the agent and select it, the
+    // same way the skills branch reveals its row.
+    if (issue.section === 'custom-agents' && issue.anchor) {
+      const agent = this.state?.customAgents.agents.find(
+        (candidate) => anchorId('custom-agents', candidate.name) === issue.anchor,
+      )
+      if (agent) {
+        this.selected = { ...this.selected, 'custom-agents': agent.name }
+      }
+    }
   }
 
   /** Clears the pending scroll request once the carrying row has reacted to it. */
@@ -361,6 +383,10 @@ class Store {
 
   dismissError() {
     this.error = null
+  }
+
+  dismissNotices() {
+    this.notices = []
   }
 
   // Mutations. Every one posts immediately and re-renders from the response.
@@ -441,7 +467,7 @@ class Store {
   async regenerate() {
     await this.run(async () => {
       const result = await regenerate()
-      return { state: result.state }
+      return { state: result.state, warnings: result.warnings }
     })
   }
 
@@ -454,18 +480,22 @@ class Store {
   private async mutate(op: ConfigOp) {
     await this.run(async () => {
       const result = await applyConfigOp(op)
-      return { state: result.state }
+      return { state: result.state, warnings: result.warnings }
     })
   }
 
   /** One in-flight request at a time; re-render from the returned state. */
-  private async run(request: () => Promise<{ state: ResolvedState }>) {
+  private async run(
+    request: () => Promise<{ state: ResolvedState; warnings?: string[] }>,
+  ) {
     if (this.busy) return
     this.busy = true
     this.error = null
+    this.notices = []
     try {
       const result = await request()
       this.state = result.state
+      this.notices = result.warnings ?? []
       // The returned state is authoritative, so every pending intent is now
       // resolved. Clearing the whole map is the simplest correct reconciliation.
       if (this.optimistic.size) this.optimistic = new Map()

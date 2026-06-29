@@ -4,8 +4,9 @@ import path from 'node:path'
 
 import {
   AGENTS,
-  agentBridgeInstructionPath,
   agentNeedsBridge,
+  instructionSurfaces,
+  skillsSurface,
   type AgentDetection,
   type AgentId,
 } from './agents/index.ts'
@@ -15,9 +16,13 @@ import {
 } from './artifacts/materialize.ts'
 import { type OwnedArtifact } from './artifacts/ledger.ts'
 import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
-import { resolveAgentGate } from './mcp/targets.ts'
-import { type McpTargetPreference } from './mcp/validator.ts'
+import { resolveAgentGate, type TargetPreference } from './gate.ts'
 import { hashText } from './validation.ts'
+
+// The user's home directory is fixed for the process lifetime, so resolve it
+// once instead of per detection probe (detection runs across every agent, and
+// across several commands per run).
+const HOME_DIR = os.homedir()
 
 /**
  * Whether an agent's tool appears installed, based on its declared global config
@@ -26,9 +31,8 @@ import { hashText } from './validation.ts'
  */
 function isAgentInstalled(detection: AgentDetection | null): boolean {
   if (!detection) return false
-  const home = os.homedir()
   return detection.globalConfigPaths.some((relativePath) =>
-    fs.existsSync(path.join(home, relativePath)),
+    fs.existsSync(path.join(HOME_DIR, relativePath)),
   )
 }
 
@@ -39,15 +43,51 @@ function isAgentInstalled(detection: AgentDetection | null): boolean {
  * tools that read from different paths.
  */
 
+/** One managed instruction-copy bridge an agent owns. */
+type HarnessInstructionBridge = {
+  /** Ledger id, embedding the surface id (the agent id for the sole bridge today). */
+  ledgerId: string
+  /** File path for the instruction copy, relative to repo root. */
+  path: string
+}
+
+/** One managed skills-symlink bridge an agent owns. */
+type HarnessSkillsBridge = {
+  /** Ledger id, embedding the surface id (the agent id for the sole bridge today). */
+  ledgerId: string
+  /** Symlink path for the skills bridge, relative to repo root. */
+  path: string
+  /** Symlink target, relative to the symlink's parent directory. */
+  target: string
+}
+
+/**
+ * Every bridge surface an agent owns, as rows. An agent may declare several
+ * instruction bridges; planning consumes the rows directly rather than a single
+ * nullable field, so a second bridge is materialized instead of silently
+ * dropped.
+ */
 type HarnessSurface = {
-  /** File path for the instruction copy, relative to repo root. Null means the harness reads AGENTS.md directly. */
-  instructions: string | null
-  /** Symlink path for the skills bridge, relative to repo root. Null means the harness reads .agents/skills/ directly. */
-  skillsBridge: string | null
-  /** Symlink target for the skills bridge, relative to the symlink's parent directory. */
-  skillsBridgeTarget: string | null
+  instructions: HarnessInstructionBridge[]
+  skills: HarnessSkillsBridge[]
   /** How to detect this harness is installed on the system. */
   detect: () => boolean
+}
+
+/**
+ * The ledger id for an instruction bridge surface. Derived from the surface's
+ * own `surfaceId` so the ledger key is decoupled from the agent id. Because
+ * surfaceId equals the agent id for every agent today, the emitted ids are
+ * unchanged.
+ */
+function instructionLedgerId(surfaceId: string): string {
+  return `instructions:${surfaceId}`
+}
+
+/** The ledger id for a skills bridge surface. Derived from the surface's own
+ * `surfaceId`; equals the agent id for every agent today. */
+function skillsLedgerId(surfaceId: string): string {
+  return `skills-bridge:${surfaceId}`
 }
 
 /**
@@ -62,13 +102,27 @@ const HARNESSES: Record<string, HarnessSurface> = Object.fromEntries(
       return []
     }
 
+    const skills = skillsSurface(agent)
+    const bridgeInstructionSurfaces = instructionSurfaces(agent).filter(
+      (surface) => surface.path !== 'AGENTS.md',
+    )
     return [
       [
         agent.id,
         {
-          instructions: agentBridgeInstructionPath(agent),
-          skillsBridge: agent.skills?.path || null,
-          skillsBridgeTarget: agent.skills?.target || null,
+          instructions: bridgeInstructionSurfaces.map((surface) => ({
+            ledgerId: instructionLedgerId(surface.surfaceId),
+            path: surface.path,
+          })),
+          skills: skills
+            ? [
+                {
+                  ledgerId: skillsLedgerId(skills.surfaceId),
+                  path: skills.path,
+                  target: skills.target,
+                },
+              ]
+            : [],
           detect: () => isAgentInstalled(agent.detection),
         },
       ],
@@ -90,7 +144,7 @@ type HarnessResolution = {
  * agent following detection reports "detected".
  */
 function resolveHarnesses(
-  targets: Record<string, McpTargetPreference>,
+  targets: Record<string, TargetPreference>,
   detectedAgents: Set<AgentId>,
 ): Record<string, HarnessResolution> {
   const result: Record<string, HarnessResolution> = {}
@@ -159,30 +213,30 @@ function planHarnessArtifacts({
     const surface = HARNESSES[name]
     if (!surface) continue
 
-    if (surface.instructions) {
+    for (const bridge of surface.instructions) {
       planInstructionCopy({
         active: resolution.active,
         agentsContent,
         ledger,
+        ledgerId: bridge.ledgerId,
         operations,
-        previous: previousById.get(`instructions:${name}`),
-        relativePath: surface.instructions,
-        name,
+        previous: previousById.get(bridge.ledgerId),
+        relativePath: bridge.path,
         rootDir,
         diagnostics,
       })
     }
 
-    if (surface.skillsBridge && surface.skillsBridgeTarget) {
+    for (const bridge of surface.skills) {
       planSkillsBridge({
         active: resolution.active,
         ledger,
-        name,
+        ledgerId: bridge.ledgerId,
         operations,
-        previous: previousById.get(`skills-bridge:${name}`),
-        relativePath: surface.skillsBridge,
+        previous: previousById.get(bridge.ledgerId),
+        relativePath: bridge.path,
         rootDir,
-        target: surface.skillsBridgeTarget,
+        target: bridge.target,
       })
     }
   }
@@ -194,7 +248,7 @@ function planInstructionCopy({
   active,
   agentsContent,
   ledger,
-  name,
+  ledgerId,
   operations,
   previous,
   relativePath,
@@ -204,7 +258,7 @@ function planInstructionCopy({
   active: boolean
   agentsContent: string
   ledger: OwnedArtifact[]
-  name: string
+  ledgerId: string
   operations: ArtifactOperations
   previous: OwnedArtifact | undefined
   relativePath: string
@@ -216,7 +270,7 @@ function planInstructionCopy({
   const previousHash =
     previous?.kind === 'file' ? previous.contentHash : undefined
   const ownedEntry: OwnedArtifact = {
-    id: `instructions:${name}`,
+    id: ledgerId,
     path: relativePath,
     kind: 'file',
     contentHash: hashText(agentsContent),
@@ -297,7 +351,7 @@ function planInstructionCopy({
 function planSkillsBridge({
   active,
   ledger,
-  name,
+  ledgerId,
   operations,
   previous,
   relativePath,
@@ -306,7 +360,7 @@ function planSkillsBridge({
 }: {
   active: boolean
   ledger: OwnedArtifact[]
-  name: string
+  ledgerId: string
   operations: ArtifactOperations
   previous: OwnedArtifact | undefined
   relativePath: string
@@ -325,7 +379,7 @@ function planSkillsBridge({
   ]
   const currentTarget = readLinkTargetIfPresent(absolutePath)
   const ownedEntry: OwnedArtifact = {
-    id: `skills-bridge:${name}`,
+    id: ledgerId,
     path: relativePath,
     kind: 'symlink',
     linkTarget: target,

@@ -9,12 +9,13 @@ import {
 } from '../diagnostics.ts'
 
 /**
- * Filenames that AGENTS-convention harnesses (Cursor, Codex, Gemini, and
- * similar) auto-load as always-applied instructions for every session in the
- * tree below them. A skill package that ships one of these defeats on-demand
- * skill loading: the file's full content is force-fed into context whether or
- * not the skill is ever invoked. Skills are defined by SKILL.md, so a reserved
- * instruction file inside a package is always redundant and always a leak.
+ * Filenames that AGENTS-convention harnesses auto-load as always-applied
+ * instructions for every session in the tree below them (the registry-declared
+ * ambient instruction basenames). A skill package that ships one of these
+ * defeats on-demand skill loading: the file's full content is force-fed into
+ * context whether or not the skill is ever invoked. Skills are defined by
+ * SKILL.md, so a reserved instruction file inside a package is always redundant
+ * and always a leak.
  *
  * Derived from the agent registry's ambient instruction surfaces, so the guard
  * has no parallel list to drift from: register a harness (or its ambient

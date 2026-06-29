@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest'
 
-import { buildClaudeCodeMcpArtifact } from './claude-code.ts'
+import {
+  buildClaudeCodeMcpArtifact,
+  collectClaudeCodeMcpDiagnostics,
+} from './claude-code.ts'
 
 describe('Claude Code MCP package', () => {
   test('builds project mcpServers output for local servers and omits disabled servers', () => {
@@ -57,6 +60,35 @@ describe('Claude Code MCP package', () => {
     expect(artifact.content.indexOf('"type"')).toBeLessThan(
       artifact.content.indexOf('"url"'),
     )
+  })
+
+  describe('collectClaudeCodeMcpDiagnostics', () => {
+    test('emits one info hint when there is at least one server', () => {
+      const diagnostics = collectClaudeCodeMcpDiagnostics({
+        servers: [
+          {
+            name: 'knip',
+            server: {
+              type: 'local',
+              enabled: true,
+              command: 'npx',
+              args: ['knip-bun'],
+            },
+          },
+        ],
+      })
+
+      expect(diagnostics).toHaveLength(1)
+      expect(diagnostics[0]).toMatchObject({
+        severity: 'notice',
+        code: 'mcp-pending-approval',
+      })
+    })
+
+    test('emits nothing when there are zero servers', () => {
+      const diagnostics = collectClaudeCodeMcpDiagnostics({ servers: [] })
+      expect(diagnostics).toHaveLength(0)
+    })
   })
 
   test('drops oauth and timeoutMs from remote servers silently', () => {

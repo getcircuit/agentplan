@@ -59,8 +59,18 @@ test('the skill row chip reads in plain language, only when a non-obvious rule a
 // Escape closes it, so a keyboard user is never trapped inside the dialog.
 test('pressing Escape closes the issues tray', async () => {
   const state = seedState()
-  // One skills-plan problem becomes one tray issue, so the pill is active.
-  state.plan.skills!.problems = ['A skills plan problem.']
+  // One projected issue makes the pill active. The engine owns the projection
+  // (src/issues.ts); the UI just renders the list, so the seed carries it here.
+  state.issues = [
+    {
+      id: 'skill-problem-0',
+      section: 'skills',
+      severity: 'error',
+      entity: 'Skills plan',
+      message: 'A skills plan problem.',
+      anchorKey: null,
+    },
+  ]
   store.state = state
   store.trayOpen = false
 

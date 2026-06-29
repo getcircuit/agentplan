@@ -1,17 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import {
-  GENERATED_HEADER,
-  isAgentInstalled,
-  resolveHarnesses,
-  HARNESSES,
-} from './harnesses.ts'
-import { AGENTS, type AgentId } from './agents/index.ts'
-import { type McpTargetPreference } from './mcp/validator.ts'
-import { parseOwnedArtifacts } from './artifacts/ledger.ts'
+import { GENERATED_HEADER, resolveHarnesses, HARNESSES } from './harnesses.ts'
+import { type AgentId } from './agents/index.ts'
+import { type TargetPreference } from './gate.ts'
+import { parseOwnedArtifacts, type ArtifactLedgerRecord } from './artifacts/ledger.ts'
 import { doctorOwnedArtifactsOnDisk } from './artifacts/doctor.ts'
 import { hashText, parseJsonc } from './validation.ts'
+import { loadInheritedConfig } from './declared-config.ts'
 import {
   type Diagnostic,
   type DiagnosticFix,
@@ -20,6 +16,7 @@ import {
 } from './diagnostics.ts'
 import {
   UserFacingError,
+  detectInstalledTargets,
   expectedContent,
   planMcpCapabilities,
   type McpCapabilityPlan,
@@ -27,7 +24,7 @@ import {
 import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
 import { projectMcpDoctorState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
-import { userConfigAllowedKeys } from './user-config-contract.ts'
+import { isPlainObject, validateUserConfig } from './config-shape.ts'
 
 type ValidatorOptions = {
   configPath: string
@@ -60,10 +57,6 @@ type DoctorResult = {
 const RUN_GENERATE: DiagnosticFix = {
   kind: 'run',
   command: 'agentplan generate',
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function readJsonFile<T>(
@@ -124,117 +117,6 @@ function readJsoncFile<T>(
   }
 }
 
-function validateNoExtraKeys(
-  value: Record<string, unknown>,
-  allowedKeys: readonly string[],
-  label: string,
-  diagnostics: Diagnostic[],
-): void {
-  for (const key of Object.keys(value)) {
-    if (!allowedKeys.includes(key)) {
-      diagnostics.push(
-        diagError('config-unknown-key', `${label} has unknown key: ${key}`, {
-          source: key,
-        }),
-      )
-    }
-  }
-}
-
-/** Validates structural rules for agentplan.jsonc: allowed keys, types, and nesting constraints. */
-function validateUserConfig(config: unknown, diagnostics: Diagnostic[]): void {
-  if (!isPlainObject(config)) {
-    diagnostics.push(
-      diagError('config-shape-root', 'agentplan config must contain an object'),
-    )
-    return
-  }
-
-  validateNoExtraKeys(
-    config,
-    userConfigAllowedKeys,
-    'agentplan config',
-    diagnostics,
-  )
-
-  if (config.extends !== undefined && typeof config.extends !== 'string') {
-    diagnostics.push(
-      diagError(
-        'config-shape-extends',
-        'agentplan config "extends" must be a string',
-      ),
-    )
-  }
-
-  if (config.sources !== undefined) {
-    if (!isPlainObject(config.sources)) {
-      diagnostics.push(
-        diagError(
-          'config-shape-sources',
-          'agentplan config "sources" must be an object',
-        ),
-      )
-    } else {
-      if (config.sources.instructions !== undefined) {
-        if (!Array.isArray(config.sources.instructions)) {
-          diagnostics.push(
-            diagError(
-              'config-shape-sources-instructions',
-              'agentplan config "sources.instructions" must be an array',
-            ),
-          )
-        } else {
-          for (const [index, item] of (
-            config.sources.instructions as unknown[]
-          ).entries()) {
-            if (typeof item !== 'string') {
-              diagnostics.push(
-                diagError(
-                  'config-shape-sources-instructions',
-                  `agentplan config sources.instructions[${index}] must be a string`,
-                ),
-              )
-            }
-          }
-        }
-      }
-      if (config.sources.skills !== undefined) {
-        if (!isPlainObject(config.sources.skills)) {
-          diagnostics.push(
-            diagError(
-              'config-shape-sources-skills',
-              'agentplan config "sources.skills" must be an object',
-            ),
-          )
-        }
-      }
-    }
-  }
-
-  if (config.targets !== undefined) {
-    if (!isPlainObject(config.targets)) {
-      diagnostics.push(
-        diagError(
-          'config-shape-targets',
-          'agentplan config "targets" must be an object',
-        ),
-      )
-    } else {
-      for (const [key, value] of Object.entries(config.targets)) {
-        if (value !== 'enabled' && value !== 'disabled') {
-          diagnostics.push(
-            diagError(
-              'config-shape-target-value',
-              `agentplan config targets.${key} must be "enabled" or "disabled"`,
-              { source: key },
-            ),
-          )
-        }
-      }
-    }
-  }
-}
-
 /**
  * Verifies the unified ownership ledger for every surface at once: each
  * owned artifact (instruction copies, bridge symlinks, skill runtime
@@ -249,7 +131,14 @@ function validateOwnedArtifacts(
   diagnostics: Diagnostic[],
   configPath: string,
 ): void {
-  const entries = parseOwnedArtifacts(lock.artifacts)
+  // MCP artifacts share the unified ledger but are judged solely by
+  // validateMcpState (below), which understands user-owned preservation and the
+  // output-family content checks. Excluding their `mcp:` ids here keeps that the
+  // sole judge, so a hand-edited but valid MCP file does not also draw a generic
+  // diverged/missing error from the on-disk proof check.
+  const entries = parseOwnedArtifacts(lock.artifacts).filter(
+    (entry) => !entry.id.startsWith('mcp:'),
+  )
   if (entries.length === 0) return
 
   for (const issue of doctorOwnedArtifactsOnDisk(entries, ctx.rootDir)) {
@@ -336,10 +225,15 @@ function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
   }
 
   if (lock.schemaVersion !== 1) {
+    // A foreign schemaVersion is stale, not broken: agentplan.jsonc and its lock
+    // are per-checkout state shared across branch switches, so a lock a newer
+    // version wrote (a future schemaVersion bump) must not hard-fail an older
+    // checkout's doctor. Warn and point at regenerate, matching the unknown-key
+    // tolerance and the documented round-trip-green policy (lifecycle.md).
     diagnostics.push(
-      diagError(
+      diagWarning(
         'lock-schema-version',
-        'agentplan.lock.json schemaVersion must be 1',
+        'agentplan.lock.json has an unrecognized schemaVersion (this version writes 1); treating the lock as stale',
         { fix: RUN_GENERATE },
       ),
     )
@@ -490,10 +384,55 @@ function readMcpArtifactOutputErrors(
   }
 }
 
-function validateMcpState(ctx: DoctorContext, diagnostics: Diagnostic[]): void {
+/**
+ * Reports orphaned MCP lock entries: paths the lock once owned at a location
+ * that is no longer the current surface path (relocated or removed surfaces).
+ * When the file still exists on disk and its content still matches the
+ * recorded hash, generate would remove it; doctor warns the operator to
+ * rerun generate to clean up. Files that are already gone or have drifted
+ * content are not reported (nothing left to clean / no longer agentplan's).
+ */
+function checkMcpOrphanedArtifacts(
+  ctx: DoctorContext,
+  orphaned: ArtifactLedgerRecord[],
+  diagnostics: Diagnostic[],
+): void {
+  for (const entry of orphaned) {
+    if (!entry.contentHash) continue
+    const artifactPath = path.join(ctx.rootDir, entry.artifactPath)
+    let diskContent: string
+    try {
+      diskContent = fs.readFileSync(artifactPath, 'utf8')
+    } catch {
+      continue
+    }
+    if (hashText(diskContent) !== entry.contentHash) continue
+    diagnostics.push(
+      diagWarning(
+        'mcp-stale-orphaned-artifact',
+        `stale agentplan-owned MCP artifact at old path ${entry.artifactPath}`,
+        {
+          source: entry.artifactPath,
+          detail:
+            'This file was written by agentplan at a path that is no longer the current surface location. It will be removed by agentplan generate.',
+          fix: RUN_GENERATE,
+        },
+      ),
+    )
+  }
+}
+
+function validateMcpState(
+  ctx: DoctorContext,
+  diagnostics: Diagnostic[],
+  detectedTargets: Set<AgentId>,
+): void {
   let result: McpCapabilityPlan
   try {
-    result = planMcpCapabilities({ configPath: ctx.userConfigFilePath })
+    result = planMcpCapabilities({
+      configPath: ctx.userConfigFilePath,
+      detectedTargets,
+    })
   } catch (error) {
     if (error instanceof UserFacingError) {
       diagnostics.push(
@@ -503,6 +442,8 @@ function validateMcpState(ctx: DoctorContext, diagnostics: Diagnostic[]): void {
     }
     throw error
   }
+
+  checkMcpOrphanedArtifacts(ctx, result.mcpPlan.orphanedArtifacts, diagnostics)
 
   for (const target of result.mcpPlan.targets) {
     const relPath = target.rootRelativePath
@@ -565,26 +506,14 @@ function validateMcpState(ctx: DoctorContext, diagnostics: Diagnostic[]): void {
 function resolveTargetsConfig(
   ctx: DoctorContext,
   config: Record<string, unknown>,
-): Record<string, McpTargetPreference> {
-  let baseTargets: Record<string, unknown> | undefined
-
-  const extendsPath = typeof config.extends === 'string' ? config.extends : null
-  if (extendsPath) {
-    const absolutePath = path.resolve(ctx.rootDir, extendsPath)
-    try {
-      const raw = fs.readFileSync(absolutePath, 'utf8')
-      const base = JSON.parse(raw)
-      if (isPlainObject(base) && isPlainObject(base.targets)) {
-        baseTargets = base.targets
-      }
-    } catch {
-      // If the base config is unreadable, skip — validation of extends
-      // is not this function's responsibility.
-    }
-  }
+): Record<string, TargetPreference> {
+  // Resolve and merge every base reached via `extends` (string or array),
+  // mirroring generation's single-level merge. Unreadable bases are skipped;
+  // validation of extends is not this function's responsibility.
+  const baseTargets = loadInheritedConfig(ctx.rootDir, config.extends).targets
 
   const userTargets = isPlainObject(config.targets) ? config.targets : undefined
-  const merged: Record<string, McpTargetPreference> = {}
+  const merged: Record<string, TargetPreference> = {}
   for (const [key, value] of Object.entries({
     ...baseTargets,
     ...userTargets,
@@ -596,45 +525,35 @@ function resolveTargetsConfig(
   return merged
 }
 
-/** Builds the set of agents whose tool appears installed on this machine. */
-function detectInstalledAgents(): Set<AgentId> {
-  const detected = new Set<AgentId>()
-  for (const agent of AGENTS) {
-    if (isAgentInstalled(agent.detection)) {
-      detected.add(agent.id)
-    }
-  }
-  return detected
-}
-
 /** Verifies that active harness instruction copies and skills bridge symlinks exist. */
 function validateHarnessBridges(
   ctx: DoctorContext,
   config: Record<string, unknown> | null,
   diagnostics: Diagnostic[],
+  detectedTargets: Set<AgentId>,
 ): void {
   const targets = config ? resolveTargetsConfig(ctx, config) : {}
-  const resolved = resolveHarnesses(targets, detectInstalledAgents())
+  const resolved = resolveHarnesses(targets, detectedTargets)
 
   for (const [name, resolution] of Object.entries(resolved)) {
     const surface = HARNESSES[name]
     if (!surface || !resolution.active) continue
 
-    if (surface.instructions) {
-      const filePath = path.join(ctx.rootDir, surface.instructions)
+    for (const bridge of surface.instructions) {
+      const filePath = path.join(ctx.rootDir, bridge.path)
       if (!fs.existsSync(filePath)) {
         diagnostics.push(
           diagWarning(
             'bridge-instruction-missing',
             `active harness ${name} is missing instruction file`,
-            { source: surface.instructions, fix: RUN_GENERATE },
+            { source: bridge.path, fix: RUN_GENERATE },
           ),
         )
       }
     }
 
-    if (surface.skillsBridge) {
-      const bridgePath = path.join(ctx.rootDir, surface.skillsBridge)
+    for (const bridge of surface.skills) {
+      const bridgePath = path.join(ctx.rootDir, bridge.path)
       try {
         fs.readlinkSync(bridgePath)
       } catch {
@@ -643,7 +562,7 @@ function validateHarnessBridges(
             diagWarning(
               'bridge-skills-missing',
               `active harness ${name} is missing skills bridge`,
-              { source: surface.skillsBridge, fix: RUN_GENERATE },
+              { source: bridge.path, fix: RUN_GENERATE },
             ),
           )
         }
@@ -762,13 +681,12 @@ function doctor(options: ValidatorOptions): DoctorResult {
     }
   }
 
-  // Validate harness bridges.
+  // Probe host detection once, then thread it through the bridge check and the
+  // MCP plan so neither re-walks the filesystem per agent.
   if (userConfig) {
-    validateHarnessBridges(ctx, userConfig, diagnostics)
-  }
-
-  if (userConfig) {
-    validateMcpState(ctx, diagnostics)
+    const detectedTargets = detectInstalledTargets()
+    validateHarnessBridges(ctx, userConfig, diagnostics, detectedTargets)
+    validateMcpState(ctx, diagnostics, detectedTargets)
   }
 
   return { diagnostics }

@@ -7,6 +7,7 @@ import { validateCodexMcpTomlContent } from './codex/index.ts'
 import { type AgentMcpOutputFamily } from './index.ts'
 import { validateMcpServersOutput } from './mcp-servers.ts'
 import { validateOpencodeMcpOutput } from './opencode.ts'
+import { validateVscodeServersOutput } from './vscode-servers.ts'
 
 type McpOutputFamilyValidationResult =
   | { ok: true; errors: [] }
@@ -36,6 +37,10 @@ const MCP_OUTPUT_FAMILIES: Record<
   mcpServers: {
     id: 'mcpServers',
     validateArtifact: validateMcpServersOutput,
+  },
+  vscodeServers: {
+    id: 'vscodeServers',
+    validateArtifact: validateVscodeServersOutput,
   },
 }
 

@@ -460,9 +460,13 @@ function validateSourcesObject({
     return
   }
 
-  if ('instructions' in value || 'skills' in value) {
+  if ('instructions' in value || 'skills' in value || 'customAgents' in value) {
+    // The full agentplan `sources` object. `customAgents` is owned by the
+    // custom-agents surface, not the skills surface, but the skills doctor reads
+    // the same top-level `sources` object, so it must accept the key rather than
+    // flag it unknown. Its shape is validated by the custom-agents doctor.
     validateNoExtraKeys({
-      allowedKeys: ['instructions', 'skills'],
+      allowedKeys: ['instructions', 'skills', 'customAgents'],
       diagnostics,
       label,
       value,
@@ -707,6 +711,15 @@ function validateUserSkills({
     label: `${label} sources`,
     value: value.sources,
   })
+
+  // `skills` is only required when the config does not extend a base that may
+  // supply it. With `extends`, the resolved policy inherits from the base, so
+  // the user's own file may legitimately omit `skills`. This matches how
+  // `generate` resolves the policy through `resolvePolicy`.
+  const hasExtends =
+    typeof value.extends === 'string' ||
+    (Array.isArray(value.extends) && value.extends.length > 0)
+
   validateSkillPreferenceObject({
     allowedValues: ['state', 'file'],
     diagnostics,
@@ -714,7 +727,7 @@ function validateUserSkills({
     keyPatternDescription:
       'a skill name, namespace:skill-name key, namespace:path source key, skillset:name, or wildcard',
     label: `${label} skills`,
-    required: true,
+    required: !hasExtends,
     value: value.skills,
   })
 }

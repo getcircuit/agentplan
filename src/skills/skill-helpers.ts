@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { type SourceBucket } from '../declared-config.ts'
 import { expandHome, normalizedRelativePath } from '../paths.ts'
+import { escapeRegExp } from '../validation.ts'
 import {
   skillReference,
   skillReferenceMatchesPattern,
@@ -24,15 +26,11 @@ type SkillFrontmatter = {
   skillsets: string[]
 }
 
-type SkillSources = {
-  global?: string[]
-  scoped?: string[]
-}
+/** The user-declared skill sources: both buckets, optional (the user may omit either). */
+type SkillSources = Partial<SourceBucket>
 
-type ResolvedSources = {
-  global: string[]
-  scoped: string[]
-}
+/** The normalized skill sources: both buckets always present. Same shape as the shared bucket. */
+type ResolvedSources = SourceBucket
 
 /** Minimum context needed by shared helpers — both generator and validator provide this. */
 type SkillContext = {
@@ -40,10 +38,6 @@ type SkillContext = {
 }
 
 // String utilities
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 function stripQuotes(value: string): string {
   return value.replace(/^['"]|['"]$/g, '').trim()
@@ -352,7 +346,11 @@ function normalizeSources(value: unknown): ResolvedSources {
     return { global: [], scoped: [] }
   }
 
-  // Handle nested agentplan shape: { skills: { global, scoped } }
+  // Handle nested agentplan shape: { skills: { global, scoped } }. This branch
+  // is live: doctor-skills.ts resolvePolicy passes the raw `userSkills.sources`
+  // slice straight to mergeSources -> normalizeSources, and the on-disk agentplan
+  // config nests families under `sources` ({ skills, customAgents, instructions }),
+  // so the user's `sources` reaches here with a `skills` key that must be unwrapped.
   const asNested = value as { skills?: unknown }
   if (asNested.skills !== undefined) {
     return normalizeSources(asNested.skills)

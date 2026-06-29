@@ -6,7 +6,6 @@ import {
   omitUndefined,
   rejectFields,
   rejectUnknownKeys,
-  validateEnumValue,
   validateOptionalPositiveNumber,
   validateOptionalString,
   validateOptionalStringArray,
@@ -14,8 +13,6 @@ import {
   type ValidationIssue,
   type ValidationResult,
 } from '../validation.ts'
-
-type McpTargetPreference = 'enabled' | 'disabled'
 
 // `true`/`false` toggles OAuth; an object carries the only connection details a
 // target maps (Codex). Parsed and key-checked at this boundary so consumers
@@ -53,10 +50,6 @@ type McpConfig = {
   servers: Record<string, McpServer>
 }
 
-const targetPreferenceValues = new Set<McpTargetPreference>([
-  'enabled',
-  'disabled',
-])
 // `type` is intentionally absent: v2 infers the discriminant from the
 // connection fields and rejects an explicit `type` (see validateServer).
 const serverAllowedKeys = new Set([
@@ -127,46 +120,6 @@ function validateMcpConfig(value: unknown): ValidationResult<McpConfig> {
   }
 
   return ok({ servers })
-}
-
-// Validates the root `targets` gate: keys must be known agent ids, values
-// "enabled" or "disabled". knownAgentIds is injected by the caller (which owns
-// the AGENTS registry) so the validator stays purely structural.
-function validateRootTargets(
-  value: unknown,
-  knownAgentIds: readonly string[],
-  errors: ValidationIssue[],
-): Record<string, McpTargetPreference> {
-  if (value === undefined) {
-    return {}
-  }
-
-  if (!isRecord(value)) {
-    errors.push({ path: 'targets', message: 'must be an object' })
-    return {}
-  }
-
-  const targets: Record<string, McpTargetPreference> = {}
-  const knownIds = new Set<string>(knownAgentIds)
-  for (const [agentId, preference] of Object.entries(value)) {
-    const path = `targets.${agentId}`
-    if (!knownIds.has(agentId)) {
-      errors.push({ path, message: 'uses an unsupported agent target' })
-      continue
-    }
-    const targetPreference = validateEnumValue(
-      preference,
-      targetPreferenceValues,
-      path,
-      errors,
-      'must be "enabled" or "disabled"',
-    )
-    if (!targetPreference) {
-      continue
-    }
-    targets[agentId] = targetPreference
-  }
-  return targets
 }
 
 function validateServer(
@@ -384,5 +337,5 @@ function validateNoConnectionFieldsOnDisabledStub(
   )
 }
 
-export { validateMcpConfig, validateRootTargets }
-export type { McpConfig, McpOAuthConfig, McpServer, McpTargetPreference }
+export { validateMcpConfig }
+export type { McpConfig, McpOAuthConfig, McpServer }

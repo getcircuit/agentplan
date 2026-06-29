@@ -63,6 +63,56 @@ Warnings print to stderr in `Warning: <summary>` format. `UserFacingError` print
 
 Exit codes: `0` on success (including dry runs and no-ops), `1` on error.
 
+### clean
+
+Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: every artifact the lock owns (instruction copies, harness bridge symlinks, skill runtime symlinks, custom-agent files, and MCP files) is removed, then `AGENTS.md`, then the schema and the lock.
+
+```
+agentplan clean [--config <path>] [--dry-run] [--json | --text]
+```
+
+Removal re-proves ownership at the moment of each unlink, exactly as `generate` does: a file whose content no longer hashes to the lock proof (you edited it), a symlink retargeted by hand, or an `AGENTS.md` that no longer matches the deterministic re-assembly is **preserved**, never deleted. `agentplan.jsonc` (your source config) is never touched.
+
+Ordering is safety-critical: artifacts are removed first, and the schema and lock are deleted **last and only when nothing was preserved**. If any artifact (or `AGENTS.md`) was preserved, the lock and schema are retained so a later run still owns the survivors. This means clean never orphans a file the lock owns.
+
+Requires a prior `generate`. With no lock present, clean reports `Nothing to clean` and exits `0`.
+
+With `--dry-run`, the same ownership proofs run but nothing is unlinked or deleted; the report describes the would-be plan.
+
+Example (text output, the default):
+
+```
+Clean complete.
+
+Artifacts:
+  removed  opencode.json
+  removed  .mcp.json
+  removed  CLAUDE.md
+  removed  .agents/skills/demo-skill
+
+removed AGENTS.md (matched generated)
+
+deleted lock + schema
+```
+
+Example with a hand-edited file:
+
+```
+Clean complete.
+
+Artifacts:
+  removed                 .mcp.json
+  preserved (user-edited) CLAUDE.md
+
+preserved AGENTS.md (you edited it)
+
+lock retained (2 path(s) preserved)
+```
+
+Report vocabulary: per artifact `removed` / `preserved (user-edited)` / `missing`; for `AGENTS.md`, `removed (matched generated)` / `preserved (you edited it)`; and a final `deleted lock + schema` or `lock retained (N path(s) preserved)`. `--dry-run` prints the same plan with `would delete lock + schema` and writes nothing.
+
+Exit codes: `0` on a full clean (or nothing to clean), `1` when any path was preserved, so a script can tell a complete uninstall from one that left your edits behind.
+
 ### list
 
 Reads the lock file and reports resolved sources, harness status, and live MCP artifact state. Requires a prior `generate` run.
@@ -76,24 +126,31 @@ When stdout is a TTY, defaults to `--text`. In a pipe or CI environment, default
 Example (`--text`):
 
 ```
+Config: /path/to/workspace/agentplan.jsonc
+
 Sources:
-  PATH                          ORIGIN  MATCHED BY
-  -------...
-  ...knowledge/engineering/...  base    **/*.md
+  PATH                             ORIGIN
+  -------------------------------  ------
+  .acme-workspace/AGENTS.base.md  base
+  AGENTS.role.md                   base
+  AGENTS.user.md                   base
 
-3 sources
-
-Harnesses:
-  active   claudeCode (detected)
-  inactive cursor (not detected)
+Agents: bridges write a per-tool file; universal agents read AGENTS.md.
+Bridges: claudeCode, junie (no ~/.junie), gemini (no ~/.gemini)
+Universal: opencode, codex, cursor (no ~/.cursor), copilot, pi
 
 MCP:
-  Config: /workspace/.acme-workspace/agentplan.jsonc
-  Targets:
-    managed-in-sync  opencode   opencode.json
-  Servers:
-    enabled   github    materialized:opencode  omitted:claudeCode
-    disabled  internal  materialized:-
+  knip -> opencode, claudeCode, codex, copilot
+  svelte -> opencode, claudeCode, codex, copilot
+  4 targets managed, in sync (inactive: cursor (no ~/.cursor), junie (no ~/.junie), gemini (no ~/.gemini))
+
+Skills: 82 enabled, 72 disabled, synced
+  standalone: agentplan-meta, handholding-explanation, +40 more
+  scoped: android-client (11), ios-client (9), +7 more repos
+
+Healthy.
+
+Full skills tree: agentplan skills list
 ```
 
 Possible `artifactState` values: `managed-in-sync`, `managed-drifted`, `stale-managed`, `missing-managed`, `user-owned-preserved`, `inactive-target`.
@@ -196,7 +253,7 @@ The `agentplan.lock.json`, `agentplan.schema.json`, and all generated MCP artifa
       "url": "https://api.githubcopilot.com/mcp/",
       "headers": {
         // env/headers values are secret-bearing.
-        // They never appear in lock metadata, list output, or verify output.
+        // They never appear in lock metadata, list output, or doctor output.
         "Authorization": "Bearer ${GITHUB_TOKEN}",
       },
       // oauth may be true, false, or an object with only two optional
@@ -533,7 +590,7 @@ These are deliberate, reviewed decisions. They should not be re-litigated withou
 
 **Output validators are an intentional cross-check.** Each output family re-validates generated content even though the input validator already guarantees the canonical shape. This catches mapper drift between the two hand-rolled schemas. The mapper throws on impossible states for the same reason.
 
-**The lock is a ledger, not a report.** A lock entry exists only for artifacts the last run owned (written, updated, or confirmed unchanged) and carries exactly the fields read back as ownership proof: `targetId`, `artifactPath`, `contentHash`. Skipped, preserved, and removed targets get no entry; their state is recomputed live by generate, list, and verify. Earlier versions persisted per-target status snapshots and a servers section, which went stale the moment config changed and caused real bugs when mistaken for authority.
+**The lock is a ledger, not a report.** A lock entry exists only for artifacts the last run owned (written, updated, or confirmed unchanged) and carries exactly the fields read back as ownership proof: `targetId`, `artifactPath`, `contentHash`. Skipped, preserved, and removed targets get no entry; their state is recomputed live by generate, list, and doctor. Earlier versions persisted per-target status snapshots and a servers section, which went stale the moment config changed and caused real bugs when mistaken for authority.
 
 **Write phase is best-effort, not transactional.** `generate` writes config, `AGENTS.md`, MCP artifacts, then the lock. A per-target build error surfaces as a clean `UserFacingError` before any write. An environmental failure mid-write (for example, disk full) can leave partially written artifacts with a stale lock. Recovery: delete the partially written MCP files and re-run `agentplan generate`. Full temp-file-plus-rename atomicity is intentionally not implemented; it is over-engineering for a local single-developer config generator.
 
@@ -543,7 +600,7 @@ Tests are organized around two postures:
 
 **Behavior tests** cover user-observable outcomes that cross config resolution, generation, artifact ownership, lock state, CLI output, `list`, or `doctor`. Each scenario is expressed as a "given / when / then" case against a real temporary workspace with real files.
 
-**Contract tests** cover narrow public contracts that should stay stable across refactors: canonical config validation (`mcp/validator.test.ts`), opencode output validation (`agents/opencode.test.ts`), common `mcpServers` output validation (`verify.test.ts`), Codex TOML output validation (`agents/output-families.test.ts`), stable target planning states (`mcp/targets.test.ts`), and materializer race guards (`mcp/materialize.test.ts`).
+**Contract tests** cover narrow public contracts that should stay stable across refactors: canonical config validation (`mcp/validator.test.ts`), opencode output validation (`agents/opencode.test.ts`), common `mcpServers` output validation (`agents/mcp-servers.test.ts`), Codex TOML output validation (`agents/output-families.test.ts`), stable target planning states (`mcp/targets.test.ts`), and materializer race guards (`mcp/materialize.test.ts`).
 
 Key test areas:
 
@@ -573,7 +630,7 @@ To add coverage for a new scenario: check the behavior matrix in [Agentplan MCP 
 
 - [README](README.md): overview and quick start
 - [Harnesses](harnesses.md): harness bridge mechanics
-- [Lifecycle](lifecycle.md): artifact ownership and the generate/verify lifecycle
+- [Lifecycle](lifecycle.md): artifact ownership and the generate/doctor lifecycle
 - [Output Families](output-families.md): `mcpServers` JSON and `codexToml` adapters
 - [Agentplan MCP Contract](../agentplan-mcp-contract.md): authoritative contract decisions
 - [Agentplan MCP Test Matrix](../agentplan-mcp-test-matrix.md): full coverage matrix

@@ -327,6 +327,27 @@ test('validator fails malformed workspace skill manifest', () => {
   )
 })
 
+test('skills doctor accepts a sources.customAgents key (owned by another surface)', () => {
+  // The skills doctor reads the shared top-level `sources` object, which may
+  // carry `customAgents`. It must accept the key rather than flag it unknown;
+  // its shape is validated by the custom-agents doctor.
+  const configPath = '/workspace/agentplan.jsonc'
+  writeJson({
+    data: {
+      $schema: './agentplan.schema.json',
+      sources: {
+        skills: { global: ['.agents/skills'] },
+        customAgents: { global: ['.agents/agents'] },
+      },
+      skills: { '*': 'enabled' },
+    },
+    filePath: configPath,
+  })
+
+  const result = captureValidation({ configPath })
+  expect(result.messages.join('\n')).not.toContain('unknown key: customAgents')
+})
+
 test('validator fails invalid user preferences and lock shape', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*:*': 'yes', 'bad pattern': 'enabled' },
@@ -1027,6 +1048,78 @@ test('validator rejects file: preference with empty path', () => {
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
     /file:<path> must include a non-empty path/,
+  )
+})
+
+test('doctor passes when skills are inherited via extends and absent from user config', () => {
+  // Regression: validateUserSkills must not require top-level `skills` when
+  // an `extends` base already supplies it. This mirrors generate's behaviour,
+  // which resolves skills through resolvePolicy and does not require the user
+  // file to repeat them.
+  const repoRoot = '/workspace'
+
+  // Base config declares sources and a catch-all skill policy.
+  writeJson({
+    data: {
+      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'disabled' },
+    },
+    filePath: path.posix.join(repoRoot, 'agentplan.default.json'),
+  })
+
+  // User config only extends the base; no `skills` key of its own.
+  const configPath = path.posix.join(repoRoot, 'agentplan.jsonc')
+  writeJson({
+    data: {
+      $schema: './agentplan.schema.json',
+      extends: './agentplan.default.json',
+    },
+    filePath: configPath,
+  })
+
+  // generate must also pass (policy resolved from extends)
+  const generateResult = generateSkills({
+    rootDir: repoRoot,
+    skills: {},
+    extends: './agentplan.default.json',
+  })
+  executePlans(generateResult)
+  writeGeneratedArtifacts(generateResult)
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).not.toContain(
+    'skills-policy-preference-required',
+  )
+})
+
+test('doctor still rejects a malformed skills value even when extends is present', () => {
+  // A non-object `skills` value (e.g. a string) must remain an error
+  // regardless of whether the config uses `extends`.
+  const repoRoot = '/workspace'
+
+  writeJson({
+    data: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'disabled' },
+    },
+    filePath: path.posix.join(repoRoot, 'agentplan.default.json'),
+  })
+
+  const configPath = path.posix.join(repoRoot, 'agentplan.jsonc')
+  writeJson({
+    data: {
+      $schema: './agentplan.schema.json',
+      extends: './agentplan.default.json',
+      skills: 'not-an-object',
+    },
+    filePath: configPath,
+  })
+
+  const result = captureValidation({ configPath })
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /agentplan\.jsonc skills must be an object/,
   )
 })
 

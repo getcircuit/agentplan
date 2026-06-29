@@ -36,12 +36,27 @@ type UserSkillsFile = {
   extends?: string | string[]
 }
 
+/**
+ * Classifies a skill-plan problem so consumers project from the code, not the
+ * prose. `external-staleness` is the "<config> changed after <lock>" case: an
+ * out-of-band edit the user (or a CLI) made outside the dashboard, resolved by
+ * a one-click resync. `error` is every hard sync error (missing/stale runtime
+ * entries, leftover managed entries) that has no shortcut beyond regenerating.
+ */
+type SkillProblemCode = 'external-staleness' | 'error'
+
+/** A skill-plan problem: a stable code for classification, plus the prose shown to the user. */
+type SkillProblem = {
+  code: SkillProblemCode
+  message: string
+}
+
 /** Skill inventory with counts, sync status, and per-skill details. */
 type ListSkillsResult = {
   disabled: number
   enabled: number
   globalSkills: string[]
-  problems: string[]
+  problems: SkillProblem[]
   skills: LockSkill[]
   status: 'out-of-sync' | 'synced'
   total: number
@@ -260,8 +275,8 @@ function configDependencyLabel({
 }
 
 /** Returns generated-state drift that skill listing should show without mutating state. */
-function syncProblems(configPath: string, skills: LockSkill[]): string[] {
-  const problems: string[] = []
+function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
+  const problems: SkillProblem[] = []
   const expectedRuntimeNames = new Set<string>()
   const lockSourceTargets = new Set<string>()
   const repoRoot = path.dirname(path.resolve(configPath))
@@ -272,9 +287,10 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
       fs.existsSync(dependencyPath) &&
       fs.statSync(dependencyPath).mtimeMs > fs.statSync(lockFile).mtimeMs
     ) {
-      problems.push(
-        `${configDependencyLabel({ configPath, dependencyPath })} changed after ${path.basename(lockFile)}`,
-      )
+      problems.push({
+        code: 'external-staleness',
+        message: `${configDependencyLabel({ configPath, dependencyPath })} changed after ${path.basename(lockFile)}`,
+      })
     }
   }
 
@@ -292,7 +308,10 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
       if (
         !runtimeEntryIsHealthy({ entryPath: runtimeLinkPath, repoRoot, skill })
       ) {
-        problems.push(`missing or stale runtime skill: ${runtimeLink}`)
+        problems.push({
+          code: 'error',
+          message: `missing or stale runtime skill: ${runtimeLink}`,
+        })
         continue
       }
     } else if (
@@ -309,9 +328,10 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
             path.join(repoRoot, skill.sourcePath),
           )))
     ) {
-      problems.push(
-        `disabled skill still has managed runtime entry: ${runtimeLink}`,
-      )
+      problems.push({
+        code: 'error',
+        message: `disabled skill still has managed runtime entry: ${runtimeLink}`,
+      })
     }
   }
 
@@ -335,9 +355,10 @@ function syncProblems(configPath: string, skills: LockSkill[]): string[] {
           (symlinkTarget && lockSourceTargets.has(symlinkTarget))) &&
         !expectedRuntimeNames.has(entryName)
       ) {
-        problems.push(
-          `stale managed runtime skill: .agents/skills/${entryName}`,
-        )
+        problems.push({
+          code: 'error',
+          message: `stale managed runtime skill: .agents/skills/${entryName}`,
+        })
       }
     }
   }
@@ -450,4 +471,9 @@ function listSkills({
   return result
 }
 
-export { listSkills, type ListSkillsResult }
+export {
+  listSkills,
+  type ListSkillsResult,
+  type SkillProblem,
+  type SkillProblemCode,
+}

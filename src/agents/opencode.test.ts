@@ -112,7 +112,7 @@ test('emits one OAuth-runtime diagnostic per remote server with explicit OAuth',
   expect(diagnostics).toEqual([
     {
       severity: 'warning',
-      code: 'opencode-remote-oauth-runtime',
+      code: 'mcp-remote-oauth-runtime',
       summary: 'Remote OAuth MCP server may need provider-side client support',
       detail: expect.stringContaining(
         'opencode authorizes remote MCP servers at runtime',

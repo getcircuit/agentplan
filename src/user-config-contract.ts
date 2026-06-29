@@ -12,6 +12,7 @@ const userConfigAllowedKeys = [
   'skills',
   'targets',
   'mcp',
+  'gitignore',
 ] as const
 
 /** Editor-facing schema path written into root `agentplan.jsonc`. */

@@ -56,6 +56,7 @@ type DiagnosticCode =
   | 'config-missing-file'
   | 'config-not-loaded'
   | 'config-shape-extends'
+  | 'config-shape-gitignore'
   | 'config-shape-target-value'
   | 'config-shape-targets'
   | 'config-shape-root'
@@ -91,11 +92,14 @@ type DiagnosticCode =
   | 'bridge-instruction-missing'
   | 'bridge-preserve-drifted'
   | 'bridge-skills-missing'
+  // Managed `.gitignore` block (apply.ts, clean.ts)
+  | 'gitignore-block-malformed'
   // MCP, fixed codes (verify.ts, generate.ts)
   | 'mcp-artifact-malformed'
   | 'mcp-config-invalid'
   | 'mcp-preserve-drifted'
   | 'mcp-preserve-user-owned'
+  | 'mcp-stale-orphaned-artifact'
   | 'mcp-target-degraded'
   // MCP, per-target verify states, derived from McpDoctorCode (verify.ts)
   | `mcp-${McpDoctorCode}`
@@ -168,8 +172,26 @@ type DiagnosticCode =
   | 'skills-schema-properties-shape'
   | 'skills-schema-shape-root'
   | 'skills-schema-type-mismatch'
-  // Adapter-owned MCP runtime compatibility (agents/opencode.ts)
-  | 'opencode-remote-oauth-runtime'
+  // Custom agents generate + verify (custom-agents/*)
+  | 'custom-agent-invalid-frontmatter'
+  | 'custom-agent-missing-name'
+  | 'custom-agent-missing-description'
+  | 'custom-agent-missing-body'
+  | 'custom-agent-unknown-field'
+  | 'custom-agent-reader-conflict'
+  | 'custom-agent-duplicate-name'
+  | 'custom-agent-reserved-file'
+  | 'custom-agent-capability-dropped'
+  | 'custom-agent-target-skipped'
+  | 'custom-agent-config-unknown-key'
+  | 'custom-agent-source-output-overlap'
+  | 'custom-agent-name-filename-mismatch'
+  | 'custom-agent-invalid-readonly'
+  // Adapter-owned MCP runtime compatibility (agents/opencode.ts, agents/claude-code.ts).
+  // Emitter-agnostic codes: the harness identity already rides in each
+  // diagnostic's message/source, so the code names the condition, not the harness.
+  | 'mcp-remote-oauth-runtime'
+  | 'mcp-pending-approval'
 
 /**
  * One emitted diagnostic. `code` is the stable identifier (a member of the

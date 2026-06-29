@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseArgs, styleText } from 'node:util'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 
 import {
   UserFacingError,
@@ -12,12 +12,7 @@ import {
   type GenerateResult,
   type UserConfig,
 } from './src/generate.ts'
-import {
-  applyGenerateOutputs,
-  applySkillOutputs,
-  readLockOwnedArtifacts,
-  readLockSkills,
-} from './src/apply.ts'
+import { applySkillOutputs } from './src/apply.ts'
 import {
   type ArtifactOperations,
   type ArtifactOutcome,
@@ -38,6 +33,11 @@ import {
 } from './src/mcp/state-projection.ts'
 import { siblingGeneratedPath } from './src/paths.ts'
 import { doctor } from './src/doctor.ts'
+import {
+  cleanWorkspace,
+  type CleanArtifactReport,
+  type CleanResult,
+} from './src/clean.ts'
 import { startUi } from './src/ui.ts'
 
 import {
@@ -47,12 +47,24 @@ import {
   listSkills,
   type ListSkillsResult,
   resolvedSourcesFromConfig,
-  skillPreferenceConflicts,
   doctorSkills,
 } from './src/skills/index.ts'
 import { applyConfigEdit } from './src/config-pipeline.ts'
+import { doctorCustomAgents } from './src/custom-agents/index.ts'
+import {
+  generateWorkspace,
+  buildSurfaceInputs,
+  type GenerateReportData,
+} from './src/generate-workspace.ts'
 
-type Command = 'doctor' | 'generate' | 'help' | 'list' | 'skills' | 'ui'
+type Command =
+  | 'clean'
+  | 'doctor'
+  | 'generate'
+  | 'help'
+  | 'list'
+  | 'skills'
+  | 'ui'
 
 type SkillsSubcommand =
   | 'disable'
@@ -111,9 +123,10 @@ type GenerateReport = {
   harnessArtifacts: GenerateSurfaceRow[]
   /** Skills runtime rows: package symlinks, proxy packages, legacy cleanup. */
   skillArtifacts: GenerateSurfaceRow[]
+  /** Custom-agent rows: per-harness subagent definition files. */
+  customAgentArtifacts: GenerateSurfaceRow[]
 }
 
-const moduleDir = path.dirname(fileURLToPath(import.meta.url))
 const defaultConfigFileNames = ['agentplan.jsonc', 'agentplan.json']
 
 type StyleTextStyle = Parameters<typeof styleText>[0]
@@ -516,7 +529,7 @@ function appendSkillsSection(
   }
 
   if (status !== 'synced' && problems.length > 0) {
-    lines.push(`  ${stdoutColor(problems[0], 'dim')}`)
+    lines.push(`  ${stdoutColor(problems[0].message, 'dim')}`)
   }
 }
 
@@ -688,7 +701,7 @@ function formatSkillsListText(result: ListSkillsResult): string {
     lines.push(`Skills status: ${stdoutColor('synced', 'green')}`)
   } else {
     lines.push(`Skills status: ${stdoutColor('out of sync', 'yellow')}`)
-    lines.push(`Reason: ${problems[0]}`)
+    lines.push(`Reason: ${problems[0].message}`)
     if (problems.length > 1) {
       lines.push(`Also: ${problems.length - 1} more issue(s)`)
     }
@@ -756,34 +769,18 @@ function emitSkillsList(
   return 0
 }
 
-/** What the transaction reported about every surface besides MCP. */
-type GenerateApplyOutcomes = {
-  harnessOutcomes: ArtifactOutcome[]
-  skillOutcomes: ArtifactOutcome[]
-  agentsOutcome: 'updated' | 'unchanged' | null
-}
-
-/**
- * What the dry run planned for every surface besides MCP. Dry runs do not
- * touch disk, so the report shows the planned operations instead of executed
- * outcomes. The skill runtime plan's operations come from the in-scope skill
- * generation result in the CLI.
- */
-type GenerateDryRunPlans = {
-  skillOperations: ArtifactOperations
-}
-
 function buildGenerateReport(
   configPath: string,
-  result: GenerateResult,
-  mcpOutcomes?: ArtifactOutcome[],
-  applyOutcomes?: GenerateApplyOutcomes,
-  dryRunPlans?: GenerateDryRunPlans,
+  data: GenerateReportData,
 ): GenerateReport {
+  const { result, applied, dryRunPlans } = data
   // Dry runs report the plan; real runs report what the executor did, so a
   // write declined at the last moment shows up as preserved, not created.
   const outcomesByPath = new Map(
-    (mcpOutcomes ?? []).map((outcome) => [outcome.rootRelativePath, outcome]),
+    (applied?.mcpOutcomes ?? []).map((outcome) => [
+      outcome.rootRelativePath,
+      outcome,
+    ]),
   )
   const mcpArtifacts = result.mcpPlan.targets.map((target) => ({
     targetId: target.targetId,
@@ -803,15 +800,20 @@ function buildGenerateReport(
   // already filtered to what actually changed. On a dry run there are no
   // outcomes, so both sections are derived from the planned operations.
   const harnessArtifacts = result.dryRun
-    ? planRowsFromOperations(result.harnessOperations)
-    : outcomeRows(applyOutcomes?.harnessOutcomes ?? [])
+    ? planRowsFromOperations(harnessSurfaceOperations(result))
+    : outcomeRows(applied?.harnessOutcomes ?? [])
   const skillArtifacts = result.dryRun
     ? planRowsFromOperations(
         dryRunPlans?.skillOperations ?? emptyArtifactOperations(),
       )
-    : outcomeRows(applyOutcomes?.skillOutcomes ?? [])
+    : outcomeRows(applied?.skillOutcomes ?? [])
+  const customAgentArtifacts = result.dryRun
+    ? planRowsFromOperations(
+        dryRunPlans?.customAgentOperations ?? emptyArtifactOperations(),
+      )
+    : outcomeRows(applied?.customAgentOutcomes ?? [])
 
-  const agents = applyOutcomes?.agentsOutcome ?? null
+  const agents = applied?.agentsOutcome ?? null
 
   const mcpChanged = mcpArtifacts.some(
     (artifact) => !['unchanged', 'skipped-inactive'].includes(artifact.state),
@@ -822,8 +824,15 @@ function buildGenerateReport(
   const skillsChanged = skillArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
+  const customAgentsChanged = customAgentArtifacts.some(
+    (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
+  )
   const noOp =
-    agents !== 'updated' && !mcpChanged && !harnessChanged && !skillsChanged
+    agents !== 'updated' &&
+    !mcpChanged &&
+    !harnessChanged &&
+    !skillsChanged &&
+    !customAgentsChanged
 
   return {
     configPath: path.resolve(configPath),
@@ -833,7 +842,19 @@ function buildGenerateReport(
     mcpArtifacts,
     harnessArtifacts,
     skillArtifacts,
+    customAgentArtifacts,
   }
+}
+
+/**
+ * The harness surface's planned operations, used to render the dry-run harness
+ * rows. Falls back to an empty record if no harness surface plan is present.
+ */
+function harnessSurfaceOperations(result: GenerateResult): ArtifactOperations {
+  const harness = result.surfacePlans.find(
+    (surface) => surface.surfaceId === 'harness',
+  )
+  return harness?.operations ?? emptyArtifactOperations()
 }
 
 /** An empty operations record, used when no skill plan reached the report. */
@@ -936,6 +957,7 @@ function formatGenerateReportText(report: GenerateReport): string {
 
   appendSurfaceSection(lines, 'Harness surfaces:', report.harnessArtifacts)
   appendSurfaceSection(lines, 'Skills runtime:', report.skillArtifacts)
+  appendSurfaceSection(lines, 'Custom agents:', report.customAgentArtifacts)
   appendMcpSection(lines, report.mcpArtifacts)
 
   return lines.join('\n')
@@ -1014,19 +1036,10 @@ function appendSurfaceSection(
 
 function emitGenerateReport(
   configPath: string,
-  result: GenerateResult,
+  data: GenerateReportData,
   format: 'json' | 'text' | undefined,
-  mcpOutcomes?: ArtifactOutcome[],
-  applyOutcomes?: GenerateApplyOutcomes,
-  dryRunPlans?: GenerateDryRunPlans,
 ): void {
-  const report = buildGenerateReport(
-    configPath,
-    result,
-    mcpOutcomes,
-    applyOutcomes,
-    dryRunPlans,
-  )
+  const report = buildGenerateReport(configPath, data)
 
   if (format === 'json') {
     console.log(JSON.stringify(report, null, 2))
@@ -1034,6 +1047,135 @@ function emitGenerateReport(
   }
 
   console.log(formatGenerateReportText(report))
+}
+
+/** The report label for one cleaned artifact, in the clean command's vocabulary. */
+function cleanArtifactLabel(report: CleanArtifactReport): {
+  state: string
+  color: StyleTextStyle
+} {
+  if (report.state === 'removed') return { state: 'removed', color: 'yellow' }
+  if (report.state === 'preserved') {
+    return { state: 'preserved (user-edited)', color: 'cyan' }
+  }
+  return { state: 'missing', color: 'dim' }
+}
+
+function formatCleanReportText(result: CleanResult): string {
+  if (result.status === 'nothing-to-clean') {
+    return 'Nothing to clean (no lock found). Run agentplan generate first.'
+  }
+
+  if (result.status === 'lock-unreadable') {
+    return stdoutColor(
+      'Lock is unreadable (corrupt or malformed). Nothing was removed. ' +
+        'Fix or delete agentplan.lock.json, then run agentplan generate.',
+      'red',
+    )
+  }
+
+  const lines = [
+    result.dryRun
+      ? 'Dry run complete. No files were removed.'
+      : 'Clean complete.',
+  ]
+
+  const artifactRows = result.artifacts
+    // 'missing' rows are non-events (nothing was there); keep them out of the
+    // human view, matching how the generate report hides no-op rows.
+    .filter((report) => report.state !== 'missing')
+    .map((report) => ({ label: cleanArtifactLabel(report), path: report.path }))
+
+  if (artifactRows.length > 0) {
+    const stateW = Math.max(...artifactRows.map((row) => row.label.state.length))
+    lines.push('', 'Artifacts:')
+    for (const row of artifactRows) {
+      lines.push(
+        `  ${stdoutColor(row.label.state.padEnd(stateW), row.label.color)}  ${row.path}`,
+      )
+    }
+  }
+
+  if (result.agents.state === 'removed') {
+    lines.push(
+      '',
+      `${stdoutColor('removed', 'yellow')} AGENTS.md (matched generated)`,
+    )
+  } else if (result.agents.state === 'preserved') {
+    const why =
+      result.agents.reason === 'drifted'
+        ? 'you edited it'
+        : 'cannot verify it is generated'
+    lines.push(
+      '',
+      `${stdoutColor('preserved', 'cyan')} AGENTS.md (${why})`,
+    )
+  }
+
+  if (result.gitignore.state === 'stripped') {
+    const verb = result.dryRun ? 'would strip' : 'stripped'
+    lines.push(
+      '',
+      `${stdoutColor(verb, 'yellow')} managed .gitignore block`,
+    )
+  } else if (result.gitignore.state === 'malformed') {
+    lines.push(
+      '',
+      stdoutColor(
+        'left .gitignore untouched: its agentplan block is malformed ' +
+          '(stray or duplicate marker). Repair it manually so exactly one ' +
+          '# BEGIN..# END pair remains.',
+        'yellow',
+      ),
+    )
+  }
+
+  lines.push('')
+  if (result.meta.state === 'deleted') {
+    lines.push(
+      result.dryRun
+        ? stdoutColor('would delete lock + schema', 'yellow')
+        : stdoutColor('deleted lock + schema', 'yellow'),
+    )
+  } else {
+    const { preservedCount, unaccountedCount } = result.meta
+    const reasons = [`${preservedCount} path(s) preserved`]
+    if (unaccountedCount > 0) {
+      reasons.push(`${unaccountedCount} unreadable lock entr(ies)`)
+    }
+    lines.push(stdoutColor(`lock retained (${reasons.join(', ')})`, 'cyan'))
+  }
+
+  return lines.join('\n')
+}
+
+/**
+ * Emits the clean report and returns the exit code. A clean that removed
+ * everything (or had nothing to clean) is 0; a run that had to preserve a
+ * user-edited file exits 1 so scripts and callers notice the survivors, the
+ * same way doctor signals issues with a nonzero code. An unreadable lock also
+ * exits 1: it removed nothing and the caller must intervene.
+ */
+function emitCleanReport(
+  configPath: string,
+  result: CleanResult,
+  format: 'json' | 'text' | undefined,
+): number {
+  if (format === 'json') {
+    console.log(
+      JSON.stringify({ configPath: path.resolve(configPath), ...result }, null, 2),
+    )
+  } else {
+    console.log(formatCleanReportText(result))
+  }
+
+  if (result.status === 'lock-unreadable') {
+    return 1
+  }
+  if (result.status === 'cleaned' && result.meta.state === 'retained') {
+    return 1
+  }
+  return 0
 }
 
 /** Walks upward from startDir to find the nearest agentplan config, stopping at home or filesystem root. */
@@ -1059,9 +1201,13 @@ function findWorkspaceConfig(
 }
 
 function defaultConfigPath(): string {
+  // Portable discovery: an explicit --config wins upstream; otherwise walk up
+  // from cwd to the nearest agentplan config; otherwise fall back to a config
+  // in the current directory. No assumption about install depth or workspace
+  // layout, so the tool resolves correctly outside its original nesting.
   return (
     findWorkspaceConfig() ||
-    path.resolve(moduleDir, '../../..', defaultConfigFileNames[0])
+    path.resolve(process.cwd(), defaultConfigFileNames[0])
   )
 }
 
@@ -1073,6 +1219,7 @@ function printHelp(): void {
 
 Commands:
   generate              Resolve sources, write AGENTS.md, lock, schema, harness bridges, and managed MCP artifacts
+  clean                 Remove everything generate produced (lock-driven), preserving any files you have edited
   doctor                Verify generated outputs and MCP artifacts match current config and sources
   list                  List resolved sources, harness status, and MCP artifact state
   skills <subcommand>   Manage workspace skill packages
@@ -1089,7 +1236,7 @@ Skills subcommands:
 
 Options:
   --config <path>       Path to agentplan.jsonc
-  --dry-run             With generate, resolve and report MCP artifact states without writing files
+  --dry-run             With generate or clean, report the plan without writing or deleting any files
   --json                With generate or list, print JSON including MCP artifact state
   --text                With generate or list, force text output including MCP artifact state
   --enabled             With skills list, show only enabled skills
@@ -1122,7 +1269,9 @@ function parseCliArgs(argv: string[]): CliOptions | null {
   const command = positionals[0] as Command | undefined
   if (
     !command ||
-    !['doctor', 'generate', 'list', 'skills', 'help', 'ui'].includes(command)
+    !['clean', 'doctor', 'generate', 'list', 'skills', 'help', 'ui'].includes(
+      command,
+    )
   ) {
     return null
   }
@@ -1241,29 +1390,44 @@ function tryReadJson(
 }
 
 /**
- * Builds typed skill generator options from the agentplan config.
- * The config's `sources.skills` and `skills` fields are extracted and
- * passed as structured inputs — the skill module never reads config files.
+ * Builds typed skill generator options from the agentplan config. A thin
+ * wrapper over the engine's shared surface-input assembler so the skills
+ * subcommand (generate, sources) reads config exactly as the full generate
+ * does. Returns null when there is no config to read.
  */
 function buildSkillGeneratorOptions(
   configPath: string,
-  config: UserConfig,
   overrides?: { dryRun?: boolean },
-): SkillGeneratorOptions {
-  const rootDir = path.dirname(path.resolve(configPath))
+): SkillGeneratorOptions | null {
+  return buildSurfaceInputs(configPath, overrides)?.skillOptions ?? null
+}
 
-  return {
-    rootDir,
-    sources: config.sources?.skills,
-    skills: (config.skills || {}) as Record<
-      string,
-      'disabled' | 'enabled' | `file:${string}`
-    >,
-    extends: config.extends,
-    previousLockSkills: readLockSkills(configPath),
-    previousArtifacts: readLockOwnedArtifacts(configPath),
-    dryRun: overrides?.dryRun,
+/**
+ * Runs the custom-agents doctor for a config path. It needs host detection and
+ * the disabled-target set, which a dry-run generate produces; a config that
+ * cannot generate (parse error) yields no custom-agents diagnostics, leaving the
+ * instruction doctor to report the underlying failure. Reads custom-agent
+ * sources through the same shared assembler the generate path uses.
+ */
+function doctorCustomAgentsForConfig(configPath: string): {
+  diagnostics: Diagnostic[]
+} {
+  const inputs = buildSurfaceInputs(configPath)
+  if (!inputs) return { diagnostics: [] }
+  let result: GenerateResult
+  try {
+    result = generate({ configPath, dryRun: true })
+  } catch {
+    return { diagnostics: [] }
   }
+  return doctorCustomAgents({
+    rootDir: inputs.rootDir,
+    sources: inputs.customAgentsSources,
+    extends: inputs.extends,
+    enabledTargets: result.enabledTargets,
+    previousArtifacts: inputs.previousArtifacts,
+    rawCustomAgentsSource: inputs.customAgentsSources,
+  })
 }
 
 // Skills subcommand handler
@@ -1279,14 +1443,13 @@ function runSkillsCommand(parsed: CliOptions): number {
 
   if (parsed.skillsSubcommand === 'generate') {
     try {
-      const config = readAgentplanConfig(configPath)
-      if (!config) {
+      const skillOptions = buildSkillGeneratorOptions(configPath, {
+        dryRun: parsed.dryRun,
+      })
+      if (!skillOptions) {
         console.error(`Config not found: ${configPath}`)
         return 1
       }
-      const skillOptions = buildSkillGeneratorOptions(configPath, config, {
-        dryRun: parsed.dryRun,
-      })
       const result = generateSkills(skillOptions)
       emitDiagnostics(result.diagnostics)
 
@@ -1317,12 +1480,11 @@ function runSkillsCommand(parsed: CliOptions): number {
   }
 
   if (parsed.skillsSubcommand === 'sources') {
-    const config = readAgentplanConfig(configPath)
-    if (!config) {
+    const skillOptions = buildSkillGeneratorOptions(configPath)
+    if (!skillOptions) {
       console.error(`Config not found: ${configPath}`)
       return 1
     }
-    const skillOptions = buildSkillGeneratorOptions(configPath, config)
     const sources = resolvedSourcesFromConfig(skillOptions)
     if (parsed.format === 'json' || (!parsed.format && !process.stdout.isTTY)) {
       console.log(JSON.stringify({ sources }, null, 2))
@@ -1352,12 +1514,6 @@ function runSkillsCommand(parsed: CliOptions): number {
     }
 
     const state = parsed.skillsSubcommand === 'enable' ? 'enabled' : 'disabled'
-    // Conflict warnings come from the pre-edit config.
-    const warnings = skillPreferenceConflicts({
-      configText: fs.readFileSync(resolvedPath, 'utf8'),
-      key: parsed.skillsKey,
-      state,
-    })
 
     const result = applyConfigEdit({
       configPath: resolvedPath,
@@ -1369,11 +1525,15 @@ function runSkillsCommand(parsed: CliOptions): number {
     }
 
     console.log(`${parsed.skillsKey}: ${state}`)
-    for (const warning of warnings) {
-      console.warn(warning)
-    }
-    if (!result.dryRun && result.runtimeStale) {
-      console.warn(`Warning: runtime not regenerated: ${result.runtimeError}`)
+    // This path never dry-runs, so the result always carries the pipeline's
+    // pre-edit conflict warnings and the runtime-stale signal.
+    if (!result.dryRun) {
+      for (const warning of result.warnings) {
+        console.warn(warning)
+      }
+      if (result.runtimeStale) {
+        console.warn(`Warning: runtime not regenerated: ${result.runtimeError}`)
+      }
     }
     return 0
   }
@@ -1407,89 +1567,51 @@ function main(argv = process.argv.slice(2)): number {
   }
 
   if (parsed.command === 'generate') {
-    // Compute both instruction and skill results before writing anything,
-    // so a failure in either phase doesn't leave partial artifacts on disk.
-    let result
-    try {
-      result = generate({
-        configPath: parsed.configPath,
-        dryRun: parsed.dryRun,
-      })
-    } catch (error) {
-      if (error instanceof UserFacingError) {
-        console.error(formatUserFacingError(error.message))
-        return 1
+    // The engine assembles every surface, enforces the custom-agent abort, and
+    // applies (or, on a dry run, plans) the writes. The CLI only emits the
+    // diagnostics it returns, sets the exit code, and formats the report.
+    const generated = generateWorkspace({
+      configPath: parsed.configPath,
+      dryRun: parsed.dryRun,
+    })
+
+    if (!generated.ok) {
+      // A custom-agent error carries its cause as a structured diagnostic, so
+      // it is emitted through the diagnostic channel (no error block). A
+      // generate or skill UserFacingError carries no diagnostics, so it prints
+      // as a one-line error block instead. Either way the run exits nonzero
+      // with nothing written.
+      if (generated.diagnostics.length > 0) {
+        emitDiagnostics(generated.diagnostics)
+      } else {
+        console.error(formatUserFacingError(generated.error))
       }
-      throw error
+      return 1
     }
 
-    let skillResult = null
-    const config = readAgentplanConfig(parsed.configPath)
-    if (config) {
-      try {
-        const skillOptions = buildSkillGeneratorOptions(
-          parsed.configPath,
-          config,
-          {
-            dryRun: parsed.dryRun,
-          },
-        )
-        skillResult = generateSkills(skillOptions)
-      } catch (error) {
-        if (error instanceof SkillUserFacingError) {
-          console.error(formatUserFacingError(error.message))
-          return 1
-        }
-        throw error
-      }
-    }
-
-    // One channel, one renderer. The instruction phase merged warnings,
-    // MCP runtime warnings, and harness diagnostics into result.diagnostics;
-    // the skill phase merged its discovery notices and validation warnings
-    // into skillResult.diagnostics. emitDiagnostics drives label, color,
+    // One channel, one renderer. The instruction, skill, and custom-agent
+    // phases merged their warnings, notices, and validation signals into one
+    // diagnostics list on the report; emitDiagnostics drives label, color,
     // detail, fix, and code from the structured items.
-    emitDiagnostics(result.diagnostics)
-    if (skillResult) {
-      emitDiagnostics(skillResult.diagnostics)
-    }
+    emitDiagnostics(generated.report.diagnostics)
 
-    // Apply all writes through the engine transaction now that both phases
-    // succeeded; the CLI only formats what came back.
-    let mcpOutcomes
-    let applyOutcomes
-    let dryRunPlans
-    if (result.dryRun) {
-      // Dry runs touch nothing, so the report shows the planned skill runtime
-      // operations alongside the planned harness operations.
-      dryRunPlans = {
-        skillOperations:
-          skillResult?.runtime.operations ?? emptyArtifactOperations(),
-      }
-    } else {
-      const applied = applyGenerateOutputs({
-        configPath: parsed.configPath,
-        result,
-        skillOutputs: skillResult,
-      })
-      mcpOutcomes = applied.mcpOutcomes
-      applyOutcomes = {
-        harnessOutcomes: applied.harnessOutcomes,
-        skillOutcomes: applied.skillOutcomes,
-        agentsOutcome: applied.agentsOutcome,
-      }
-    }
-
-    emitGenerateReport(
-      parsed.configPath,
-      result,
-      parsed.format,
-      mcpOutcomes,
-      applyOutcomes,
-      dryRunPlans,
-    )
+    emitGenerateReport(parsed.configPath, generated.report, parsed.format)
 
     return 0
+  }
+
+  if (parsed.command === 'clean') {
+    // The engine reuses the materialize executor to remove every lock-owned
+    // artifact (preserving drifted ones), then deletes the lock and schema only
+    // when nothing was preserved. The CLI formats the report and sets the exit
+    // code: a clean clean is 0; a run that had to preserve a user-edited file
+    // exits 1 so callers and scripts notice survivors, mirroring how doctor
+    // signals issues.
+    const result = cleanWorkspace({
+      configPath: parsed.configPath,
+      dryRun: parsed.dryRun,
+    })
+    return emitCleanReport(parsed.configPath, result, parsed.format)
   }
 
   if (parsed.command === 'doctor') {
@@ -1502,10 +1624,16 @@ function main(argv = process.argv.slice(2)): number {
         ...readDoctorInputs(parsed.configPath),
       }),
     )
+    const customAgentsResult = emitVerificationResult(
+      doctorCustomAgentsForConfig(parsed.configPath),
+    )
     if (instructionResult !== 0) {
       return instructionResult
     }
-    return skillResult
+    if (skillResult !== 0) {
+      return skillResult
+    }
+    return customAgentsResult
   }
 
   return emitInstructionList(parsed.configPath, parsed.format)

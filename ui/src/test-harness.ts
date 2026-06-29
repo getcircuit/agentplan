@@ -71,6 +71,7 @@ export function setupStore(store: Awaited<ReturnType<typeof importStore>>) {
     store.section = 'skills'
     store.busy = false
     store.error = null
+    store.notices = []
     store.expandedRows = new Set()
     store.collapsedGroups = new Set()
     store.selected = {}

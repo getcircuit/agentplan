@@ -1,7 +1,11 @@
 import path from 'node:path'
 
-import { buildClaudeCodeMcpArtifact } from './claude-code.ts'
+import {
+  buildClaudeCodeMcpArtifact,
+  collectClaudeCodeMcpDiagnostics,
+} from './claude-code.ts'
 import { buildCodexMcpArtifact } from './codex/index.ts'
+import { buildCopilotMcpArtifact } from './copilot.ts'
 import { buildCursorMcpArtifact } from './cursor.ts'
 import { buildGeminiMcpArtifact } from './gemini.ts'
 import { buildJunieMcpArtifact } from './junie.ts'
@@ -19,7 +23,13 @@ type AgentId =
   | 'cursor'
   | 'junie'
   | 'gemini'
-type AgentMcpOutputFamily = 'codexToml' | 'opencode' | 'mcpServers'
+  | 'copilot'
+  | 'pi'
+type AgentMcpOutputFamily =
+  | 'codexToml'
+  | 'opencode'
+  | 'mcpServers'
+  | 'vscodeServers'
 
 /**
  * The canonical instruction file every AGENTS-convention harness reads from the
@@ -42,7 +52,29 @@ type AgentDetection = {
   globalConfigPaths: string[]
 }
 
-type AgentInstructionSurface = {
+/**
+ * One capability an agent declares, as a discriminated union over `kind`. An
+ * agent owns an array of these; the projections (HARNESSES, MCP_TARGETS, schema,
+ * lock, list, doctor) filter the array by `kind`. One agent may own several
+ * surfaces of the same kind (e.g. a future Copilot with multiple mcp surfaces),
+ * so surface identity is decoupled from agent identity: a materializing surface
+ * carries its own `surfaceId`, while the coarse `targets.<agentId>` gate still
+ * keys by the agent's `targetId`.
+ *
+ * The `customAgents` kind (see CustomAgentsSurface below) is one such
+ * materializing surface: it renders per-agent definition files into each
+ * harness's native subagent directory (e.g. `.github/agents/*.agent.md`), one
+ * file per canonical agent. Every agent in the registry declares one.
+ */
+type InstructionSurface = {
+  kind: 'instruction'
+  /**
+   * Stable identity for this instruction surface, unique across all surfaces.
+   * Decoupled from the agent id so one agent can own several instruction
+   * surfaces; for every agent today it equals the agent id, keeping output
+   * byte-identical.
+   */
+  surfaceId: string
   /**
    * Instruction file the harness reads, relative to the Agentplan root. When it
    * is not the canonical AGENTS.md, agentplan writes a bridge copy at this path.
@@ -59,14 +91,192 @@ type AgentInstructionSurface = {
   ambient: boolean
 }
 
-type AgentSkillBridge = {
+type SkillsSurface = {
+  kind: 'skills'
+  /**
+   * Stable identity for this skills surface, unique across all surfaces.
+   * Decoupled from the agent id so one agent can own several skills surfaces;
+   * for every agent today it equals the agent id, keeping output byte-identical.
+   */
+  surfaceId: string
   /** Symlink path for the harness skill bridge, relative to Agentplan root. */
   path: string
   /** Symlink target relative to the bridge parent directory. */
   target: string
 }
 
-type AgentMcpSurface = {
+/**
+ * One harness's custom-agent (subagent) definition surface. Every markdown
+ * harness that supports subagents owns one. The canonical typed manifest is
+ * resolved once from the configured sources, then this surface's renderer emits
+ * the harness-native file (one per canonical agent) over an allowlisted field
+ * set. The per-file lock keys by `custom-agent:${surfaceId}:${agentName}`, so a
+ * user-edited agent file is preserved and a stale one is removed independently.
+ */
+type CustomAgentsSurface = {
+  kind: 'customAgents'
+  /** Stable identity for this surface, unique across all surfaces. */
+  surfaceId: string
+  /** The agent id whose `targets.<agentId>` entry gates this surface. */
+  targetId: AgentId
+  /** Native directory the harness reads its subagent files from, root-relative. */
+  dir: string
+  /** File extension/suffix appended to the agent identity (`.md` or `.agent.md`). */
+  fileSuffix: string
+  /**
+   * Output format the renderer emits. `markdown` is the lingua-franca md+YAML
+   * shape every harness but Codex uses; `codexToml` emits a flat TOML document
+   * (`.codex/agents/<name>.toml`) mapping the canonical body to
+   * `developer_instructions`. The capability-restriction skip and reader-aware
+   * rules are format-agnostic and run before either renderer.
+   */
+  renderFormat: 'markdown' | 'codexToml'
+  /**
+   * Where the harness reads the agent's identity from. `frontmatter` keeps the
+   * canonical `name` in the rendered frontmatter; `filename` derives identity
+   * from the file basename (opencode, Pi) and omits `name` from frontmatter.
+   */
+  identity: 'frontmatter' | 'filename'
+  /**
+   * The frontmatter fields this harness documents. The renderer emits only
+   * these; a canonical field outside the allowlist is dropped (when advisory)
+   * or fails the target (when it restricts capability; see renderers/markdown).
+   */
+  allowedFields: CustomAgentField[]
+  /**
+   * Frontmatter keys this harness adds by default, emitted verbatim by the
+   * markdown renderer after the allowlisted fields. The renderer is generic: it
+   * emits whatever the surface declares, with no harness-specific literal. Today
+   * only opencode declares one (`mode: subagent`), expressing that an opencode
+   * subagent must declare its role; the value is harness-specific and never read
+   * from canonical frontmatter, so it lives here rather than in the manifest.
+   */
+  defaultFrontmatter: Record<string, string>
+  /**
+   * The frontmatter fragment this harness emits to express `readonly: true` when
+   * it has no native `readonly` field. A one-level nested YAML map: each key maps
+   * to a record of leaf key-value pairs (e.g. `{ permission: { edit: 'deny', bash:
+   * 'deny' } }` for opencode). When set, a surface that lacks `readonly` in its
+   * `allowedFields` can still express the read-only restriction via this fragment
+   * instead of skipping the agent. Unset for every harness that either expresses
+   * `readonly` natively (Cursor) or has no supported mechanism at all.
+   */
+  readonlyFrontmatter?: Record<string, Record<string, string>>
+  /**
+   * Other custom-agent surfaceIds this harness AUTO-LOADS in addition to its own
+   * dir (a sibling-dir cross-read). The scan-graph resolves each id to its
+   * registered `dir`, so the cross-read FACT lives here on the harness that does
+   * it, not as a literal in the engine. Empty for every harness that reads only
+   * its own dir. An offer-to-import (Junie) is a user-gated copy, not an auto
+   * read, so it stays empty here.
+   */
+  crossReadsSurfaceIds: string[]
+  /**
+   * True when this harness's own native dir wins a same-name collision against
+   * any sibling dir it cross-reads. Every currently supported harness documents
+   * own-dir-first precedence, so the default is `true`. A future harness that
+   * lacks documented precedence should set this to `false`: the scan-graph will
+   * then flag duplicate definitions that cannot be safely deduped.
+   */
+  ownDirWins: boolean
+  /**
+   * Best-effort gate: a harness whose subagent support is extension-provided
+   * (Pi). Null for harnesses with first-class support. When set, the target is
+   * skipped with a reason unless the signal is detected on the host.
+   */
+  extensionSignal: CustomAgentExtensionSignal | null
+}
+
+/**
+ * A canonical frontmatter field a renderer may be asked to emit. The portable
+ * core only: `name`, `description`, and `readonly`. Namespaced-token fields
+ * (`model`, `tools`, `mcpServers`) are intentionally absent: their values differ
+ * per harness, so they are no longer accepted canonically (see parse.ts).
+ * opencode's `mode` is a renderer-internal default, not a canonical field.
+ */
+type CustomAgentField = 'name' | 'description' | 'readonly'
+
+/**
+ * Fields that CAN restrict what a subagent may do. If the canonical manifest
+ * sets one to a restricting VALUE and the target's allowlist cannot express it,
+ * emitting the agent anyway would grant MORE capability than intended, so the
+ * renderer fails that target with a loud reason rather than silently dropping
+ * the restriction. Membership here is necessary but not sufficient: each field
+ * is only restrictive at certain values (see RESTRICTING_FIELD_ACTIVE in
+ * renderers/markdown.ts), so the field-list and the value-test are paired.
+ *
+ * Audited against the canonical portable core {name, description, readonly}:
+ *   - readonly: restricts ONLY when `true` (write access removed). `false` is
+ *     the permissive default and never restricts. The one portable restriction:
+ *     a plain bool, not a namespaced token, so it survives across harnesses.
+ *   - name, description: identity/matching text, never capability.
+ *
+ * The former members `tools` and `mcpServers` are gone with the namespaced-token
+ * fields they named: those fields are no longer accepted canonically, so the
+ * machinery now triggers via `readonly` alone.
+ */
+// `as const` narrows the element union to exactly this member, so the value-aware
+// predicate (RESTRICTING_FIELD_ACTIVE) must key on it and only it; adding a member
+// here forces a paired value-test, never a silent gap.
+const CAPABILITY_RESTRICTING_FIELDS = [
+  'readonly',
+] as const satisfies readonly CustomAgentField[]
+
+/**
+ * Whether a surface can express a capability-restricting field. A surface
+ * expresses the field when either its `allowedFields` lists it natively, OR it
+ * declares a `readonlyFrontmatter` fragment that encodes the same restriction
+ * via an alternative harness mechanism (e.g. opencode's `permission` map). The
+ * single predicate for "can this harness express this restriction", shared by
+ * the render gate and the cross-read reader-conflict check so they cannot
+ * disagree. Only the `readonly` field has an alternative mechanism today.
+ */
+function surfaceCanExpressField(
+  surface: CustomAgentsSurface,
+  field: CustomAgentField,
+): boolean {
+  if (surface.allowedFields.includes(field)) return true
+  if (field === 'readonly' && surface.readonlyFrontmatter != null) return true
+  return false
+}
+
+/**
+ * How to detect an extension-provided subagent layer (Pi). Pi subagents are not
+ * core; they ship via the `pi-subagents` extension, so the target is gated on a
+ * concrete install signal under the Pi home. The Pi home is `~/.pi/agent` by
+ * default and is overridden by the `PI_CODING_AGENT_DIR` env var (pi.md section
+ * 5), so signal paths are resolved relative to that home, not bare `~`.
+ */
+type CustomAgentExtensionSignal = {
+  /**
+   * Env var overriding the harness home directory (Pi: `PI_CODING_AGENT_DIR`).
+   * When set, it replaces the default home; otherwise the default applies.
+   */
+  homeEnvVar: string
+  /** The default harness home, relative to the user's home directory. */
+  defaultHomeRelative: string
+  /**
+   * Paths under the resolved home whose presence proves the subagent extension
+   * is installed. The first that exists satisfies the signal. These must be
+   * SPECIFIC to the subagent layer (the extension's own dir), never a generic
+   * `extensions/` dir that any unrelated extension would create.
+   */
+  homePaths: string[]
+}
+
+type McpSurface = {
+  kind: 'mcp'
+  /**
+   * Stable identity for this MCP surface, unique across all surfaces. It keys
+   * the materialization plan, the lock ledger, diagnostics, and list/doctor.
+   * Decoupled from `targetId` so one agent can own several mcp surfaces; for
+   * every harness today it equals the agent id, keeping output byte-identical.
+   */
+  surfaceId: string
+  /**
+   * The agent id whose `targets.<agentId>` entry gates this surface. The coarse
+   * gate stays per-agent even when an agent owns multiple surfaces.
+   */
   targetId: AgentId
   artifactPath: string
   /** Selects the renderer/validator family for this target's artifact. */
@@ -83,6 +293,12 @@ type AgentMcpSurface = {
   collectDiagnostics?: AgentMcpDiagnosticCollector
 }
 
+type Surface =
+  | InstructionSurface
+  | SkillsSurface
+  | McpSurface
+  | CustomAgentsSurface
+
 type Agent = {
   id: AgentId
   /** Human-facing harness name. The `id` is the stable key; this is what the
@@ -90,15 +306,53 @@ type Agent = {
   label: string
   detection: AgentDetection | null
   /**
-   * Instruction files this harness reads. May be empty when it reads the
-   * canonical AGENTS.md natively (opencode), or list only the canonical file
-   * (Codex and Cursor declare it so the reserved-file guard sees their ambient
-   * AGENTS.md). agentplan writes a bridge only for a surface whose path is not
-   * the canonical file. Ambient surfaces also drive the reserved-file guard.
+   * Every capability this harness declares, as typed surface rows. Instruction
+   * surfaces may be empty (the harness reads the canonical AGENTS.md natively)
+   * or list only the canonical file (so the reserved-file guard sees their
+   * ambient AGENTS.md). agentplan writes an instruction bridge only for a
+   * surface whose path is not the canonical file.
    */
-  instructions: AgentInstructionSurface[]
-  skills: AgentSkillBridge | null
-  mcp: AgentMcpSurface | null
+  surfaces: Surface[]
+}
+
+function instruction(
+  path: string,
+  ambient: boolean,
+  surfaceId: string,
+): InstructionSurface {
+  return { kind: 'instruction', surfaceId, path, ambient }
+}
+
+/** Constructs a customAgents surface, defaulting the rarely-set flags. */
+function customAgents(args: {
+  surfaceId: string
+  targetId: AgentId
+  dir: string
+  identity: 'frontmatter' | 'filename'
+  allowedFields: CustomAgentField[]
+  fileSuffix?: string
+  renderFormat?: 'markdown' | 'codexToml'
+  defaultFrontmatter?: Record<string, string>
+  readonlyFrontmatter?: Record<string, Record<string, string>>
+  crossReadsSurfaceIds?: string[]
+  extensionSignal?: CustomAgentExtensionSignal
+  ownDirWins?: boolean
+}): CustomAgentsSurface {
+  return {
+    kind: 'customAgents',
+    surfaceId: args.surfaceId,
+    targetId: args.targetId,
+    dir: args.dir,
+    fileSuffix: args.fileSuffix ?? '.md',
+    renderFormat: args.renderFormat ?? 'markdown',
+    identity: args.identity,
+    allowedFields: args.allowedFields,
+    defaultFrontmatter: args.defaultFrontmatter ?? {},
+    readonlyFrontmatter: args.readonlyFrontmatter,
+    crossReadsSurfaceIds: args.crossReadsSurfaceIds ?? [],
+    extensionSignal: args.extensionSignal ?? null,
+    ownDirWins: args.ownDirWins ?? true,
+  }
 }
 
 const AGENTS: Agent[] = [
@@ -108,16 +362,36 @@ const AGENTS: Agent[] = [
     detection: {
       globalConfigPaths: ['.config/opencode'],
     },
-    instructions: [],
-    skills: null,
-    mcp: {
-      targetId: 'opencode',
-      artifactPath: 'opencode.json',
-      outputFamily: 'opencode',
-      supportsDisabledEntries: true,
-      buildArtifact: buildOpencodeMcpArtifact,
-      collectDiagnostics: collectOpencodeMcpDiagnostics,
-    },
+    surfaces: [
+      {
+        kind: 'mcp',
+        surfaceId: 'opencode',
+        targetId: 'opencode',
+        artifactPath: 'opencode.json',
+        outputFamily: 'opencode',
+        supportsDisabledEntries: true,
+        buildArtifact: buildOpencodeMcpArtifact,
+        collectDiagnostics: collectOpencodeMcpDiagnostics,
+      },
+      // opencode reads `.opencode/agents/` (plural; the official loader path)
+      // and derives the agent identity from the file basename, so the canonical
+      // `name` is omitted from frontmatter. It declares `mode: subagent` as
+      // default frontmatter; `mode` is opencode-internal, not a canonical-accepted
+      // field, so it is not in allowedFields. opencode has no native `readonly`
+      // field, but expresses the read-only-reviewer pattern via a `permission`
+      // frontmatter map (opencode docs: read-only-reviewer example). That map is
+      // declared here as `readonlyFrontmatter` so the renderer emits it rather than
+      // skipping the agent.
+      customAgents({
+        surfaceId: 'opencode',
+        targetId: 'opencode',
+        dir: '.opencode/agents',
+        identity: 'filename',
+        allowedFields: ['description'],
+        defaultFrontmatter: { mode: 'subagent' },
+        readonlyFrontmatter: { permission: { edit: 'deny', bash: 'deny' } },
+      }),
+    ],
   },
   {
     id: 'claudeCode',
@@ -125,18 +399,37 @@ const AGENTS: Agent[] = [
     detection: {
       globalConfigPaths: ['.claude', '.claude.json'],
     },
-    instructions: [{ path: 'CLAUDE.md', ambient: true }],
-    skills: {
-      path: '.claude/skills',
-      target: '../.agents/skills',
-    },
-    mcp: {
-      targetId: 'claudeCode',
-      artifactPath: '.mcp.json',
-      outputFamily: 'mcpServers',
-      supportsDisabledEntries: false,
-      buildArtifact: buildClaudeCodeMcpArtifact,
-    },
+    surfaces: [
+      instruction('CLAUDE.md', true, 'claudeCode'),
+      {
+        kind: 'skills',
+        surfaceId: 'claudeCode',
+        path: '.claude/skills',
+        target: '../.agents/skills',
+      },
+      {
+        kind: 'mcp',
+        surfaceId: 'claudeCode',
+        targetId: 'claudeCode',
+        artifactPath: '.mcp.json',
+        outputFamily: 'mcpServers',
+        supportsDisabledEntries: false,
+        buildArtifact: buildClaudeCodeMcpArtifact,
+        collectDiagnostics: collectClaudeCodeMcpDiagnostics,
+      },
+      // Claude Code reads `.claude/agents/<name>.md`; identity is the frontmatter
+      // `name`. Cursor and Junie also scan `.claude/agents`, but their own-dir
+      // precedence means the file Agentplan writes into each of their native
+      // dirs wins; see custom-agents/scan-graph.ts. Only the portable core
+      // (name, description) is emitted; `readonly` is not documented by Claude.
+      customAgents({
+        surfaceId: 'claudeCode',
+        targetId: 'claudeCode',
+        dir: '.claude/agents',
+        identity: 'frontmatter',
+        allowedFields: ['name', 'description'],
+      }),
+    ],
   },
   {
     id: 'codex',
@@ -144,15 +437,35 @@ const AGENTS: Agent[] = [
     detection: {
       globalConfigPaths: ['.codex'],
     },
-    instructions: [{ path: CANONICAL_AGENTS_FILENAME, ambient: true }],
-    skills: null,
-    mcp: {
-      targetId: 'codex',
-      artifactPath: '.codex/config.toml',
-      outputFamily: 'codexToml',
-      supportsDisabledEntries: true,
-      buildArtifact: buildCodexMcpArtifact,
-    },
+    surfaces: [
+      instruction(CANONICAL_AGENTS_FILENAME, true, 'codex'),
+      {
+        kind: 'mcp',
+        surfaceId: 'codex',
+        targetId: 'codex',
+        artifactPath: '.codex/config.toml',
+        outputFamily: 'codexToml',
+        supportsDisabledEntries: true,
+        buildArtifact: buildCodexMcpArtifact,
+      },
+      // Codex reads `.codex/agents/<name>.toml`, one agent per file; identity is
+      // the frontmatter `name`. Unlike every other harness it is TOML, not
+      // md+YAML, so it uses the `codexToml` renderer: the canonical body maps to
+      // `developer_instructions`. Codex custom agents have no direct `readonly`,
+      // so a canonical agent that sets that restriction cannot be expressed here
+      // and is skipped (or, when Cursor cross-reads `.codex/agents`, errors via
+      // the reader-aware rule) rather than emitted more-capable. Allowlist: name,
+      // description (plus the body mapped to developer_instructions).
+      customAgents({
+        surfaceId: 'codex',
+        targetId: 'codex',
+        dir: '.codex/agents',
+        fileSuffix: '.toml',
+        renderFormat: 'codexToml',
+        identity: 'frontmatter',
+        allowedFields: ['name', 'description'],
+      }),
+    ],
   },
   {
     id: 'cursor',
@@ -160,15 +473,35 @@ const AGENTS: Agent[] = [
     detection: {
       globalConfigPaths: ['.cursor'],
     },
-    instructions: [{ path: CANONICAL_AGENTS_FILENAME, ambient: true }],
-    skills: null,
-    mcp: {
-      targetId: 'cursor',
-      artifactPath: '.cursor/mcp.json',
-      outputFamily: 'mcpServers',
-      supportsDisabledEntries: false,
-      buildArtifact: buildCursorMcpArtifact,
-    },
+    surfaces: [
+      instruction(CANONICAL_AGENTS_FILENAME, true, 'cursor'),
+      {
+        kind: 'mcp',
+        surfaceId: 'cursor',
+        targetId: 'cursor',
+        artifactPath: '.cursor/mcp.json',
+        outputFamily: 'mcpServers',
+        supportsDisabledEntries: false,
+        buildArtifact: buildCursorMcpArtifact,
+      },
+      // Cursor reads `.cursor/agents/<name>.md`; identity is the frontmatter
+      // `name`. Cursor DOES document `readonly`, so it is the one harness whose
+      // allowlist includes the portable restriction. Cursor auto-loads the Claude
+      // and Codex subagent dirs in addition to its own (crossReadsSurfaceIds);
+      // its own-dir precedence (`.cursor/` beats `.claude/`/`.codex/`) makes its
+      // own file authoritative. Sourced from harness-research/cursor.md section 4
+      // (access date 2026-06-26): "Project-level: `.cursor/agents/`,
+      // `.claude/agents/`, or `.codex/agents/`"; "`.cursor/` takes precedence over
+      // `.claude/` or `.codex/`".
+      customAgents({
+        surfaceId: 'cursor',
+        targetId: 'cursor',
+        dir: '.cursor/agents',
+        identity: 'frontmatter',
+        allowedFields: ['name', 'description', 'readonly'],
+        crossReadsSurfaceIds: ['claudeCode', 'codex'],
+      }),
+    ],
   },
   {
     id: 'junie',
@@ -176,18 +509,44 @@ const AGENTS: Agent[] = [
     detection: {
       globalConfigPaths: ['.junie'],
     },
-    instructions: [{ path: '.junie/guidelines.md', ambient: false }],
-    skills: {
-      path: '.junie/skills',
-      target: '../.agents/skills',
-    },
-    mcp: {
-      targetId: 'junie',
-      artifactPath: '.junie/mcp/mcp.json',
-      outputFamily: 'mcpServers',
-      supportsDisabledEntries: false,
-      buildArtifact: buildJunieMcpArtifact,
-    },
+    surfaces: [
+      instruction('.junie/guidelines.md', false, 'junie'),
+      {
+        kind: 'skills',
+        surfaceId: 'junie',
+        path: '.junie/skills',
+        target: '../.agents/skills',
+      },
+      {
+        kind: 'mcp',
+        surfaceId: 'junie',
+        targetId: 'junie',
+        artifactPath: '.junie/mcp/mcp.json',
+        outputFamily: 'mcpServers',
+        supportsDisabledEntries: false,
+        buildArtifact: buildJunieMcpArtifact,
+      },
+      // Junie reads `.junie/agents/<name>.md`; identity is the frontmatter
+      // `name`. The canonical source lives at `.agents/agents` (the workspace
+      // source root, sibling of `.agents/skills`). Junie's subagent glob is
+      // top-level `.agents/*.md`, so the `.agents/agents/` subdir is not read
+      // by any harness; Junie never re-reads the source and its own
+      // `.junie/agents` copy is the single definition. Junie declares NO
+      // cross-reads (crossReadsSurfaceIds empty): per harness-research/junie.md
+      // section 4 it OFFERS TO IMPORT existing `.cursor/.claude/.codex/agents`
+      // into its own dir rather than auto-loading them, and a user-gated import
+      // is not an automatic read, so it creates no double-load edge. Only the
+      // portable core (name, description) is emitted; `readonly` is not
+      // documented by Junie.
+      customAgents({
+        surfaceId: 'junie',
+        targetId: 'junie',
+        dir: '.junie/agents',
+        identity: 'frontmatter',
+        allowedFields: ['name', 'description'],
+        crossReadsSurfaceIds: [],
+      }),
+    ],
   },
   {
     id: 'gemini',
@@ -195,17 +554,115 @@ const AGENTS: Agent[] = [
     detection: {
       globalConfigPaths: ['.gemini'],
     },
-    instructions: [{ path: 'GEMINI.md', ambient: true }],
-    skills: null,
-    mcp: {
-      targetId: 'gemini',
-      artifactPath: '.gemini/settings.json',
-      outputFamily: 'mcpServers',
-      // Gemini persists enablement in a separate file, not as a settings.json
-      // field, so there is no in-file disabled stub to own.
-      supportsDisabledEntries: false,
-      buildArtifact: buildGeminiMcpArtifact,
+    surfaces: [
+      instruction('GEMINI.md', true, 'gemini'),
+      {
+        kind: 'mcp',
+        surfaceId: 'gemini',
+        targetId: 'gemini',
+        artifactPath: '.gemini/settings.json',
+        outputFamily: 'mcpServers',
+        // Gemini persists enablement in a separate file, not as a settings.json
+        // field, so there is no in-file disabled stub to own.
+        supportsDisabledEntries: false,
+        buildArtifact: buildGeminiMcpArtifact,
+      },
+      // Gemini reads `.gemini/agents/<name>.md`; identity is the frontmatter
+      // `name`. No cross-read of sibling harness dirs. Only the portable core
+      // (name, description) is emitted; `readonly` is not documented by Gemini.
+      customAgents({
+        surfaceId: 'gemini',
+        targetId: 'gemini',
+        dir: '.gemini/agents',
+        identity: 'frontmatter',
+        allowedFields: ['name', 'description'],
+      }),
+    ],
+  },
+  {
+    // GitHub Copilot (standalone CLI home `~/.copilot`, resolved as
+    // `COPILOT_HOME ?? ~/.copilot`; CLI research section 5). Copilot reads the
+    // canonical root AGENTS.md natively, so it declares only the ambient
+    // instruction surface with no bridge: AGENTS.md and
+    // `.github/copilot-instructions.md` COEXIST and both load (CLI research
+    // section 1), so a bridge copy would double-load the same instructions.
+    // Copilot also reads `.agents/skills` directly (Agent Skills, honoring
+    // `.agents/skills` / `.claude/skills`; CLI research section 2), so like
+    // opencode and Pi it needs no skills bridge. Its one materialized MCP
+    // surface is the VS Code `.vscode/mcp.json` `servers` file.
+    id: 'copilot',
+    label: 'GitHub Copilot',
+    detection: {
+      globalConfigPaths: ['.copilot'],
     },
+    surfaces: [
+      instruction(CANONICAL_AGENTS_FILENAME, true, 'copilot'),
+      {
+        kind: 'mcp',
+        surfaceId: 'copilot',
+        targetId: 'copilot',
+        artifactPath: '.vscode/mcp.json',
+        outputFamily: 'vscodeServers',
+        // VS Code toggles MCP servers in the Extensions UI, storing the state
+        // outside `mcp.json`, so there is no in-file disabled stub to own.
+        supportsDisabledEntries: false,
+        buildArtifact: buildCopilotMcpArtifact,
+      },
+      // Copilot reads `.github/agents/<name>.agent.md` (note the `.agent.md`
+      // suffix); identity is the frontmatter `name`. Only the portable core
+      // (name, description) is emitted; `readonly` is not documented by Copilot.
+      customAgents({
+        surfaceId: 'copilot',
+        targetId: 'copilot',
+        dir: '.github/agents',
+        fileSuffix: '.agent.md',
+        identity: 'frontmatter',
+        allowedFields: ['name', 'description'],
+      }),
+    ],
+  },
+  {
+    // Pi coding agent (global config `~/.pi/agent`, override
+    // `PI_CODING_AGENT_DIR`; Pi research section 5). Pi auto-loads the canonical
+    // root AGENTS.md natively (concatenated; Pi research section 1), so it
+    // declares only the ambient instruction surface with no bridge. Pi reads
+    // `.agents/skills` directly (Pi research section 2), so no skills bridge.
+    // Pi has no core MCP support: MCP reaches Pi only through extensions (the
+    // `pi-subagents` `mcp:` tool prefix; Pi research section 3), so Pi declares
+    // no MCP surface and materializes no artifacts in v1.
+    id: 'pi',
+    label: 'Pi',
+    detection: {
+      globalConfigPaths: ['.pi/agent'],
+    },
+    surfaces: [
+      instruction(CANONICAL_AGENTS_FILENAME, true, 'pi'),
+      // Pi reads `.pi/agents/<name>.md` and derives identity from the basename,
+      // so the canonical `name` is omitted from frontmatter. Pi subagents are
+      // extension-provided (`pi-subagents`), not core, so this target is gated
+      // on detecting the extension's builtin agents dir under the Pi home; absent
+      // signal, the target is skipped with a reason, not an error.
+      customAgents({
+        surfaceId: 'pi',
+        targetId: 'pi',
+        dir: '.pi/agents',
+        identity: 'filename',
+        // Filename identity: the renderer never emits `name` (it comes from the
+        // basename), so `name` in allowedFields was dead. Matches opencode, the
+        // other filename-identity harness.
+        allowedFields: ['description'],
+        extensionSignal: {
+          homeEnvVar: 'PI_CODING_AGENT_DIR',
+          defaultHomeRelative: '.pi/agent',
+          // The builtin subagent dir the `pi-subagents` extension creates when
+          // installed (pi.md section 5: `~/.pi/agent/extensions/subagent/agents/`).
+          // Only this SPECIFIC `agents/` leaf is the subagent signal; the parent
+          // `extensions/subagent` dir can exist for an unrelated reason, so it is
+          // NOT probed. A bare `extensions/` dir would match any Pi extension.
+          homePaths: ['extensions/subagent/agents'],
+        },
+      }),
+    ],
   },
 ]
 
@@ -214,8 +671,90 @@ const AGENTS: Agent[] = [
  *  MCP-only subset. */
 const AGENT_IDS = AGENTS.map((agent) => agent.id)
 
-const AGENT_MCP_TARGET_IDS = AGENTS.flatMap((agent) =>
-  agent.mcp ? [agent.mcp.targetId] : [],
+const AGENT_ID_SET: ReadonlySet<string> = new Set<string>(AGENT_IDS)
+
+/**
+ * Narrows an arbitrary string (e.g. a lock harness key, which can carry any
+ * value) to a registered AgentId. Lets readers filter unknown keys instead of
+ * blindly casting a string to AgentId.
+ */
+function isAgentId(value: string): value is AgentId {
+  return AGENT_ID_SET.has(value)
+}
+
+/**
+ * Every mcp surface across all agents, in registry order. The single source for
+ * MCP_TARGETS, the lock/list/doctor projections, and the schema target enum.
+ */
+function mcpSurfaces(): Array<{ agent: Agent; surface: McpSurface }> {
+  const rows: Array<{ agent: Agent; surface: McpSurface }> = []
+  for (const agent of AGENTS) {
+    for (const surface of agent.surfaces) {
+      if (surface.kind === 'mcp') {
+        rows.push({ agent, surface })
+      }
+    }
+  }
+  return rows
+}
+
+/** Instruction surfaces an agent declares, in registry order. */
+function instructionSurfaces(agent: Agent): InstructionSurface[] {
+  return agent.surfaces.filter(
+    (surface): surface is InstructionSurface => surface.kind === 'instruction',
+  )
+}
+
+/** The skills bridge surface an agent declares, or null. */
+function skillsSurface(agent: Agent): SkillsSurface | null {
+  return (
+    agent.surfaces.find(
+      (surface): surface is SkillsSurface => surface.kind === 'skills',
+    ) ?? null
+  )
+}
+
+/** The mcp surfaces an agent declares, in registry order. */
+function agentMcpSurfaces(agent: Agent): McpSurface[] {
+  return agent.surfaces.filter(
+    (surface): surface is McpSurface => surface.kind === 'mcp',
+  )
+}
+
+/** Every customAgents surface across all agents, in registry order. */
+function customAgentsSurfaces(): Array<{
+  agent: Agent
+  surface: CustomAgentsSurface
+}> {
+  const rows: Array<{ agent: Agent; surface: CustomAgentsSurface }> = []
+  for (const agent of AGENTS) {
+    for (const surface of agent.surfaces) {
+      if (surface.kind === 'customAgents') {
+        rows.push({ agent, surface })
+      }
+    }
+  }
+  return rows
+}
+
+/** The customAgents surface an agent declares, or null. */
+function agentCustomAgentsSurface(agent: Agent): CustomAgentsSurface | null {
+  return (
+    agent.surfaces.find(
+      (surface): surface is CustomAgentsSurface =>
+        surface.kind === 'customAgents',
+    ) ?? null
+  )
+}
+
+const AGENT_MCP_TARGET_IDS = mcpSurfaces().map(
+  ({ surface }) => surface.targetId,
+)
+
+/** Every mcp surface id, in registry order. The identity each materializing
+ *  surface keys by; equals the targetId for every harness today. */
+const AGENT_MCP_SURFACE_IDS = mcpSurfaces().map(
+  ({ surface }) => surface.surfaceId,
 )
 
 function getAgent(id: AgentId): Agent {
@@ -236,16 +775,14 @@ function agentLabel(id: string): string {
 }
 
 /**
- * The non-canonical instruction path agentplan writes as a bridge for this
- * agent, or null when it reads the canonical AGENTS.md directly. No agent
- * declares more than one bridge instruction today; the first one wins.
+ * The non-canonical instruction paths agentplan writes as bridges for this
+ * agent, in registry order. Empty when the agent reads the canonical AGENTS.md
+ * directly. An agent may own several instruction bridges.
  */
-function agentBridgeInstructionPath(agent: Agent): string | null {
-  return (
-    agent.instructions.find(
-      (surface) => surface.path !== CANONICAL_AGENTS_FILENAME,
-    )?.path ?? null
-  )
+function agentBridgeInstructionPaths(agent: Agent): string[] {
+  return instructionSurfaces(agent)
+    .filter((surface) => surface.path !== CANONICAL_AGENTS_FILENAME)
+    .map((surface) => surface.path)
 }
 
 /**
@@ -254,7 +791,10 @@ function agentBridgeInstructionPath(agent: Agent): string | null {
  * canonical AGENTS.md and `.agents/skills/` directly.
  */
 function agentNeedsBridge(agent: Agent): boolean {
-  return Boolean(agent.skills) || agentBridgeInstructionPath(agent) !== null
+  return (
+    skillsSurface(agent) !== null ||
+    agentBridgeInstructionPaths(agent).length > 0
+  )
 }
 
 /**
@@ -268,7 +808,7 @@ function agentNeedsBridge(agent: Agent): boolean {
 function reservedInstructionBasenames(): string[] {
   const basenames = new Set<string>()
   for (const agent of AGENTS) {
-    for (const surface of agent.instructions) {
+    for (const surface of instructionSurfaces(agent)) {
       if (surface.ambient) {
         basenames.add(path.posix.basename(surface.path))
       }
@@ -280,23 +820,37 @@ function reservedInstructionBasenames(): string[] {
 export {
   AGENTS,
   AGENT_IDS,
+  AGENT_MCP_SURFACE_IDS,
   AGENT_MCP_TARGET_IDS,
   CANONICAL_AGENTS_FILENAME,
-  agentBridgeInstructionPath,
+  CAPABILITY_RESTRICTING_FIELDS,
+  surfaceCanExpressField,
+  agentBridgeInstructionPaths,
+  agentCustomAgentsSurface,
   agentLabel,
+  agentMcpSurfaces,
   agentNeedsBridge,
+  customAgentsSurfaces,
   getAgent,
+  instructionSurfaces,
+  isAgentId,
+  mcpSurfaces,
   reservedInstructionBasenames,
+  skillsSurface,
 }
 export type {
   AgentDetection,
   AgentMcpArtifact,
-  AgentInstructionSurface,
   AgentMcpOutputFamily,
-  AgentMcpSurface,
   Agent,
   AgentId,
-  AgentSkillBridge,
+  CustomAgentField,
+  CustomAgentExtensionSignal,
+  CustomAgentsSurface,
+  InstructionSurface,
+  McpSurface,
+  SkillsSurface,
+  Surface,
 }
 export type {
   AgentMcpDiagnosticCollector,

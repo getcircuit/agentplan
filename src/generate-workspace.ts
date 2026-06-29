@@ -1,8 +1,24 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { generate, UserFacingError } from './generate.ts'
-import { generateSkills } from './skills/index.ts'
+import {
+  generate,
+  UserFacingError,
+  type GenerateResult,
+  type UserConfig,
+  type UserConfigSnapshot,
+} from './generate.ts'
+import { validateUserConfigShape } from './config-shape.ts'
+import {
+  generateSkills,
+  UserFacingError as SkillUserFacingError,
+  type GenerateResult as SkillGenerateResult,
+  type SkillGeneratorOptions,
+} from './skills/index.ts'
+import {
+  generateCustomAgents,
+  type CustomAgentsResult,
+} from './custom-agents/index.ts'
 import {
   applyGenerateOutputs,
   applySkillOutputs,
@@ -12,7 +28,8 @@ import {
   type SkillOutputs,
 } from './apply.ts'
 import { parseJsonc } from './validation.ts'
-import type { SkillSources } from './skills/skill-helpers.ts'
+import { hasErrors, type Diagnostic } from './diagnostics.ts'
+import type { ArtifactOperations } from './artifacts/materialize.ts'
 
 /** One file Generate touched, for the UI's result summary. */
 type GenerateChange = {
@@ -34,6 +51,7 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
     applied.mcpOutcomes,
     applied.harnessOutcomes,
     applied.skillOutcomes,
+    applied.customAgentOutcomes,
   ]
   for (const outcomes of outcomeGroups) {
     for (const outcome of outcomes) {
@@ -51,85 +69,370 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
   return changes
 }
 
-type SkillConfigSlice = {
+/**
+ * The single place that marshals a parsed agentplan config into the typed inputs
+ * every surface generator consumes. Both the CLI and the dashboard route through
+ * here, so there is exactly one reader of `sources.skills`,
+ * `sources.customAgents`, `extends`, `skills`, and the prior lock state. Returns
+ * null when there is no config; the generators never touch the filesystem for
+ * config themselves.
+ */
+type SurfaceInputs = {
+  rootDir: string
+  skillOptions: SkillGeneratorOptions
+  customAgentsSources: { global?: string[] } | undefined
   extends?: string | string[]
-  sources?: { skills?: SkillSources }
-  skills?: Record<string, 'disabled' | 'enabled' | `file:${string}`>
+  previousArtifacts: ReturnType<typeof readLockOwnedArtifacts>
 }
 
 /**
- * Builds the skill surface outputs from the config on disk, or null when there
- * is no config to read. Shared by the full and skills-only generate paths so
- * both resolve skills identically.
+ * Reads + validates the user config file. The fallback for direct callers
+ * (the skills-only fast path) that do not thread a shared snapshot; the full
+ * generate path reads once in `generateWorkspace` and passes the parsed config
+ * in instead. Returns null when the file is absent.
  */
-function buildSkillOutputs(resolved: string): SkillOutputs | null {
-  if (!fs.existsSync(resolved)) return null
-  const config = parseJsonc<SkillConfigSlice>(fs.readFileSync(resolved, 'utf8'))
-  return generateSkills({
-    rootDir: path.dirname(resolved),
-    sources: config.sources?.skills,
-    skills: config.skills || {},
+function readUserConfigForSurfaces(resolvedPath: string): UserConfig | null {
+  if (!fs.existsSync(resolvedPath)) return null
+  const config = parseJsonc<UserConfig>(fs.readFileSync(resolvedPath, 'utf8'))
+  const shapeDiagnostics: Diagnostic[] = []
+  validateUserConfigShape(config, shapeDiagnostics)
+  if (shapeDiagnostics.length > 0) {
+    const summary = shapeDiagnostics.map((d) => d.summary).join('\n')
+    throw new UserFacingError(
+      `invalid agentplan config in ${resolvedPath}\n${summary}`,
+    )
+  }
+  return config
+}
+
+/**
+ * Marshals surface inputs from a config. When `config` is provided it is used
+ * verbatim (the shared single-read snapshot from `generateWorkspace`); when
+ * omitted, the file is read here. The lock-derived inputs (`previousArtifacts`,
+ * `previousLockSkills`) come from sibling generated files, not the volatile user
+ * config, so reading them per call is fine.
+ */
+function buildSurfaceInputs(
+  configPath: string,
+  overrides?: { dryRun?: boolean; config?: UserConfig },
+): SurfaceInputs | null {
+  const resolved = path.resolve(configPath)
+  const config =
+    overrides?.config ?? readUserConfigForSurfaces(resolved) ?? undefined
+  if (!config) return null
+  const rootDir = path.dirname(resolved)
+  const previousArtifacts = readLockOwnedArtifacts(resolved)
+  return {
+    rootDir,
+    skillOptions: {
+      rootDir,
+      sources: config.sources?.skills,
+      skills: config.skills || {},
+      extends: config.extends,
+      previousLockSkills: readLockSkills(resolved),
+      previousArtifacts,
+      dryRun: overrides?.dryRun,
+    },
+    customAgentsSources: config.sources?.customAgents,
     extends: config.extends,
-    previousLockSkills: readLockSkills(resolved),
-    previousArtifacts: readLockOwnedArtifacts(resolved),
+    previousArtifacts,
+  }
+}
+
+/**
+ * Builds the skill surface result from surface inputs, or null when there is no
+ * config. The full generate path passes inputs it already built (one shared
+ * read); the skills-only fast path passes a configPath and lets this read.
+ * Shared by both so they resolve skills identically.
+ */
+function buildSkillOutputs(
+  source: string | SurfaceInputs,
+  overrides?: { dryRun?: boolean },
+): SkillGenerateResult | null {
+  const inputs =
+    typeof source === 'string' ? buildSurfaceInputs(source, overrides) : source
+  if (!inputs) return null
+  return generateSkills(inputs.skillOptions)
+}
+
+/**
+ * Builds the custom-agents surface result from the shared surface inputs plus
+ * the generate result (resolved enabled targets). The same detection that gates
+ * MCP and harness bridges gates the per-harness agent files, so the two cannot
+ * disagree. Does NOT abort on an error diagnostic; the caller decides, after
+ * emitting every diagnostic, so the CLI and dashboard share one abort point.
+ */
+function buildCustomAgentsResult(
+  inputs: SurfaceInputs,
+  result: GenerateResult,
+): CustomAgentsResult {
+  return generateCustomAgents({
+    rootDir: inputs.rootDir,
+    sources: inputs.customAgentsSources,
+    extends: inputs.extends,
+    enabledTargets: result.enabledTargets,
+    previousArtifacts: inputs.previousArtifacts,
   })
 }
 
+/** Renders custom-agent error diagnostics into one UserFacingError message. */
+function formatCustomAgentErrors(diagnostics: Diagnostic[]): string {
+  const lines = diagnostics
+    .filter((d) => d.severity === 'error')
+    .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
+  return ['custom-agent generation failed', ...lines].join('\n')
+}
+
+/** Renders one non-error custom-agent diagnostic into a single warning line. */
+function formatCustomAgentNotice(diagnostic: Diagnostic): string {
+  return diagnostic.detail
+    ? `${diagnostic.summary}: ${diagnostic.detail}`
+    : diagnostic.summary
+}
+
 /**
- * Runs the full `agentplan generate`: instruction, MCP, harness, and skill
- * surfaces, then applies them. The same side-effecting core the CLI runs, so a
- * "Generate" button in the UI materializes exactly what the command would.
+ * What the dry run planned for every surface besides MCP and the harness (whose
+ * plan lives on the GenerateResult). Dry runs touch nothing, so the report
+ * shows the planned operations instead of executed outcomes.
+ */
+type GenerateDryRunPlans = {
+  skillOperations: ArtifactOperations
+  customAgentOperations: ArtifactOperations
+}
+
+const emptyArtifactOperations: ArtifactOperations = {
+  ensureDirs: [],
+  writes: [],
+  removals: [],
+  linkWrites: [],
+  linkRemovals: [],
+}
+
+/**
+ * Everything a frontend needs to report a full generate run, computed once by
+ * the engine so the CLI and the dashboard read the SAME facts. `applied` holds
+ * the executor outcomes on a real run; `dryRunPlans` holds the planned
+ * operations on a dry run; exactly one is present, matching `result.dryRun`.
+ * The diagnostics are carried (not printed) so the CLI emits them in its own
+ * format and the dashboard can surface them too.
+ */
+type GenerateReportData = {
+  result: GenerateResult
+  diagnostics: Diagnostic[]
+  applied: ApplyResult | null
+  dryRunPlans: GenerateDryRunPlans | null
+  /** Files that changed on disk, the dashboard's flat summary. Empty on a dry run. */
+  changes: GenerateChange[]
+  /** Non-error custom-agent diagnostics (capability skips), one line each. */
+  notices: string[]
+}
+
+/**
+ * A successful generate carries the full report data; a failed generate carries
+ * the diagnostics gathered up to the failure plus the error message, so the CLI
+ * can emit those diagnostics and then exit nonzero exactly as before. The
+ * dashboard reads `ok`/`error`/`changes`/`notices`; the CLI additionally reads
+ * `report` to format its per-surface output.
+ */
+type GenerateWorkspaceResult =
+  | {
+      ok: true
+      report: GenerateReportData
+      changes: GenerateChange[]
+      notices: string[]
+    }
+  | { ok: false; error: string; diagnostics: Diagnostic[] }
+
+/**
+ * Runs the full `agentplan generate`: instruction, MCP, harness, skill, and
+ * custom-agent surfaces, then applies them (or, with `dryRun`, plans them
+ * without writing). The single full-generate engine entry: both the CLI
+ * `generate` command and the dashboard "Generate" button call this, so they
+ * assemble the same surfaces through the same code and compute "what changed"
+ * one way.
+ *
+ * A custom-agent ERROR aborts before any write, mirroring how an MCP config
+ * error aborts (UserFacingError from generate()): writing an agent the safety
+ * model rejected (unknown frontmatter field, reader capability conflict) would
+ * put a more-capable-than-declared file on disk, so the run finishes nonzero
+ * with NOTHING applied. Non-error diagnostics (a `custom-agent-capability-dropped`
+ * warning, where a harness cannot express a field the agent sets and the pair is
+ * dropped) do NOT abort: they are carried out as `notices`.
+ *
  * Returns a UserFacingError message rather than throwing it, so a frontend can
  * surface it; programmer errors still throw.
  */
 function generateWorkspace({
   configPath,
+  dryRun = false,
 }: {
   configPath: string
-}): { ok: true; changes: GenerateChange[] } | { ok: false; error: string } {
+  dryRun?: boolean
+}): GenerateWorkspaceResult {
   const resolved = path.resolve(configPath)
+
+  // Read + validate agentplan.jsonc ONCE for the whole run, then thread that
+  // single snapshot through generate and every surface builder, so all surfaces
+  // are assembled from the same bytes (no read-then-edit-then-read TOCTOU). The
+  // sibling lock and the inherited `extends` bases are separate, less-volatile
+  // files; buildSurfaceInputs still reads those per call.
+  let userConfig: UserConfig | null
+  let surfaceInputs: SurfaceInputs | null
   try {
-    const result = generate({ configPath: resolved })
-    const applied = applyGenerateOutputs({
-      configPath: resolved,
-      result,
-      skillOutputs: buildSkillOutputs(resolved),
-    })
-    return { ok: true, changes: collectChanges(applied) }
+    userConfig = readUserConfigForSurfaces(resolved)
+    surfaceInputs = userConfig
+      ? buildSurfaceInputs(resolved, { dryRun, config: userConfig })
+      : null
   } catch (error) {
     if (error instanceof UserFacingError) {
-      return { ok: false, error: error.message }
+      return { ok: false, error: error.message, diagnostics: [] }
     }
     throw error
   }
+  const snapshot: UserConfigSnapshot = userConfig
+    ? { exists: true, config: userConfig }
+    : { exists: false }
+
+  let result: GenerateResult
+  try {
+    result = generate({ configPath: resolved, dryRun, userConfigSnapshot: snapshot })
+  } catch (error) {
+    if (error instanceof UserFacingError) {
+      return { ok: false, error: error.message, diagnostics: [] }
+    }
+    throw error
+  }
+
+  let skillResult: SkillGenerateResult | null
+  try {
+    skillResult = buildSkillOutputs(surfaceInputs ?? resolved, { dryRun })
+  } catch (error) {
+    // A skill UserFacingError aborts before any diagnostic is emitted and
+    // before any write, exactly as the CLI did when it caught this inline: the
+    // run finishes nonzero with only the error block, nothing on disk.
+    if (error instanceof SkillUserFacingError) {
+      return { ok: false, error: error.message, diagnostics: [] }
+    }
+    throw error
+  }
+  const customAgentsResult = surfaceInputs
+    ? buildCustomAgentsResult(surfaceInputs, result)
+    : null
+
+  const diagnostics = [
+    ...result.diagnostics,
+    ...(skillResult?.diagnostics ?? []),
+    ...(customAgentsResult?.diagnostics ?? []),
+  ]
+
+  // A custom-agent error aborts after every diagnostic is gathered (so the
+  // caller emits the cause) but before any write, leaving nothing on disk.
+  if (customAgentsResult && hasErrors(customAgentsResult.diagnostics)) {
+    return {
+      ok: false,
+      error: formatCustomAgentErrors(customAgentsResult.diagnostics),
+      diagnostics,
+    }
+  }
+
+  const notices = customAgentsResult
+    ? customAgentsResult.diagnostics
+        .filter((d) => d.severity !== 'error')
+        .map(formatCustomAgentNotice)
+    : []
+
+  if (result.dryRun) {
+    const report: GenerateReportData = {
+      result,
+      diagnostics,
+      applied: null,
+      dryRunPlans: {
+        skillOperations:
+          skillResult?.runtime.operations ?? emptyArtifactOperations,
+        customAgentOperations:
+          customAgentsResult?.operations ?? emptyArtifactOperations,
+      },
+      changes: [],
+      notices,
+    }
+    return { ok: true, report, changes: [], notices }
+  }
+
+  const skillOutputs: SkillOutputs | null = skillResult
+  const applied = applyGenerateOutputs({
+    configPath: resolved,
+    result,
+    skillOutputs,
+    customAgentsOutputs: customAgentsResult
+      ? {
+          operations: customAgentsResult.operations,
+          ledger: customAgentsResult.ledger,
+        }
+      : null,
+  })
+  // The managed `.gitignore` reconcile happens inside apply (the owned paths are
+  // settled only there), so its fail-closed warning is known only afterward.
+  // Merge it into the same diagnostics list every other surface fed, so the CLI
+  // emits it through the one diagnostic channel.
+  const appliedDiagnostics = applied.gitignoreDiagnostic
+    ? [...diagnostics, applied.gitignoreDiagnostic]
+    : diagnostics
+  const changes = collectChanges(applied)
+  const report: GenerateReportData = {
+    result,
+    diagnostics: appliedDiagnostics,
+    applied,
+    dryRunPlans: null,
+    changes,
+    notices,
+  }
+  return { ok: true, report, changes, notices }
 }
 
 /**
  * Regenerates only the skill surface (runtime symlinks, skills lock, schema),
  * leaving AGENTS.md, MCP files, and harness bridges untouched. Toggling a skill
  * preference or a skill source cannot change any of those, so a full generate
- * would only churn files and slow the round-trip. Same return shape as
- * `generateWorkspace` so callers stay uniform.
+ * would only churn files and slow the round-trip. Returns the same `ok`/`error`
+ * shape the dashboard reads.
  */
 function generateSkillsWorkspace({
   configPath,
 }: {
   configPath: string
-}): { ok: true; changes: GenerateChange[] } | { ok: false; error: string } {
+}): { ok: true } | { ok: false; error: string } {
   const resolved = path.resolve(configPath)
   try {
     const skillOutputs = buildSkillOutputs(resolved)
     if (skillOutputs) applySkillOutputs(resolved, skillOutputs)
     // applySkillOutputs writes in place without reporting per-file outcomes;
-    // config-edit mutations do not surface a change summary, so an empty list
-    // is honest here. Generate (the button) still uses the full path above.
-    return { ok: true, changes: [] }
+    // config-edit mutations do not surface a change summary. The skills-only
+    // path touches no custom agents, so there are never custom-agent notices.
+    return { ok: true }
   } catch (error) {
-    if (error instanceof UserFacingError) {
+    // buildSurfaceInputs can throw the generic config UserFacingError, and
+    // generateSkills throws the skills one; the fast path must report both as
+    // a handled failure so config-edit returns runtimeStale instead of a 500.
+    if (
+      error instanceof UserFacingError ||
+      error instanceof SkillUserFacingError
+    ) {
       return { ok: false, error: error.message }
     }
     throw error
   }
 }
 
-export { generateWorkspace, generateSkillsWorkspace, type GenerateChange }
+export {
+  generateWorkspace,
+  generateSkillsWorkspace,
+  buildSurfaceInputs,
+  buildSkillOutputs,
+  buildCustomAgentsResult,
+  collectChanges,
+  type GenerateChange,
+  type GenerateReportData,
+  type GenerateDryRunPlans,
+  type GenerateWorkspaceResult,
+  type SurfaceInputs,
+}

@@ -1,12 +1,30 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { agentLabel } from './agents/index.ts'
+import {
+  agentLabel,
+  AGENT_IDS,
+  isAgentId,
+  type AgentId,
+} from './agents/index.ts'
+import { readLockOwnedArtifacts } from './apply.ts'
 import {
   type ConfigLayer,
   configLayer,
   loadInheritedConfig,
+  normalizeExtends,
 } from './declared-config.ts'
+import {
+  listCustomAgents,
+  type CustomAgentRow,
+} from './custom-agents/list-custom-agents.ts'
+import { IMPLICIT_CUSTOM_AGENT_SOURCE } from './custom-agents/sources.ts'
+import { resolveAgentGate, type TargetPreference } from './gate.ts'
+import {
+  projectIssues,
+  serverForArtifact,
+  type ProjectedIssue,
+} from './issues.ts'
 import { list, type ListResult } from './list.ts'
 import { listSkills, type ListSkillsResult } from './skills/index.ts'
 import {
@@ -19,7 +37,7 @@ import {
 import { resolveMcpConfig } from './mcp/config.ts'
 import { type McpServer } from './mcp/validator.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
-import { isRecord } from './validation.ts'
+import { escapeRegExp, isRecord } from './validation.ts'
 
 /**
  * Where a declaration comes from. `user` means it is in this workspace's own
@@ -69,12 +87,49 @@ type ResolvedState = {
     skills: ListSkillsResult | null
   }
   disk: {
-    mcp: ListResult['mcp'] | null
-    harnesses: ListResult['harnesses']
+    /**
+     * The narrow UI-facing view of materialized MCP state: only the drift fact
+     * the dashboard renders (which declared servers' artifacts diverged from the
+     * plan), never the raw per-target MCP internals. Null when nothing is
+     * generated.
+     */
+    mcp: ResolvedMcpDisk | null
   }
   environment: {
     agents: ResolvedUniversalAgent[]
   }
+  customAgents: ResolvedCustomAgents
+  /**
+   * Every dashboard issue, projected from the same skills/MCP/custom-agent facts
+   * the CLI formats. The UI renders this list directly (severity, entity, and
+   * message are all decided here), turning each `anchorKey` into a DOM anchor.
+   */
+  issues: ProjectedIssue[]
+}
+
+/**
+ * The narrow UI-facing MCP disk projection. The dashboard only needs to know
+ * which declared servers drifted (to flag their rows); everything else the old
+ * raw `McpListResult` carried (per-target preference/source/output-family/omitted
+ * targets) was engine-internal and never crossed into a rendered UI fact.
+ */
+type ResolvedMcpDisk = {
+  /** Names of declared MCP servers whose materialized artifact diverged from the plan. */
+  driftedServers: string[]
+}
+
+/**
+ * The custom-agents surface, projected read-only for the dashboard. `sources`
+ * are the declared source roots (inherited and user, like skill sources);
+ * `agents` are the resolved canonical agents, each carrying the per-harness fate
+ * the engine planner decided. Empty arrays mean nothing is configured or
+ * resolved, which the UI shows as its empty state rather than hiding the pane.
+ */
+type ResolvedCustomAgents = {
+  /** Declared custom-agent source roots, inherited first then user. */
+  sources: ResolvedSource[]
+  /** Resolved canonical agents with their per-harness target rows. */
+  agents: CustomAgentRow[]
 }
 
 /** A natively-supported agent (reads AGENTS.md directly, no bridge), with its display name. */
@@ -110,12 +165,19 @@ type ResolvedSkill = ListSkillsResult['skills'][number] & {
 /** An agent gate keyed to its explicit config preference (or inherit when unset). */
 type ResolvedTarget = {
   agentId: string
-  /** Human-facing harness name (`claudeCode` renders as "Claude Code"). */
+  /** The human-facing harness label from the registry (the agent id's `label`). */
   label: string
   state: 'disabled' | 'enabled' | 'inherit'
   /** Best-effort: whether the tool looks installed and its bridge is active. */
   active: boolean
   provenance: Provenance
+  /**
+   * The effective enabled verdict the engine's gate computes (resolveAgentGate:
+   * explicit-enabled wins over detection, explicit-disabled loses, otherwise
+   * detection decides). The UI reads this instead of re-deriving the gate from
+   * `state` and `active`, then layers a pending optimistic toggle on top of it.
+   */
+  effectiveEnabled: boolean
 }
 
 /** One skillset bundle. `state` is the explicit preference, or `inherit` when unset. */
@@ -175,6 +237,12 @@ type ResolvedMcpServer = {
 type ResolvedSource = {
   path: string
   provenance: Provenance
+  /**
+   * Custom-agent sources only: the tool-owned, always-on built-in root
+   * (`.agentplan/agents`). It is read regardless of config and cannot be removed,
+   * so the UI marks it as implicit rather than as a removable inherited source.
+   */
+  implicit?: boolean
   /** Skill sources only: `global` links the skill directly, `scoped` namespaces it. */
   exposure?: 'global' | 'scoped'
   /** Skill sources only: whether `path` is a glob, decided once in core so the UI never re-tests it. */
@@ -299,10 +367,18 @@ function resolveSkillsPlan(configPath: string): ListSkillsResult | null {
   }
 }
 
-/** Every known agent gate, keyed to its explicit config preference and best-effort active state. */
+/**
+ * Every known agent gate, keyed to its explicit user preference and best-effort
+ * active state, plus the effective enabled verdict the engine's gate computes.
+ * `preferences` is the user's own `targets` map (so `state`/`provenance` reflect
+ * user intent); `mergedTargets` is the inherited-then-user map the gate runs on,
+ * so `effectiveEnabled` matches what generation would write and the UI never
+ * re-derives the gate.
+ */
 function resolveTargets(
   instruction: ListResult | null,
   preferences: Record<string, unknown>,
+  mergedTargets: Record<string, TargetPreference>,
 ): ResolvedTarget[] {
   if (!instruction) return []
   const activeById = new Map<string, boolean>()
@@ -319,7 +395,13 @@ function resolveTargets(
       label: agentLabel(agentId),
       state: value === 'enabled' || value === 'disabled' ? value : 'inherit',
       active,
-      provenance: (agentId in preferences ? 'user' : 'inherited') as Provenance,
+      provenance: agentId in preferences ? 'user' : 'inherited',
+      // The lock's harness keys are untrusted strings; only resolve the gate for
+      // ids the registry knows, so an unknown key reads as not-enabled without a
+      // blind cast to AgentId.
+      effectiveEnabled:
+        isAgentId(agentId) &&
+        resolveAgentGate(agentId, mergedTargets, active).value === 'enabled',
     }
   })
 }
@@ -414,10 +496,6 @@ function globMatchedFiles(repoRoot: string, pattern: string): string[] {
   }
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 /** A read cap so a large or binary instruction file cannot bloat the projection. */
 const MAX_INSTRUCTION_CHARS = 64 * 1024
 
@@ -494,6 +572,47 @@ function instructionMatch(
 }
 
 /**
+ * Resolves one exposure bucket of declared source roots (inherited first, then
+ * user, deduped) into `ResolvedSource` rows. Each row carries provenance (user
+ * when this workspace's own file declares the root), the exposure, whether the
+ * root is a glob, and the engine's own resolved match dirs (workspace-relative,
+ * sorted) so a glob reports the directories it actually matches rather than its
+ * literal star path. The single resolution helper shared by skill roots and
+ * custom-agent roots, so the two cannot drift. `skip` lets the custom-agent pass
+ * suppress a declared root it already rendered as the implicit source.
+ */
+function resolveSourceBucket({
+  inheritedRoots,
+  userRoots,
+  exposure,
+  repoRoot,
+  skip,
+}: {
+  inheritedRoots: string[]
+  userRoots: string[]
+  exposure: 'global' | 'scoped'
+  repoRoot: string
+  skip?: (root: string) => boolean
+}): ResolvedSource[] {
+  const userRootSet = new Set(userRoots)
+  const roots = new Set([...inheritedRoots, ...userRoots])
+  const sources: ResolvedSource[] = []
+  for (const root of roots) {
+    if (skip?.(root)) continue
+    sources.push({
+      path: root,
+      provenance: userRootSet.has(root) ? 'user' : 'inherited',
+      exposure,
+      isGlob: root.includes('*'),
+      matched: resolveSourcePath({ rootDir: repoRoot }, root)
+        .map((dir) => path.relative(repoRoot, dir))
+        .sort((left, right) => left.localeCompare(right)),
+    })
+  }
+  return sources
+}
+
+/**
  * Every declared source, inherited and user, so the UI can show all of them.
  * Instruction patterns carry the files they matched (empty when they match
  * nothing); skill roots carry whether the directory exists. Order is inherited
@@ -518,25 +637,14 @@ function resolveSources(
 
   const skills: ResolvedSource[] = []
   for (const exposure of ['global', 'scoped'] as const) {
-    const userRootSet = new Set(user.skillSources[exposure])
-    const roots = new Set([
-      ...inherited.skillSources[exposure],
-      ...user.skillSources[exposure],
-    ])
-    for (const root of roots) {
-      skills.push({
-        path: root,
-        provenance: userRootSet.has(root) ? 'user' : 'inherited',
+    skills.push(
+      ...resolveSourceBucket({
+        inheritedRoots: inherited.skillSources[exposure],
+        userRoots: user.skillSources[exposure],
         exposure,
-        isGlob: root.includes('*'),
-        // The engine's own resolver, so a glob like `*/.agents/skills` reports the
-        // directories it actually matches (workspace-relative, sorted) rather than
-        // being judged against the literal star path. Empty means nothing on disk.
-        matched: resolveSourcePath({ rootDir: repoRoot }, root)
-          .map((dir) => path.relative(repoRoot, dir))
-          .sort((left, right) => left.localeCompare(right)),
-      })
-    }
+        repoRoot,
+      }),
+    )
   }
   return { skills, instructions }
 }
@@ -667,6 +775,83 @@ function resolveSkillsets(
   })
 }
 
+/**
+ * The resolved enabled-harness set, derived exactly as generation derives it
+ * (resolveAgentGate per agent id: explicit-enabled wins over detection,
+ * explicit-disabled loses, otherwise detection decides). Merged targets are
+ * inherited-then-user; detection comes from the same lock-backed `list()`
+ * projection the rest of resolveState reads, so the custom-agents surface gate
+ * here agrees with what generate would compute.
+ */
+function resolveEnabledTargets(
+  instruction: ListResult | null,
+  mergedTargets: Record<string, TargetPreference>,
+): Set<AgentId> {
+  const detected = new Map<string, boolean>()
+  for (const [agentId, harness] of Object.entries(
+    instruction?.harnesses ?? {},
+  )) {
+    detected.set(agentId, harness.active)
+  }
+  for (const agent of instruction?.universalAgents ?? []) {
+    detected.set(agent.id, agent.detected)
+  }
+  return new Set<AgentId>(
+    AGENT_IDS.filter(
+      (agentId) =>
+        resolveAgentGate(agentId, mergedTargets, detected.get(agentId) ?? false)
+          .value === 'enabled',
+    ),
+  )
+}
+
+/** Keeps only the `'enabled' | 'disabled'` target preference values; ignores the rest. */
+function targetPreferenceMap(
+  raw: Record<string, unknown>,
+): Record<string, TargetPreference> {
+  const out: Record<string, TargetPreference> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === 'enabled' || value === 'disabled') out[key] = value
+  }
+  return out
+}
+
+/**
+ * The custom-agent source roots the engine actually reads, so the UI's Sources
+ * block matches where agents resolve from. Custom-agent sources are global-only
+ * (no scoped exposure). The always-on built-in root (`.agentplan/agents`) leads
+ * the list, resolved like any other root and flagged implicit; the declared
+ * global roots follow, inherited first then user, via the same
+ * `resolveSourceBucket` helper skill roots use. A typo'd or empty root still
+ * shows (so a misconfigured source is visible, not dropped), and `matched`
+ * carries the workspace-relative dirs each root resolves to. The implicit root is
+ * deduped, so declaring it explicitly does not double the row.
+ */
+function resolveCustomAgentSources(
+  user: ConfigLayer,
+  inherited: ConfigLayer,
+  repoRoot: string,
+): ResolvedSource[] {
+  const [implicit] = resolveSourceBucket({
+    inheritedRoots: [IMPLICIT_CUSTOM_AGENT_SOURCE],
+    userRoots: [],
+    exposure: 'global',
+    repoRoot,
+  })
+  return [
+    { ...implicit, implicit: true },
+    ...resolveSourceBucket({
+      inheritedRoots: inherited.customAgentSources.global,
+      userRoots: user.customAgentSources.global,
+      exposure: 'global',
+      repoRoot,
+      // The implicit root is already shown; a config that also declares it must
+      // not produce a second row.
+      skip: (root) => root === IMPLICIT_CUSTOM_AGENT_SOURCE,
+    }),
+  ]
+}
+
 /** Composes the authority-tiered read state from the existing projections plus the config. */
 function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const instruction = list({ configPath }) ?? null
@@ -703,21 +888,68 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
 
   const preferences = resolvePreferences(inherited.skills, user.skills)
 
+  // The custom-agents surface is gated by the same resolved enabled-harness set
+  // generation uses (merged targets through resolveAgentGate), so a written /
+  // disabled / not-detected verdict here matches what generate would write. The
+  // engine projection (listCustomAgents) decides every (agent, surface) cell;
+  // this layer only reshapes it and joins the declared source roots.
+  const mergedTargets = targetPreferenceMap({
+    ...inherited.targets,
+    ...user.targets,
+  })
+  const enabledTargets = resolveEnabledTargets(instruction, mergedTargets)
+  const customAgents = listCustomAgents({
+    rootDir: repoRoot,
+    sources: user.customAgentSources,
+    extends: normalizeExtends(userConfig.extends),
+    enabledTargets,
+    previousArtifacts: readLockOwnedArtifacts(configPath),
+  })
+
+  // The declared server set, joined with materialization. Used three ways: the
+  // config surface, the drift mapping below, and the issue projection's server
+  // membership, so the three never disagree about which server owns an artifact.
+  const mcpServers = resolveMcpServers(instruction, userMcp, mcpDefinitions)
+
+  // The structured issue list the UI renders directly, projected here from the
+  // same facts the CLI formats. The narrow disk.mcp carries only the drift fact
+  // a server row reads; the per-server diagnostics and stale/diverged arrays feed
+  // the issue list rather than crossing the wire raw.
+  const issues = projectIssues({
+    skillProblems: skillsPlan?.problems ?? [],
+    mcp: instruction
+      ? {
+          divergedManagedArtifacts: instruction.mcp.divergedManagedArtifacts,
+          staleManagedArtifacts: instruction.mcp.staleManagedArtifacts,
+          diagnostics: instruction.mcp.diagnostics,
+        }
+      : null,
+    servers: mcpServers,
+    customAgents: customAgents.resolvedAgents,
+  })
+
+  const driftedServers = [
+    ...new Set(
+      (instruction?.mcp.divergedManagedArtifacts ?? [])
+        .map((artifact) => serverForArtifact(artifact, mcpServers))
+        .filter((name): name is string => name !== null),
+    ),
+  ]
+
   return {
     config: {
       path: path.resolve(configPath),
       skills,
-      targets: resolveTargets(instruction, targetPreferences),
+      targets: resolveTargets(instruction, targetPreferences, mergedTargets),
       skillsets: resolveSkillsets(skills, skillPreferences),
-      mcp: resolveMcpServers(instruction, userMcp, mcpDefinitions),
+      mcp: mcpServers,
       sources,
       preferences,
       groupAmbients: groupAmbients(preferences, skills, sources),
     },
     plan: { skills: skillsPlan },
     disk: {
-      mcp: instruction?.mcp ?? null,
-      harnesses: instruction?.harnesses ?? {},
+      mcp: instruction ? { driftedServers } : null,
     },
     environment: {
       agents: (instruction?.universalAgents ?? []).map((agent) => ({
@@ -726,6 +958,11 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
         detected: agent.detected,
       })),
     },
+    customAgents: {
+      sources: resolveCustomAgentSources(user, inherited, repoRoot),
+      agents: customAgents.resolvedAgents,
+    },
+    issues,
   }
 }
 
@@ -737,8 +974,10 @@ export {
   type ResolvedTarget,
   type ResolvedSkillset,
   type ResolvedMcpServer,
+  type ResolvedMcpDisk,
   type ResolvedSource,
   type ResolvedPreference,
   type ResolvedUniversalAgent,
+  type ResolvedCustomAgents,
   type Provenance,
 }

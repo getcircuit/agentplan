@@ -1,11 +1,8 @@
+import { escapeRegExp } from '../validation.ts'
 import { parseSkillFile } from './skill-helpers.ts'
 
 function yamlString(value: string): string {
   return JSON.stringify(value)
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function generatedProxyPointer(sourcePath: string): string {

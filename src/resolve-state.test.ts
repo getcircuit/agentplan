@@ -26,7 +26,119 @@ test('degrades to empty sections when nothing is generated', () => {
   expect(state.config.preferences).toEqual([])
   expect(state.plan.skills).toBeNull()
   expect(state.disk.mcp).toBeNull()
+  expect(state.issues).toEqual([])
   expect(state.environment.agents).toEqual([])
+  // The implicit built-in root always leads the sources, even with no config: it
+  // is tool-owned and read regardless of declaration. With nothing on disk it
+  // resolves to no dirs but still shows so the UI knows where agents may be read.
+  expect(state.customAgents).toEqual({
+    sources: [
+      {
+        path: '.agentplan/agents',
+        provenance: 'inherited',
+        implicit: true,
+        exposure: 'global',
+        isGlob: false,
+        matched: [],
+      },
+    ],
+    agents: [],
+  })
+})
+
+test('surfaces custom-agent sources and resolved agents with per-harness status', () => {
+  const configPath = tempConfig(
+    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": { "global": ["agents"] }\n  }\n}\n',
+  )
+  const root = path.dirname(configPath)
+  fs.mkdirSync(path.join(root, 'agents'))
+  // One canonical agent definition under the declared root.
+  fs.writeFileSync(
+    path.join(root, 'agents', 'reviewer.md'),
+    '---\nname: reviewer\ndescription: Reviews diffs.\n---\nYou review code.\n',
+  )
+
+  const { customAgents } = resolveState({ configPath })
+
+  // The implicit built-in root leads, then the declared source root with its
+  // resolved directory.
+  expect(customAgents.sources).toEqual([
+    {
+      path: '.agentplan/agents',
+      provenance: 'inherited',
+      implicit: true,
+      exposure: 'global',
+      isGlob: false,
+      matched: [],
+    },
+    {
+      path: 'agents',
+      provenance: 'user',
+      exposure: 'global',
+      isGlob: false,
+      matched: ['agents'],
+    },
+  ])
+
+  // The agent resolves with its identity, description, and source path.
+  expect(customAgents.agents).toHaveLength(1)
+  const agent = customAgents.agents[0]
+  expect(agent.name).toBe('reviewer')
+  expect(agent.description).toBe('Reviews diffs.')
+  expect(agent.sourcePath).toBe('agents/reviewer.md')
+
+  // Claude Code is explicitly enabled, so its harness row is `written` with a
+  // materialized file path; the row carries the human harness label.
+  const claude = agent.harnesses.find((row) => row.surfaceId === 'claudeCode')
+  expect(claude).toBeDefined()
+  expect(claude?.status).toBe('written')
+  expect(claude?.label).toBe('Claude Code')
+  expect(claude?.artifactPath).toBe('.claude/agents/reviewer.md')
+
+  // An undetected, unenabled harness reports `disabled`, never a written file.
+  const disabled = agent.harnesses.find((row) => row.status === 'disabled')
+  expect(disabled?.artifactPath).toBeNull()
+})
+
+test('resolves the artifact path for an agent whose name contains a colon', () => {
+  // A colon is a valid filename character on Linux, so an agent name may contain
+  // one. The ledger id is custom-agent:<surfaceId>:<agentName>; naive splitting
+  // on every colon would truncate the name and drop its artifact path.
+  const configPath = tempConfig(
+    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": { "global": ["agents"] }\n  }\n}\n',
+  )
+  const root = path.dirname(configPath)
+  fs.mkdirSync(path.join(root, 'agents'))
+  // The filename stem must equal the frontmatter name, so the file itself
+  // carries the colon. The ledger id then holds a colon inside the agent name.
+  fs.writeFileSync(
+    path.join(root, 'agents', 'scope:build.md'),
+    '---\nname: "scope:build"\ndescription: Builds a scope.\n---\nYou build scopes.\n',
+  )
+
+  const { customAgents } = resolveState({ configPath })
+
+  const agent = customAgents.agents.find((row) => row.name === 'scope:build')
+  expect(agent).toBeDefined()
+  const claude = agent?.harnesses.find((row) => row.surfaceId === 'claudeCode')
+  expect(claude?.status).toBe('written')
+  expect(claude?.artifactPath).toBe('.claude/agents/scope:build.md')
+})
+
+test('declaring the implicit custom-agent root does not double its source row', () => {
+  // A config that redeclares the built-in `.agentplan/agents` root as a global
+  // source must not yield two rows: the implicit row is shown once, deduped.
+  const configPath = tempConfig(
+    '{\n  "sources": {\n    "customAgents": { "global": [".agentplan/agents"] }\n  }\n}\n',
+  )
+
+  const { customAgents } = resolveState({ configPath })
+
+  const implicitRows = customAgents.sources.filter(
+    (source) => source.path === '.agentplan/agents',
+  )
+  expect(implicitRows).toHaveLength(1)
+  expect(implicitRows[0]?.implicit).toBe(true)
 })
 
 test('surfaces user skill sources with exposure, provenance, and existence', () => {
@@ -393,6 +505,91 @@ test('group ambient falls back to the global default for a namespace with no own
 
   // No `source:` rule, so the namespace group falls back to the global default.
   expect(ambients['ns:*']).toBe('enabled')
+})
+
+test('projects the skills-plan staleness as a demoted regenerate issue on /state', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  // A lock whose mtime is in the past, then a config written after it, so the
+  // skills plan reports the external-staleness ("changed after") problem.
+  fs.writeFileSync(
+    path.join(dir, 'agentplan.lock.json'),
+    `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,
+  )
+  const past = new Date(Date.now() - 60_000)
+  fs.utimesSync(path.join(dir, 'agentplan.lock.json'), past, past)
+  fs.writeFileSync(configPath, '{ "skills": {} }\n')
+
+  const state = resolveState({ configPath })
+
+  // The engine demotes the raw CLI staleness problem into a one-click warning;
+  // the UI never sees the "changed after" string or re-derives the severity.
+  const demoted = state.issues.find(
+    (issue) =>
+      issue.message ===
+      'Config was edited outside the dashboard. Regenerate to resync.',
+  )
+  expect(demoted).toEqual({
+    id: 'skill-problem-0',
+    section: 'skills',
+    severity: 'warning',
+    entity: 'Skills plan',
+    message: 'Config was edited outside the dashboard. Regenerate to resync.',
+    anchorKey: null,
+    action: 'regenerate',
+  })
+  // No raw "changed after" CLI sentence reaches the projected list.
+  expect(
+    state.issues.some((issue) => issue.message.includes('changed after')),
+  ).toBe(false)
+})
+
+test('projects a narrow disk.mcp (drifted servers only) carrying no raw engine internals', () => {
+  const configPath = tempConfig('{}')
+
+  // A clean workspace with a lock but no drift: the narrow disk shape is present
+  // (not null) and carries only the drifted-server list, no McpListResult-only
+  // fields like outputFamily/preferenceSource/omittedTargets.
+  fs.writeFileSync(
+    path.join(path.dirname(configPath), 'agentplan.lock.json'),
+    `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,
+  )
+
+  const state = resolveState({ configPath })
+
+  expect(state.disk.mcp).toEqual({ driftedServers: [] })
+  const wire = JSON.stringify(state)
+  for (const internal of [
+    'outputFamily',
+    'preferenceSource',
+    'omittedTargets',
+    'desiredTargets',
+    'staleManagedArtifacts',
+    'divergedManagedArtifacts',
+  ]) {
+    expect(wire).not.toContain(internal)
+  }
+  // The unused raw passthrough is gone too.
+  expect(state.disk).not.toHaveProperty('harnesses')
+})
+
+test('each target carries the engine-resolved effectiveEnabled gate verdict', () => {
+  // codex is a universal agent (no bridge), so it always appears in the target
+  // list even with an empty lock; explicitly enabling it exercises the gate.
+  const configPath = tempConfig('{ "targets": { "codex": "enabled" } }')
+  fs.writeFileSync(
+    path.join(path.dirname(configPath), 'agentplan.lock.json'),
+    `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,
+  )
+
+  const codex = resolveState({ configPath }).config.targets.find(
+    (target) => target.agentId === 'codex',
+  )
+
+  // Explicitly enabled, so the gate resolves to enabled regardless of detection,
+  // and the projected field says so (the UI reads this, never re-derives it).
+  expect(codex?.state).toBe('enabled')
+  expect(codex?.effectiveEnabled).toBe(true)
 })
 
 test('derives skillsets from config preference keys', () => {

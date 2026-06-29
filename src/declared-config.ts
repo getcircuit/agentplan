@@ -9,12 +9,19 @@ import { isRecord } from './validation.ts'
 // build on this instead of each re-reading and re-merging the `extends` chain.
 // It only parses and shapes declarations; validation stays with the callers.
 
-type SkillSources = { global: string[]; scoped: string[] }
+/**
+ * The normalized shape of one source family's declared roots. Skills use both
+ * buckets (global links directly, scoped namespaces per repo); custom agents are
+ * global-only, so their normalized shape is `Pick<SourceBucket, 'global'>` and a
+ * declared `scoped` key is rejected by the custom-agents config validator.
+ */
+type SourceBucket = { global: string[]; scoped: string[] }
 
 /** The declared sections of one config layer, normalized to plain shapes. */
 type ConfigLayer = {
   instructions: string[]
-  skillSources: SkillSources
+  skillSources: SourceBucket
+  customAgentSources: Pick<SourceBucket, 'global'>
   /** Raw skill preference map (key -> "enabled"|"disabled"|"file:..."). */
   skills: Record<string, unknown>
   /** Raw server map; validation/merge is the caller's (resolveMcpConfig). */
@@ -39,6 +46,7 @@ function emptyLayer(): ConfigLayer {
   return {
     instructions: [],
     skillSources: { global: [], scoped: [] },
+    customAgentSources: { global: [] },
     skills: {},
     mcp: {},
     targets: {},
@@ -49,11 +57,15 @@ function emptyLayer(): ConfigLayer {
 function configLayer(raw: unknown): ConfigLayer {
   const sources = recordAt(raw, 'sources')
   const skillSources = recordAt(sources, 'skills')
+  const customAgentSources = recordAt(sources, 'customAgents')
   return {
     instructions: stringArray(sources.instructions),
     skillSources: {
       global: stringArray(skillSources.global),
       scoped: stringArray(skillSources.scoped),
+    },
+    customAgentSources: {
+      global: stringArray(customAgentSources.global),
     },
     skills: recordAt(raw, 'skills'),
     mcp: recordAt(raw, 'mcp'),
@@ -69,12 +81,24 @@ function mergeLayers(base: ConfigLayer, next: ConfigLayer): ConfigLayer {
       global: [...base.skillSources.global, ...next.skillSources.global],
       scoped: [...base.skillSources.scoped, ...next.skillSources.scoped],
     },
+    customAgentSources: {
+      global: [
+        ...base.customAgentSources.global,
+        ...next.customAgentSources.global,
+      ],
+    },
     skills: { ...base.skills, ...next.skills },
     mcp: { ...base.mcp, ...next.mcp },
     targets: { ...base.targets, ...next.targets },
   }
 }
 
+/**
+ * Narrows an untyped `extends` value to the normalized `string[]` the loader
+ * walks. A string becomes a one-element array; an array is filtered to its
+ * string members; anything else is empty. The single place `extends` is parsed,
+ * so callers never blind-cast it.
+ */
 function normalizeExtends(value: unknown): string[] {
   return typeof value === 'string' ? [value] : stringArray(value)
 }
@@ -111,8 +135,9 @@ function loadInheritedConfig(
 
 export {
   type ConfigLayer,
-  type SkillSources,
+  type SourceBucket,
   configLayer,
   emptyLayer,
   loadInheritedConfig,
+  normalizeExtends,
 }

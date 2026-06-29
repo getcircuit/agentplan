@@ -5,7 +5,6 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-import { skillPreferenceConflicts } from './skills/index.ts'
 import { applyConfigEdit } from './config-pipeline.ts'
 import { generateWorkspace } from './generate-workspace.ts'
 import { type ConfigOp, type McpServerEdit } from './config-edit.ts'
@@ -276,23 +275,10 @@ function parseConfigOp(body: unknown): ConfigOp | null {
   }
 }
 
-/** Conflict warnings for the ops that set a skill preference; empty for the rest. */
-function configEditWarnings(configPath: string, op: ConfigOp): string[] {
-  if (op.kind !== 'skill.set' && op.kind !== 'skillset.set') return []
-  const resolved = path.resolve(configPath)
-  if (!fs.existsSync(resolved)) return []
-  const key = op.kind === 'skill.set' ? op.key : `skillset:${op.name}`
-  return skillPreferenceConflicts({
-    configText: fs.readFileSync(resolved, 'utf8'),
-    key,
-    state: op.state,
-  })
-}
-
 /**
  * Applies one ConfigOp through the shared pipeline and returns fresh dashboard
- * state. Preference-overlap warnings come from the pre-edit config; a stale
- * runtime (regeneration failed) is surfaced too.
+ * state. The pipeline computes the preference-overlap warnings from the pre-edit
+ * config and returns them; a stale runtime (regeneration failed) is appended.
  */
 function applyConfigOp({
   configPath,
@@ -301,11 +287,13 @@ function applyConfigOp({
   configPath: string
   op: ConfigOp
 }): ConfigEditResponse {
-  const warnings = configEditWarnings(configPath, op)
   const result = applyConfigEdit({ configPath, op })
   if (!result.ok) {
     return { ok: false, status: result.status, message: result.error }
   }
+  // This path never dry-runs, so the result carries the pre-edit conflict
+  // warnings; the runtime-stale notice is the dashboard's own wording.
+  const warnings = result.dryRun ? [] : [...result.warnings]
   if (!result.dryRun && result.runtimeStale) {
     warnings.push(`Runtime not regenerated: ${result.runtimeError}`)
   }
@@ -321,11 +309,20 @@ function applyConfigOp({
  * failed generate mirrors the edit path's runtime-stale shape (ok with a warning,
  * never a silent 500) so the error surfaces in the dashboard.
  */
-function regenerate({ configPath }: { configPath: string }): ConfigEditResponse {
+function regenerate({
+  configPath,
+}: {
+  configPath: string
+}): ConfigEditResponse {
   const warnings: string[] = []
   const generated = generateWorkspace({ configPath })
   if (!generated.ok) {
     warnings.push(`Runtime not regenerated: ${generated.error}`)
+  } else {
+    // Non-error custom-agent diagnostics (a capability skip drops an agent for
+    // one harness without aborting). The CLI prints these; surfacing them here
+    // keeps the dashboard at parity instead of silently dropping the agent.
+    warnings.push(...generated.notices)
   }
   return { ok: true, state: resolveState({ configPath }), warnings }
 }
@@ -353,11 +350,11 @@ function readBody(
 }
 
 /**
- * The single self-contained page. The token is injected so the page's fetch to
- * /state carries it; it is a hex string, so embedding it in a script literal is
- * not an injection vector.
+ * Fallback page served when ui-dist/index.html is absent (unbuilt checkout).
+ * This is a non-interactive static stub only. The real dashboard is the committed
+ * Svelte bundle in ui-dist/; run `npm run build:ui` to produce it.
  */
-function renderHtml(token: string): string {
+function renderHtml(_token: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -366,150 +363,13 @@ function renderHtml(token: string): string {
 <title>Agentplan</title>
 <style>
   :root { color-scheme: light dark; }
-  body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 2rem; max-width: 60rem; margin-inline: auto; }
-  body.busy { cursor: progress; }
-  h1 { font-size: 1.4rem; margin: 0; }
-  .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  button { font: inherit; font-weight: 600; padding: .35rem .9rem; border-radius: 7px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; cursor: pointer; }
-  button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
-  .sub { opacity: .6; margin: .25rem 0 1rem; }
-  .status { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-weight: 600; font-size: .8rem; }
-  .status.synced { background: color-mix(in srgb, green 18%, transparent); color: green; }
-  .status.out { background: color-mix(in srgb, orange 22%, transparent); color: #b35; }
-  .warn { background: color-mix(in srgb, orange 14%, transparent); border: 1px solid color-mix(in srgb, orange 35%, transparent); border-radius: 6px; padding: .5rem .75rem; margin: 0 0 1rem; font-size: .85rem; white-space: pre-wrap; }
-  .group { margin-top: 1.5rem; }
-  .group > h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; opacity: .55; margin: 0 0 .5rem; }
-  .skill { display: grid; grid-template-columns: auto 1fr auto; gap: .5rem 1rem; align-items: baseline; padding: .5rem .5rem; margin: 0 -.5rem; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); border-radius: 6px; cursor: pointer; }
-  .skill:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
-  .skill .name { font-weight: 600; }
-  .skill .desc { opacity: .65; font-size: .85rem; }
-  .pill { font-size: .7rem; padding: .05rem .4rem; border-radius: 4px; opacity: .7; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
-  .on { color: green; } .off { opacity: .4; }
-  .empty { opacity: .6; padding: 2rem 0; }
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 2rem; max-width: 40rem; margin-inline: auto; }
 </style>
 </head>
 <body>
-<div class="head"><h1>Agentplan</h1></div>
-<p class="sub" id="sub">Loading…</p>
-<div class="warn" id="warn" hidden></div>
-<div id="root"></div>
-<script>
-const TOKEN = ${JSON.stringify(token)}
-const qs = '?token=' + encodeURIComponent(TOKEN)
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
-let busy = false
-
-function showWarnings(warnings) {
-  const banner = document.getElementById('warn')
-  if (!warnings || warnings.length === 0) { banner.hidden = true; return }
-  banner.hidden = false
-  banner.textContent = warnings.join('\\n')
-}
-
-async function load() {
-  const res = await fetch('/state' + qs)
-  render(await res.json())
-}
-
-async function applyOp(op) {
-  if (busy) return
-  busy = true
-  document.body.classList.add('busy')
-  try {
-    const res = await fetch('/config-edit' + qs, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(op),
-    })
-    const data = await res.json()
-    if (!res.ok) { showWarnings(['Error: ' + (data.error || res.status)]); return }
-    showWarnings(data.warnings)
-    render(data.state)
-  } catch (err) {
-    showWarnings(['Request failed: ' + err])
-  } finally {
-    busy = false
-    document.body.classList.remove('busy')
-  }
-}
-
-function row(op, on, name, desc, pill) {
-  return '<div class="skill" data-op="' + esc(JSON.stringify(op)) + '">' +
-    '<span class="' + (on ? 'on' : 'off') + '">' + (on ? '●' : '○') + '</span>' +
-    '<span><span class="name">' + esc(name) + '</span>' +
-      (desc ? '<div class="desc">' + esc(desc) + '</div>' : '') + '</span>' +
-    '<span class="pill">' + esc(pill || '') + '</span>' +
-  '</div>'
-}
-
-function group(title, count, rowsHtml) {
-  return '<div class="group"><h2>' + esc(title) + ' (' + count + ')</h2>' + rowsHtml + '</div>'
-}
-
-function flip(state) { return state === 'enabled' ? 'disabled' : 'enabled' }
-
-function render(state) {
-  const sub = document.getElementById('sub')
-  const root = document.getElementById('root')
-  const plan = state.plan.skills
-  if (!plan) {
-    sub.textContent = state.config.path
-    root.innerHTML = '<p class="empty">No skills generated yet. Run <code>agentplan generate</code>, then refresh.</p>'
-    return
-  }
-  const synced = plan.status === 'synced'
-  sub.innerHTML = esc(state.config.path) + ' &middot; <span class="status ' + (synced ? 'synced' : 'out') + '">' +
-    (synced ? 'in sync' : 'out of sync') + '</span> &middot; ' + plan.enabled + ' on / ' + plan.total + ' total'
-
-  const sections = []
-
-  // A target is "on" when explicitly enabled, or detected-and-not-disabled.
-  const targetOn = (t) => t.state === 'enabled' || (t.state === 'inherit' && t.active)
-  const targets = state.config.targets || []
-  if (targets.length) {
-    const rows = targets.map((t) =>
-      row({ kind: 'target.set', agentId: t.agentId, state: targetOn(t) ? 'disabled' : 'enabled' },
-        targetOn(t), t.agentId, '', t.state === 'inherit' ? (t.active ? 'detected' : 'off') : t.state)
-    ).join('')
-    sections.push(group('Harnesses', targets.length, rows))
-  }
-
-  const skillsets = state.config.skillsets || []
-  if (skillsets.length) {
-    const rows = skillsets.map((ss) =>
-      row({ kind: 'skillset.set', name: ss.name, state: flip(ss.state) },
-        ss.state === 'enabled', ss.name, '', ss.state)
-    ).join('')
-    sections.push(group('Skillsets', skillsets.length, rows))
-  }
-
-  const groups = new Map()
-  for (const skill of state.config.skills) {
-    const ns = (typeof skill.source === 'string' ? skill.source.split(':')[0] : '') || 'other'
-    if (!groups.has(ns)) groups.set(ns, [])
-    groups.get(ns).push(skill)
-  }
-  for (const [ns, skills] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const rows = skills.map((skill) => {
-      const why = skill.reason ? 'via ' + skill.reason.pattern : 'default'
-      const desc = (skill.description ? skill.description + ' ' : '') + '· ' + why
-      return row({ kind: 'skill.set', key: skill.source, state: skill.enabled ? 'disabled' : 'enabled' },
-        skill.enabled, skill.name, desc, skill.materialization)
-    }).join('')
-    sections.push(group(ns, skills.length, rows))
-  }
-
-  root.innerHTML = sections.join('') || '<p class="empty">No skills resolved.</p>'
-}
-
-document.getElementById('root').addEventListener('click', (event) => {
-  const el = event.target.closest('[data-op]')
-  if (!el) return
-  applyOp(JSON.parse(el.dataset.op))
-})
-
-load().catch((err) => { document.getElementById('sub').textContent = 'Failed to load: ' + err })
-</script>
+<h1>Agentplan</h1>
+<p>The dashboard has not been built yet.</p>
+<p>Run <code>npm run build:ui</code> from <code>.acme-workspace/features/agentplan</code>, then reopen this page.</p>
 </body>
 </html>`
 }
@@ -668,7 +528,8 @@ function createUiServer({
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(body)
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to resolve config'
+        const message =
+          error instanceof Error ? error.message : 'Failed to resolve config'
         res.writeHead(500, { 'content-type': 'text/plain' })
         res.end(message)
       }

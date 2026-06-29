@@ -1,0 +1,16 @@
+{
+  "sources": {
+    "instructions": ["AGENTS.base.md", "AGENTS.*.md"],
+    "skills": {
+      "global": [".agents/skills"],
+      "scoped": []
+    },
+    "customAgents": {
+      "global": []
+    }
+  },
+  "skills": {
+    "*": "enabled"
+  },
+  "mcp": {}
+}

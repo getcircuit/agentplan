@@ -30,6 +30,7 @@ test('harness rows show the pretty label, not the raw agent id', async () => {
     state: 'enabled',
     active: true,
     provenance: 'user',
+    effectiveEnabled: true,
   }
   state.config.targets = [target]
   store.state = state
@@ -55,6 +56,7 @@ test('toggling a row Switch toggles the gate without selecting the row', async (
       state: 'enabled',
       active: true,
       provenance: 'user',
+      effectiveEnabled: true,
     },
   ]
   store.state = state
@@ -92,6 +94,7 @@ test('selecting a harness opens its detail and the empty placeholder shows when 
       state: 'enabled',
       active: true,
       provenance: 'user',
+      effectiveEnabled: true,
     },
   ]
   store.state = state
@@ -125,6 +128,7 @@ test('reset-to-default on an overridden harness calls target.unset', async () =>
       state: 'enabled',
       active: true,
       provenance: 'user',
+      effectiveEnabled: true,
     },
   ]
   store.state = state

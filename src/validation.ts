@@ -39,6 +39,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Escapes a string for literal use inside a regular expression. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Validates a value is a record of string-to-string for an MCP output shape,
+ * pushing flat `<path> <message>` strings (not ValidationIssue objects) so an
+ * output validator's error list stays homogeneous. Shared by the mcpServers and
+ * vscodeServers families, whose `headers`/`env` checks are identical.
+ */
+function validateStringRecordForOutput(
+  value: unknown,
+  path: string,
+  errors: string[],
+): void {
+  const issues: ValidationIssue[] = []
+  validateStringRecord(value, path, issues, {
+    objectMessage: 'must be an object',
+  })
+  errors.push(...issues.map((issue) => `${issue.path} ${issue.message}`))
+}
+
 /** Drops keys whose value is undefined, preserving the object's type. */
 function omitUndefined<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(
@@ -237,6 +260,7 @@ function hashText(value: string): string {
 }
 
 export {
+  escapeRegExp,
   fail,
   finalizeArtifactContent,
   formatObjectKey,
@@ -255,5 +279,6 @@ export {
   validateOptionalStringRecord,
   validateRequiredBoolean,
   validateStringRecord,
+  validateStringRecordForOutput,
 }
 export type { ValidationIssue, ValidationResult }

@@ -1,21 +1,22 @@
 import { expect, test } from 'vitest'
 
-import { AGENT_MCP_TARGET_IDS, getAgent } from '../agents/index.ts'
+import {
+  AGENT_MCP_TARGET_IDS,
+  agentMcpSurfaces,
+  getAgent,
+} from '../agents/index.ts'
 import {
   buildMcpMaterializationPlan,
-  isMcpTargetId,
   MCP_TARGETS,
+  readUnifiedMcpOwnership,
+  splitMcpOwnership,
 } from './targets.ts'
-import { buildTestLocalServer } from '#test/utils/agentplan-fixtures.ts'
 
-test('isMcpTargetId accepts real targets and rejects inherited object keys', () => {
-  expect(isMcpTargetId('opencode')).toBe(true)
-  expect(isMcpTargetId('gemini')).toBe(true)
-  // A lock file can carry any string; inherited keys must not pass the guard.
-  expect(isMcpTargetId('toString')).toBe(false)
-  expect(isMcpTargetId('constructor')).toBe(false)
-  expect(isMcpTargetId('nope')).toBe(false)
-})
+/** The artifact path of an agent's single mcp surface, for the projection tests. */
+function mcpArtifactPath(agentId: Parameters<typeof getAgent>[0]): string {
+  return agentMcpSurfaces(getAgent(agentId))[0].artifactPath
+}
+import { buildTestLocalServer } from '#test/utils/agentplan-fixtures.ts'
 
 test('represents MCP targets independently from instruction harnesses', () => {
   expect(MCP_TARGETS.opencode).toMatchObject({
@@ -52,23 +53,15 @@ test('represents MCP targets independently from instruction harnesses', () => {
 
 test('projects MCP target metadata from harness packages', () => {
   expect(MCP_TARGETS.opencode?.rootRelativePath).toBe(
-    getAgent('opencode').mcp?.artifactPath,
+    mcpArtifactPath('opencode'),
   )
   expect(MCP_TARGETS.claudeCode?.rootRelativePath).toBe(
-    getAgent('claudeCode').mcp?.artifactPath,
+    mcpArtifactPath('claudeCode'),
   )
-  expect(MCP_TARGETS.codex?.rootRelativePath).toBe(
-    getAgent('codex').mcp?.artifactPath,
-  )
-  expect(MCP_TARGETS.cursor?.rootRelativePath).toBe(
-    getAgent('cursor').mcp?.artifactPath,
-  )
-  expect(MCP_TARGETS.junie?.rootRelativePath).toBe(
-    getAgent('junie').mcp?.artifactPath,
-  )
-  expect(MCP_TARGETS.gemini?.rootRelativePath).toBe(
-    getAgent('gemini').mcp?.artifactPath,
-  )
+  expect(MCP_TARGETS.codex?.rootRelativePath).toBe(mcpArtifactPath('codex'))
+  expect(MCP_TARGETS.cursor?.rootRelativePath).toBe(mcpArtifactPath('cursor'))
+  expect(MCP_TARGETS.junie?.rootRelativePath).toBe(mcpArtifactPath('junie'))
+  expect(MCP_TARGETS.gemini?.rootRelativePath).toBe(mcpArtifactPath('gemini'))
 })
 
 test('default-enables only detected targets when servers exist', () => {
@@ -490,4 +483,99 @@ test('removes stale locked artifacts when servers or targets are removed', () =>
   expect(
     plan.targets.find((target) => target.targetId === 'opencode'),
   ).toMatchObject({ status: 'remove', reason: 'no-mcp-servers' })
+})
+
+test('readUnifiedMcpOwnership reads a unified-only lock', () => {
+  const records = readUnifiedMcpOwnership({
+    schemaVersion: 1,
+    artifacts: [
+      { id: 'instructions:claudeCode', path: 'CLAUDE.md', kind: 'file', contentHash: 'aaa' },
+      { id: 'mcp:opencode', path: 'opencode.json', kind: 'file', contentHash: 'oc' },
+      { id: 'mcp:claudeCode', path: '.mcp.json', kind: 'file', contentHash: 'cc' },
+    ],
+  })
+
+  expect(records).toEqual([
+    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
+    { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc' },
+  ])
+})
+
+test('readUnifiedMcpOwnership migrates a legacy-only lock', () => {
+  const records = readUnifiedMcpOwnership({
+    schemaVersion: 1,
+    artifacts: [],
+    mcp: {
+      targets: [
+        { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
+        { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc' },
+      ],
+    },
+  })
+
+  expect(records).toEqual([
+    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
+    { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc' },
+  ])
+})
+
+test('readUnifiedMcpOwnership unions a mixed lock without dropping either half', () => {
+  // One surface migrated to the unified ledger, the other still only legacy:
+  // a partially-migrated lock must keep both surfaces' ownership.
+  const records = readUnifiedMcpOwnership({
+    schemaVersion: 1,
+    artifacts: [
+      { id: 'mcp:opencode', path: 'opencode.json', kind: 'file', contentHash: 'oc-unified' },
+    ],
+    mcp: {
+      targets: [
+        // Same surface in the legacy section must NOT override the unified entry.
+        { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc-legacy' },
+        { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc-legacy' },
+      ],
+    },
+  })
+
+  expect(records).toEqual([
+    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc-unified' },
+    { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc-legacy' },
+  ])
+})
+
+test('readUnifiedMcpOwnership drops hashless and path-escaping records', () => {
+  const records = readUnifiedMcpOwnership({
+    schemaVersion: 1,
+    artifacts: [
+      // No contentHash: parseOwnedArtifacts drops it (reporting residue).
+      { id: 'mcp:opencode', path: 'opencode.json', kind: 'file' },
+    ],
+    mcp: {
+      targets: [
+        // Escapes the root: refused before it can drive an unlink.
+        { targetId: 'claudeCode', artifactPath: '../evil.json', contentHash: 'cc' },
+        // Hashless legacy entry: reporting residue with no authority.
+        { targetId: 'codex', artifactPath: '.codex/config.toml' },
+      ],
+    },
+  })
+
+  expect(records).toEqual([])
+})
+
+test('splitMcpOwnership separates relocated and unknown surfaces from current ones', () => {
+  const { current, orphaned } = splitMcpOwnership([
+    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
+    // Relocated: a real surface whose recorded path no longer matches.
+    { targetId: 'claudeCode', artifactPath: 'old-mcp.json', contentHash: 'cc' },
+    // Unknown surface id: no registry entry, so it is cleanup, not current.
+    { targetId: 'ghost', artifactPath: 'ghost.json', contentHash: 'g' },
+  ])
+
+  expect(current).toEqual([
+    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
+  ])
+  expect(orphaned).toEqual([
+    { targetId: 'claudeCode', artifactPath: 'old-mcp.json', contentHash: 'cc' },
+    { targetId: 'ghost', artifactPath: 'ghost.json', contentHash: 'g' },
+  ])
 })

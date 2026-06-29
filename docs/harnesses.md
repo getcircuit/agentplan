@@ -15,24 +15,16 @@ type Agent = {
   // key, and the basis for lock entries.
   id: AgentId
 
-  // Whether the agent has instruction or skill bridge surfaces.
-  // Derived from the surfaces below, not a separate config key: an agent has
-  // bridges when `instructions` or `skills` is non-null.
+  // Human-facing name shown in the UI and CLI.
+  label: string
 
   // How to detect the tool is installed. Null means never auto-detected.
   detection: AgentDetection | null
 
-  // Where agentplan writes a managed copy of AGENTS.md content.
-  // Null means the tool reads AGENTS.md directly (no bridge needed).
-  instructions: AgentInstructionSurface | null
-
-  // Symlink that points the tool's skills directory at .agents/skills/.
-  // Null means the tool reads .agents/skills/ directly.
-  skills: AgentSkillBridge | null
-
-  // MCP artifact metadata and builder function.
-  // Null means the agent has no MCP surface.
-  mcp: AgentMcpSurface | null
+  // Every capability this harness declares, as typed surface rows. Each surface
+  // has a `kind`: 'instruction', 'skills', 'mcp', or 'customAgents'. An agent
+  // may own any combination; projections filter by kind.
+  surfaces: Surface[]
 }
 ```
 
@@ -48,22 +40,27 @@ type AgentDetection = {
 }
 ```
 
-**`AgentInstructionSurface`**
+**`InstructionSurface`** (`kind: 'instruction'`)
 
 ```ts
-type AgentInstructionSurface = {
+type InstructionSurface = {
+  kind: 'instruction'
   // File path for the generated instruction copy, relative to Agentplan root.
   // Example: 'CLAUDE.md' for Claude Code, '.junie/guidelines.md' for Junie.
   path: string
+  // True when the harness auto-applies any copy of this file found anywhere in
+  // the tree (AGENTS-convention basenames). Ambient files are the skill-package
+  // leak the reserved-file guard flags.
+  ambient: boolean
 }
 ```
 
-**`AgentSkillBridge`**
+**`SkillsSurface`** (`kind: 'skills'`)
 
 ```ts
-type AgentSkillBridge = {
-  // Symlink path, relative to Agentplan root.
-  // Example: '.claude/skills'
+type SkillsSurface = {
+  kind: 'skills'
+  // Symlink path, relative to Agentplan root. Example: '.claude/skills'
   path: string
   // Symlink target, relative to the symlink's parent directory.
   // Example: '../.agents/skills'
@@ -71,11 +68,14 @@ type AgentSkillBridge = {
 }
 ```
 
-**`AgentMcpSurface`**
+**`McpSurface`** (`kind: 'mcp'`)
 
 ```ts
-type AgentMcpSurface = {
-  // Stable lock identity for this MCP target.
+type McpSurface = {
+  kind: 'mcp'
+  // Stable lock identity for this MCP surface.
+  surfaceId: string
+  // The agent id whose targets gate this surface.
   targetId: AgentId
   // Repo-root-relative output file path.
   artifactPath: string
@@ -97,14 +97,14 @@ The invariant test (`features/agentplan/src/agent-registry-invariants.test.ts`) 
 
 ```
 AGENTS
-  ├─ instructions or skills non-null -> key in HARNESSES map    -> bridge gate via root targets[id]
-  └─ mcp is non-null                 -> key in MCP_TARGETS       -> agentplan.jsonc schema targets.*
-                                                                    lock mcp.targets[]
-                                                                    list mcp.targets[]
-                                                                    verify mcp.targets
+  ├─ instruction/skills surface -> key in HARNESSES map    -> bridge gate via root targets[id]
+  └─ mcp surface                -> key in MCP_TARGETS       -> agentplan.jsonc schema targets.*
+                                                               lock artifacts[] (mcp:<surfaceId>)
+                                                               list mcp.targets[]
+                                                               doctor/resolve-state.ts issues
 ```
 
-Both the bridge gate and the MCP gate read the same root `targets` map keyed by `AgentId`. The schema's `targets` keys derive from `AGENT_MCP_TARGET_IDS`, every agent that owns an MCP surface. (Today that coincides with every bridge agent, since all five agents have an MCP surface.)
+Both the bridge gate and the MCP gate read the same root `targets` map keyed by `AgentId`. The schema's `targets` keys derive from `AGENT_IDS`, every agent in the registry, because one entry gates an agent across every surface it owns, not just its MCP surface. Not every agent has an MCP surface: `pi` declares no MCP surface (MCP reaches Pi only through extensions, not a core file), and `copilot`'s MCP surface uses the `vscodeServers` family (`.vscode/mcp.json`), not `mcpServers`. Those agents still appear in the `targets` gate because their instruction and skills bridges are gated by it.
 
 The invariant test verifies the projections concretely:
 
@@ -115,41 +115,45 @@ expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
 // keys in MCP_TARGETS match AGENT_MCP_TARGET_IDS
 expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
 
-// schema targets keys derive from every agent that owns an MCP surface
-expect(Object.keys(schema.properties.targets.properties)).toEqual(
-  AGENT_MCP_TARGET_IDS,
-)
+// schema targets keys span every agent in the registry, since the gate
+// covers all of an agent's surfaces, not just its MCP surface
+expect(Object.keys(schema.properties.targets.properties)).toEqual(AGENT_IDS)
 ```
 
-Adding an agent to the array is sufficient to register it in the schema, lock, list, and verify pipeline. No hand-edits to those pipelines are required.
+Adding an agent to the array is sufficient to register it in the schema, lock, list, and doctor pipeline. No hand-edits to those pipelines are required.
 
-## The five agents
+## The eight agents
 
-| Agent id     | Global config paths           | Instructions bridge    | Skills bridge    | MCP artifact          | Output family |
-| ------------ | ----------------------------- | ---------------------- | ---------------- | --------------------- | ------------- |
-| `opencode`   | `~/.config/opencode`          | none                   | none             | `opencode.json`       | `opencode`    |
-| `claudeCode` | `~/.claude`, `~/.claude.json` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`           | `mcpServers`  |
-| `codex`      | `~/.codex`                    | none                   | none             | `.codex/config.toml`  | `codexToml`   |
-| `cursor`     | `~/.cursor`                   | none                   | none             | `.cursor/mcp.json`    | `mcpServers`  |
-| `junie`      | `~/.junie`                    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json` | `mcpServers`  |
+| Agent id     | Global config paths           | Instructions bridge    | Skills bridge    | MCP artifact          | Output family   |
+| ------------ | ----------------------------- | ---------------------- | ---------------- | --------------------- | --------------- |
+| `opencode`   | `~/.config/opencode`          | none                   | none             | `opencode.json`       | `opencode`      |
+| `claudeCode` | `~/.claude`, `~/.claude.json` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`           | `mcpServers`    |
+| `codex`      | `~/.codex`                    | none                   | none             | `.codex/config.toml`  | `codexToml`     |
+| `cursor`     | `~/.cursor`                   | none                   | none             | `.cursor/mcp.json`    | `mcpServers`    |
+| `junie`      | `~/.junie`                    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json` | `mcpServers`    |
+| `gemini`     | `~/.gemini`                   | `GEMINI.md`            | none             | `.gemini/settings.json` | `mcpServers`  |
+| `copilot`    | `~/.copilot`                  | none                   | none             | `.vscode/mcp.json`    | `vscodeServers` |
+| `pi`         | `~/.pi/agent`                 | none                   | none             | none                  | none            |
 
-`opencode`, `codex`, and `cursor` are MCP-only agents. They read `AGENTS.md` natively and have no instruction or skill bridge surfaces, so they are not subject to bridge detection at all. Their declared `globalConfigPaths` serve only as an installation signal.
+`opencode`, `codex`, `cursor`, `copilot`, and `pi` read `AGENTS.md` natively and have no instruction or skill bridge surfaces; their declared `globalConfigPaths` serve only as an installation signal. `gemini` is a partial case: it reads its ambient `GEMINI.md`, which agentplan writes as an instruction bridge from the same assembled content as `CLAUDE.md`, but it declares no skills bridge. Every agent, bridged or native, also declares a `customAgents` surface, so each materializes per-harness subagent definition files. `pi` has no MCP surface at all: MCP reaches Pi only through the `pi-subagents` extension (the `mcp:` tool prefix), not a core file, so Pi declares no MCP surface and materializes no MCP artifact.
 
-Every agent is gated by its `AgentId` under root `targets`: `opencode`, `claudeCode`, `codex`, `cursor`, `junie`. There is no separate `harnessConfigId` and no `claude` alias. The bridge registry, the MCP planner, and the lock ledger all key by `AgentId`, so a single `targets.claudeCode` entry gates Claude Code's instruction bridge, skills bridge, and `.mcp.json` together.
+Note on Junie's instruction path: the code writes `.junie/guidelines.md` (the legacy path the tool currently reads). The preferred future path is `.junie/AGENTS.md`, but that has not yet been adopted in the registry.
+
+Every agent is gated by its `AgentId` under root `targets`: `opencode`, `claudeCode`, `codex`, `cursor`, `junie`, `gemini`, `copilot`, `pi`. There is no separate `harnessConfigId` and no `claude` alias. The bridge registry, the MCP planner, and the lock ledger all key by `AgentId`, so a single `targets.claudeCode` entry gates Claude Code's instruction bridge, skills bridge, and `.mcp.json` together.
 
 For the broader, source-verified support evidence for all candidate tools (including those not yet registered as agents), [../mcp-harness-support.md](../mcp-harness-support.md) is the authority.
 
-## The four surfaces an agent may declare
+## The four surface kinds an agent may declare
 
-An agent may declare any combination of the four surfaces. Each is independent and nullable.
+An agent may declare any combination of the four surface kinds. Each surface is an entry in the agent's `surfaces[]` array.
 
-**`detection`**: declares the home-directory paths that signal the tool is installed. Checked by `isAgentInstalled`, which calls `fs.existsSync` on each resolved path and returns `true` if any exists. Agents that should never auto-detect declare `detection: null`.
-
-**`instructions`**: declares a single file path where agentplan writes a managed copy of the assembled `AGENTS.md` content. The file is identified as agentplan-managed by the `<!-- Generated by agentplan. Do not edit directly. -->` header. Agentplan also recognizes legacy files produced by the predecessor `reconcile-workspace-surfaces.sh` script and will take ownership of them during migration.
+**`instruction`**: declares a file path where agentplan writes a managed copy of the assembled `AGENTS.md` content. When `path` equals the canonical `AGENTS.md`, no bridge is written (the harness reads it natively). Any other path gets a bridge copy. The `ambient` flag marks files the harness auto-loads from anywhere in the tree (AGENTS-convention basenames like `CLAUDE.md`, `GEMINI.md`). The file is identified as agentplan-managed by the `<!-- Generated by agentplan. Do not edit directly. -->` header. Agentplan also recognizes legacy files produced by the predecessor `reconcile-workspace-surfaces.sh` script and takes ownership during migration.
 
 **`skills`**: declares a symlink path and relative target that bridge the tool's expected skills directory to the canonical `.agents/skills/` runtime. Example for `claudeCode`: path `.claude/skills`, target `../.agents/skills`.
 
-**`mcp`**: declares the full MCP surface: artifact path, output family, disabled-entry semantics, default preference, and the builder function. `buildArtifact` receives the canonical `McpConfig` and returns an object whose `content` field is the serialized file. `null` `buildArtifact` marks a known-but-not-yet-built target (see `AgentMcpSurface` above).
+**`mcp`**: declares the full MCP surface: artifact path, output family, disabled-entry semantics, default preference, and the builder function. `buildArtifact` receives the canonical `McpConfig` and returns an object whose `content` field is the serialized file. `null` `buildArtifact` marks a known-but-not-yet-built target (see `McpSurface` above).
+
+**`customAgents`**: declares a per-harness native directory where agentplan writes rendered subagent definition files. One file per canonical agent, locked independently. See [custom-agents.md](custom-agents.md) for the full design.
 
 ## Detection and auto-discovery
 
@@ -182,7 +186,7 @@ The "servers declared" precondition is intrinsic to the MCP surface only. An age
 
 ## Adding a new agent
 
-Start by adding or updating one entry in `AGENTS`. Do not edit `generate.ts`, `list.ts`, `verify.ts`, or the schema generator directly: the projections derive from the registry.
+Start by adding or updating one entry in `AGENTS`. Do not edit `generate.ts`, `list.ts`, `doctor.ts`, `resolve-state.ts`, or the schema generator directly: the projections derive from the registry.
 
 **Registry entry checklist:**
 
@@ -190,9 +194,9 @@ Start by adding or updating one entry in `AGENTS`. Do not edit `generate.ts`, `l
 - Declare `instructions` and/or `skills` surfaces only if the agent needs bridges. An MCP-only agent leaves both null; it then has no bridge surfaces but is still gated by its `AgentId` under root `targets`.
 - Declare `detection.globalConfigPaths` from the tool's verified install location under `$HOME`.
 - Declare `instructions.path` and `skills.path`/`skills.target` only if agentplan owns generated bridge files for this tool.
-- For the `mcp` surface, set `buildArtifact: null` until the artifact has a mapper, content validator, ownership behavior, list/verify test coverage, and docs. Ship those in the same PR as the real builder.
+- For the `mcp` surface, set `buildArtifact: null` until the artifact has a mapper, content validator, ownership behavior, list/doctor test coverage, and docs. Ship those in the same PR as the real builder.
 - There is no per-agent default preference: every target shares the detection-gated default rule (see "How MCP targets default" above). Declaring `detection.globalConfigPaths` is what makes a target eligible for detection defaults.
-- Set `supportsDisabledEntries: true` only if the tool's file format verifiably supports a per-server disabled flag. Both `opencode` and `codex` support it; `claudeCode`, `cursor`, and `junie` do not.
+- Set `supportsDisabledEntries: true` only if the tool's file format verifiably supports a per-server disabled flag. Both `opencode` and `codex` support it; `claudeCode`, `cursor`, `junie`, `gemini`, `copilot`, and `pi` do not (or have no MCP surface).
 
 **Output family choice:**
 

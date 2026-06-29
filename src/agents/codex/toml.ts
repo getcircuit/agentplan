@@ -35,6 +35,88 @@ const codexScalarFields = new Set([
 ])
 const codexNestedTables = new Set(['env', 'http_headers'])
 
+/**
+ * A flat top-level Codex document: bare `key = value` pairs, no tables. Codex
+ * custom-agent files (`.codex/agents/<name>.toml`) use this shape, unlike the
+ * `[mcp_servers.*]` table layout above. Only the field types a custom agent
+ * needs are modeled; the writer and the subset parser below share the same
+ * string escaping (quoteTomlString), so a value with quotes, newlines, or
+ * backslashes round-trips.
+ */
+type CodexFlatDocument = Record<string, string | number | boolean | string[]>
+
+function formatCodexFlatToml(document: CodexFlatDocument): string {
+  const lines: string[] = []
+  for (const [key, value] of Object.entries(document)) {
+    if (typeof value === 'string') {
+      lines.push(`${formatTomlKey(key)} = ${quoteTomlString(value)}`)
+    } else if (typeof value === 'boolean') {
+      lines.push(`${formatTomlKey(key)} = ${value ? 'true' : 'false'}`)
+    } else if (typeof value === 'number') {
+      lines.push(`${formatTomlKey(key)} = ${value}`)
+    } else {
+      lines.push(
+        `${formatTomlKey(key)} = [${value
+          .map((item) => quoteTomlString(item))
+          .join(', ')}]`,
+      )
+    }
+  }
+  return finalizeArtifactContent(lines.join('\n'))
+}
+
+/**
+ * Parses a flat top-level Codex document back into typed key/value pairs,
+ * reusing the same value grammar as the mcp-table parser. Used by the
+ * custom-agent renderer's round-trip self-check: serialize, parse back, and
+ * confirm every string field survived escaping intact.
+ */
+function parseCodexFlatToml(
+  content: string,
+): { ok: true; value: CodexFlatDocument } | { ok: false; errors: string[] } {
+  const document: CodexFlatDocument = {}
+  const errors: string[] = []
+
+  for (const [index, rawLine] of content.split(/\r?\n/).entries()) {
+    const lineNumber = index + 1
+    const line = rawLine.trim()
+    if (line === '' || line.startsWith('#')) {
+      continue
+    }
+    if (line.startsWith('[')) {
+      errors.push(`line ${lineNumber}: a flat document has no tables`)
+      continue
+    }
+
+    const separatorIndex = line.indexOf('=')
+    if (separatorIndex === -1) {
+      errors.push(`line ${lineNumber}: assignment must contain =`)
+      continue
+    }
+    const key = parseTomlKey(
+      line.slice(0, separatorIndex).trim(),
+      lineNumber,
+      errors,
+    )
+    if (!key) {
+      continue
+    }
+    const value = parseTomlValue(
+      line.slice(separatorIndex + 1).trim(),
+      lineNumber,
+      errors,
+    )
+    if (value === undefined) {
+      continue
+    }
+    document[key] = value
+  }
+
+  return errors.length > 0
+    ? { ok: false, errors }
+    : { ok: true, value: document }
+}
+
 function formatCodexToml(entries: Record<string, CodexMcpEntry>): string {
   const blocks: string[] = []
   for (const [name, entry] of Object.entries(entries)) {
@@ -319,5 +401,10 @@ function parseTomlStringArray(
   return undefined
 }
 
-export { formatCodexToml, parseCodexMcpToml }
-export type { CodexMcpEntry }
+export {
+  formatCodexFlatToml,
+  formatCodexToml,
+  parseCodexFlatToml,
+  parseCodexMcpToml,
+}
+export type { CodexFlatDocument, CodexMcpEntry }

@@ -18,6 +18,7 @@ function target(
     rootRelativePath: 'opencode.json',
     serverPlans: [],
     supportsDisabledEntries: true,
+    surfaceId: 'opencode',
     targetId: 'opencode',
     ...overrides,
   }

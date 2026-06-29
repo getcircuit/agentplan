@@ -2,9 +2,12 @@ import childProcess from 'node:child_process'
 import realFs from 'node:fs'
 import os from 'node:os'
 import realPath from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'vitest'
 
-const realWorkspaceRoot = realPath.resolve('..')
+// Resolve the CLI entry relative to this test file so the path survives a repo
+// move and does not assume any nesting depth.
+const cliPath = fileURLToPath(new URL('../cli.ts', import.meta.url))
 const tempRoots: string[] = []
 
 afterEach(() => {
@@ -67,10 +70,7 @@ function runAgentplan(workspaceRoot: string, args: string[]) {
   return childProcess.spawnSync(
     process.execPath,
     [
-      realPath.join(
-        realWorkspaceRoot,
-        '.acme-workspace/features/agentplan/cli.ts',
-      ),
+      cliPath,
       ...args,
       '--config',
       realPath.join(workspaceRoot, 'agentplan.jsonc'),

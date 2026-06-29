@@ -1,3 +1,5 @@
+import { escapeRegExp } from '../validation.ts'
+
 /**
  * Parsed form of the quasi-standard `repo:value` skill reference. The value is
  * intentionally opaque so callers can use either public skill names or source
@@ -110,9 +112,4 @@ function globPartMatches(value: string, pattern: string): boolean {
     `^${pattern.split('*').map(escapeRegExp).join('.*')}$`,
   )
   return expression.test(value)
-}
-
-/** Escapes user-authored preference text before embedding it in a RegExp. */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }

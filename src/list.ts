@@ -1,10 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { AGENTS, agentNeedsBridge } from './agents/index.ts'
+import { AGENTS, agentNeedsBridge, type AgentId } from './agents/index.ts'
 import { type Diagnostic } from './diagnostics.ts'
-import { planMcpCapabilities, type McpCapabilityPlan } from './generate.ts'
-import { isAgentInstalled } from './harnesses.ts'
+import {
+  detectInstalledTargets,
+  planMcpCapabilities,
+  type McpCapabilityPlan,
+} from './generate.ts'
 import { type Lock, type ResolvedInstructionSource } from './lock.ts'
 import {
   isMcpListManagedArtifactState,
@@ -12,7 +15,7 @@ import {
   type McpListArtifactState,
 } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
-import { listSkills } from './skills/index.ts'
+import { listSkills, type SkillProblem } from './skills/index.ts'
 
 type ListOptions = {
   configPath: string
@@ -20,6 +23,9 @@ type ListOptions = {
 }
 
 type McpTargetListEntry = {
+  /** The surface identity, unique across all surfaces. Keys lock/materialize. */
+  surfaceId: string
+  /** The owning agent's gate id, for `targets.<agentId>` lookup and display. */
   targetId: string
   artifactPath: string
   artifactState: McpListArtifactState
@@ -63,15 +69,16 @@ type ListSkillsSummary = {
   disabled: number
   total: number
   status: 'out-of-sync' | 'synced'
-  problems: string[]
+  problems: SkillProblem[]
 } | null
 
 /**
  * A detected agent that reads the canonical AGENTS.md and `.agents/skills/`
  * surfaces natively, with no bridge file generated for it. Agents that need a
- * bridge (CLAUDE.md, .junie/...) are tracked in `harnesses` instead. The
- * "why inactive" detail (which config path was searched) is derived from the
- * registry at render time, so it is not duplicated onto this entry.
+ * bridge (a non-canonical instruction copy or a skills symlink) are tracked in
+ * `harnesses` instead. The "why inactive" detail (which config path was
+ * searched) is derived from the registry at render time, so it is not
+ * duplicated onto this entry.
  */
 type UniversalAgentListEntry = {
   id: string
@@ -95,10 +102,12 @@ type ListResult = {
  * surface them here so the overview can acknowledge tools the workspace silently
  * supports.
  */
-function buildUniversalAgents(): UniversalAgentListEntry[] {
+function buildUniversalAgents(
+  detectedTargets: Set<AgentId>,
+): UniversalAgentListEntry[] {
   return AGENTS.filter((agent) => !agentNeedsBridge(agent)).map((agent) => ({
     id: agent.id,
-    detected: isAgentInstalled(agent.detection),
+    detected: detectedTargets.has(agent.id),
   }))
 }
 
@@ -131,6 +140,7 @@ function buildMcpListResult(
   result: McpCapabilityPlan,
 ): McpListResult {
   const targetEntries = result.mcpPlan.targets.map((target) => ({
+    surfaceId: target.surfaceId,
     targetId: target.targetId,
     artifactPath: target.rootRelativePath,
     artifactState: projectMcpListArtifactState(target),
@@ -140,6 +150,13 @@ function buildMcpListResult(
     preferenceSource: target.preferenceSource,
     outputFamily: target.outputFamily,
   }))
+  // These report arrays are keyed by `targetId` (the owning agent id), the
+  // identity the dashboard labels by. Ownership in the lock is keyed by
+  // `surfaceId` (see .41/.42); the two are equal for every agent today because
+  // none owns more than one MCP surface. If a multi-surface agent is ever added,
+  // these display arrays and the UI labels must move to `surfaceId` to keep the
+  // two surfaces distinct (tracked task); until then keying by
+  // targetId is correct and avoids leaking surface ids into agent-id labels.
   const targetById = new Map(
     result.mcpPlan.targets.map((target) => [target.targetId, target]),
   )
@@ -231,14 +248,21 @@ function list({
     return null
   }
 
+  // Detect installed harnesses once, then reuse for both the universal-agent
+  // list and the MCP plan instead of probing the filesystem twice.
+  const detectedTargets = detectInstalledTargets()
+
   return {
     configPath: path.resolve(configPath),
     sources: lock.instructions?.sources || [],
     harnesses: lock.harnesses || {},
-    universalAgents: buildUniversalAgents(),
+    universalAgents: buildUniversalAgents(detectedTargets),
     mcp: buildMcpListResult(
       configPath,
-      planMcpCapabilities({ configPath: path.resolve(configPath) }),
+      planMcpCapabilities({
+        configPath: path.resolve(configPath),
+        detectedTargets,
+      }),
     ),
     skills: buildSkillsSummary(configPath),
   }

@@ -18,11 +18,23 @@ const store = await importStore()
 setupStore(store)
 
 // Seeds a state whose skills plan is out of sync because the config was edited
-// outside the dashboard. The problem string mirrors list-skills.ts's wording.
+// outside the dashboard. The engine projects this into the demoted, GUI-friendly
+// warning on /state (src/issues.ts owns that demotion); the UI just renders the
+// projected issue, so the seed carries the already-projected issue here.
 function staleState() {
   const state = seedState()
   state.plan.skills!.status = 'out-of-sync'
-  state.plan.skills!.problems = ['agentplan.jsonc changed after agentplan.lock.json']
+  state.issues = [
+    {
+      id: 'skill-problem-0',
+      section: 'skills',
+      severity: 'warning',
+      entity: 'Skills plan',
+      message: 'Config was edited outside the dashboard. Regenerate to resync.',
+      anchorKey: null,
+      action: 'regenerate',
+    },
+  ]
   return state
 }
 
@@ -70,4 +82,25 @@ test('clicking Regenerate calls the regenerate api and closes the tray', async (
   expect(applyConfigOp).not.toHaveBeenCalled()
   // The tray closes on the action.
   await vi.waitFor(() => expect(store.trayOpen).toBe(false))
+})
+
+// A regenerate that drops an agent for a harness (a capability skip) comes back
+// with a non-error warning. The dashboard surfaces it as a notice toast so the
+// user learns the agent was skipped, matching what the CLI prints.
+test('a capability-skip warning from regenerate shows as a notice toast', async () => {
+  store.state = seedState()
+  regenerate.mockResolvedValue({
+    state: store.state,
+    warnings: ['Skipped agent "scout" for codex: codex cannot express readonly'],
+  })
+
+  const App = (await import('./App.svelte')).default
+  render(App)
+
+  await store.regenerate()
+
+  await expect
+    .element(page.getByText('Skipped agent "scout" for codex: codex cannot express readonly'))
+    .toBeInTheDocument()
+  expect(store.error).toBeNull()
 })

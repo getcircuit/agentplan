@@ -1,12 +1,15 @@
 <script lang="ts">
-  // The whole app: a persistent header, a four-item sidebar, and one working
-  // column that swaps panes. The store is the single source of truth; every
-  // control posts immediately and re-renders from the returned state. There is
-  // no dirty/save state and no third pane, detail expands inline per row.
+  // The whole app: a persistent header, a five-item sidebar (Skills, Custom
+  // Agents, MCP, Instructions, Harnesses), and one working column that swaps
+  // panes. The store is the single source of truth; every control posts
+  // immediately and re-renders from the returned state. No dirty/save state;
+  // each pane uses a master-detail layout with the detail opening beside the
+  // list when an item is selected.
   import { store } from './store.svelte'
   import Header from './Header.svelte'
   import Sidebar from './Sidebar.svelte'
   import SkillsPane from './SkillsPane.svelte'
+  import CustomAgentsPane from './CustomAgentsPane.svelte'
   import McpPane from './McpPane.svelte'
   import InstructionsPane from './InstructionsPane.svelte'
   import HarnessesPane from './HarnessesPane.svelte'
@@ -27,6 +30,8 @@
       <main class="content">
         {#if store.section === 'skills'}
           <SkillsPane />
+        {:else if store.section === 'custom-agents'}
+          <CustomAgentsPane />
         {:else if store.section === 'mcp'}
           <McpPane />
         {:else if store.section === 'instructions'}
@@ -46,6 +51,16 @@
         class="toast-dismiss"
         aria-label="Dismiss error"
         onclick={() => store.dismissError()}>×</button
+      >
+    </div>
+  {:else if store.notices.length > 0}
+    <div class="toast notice" role="status">
+      <span class="toast-message">{store.notices.join('\n')}</span>
+      <button
+        type="button"
+        class="toast-dismiss"
+        aria-label="Dismiss notices"
+        onclick={() => store.dismissNotices()}>×</button
       >
     </div>
   {/if}
@@ -100,9 +115,15 @@
     z-index: 50;
   }
 
+  .toast.notice {
+    background: color-mix(in srgb, var(--warning-bg-emphasis) 16%, var(--default-bg-surface));
+    border-color: color-mix(in srgb, var(--warning-bg-emphasis) 45%, transparent);
+  }
+
   .toast-message {
     font-size: var(--text-md);
     word-break: break-word;
+    white-space: pre-wrap;
   }
 
   .toast-dismiss {

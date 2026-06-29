@@ -46,11 +46,16 @@ export type Skill = {
 
 export type Target = {
   agentId: string
-  // Human harness name (`claudeCode` renders as "Claude Code").
+  // The human-facing harness label from the registry (the agent id's `label`).
   label: string
   state: PreferenceState
   active: boolean
   provenance: Provenance
+  // The effective enabled verdict the engine's gate computed (explicit-enabled
+  // wins over detection, explicit-disabled loses, otherwise detection decides).
+  // The UI reads this instead of re-deriving the gate, then layers a pending
+  // optimistic toggle on top.
+  effectiveEnabled: boolean
 }
 
 export type Skillset = {
@@ -97,6 +102,10 @@ export type McpServer = {
 export type Source = {
   path: string
   provenance: Provenance
+  // Custom-agent sources only: the tool-owned, always-on built-in root
+  // (`.agentplan/agents`), read regardless of config and not removable, so the UI
+  // marks it implicit rather than as a removable inherited source.
+  implicit?: boolean
   // Skill sources only: `global` links the skill directly, `scoped` namespaces it.
   exposure?: Exposure
   // Skill sources only: whether `path` is a glob, decided once in core so the UI never re-tests it.
@@ -124,56 +133,83 @@ export type Source = {
   }
 }
 
+// A skill-plan problem as it crosses the wire. Mirrors the engine's SkillProblem:
+// a stable code (external-staleness vs a hard error) plus the prose. The UI does
+// not classify from these; the engine already projected them into `issues`. The
+// code rides along so the shape stays a faithful copy of the engine's result.
+export type SkillProblem = {
+  code: 'external-staleness' | 'error'
+  message: string
+}
+
 export type SkillsPlan = {
   status: 'synced' | 'out-of-sync'
   enabled: number
   disabled: number
   total: number
-  problems: string[]
+  problems: SkillProblem[]
   globalSkills: string[]
   skills: Skill[]
   unmanagedRuntimeSkills: string[]
 }
 
-export type DiagnosticSeverity = 'error' | 'warning' | 'notice'
-
-export type DiagnosticFix =
-  | { kind: 'run'; command: string }
-  | { kind: 'edit'; path: string; instruction: string }
-  | { kind: 'note'; text: string }
-
-export type Diagnostic = {
-  severity: DiagnosticSeverity
-  code: string
-  summary: string
-  detail?: string
-  source?: string
-  fix?: DiagnosticFix
+// The narrow UI-facing MCP disk view. The dashboard only needs to know which
+// declared servers drifted (to flag their rows); the raw per-target MCP
+// internals the engine carries never cross into a rendered UI fact.
+export type DiskMcp = {
+  // Names of declared MCP servers whose materialized artifact diverged from the plan.
+  driftedServers: string[]
 }
 
-export type DiskMcp = {
-  configPath: string
-  servers: Array<{
-    name: string
-    enabled: boolean
-    type?: 'local' | 'remote'
-    desiredTargets: string[]
-    materializedTargets: string[]
-    omittedTargets: string[]
-  }>
-  targets: Array<{
-    targetId: string
-    artifactPath: string
-    artifactState: string
-    status: string
-    reason: string
-  }>
-  desiredTargets: string[]
-  materializedTargets: string[]
-  skippedUserOwnedArtifacts: string[]
-  divergedManagedArtifacts: string[]
-  staleManagedArtifacts: string[]
-  diagnostics: Diagnostic[]
+// The dashboard section an issue routes to. Mirrors the engine's IssueSection.
+export type IssueSection =
+  | 'skills'
+  | 'mcp'
+  | 'instructions'
+  | 'harnesses'
+  | 'custom-agents'
+
+// One issue exactly as the engine projects it on /state: severity, the human
+// entity and message, and the section are all decided in core. `anchorKey` is
+// the stable per-section key of the offending row (a server or agent name), or
+// null; the UI turns it into a DOM anchor. The UI never re-derives any of this.
+export type ProjectedIssue = {
+  id: string
+  section: IssueSection
+  severity: 'error' | 'warning'
+  entity: string
+  message: string
+  anchorKey: string | null
+  action?: 'regenerate'
+}
+
+// The fate of one canonical agent on one harness, decided by the engine planner
+// and only rendered here. `written` is materialized; the rest explain why a file
+// was not written, never re-derived in the UI.
+export type CustomAgentStatus =
+  | 'written'
+  | 'skipped-capability'
+  | 'reader-conflict'
+  | 'disabled'
+  | 'not-detected'
+
+// One harness's verdict for an agent. `label` is the human-facing harness label
+// from the registry (the agent id's `label`); `artifactPath` is set only when
+// the status is `written`.
+export type CustomAgentHarness = {
+  surfaceId: string
+  label: string
+  status: CustomAgentStatus
+  artifactPath: string | null
+}
+
+// One resolved canonical agent: its identity, where it was parsed from, and the
+// per-harness rows the detail panel renders.
+export type CustomAgent = {
+  name: string
+  description: string
+  sourcePath: string
+  harnesses: CustomAgentHarness[]
 }
 
 export type ResolvedState = {
@@ -195,9 +231,15 @@ export type ResolvedState = {
   plan: { skills: SkillsPlan | null }
   disk: {
     mcp: DiskMcp | null
-    harnesses: Record<string, { active: boolean; reason: string }>
   }
   environment: { agents: Array<{ id: string; label: string; detected: boolean }> }
+  // The custom-agents surface, read-only. `sources` are the declared source roots
+  // (inherited and user, like skill sources); `agents` are the resolved canonical
+  // agents with their per-harness target rows. Empty arrays drive the empty state.
+  customAgents: { sources: Source[]; agents: CustomAgent[] }
+  // Every dashboard issue, projected by the engine from the same skills/MCP/
+  // custom-agent facts the CLI formats. The UI renders it directly.
+  issues: ProjectedIssue[]
 }
 
 // The MCP server definition the server writes when you save an mcp.set op (ADD

@@ -123,7 +123,7 @@ test('does not update an artifact that changed after planning', () => {
   materializeMcpArtifacts({
     artifacts: [
       {
-        targetId: 'opencode',
+        surfaceId: 'opencode',
         rootRelativePath: 'opencode.json',
         content: desiredContent,
         contentHash: hashText(desiredContent),
