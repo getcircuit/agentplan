@@ -1,45 +1,44 @@
-// The shared custom-agent render dispatcher plus the markdown+YAML renderer,
-// parameterized per harness by the surface's allowlist, filename rule, and
-// identity rule. The renderer emits ONLY allowlisted fields (the portable core:
-// name, description, and readonly where the harness documents it). The
-// capability-restriction safety rule lives in `renderAgent` (format-agnostic):
-// if the canonical manifest ACTIVELY sets a field that RESTRICTS capability
-// (readonly: true) and the target's allowlist cannot express it, the dispatcher
-// refuses to emit a more-capable agent and returns a skip with a loud reason
-// instead, before either format renderer runs.
+// The custom-agent render dispatcher plus the markdown+YAML serializer. The
+// resolution pass (traits.ts) decides which fields each harness emits and runs
+// the format-agnostic capability gate; this file is the public entry point that
+// dispatches a resolved agent to the right format serializer, plus the markdown
+// serializer itself. The serializer is a dumb emitter: it writes the resolved
+// fields as YAML then the body after the `---` fence, with no field literals and
+// no capability gate of its own.
 
-import {
-  CAPABILITY_RESTRICTING_FIELDS,
-  surfaceCanExpressField,
-  type CustomAgentField,
-  type CustomAgentsSurface,
-} from '../../agents/index.ts'
+import { type CustomAgentsSurface } from '../../agents/index.ts'
 import { finalizeArtifactContent } from '../../validation.ts'
 import { type CanonicalAgent } from '../parse.ts'
 import { renderCodexTomlAgent } from './codex-toml.ts'
 import { renderedPath, type RenderOutcome } from './shared.ts'
+import {
+  resolveFrontmatter,
+  type ResolvedFrontmatter,
+  type ResolvedField,
+} from './traits.ts'
 
 /**
- * Whether a restricting field is set to a VALUE that actually narrows
- * capability. Presence is not enough: `readonly: false` is the permissive
- * default and restricts nothing. Only when this returns true does an allowlist
- * that cannot express the field force a skip (renderer) or a reader-conflict
- * error (planner). A field that is never capability-restricting (name,
- * description) is not a key here; the predicate is consulted only for
- * CAPABILITY_RESTRICTING_FIELDS members.
+ * Renders one canonical agent for one harness surface, or skips it. Resolves the
+ * frontmatter once through the trait table (which runs the format-agnostic
+ * capability gate), then dispatches the resolved result to the surface's render
+ * format: markdown+YAML for every harness but Codex, flat TOML for Codex.
+ *
+ * Capability-restriction safety lives in the resolution pass: a restricting
+ * trait the agent sets but the surface cannot express returns a skip rather than
+ * dropping the restriction, so the rendered agent is never more capable than
+ * declared.
  */
-const RESTRICTING_FIELD_ACTIVE: Record<
-  (typeof CAPABILITY_RESTRICTING_FIELDS)[number],
-  (agent: CanonicalAgent) => boolean
-> = {
-  readonly: (agent) => agent.readonly === true,
-}
+function renderAgent(
+  agent: CanonicalAgent,
+  surface: CustomAgentsSurface,
+): RenderOutcome {
+  const resolved = resolveFrontmatter(agent, surface)
+  if (resolved.kind === 'skip') return resolved
 
-/** The restricting fields an agent actively sets (value-aware, not presence). */
-function activeRestrictingFields(agent: CanonicalAgent): CustomAgentField[] {
-  return CAPABILITY_RESTRICTING_FIELDS.filter((field) =>
-    RESTRICTING_FIELD_ACTIVE[field](agent),
-  )
+  if (surface.renderFormat === 'codexToml') {
+    return renderCodexTomlAgent(agent, surface, resolved)
+  }
+  return serializeMarkdown(agent, surface, resolved)
 }
 
 /** Serializes a string value as a YAML scalar, quoting when it carries specials. */
@@ -50,103 +49,30 @@ function yamlScalar(value: string): string {
   return JSON.stringify(value)
 }
 
-/**
- * The shared capability-restriction gate, run for EVERY render format before the
- * format-specific body renderer. A restricting field the agent sets but the
- * surface cannot emit (e.g. `readonly: true` on a harness that does not document
- * it AND lacks a readonlyFrontmatter alternative) makes the rendered agent MORE
- * capable than intended, so this returns a skip rather than dropping the field.
- * Returns null when the surface can express every restriction the agent actively
- * sets, so the format renderer may proceed.
- */
-function capabilityRestrictionSkip(
-  agent: CanonicalAgent,
-  surface: CustomAgentsSurface,
-): { kind: 'skip'; reason: string } | null {
-  for (const field of activeRestrictingFields(agent)) {
-    if (!surfaceCanExpressField(surface, field)) {
-      return {
-        kind: 'skip',
-        reason:
-          `${surface.targetId} cannot express the capability-restricting field "${field}" ` +
-          `that agent "${agent.name}" sets; skipped to avoid emitting a more-capable agent`,
-      }
-    }
+/** Writes one resolved field as YAML lines: a scalar pair or a nested map. */
+function serializeField(field: ResolvedField): string[] {
+  if (field.kind === 'scalar') {
+    const value = field.escape ? yamlScalar(field.value) : field.value
+    return [`${field.key}: ${value}`]
   }
-  return null
+  const lines = [`${field.key}:`]
+  for (const entry of field.entries) {
+    lines.push(`  ${entry.key}: ${yamlScalar(entry.value)}`)
+  }
+  return lines
 }
 
-/**
- * Renders one canonical agent for one harness surface, or skips it. Runs the
- * format-agnostic capability gate first, then dispatches to the surface's render
- * format (markdown+YAML for every harness but Codex; flat TOML for Codex).
- *
- * Capability-restriction safety: a restricting field the agent sets but the
- * surface cannot emit makes the rendered agent MORE capable than intended, so
- * this returns a skip rather than dropping the field.
- */
-function renderAgent(
+/** Emits the md+YAML file for an already-resolved agent. Pure formatting. */
+function serializeMarkdown(
   agent: CanonicalAgent,
   surface: CustomAgentsSurface,
+  resolved: ResolvedFrontmatter,
 ): RenderOutcome {
-  const skip = capabilityRestrictionSkip(agent, surface)
-  if (skip) return skip
-
-  if (surface.renderFormat === 'codexToml') {
-    return renderCodexTomlAgent(agent, surface)
-  }
-  return renderMarkdownAgent(agent, surface)
-}
-
-/** Emits the md+YAML body for an agent the capability gate already cleared. */
-function renderMarkdownAgent(
-  agent: CanonicalAgent,
-  surface: CustomAgentsSurface,
-): RenderOutcome {
-  const allowed = new Set(surface.allowedFields)
-
   const lines: string[] = ['---']
-
-  // Identity: frontmatter harnesses carry `name`; filename harnesses derive it
-  // from the basename and must not also carry a (possibly divergent) name key.
-  if (surface.identity === 'frontmatter' && allowed.has('name')) {
-    lines.push(`name: ${yamlScalar(agent.name)}`)
+  for (const field of resolved.fields) {
+    lines.push(...serializeField(field))
   }
-  if (allowed.has('description')) {
-    lines.push(`description: ${yamlScalar(agent.description)}`)
-  }
-  if (allowed.has('readonly') && agent.readonly !== undefined) {
-    lines.push(`readonly: ${agent.readonly}`)
-  }
-  // Harness-default frontmatter the surface declares (e.g. opencode's
-  // `mode: subagent`): emitted verbatim after the allowlisted fields, with no
-  // harness-specific literal here. These keys are harness-internal and never
-  // read from canonical frontmatter, so the registry owns the value and the
-  // renderer stays generic. Empty for every harness that declares none.
-  for (const [key, value] of Object.entries(surface.defaultFrontmatter)) {
-    lines.push(`${key}: ${value}`)
-  }
-  // When the agent actively sets `readonly: true` AND the surface provides a
-  // readonlyFrontmatter fragment (an alternative harness mechanism, e.g. opencode's
-  // `permission` map) AND `readonly` is NOT natively in allowedFields, emit the
-  // fragment as a one-level nested YAML map. The native-readonly path (Cursor) uses
-  // the allowedFields branch above and is unaffected.
-  if (
-    agent.readonly === true &&
-    surface.readonlyFrontmatter != null &&
-    !allowed.has('readonly')
-  ) {
-    for (const [outerKey, innerMap] of Object.entries(
-      surface.readonlyFrontmatter,
-    )) {
-      lines.push(`${outerKey}:`)
-      for (const [innerKey, innerValue] of Object.entries(innerMap)) {
-        lines.push(`  ${innerKey}: ${yamlScalar(innerValue)}`)
-      }
-    }
-  }
-
-  lines.push('---', '', agent.body.trim())
+  lines.push('---', '', resolved.body)
 
   return {
     kind: 'file',
@@ -155,6 +81,7 @@ function renderMarkdownAgent(
   }
 }
 
-export { activeRestrictingFields, renderAgent }
+export { renderAgent }
 export { renderedPath } from './shared.ts'
+export { activeRestrictingFields } from './restrictions.ts'
 export type { RenderOutcome } from './shared.ts'

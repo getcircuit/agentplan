@@ -1,12 +1,15 @@
-// The Codex custom-agent renderer. Codex is the one harness whose subagent file
-// is TOML, not md+YAML: `.codex/agents/<name>.toml`, one agent per file, a flat
-// top-level document (no tables). The canonical body (the system prompt) maps to
-// Codex's `developer_instructions`; identity is the frontmatter `name`.
+// The Codex custom-agent serializer. Codex is the one harness whose subagent
+// file is TOML, not md+YAML: `.codex/agents/<name>.toml`, one agent per file, a
+// flat top-level document (no tables). The resolution pass (traits.ts) has
+// already decided which frontmatter fields this surface emits and run the
+// capability gate; this serializer maps those resolved scalar fields plus the
+// body into a flat TOML document. The canonical body (the system prompt) maps to
+// Codex's `developer_instructions`.
 //
 // Serialization reuses the Codex MCP adapter's existing TOML writer
 // (formatCodexFlatToml in agents/codex/toml.ts), so the escaping that survives
 // quotes, newlines, backslashes, control chars, and rejects lone surrogates is
-// shared with the MCP path rather than hand-rolled a second time. The renderer
+// shared with the MCP path rather than hand-rolled a second time. The serializer
 // adds a round-trip self-check: it parses the emitted TOML back and asserts the
 // developer_instructions field survived escaping intact, so a body with awkward
 // characters can never silently corrupt the agent file.
@@ -19,32 +22,41 @@ import {
 import { type CustomAgentsSurface } from '../../agents/index.ts'
 import { type CanonicalAgent } from '../parse.ts'
 import { renderedPath, type RenderOutcome } from './shared.ts'
+import { type ResolvedFrontmatter } from './traits.ts'
 
 /**
- * Renders one canonical agent as a Codex `.codex/agents/<name>.toml` file. The
- * caller (renderAgent) has already run the capability-restriction gate, so any
- * field this surface cannot express (readonly: true) was skipped upstream; only
- * the allowlisted {name, description} plus the body reach here. Codex TOML is
- * name, description, developer_instructions (no model: the namespaced model
- * token is no longer canonical).
+ * Serializes an already-resolved agent as a Codex `.codex/agents/<name>.toml`
+ * file. The resolution pass cleared the capability gate (so a field this surface
+ * cannot express, like `readonly: true`, was skipped upstream) and decided which
+ * scalar fields to emit (name, description for Codex). Those resolved scalars are
+ * copied verbatim into the flat document, and the body maps to
+ * `developer_instructions`. Codex declares no nested fragment, so the resolved
+ * fields are all scalars; a map field would mean a misconfigured surface and is
+ * a hard error rather than a silent drop.
  */
 function renderCodexTomlAgent(
   agent: CanonicalAgent,
   surface: CustomAgentsSurface,
+  resolved: ResolvedFrontmatter,
 ): RenderOutcome {
-  const allowed = new Set(surface.allowedFields)
   const document: CodexFlatDocument = {}
 
-  if (allowed.has('name')) {
-    document.name = agent.name
+  for (const field of resolved.fields) {
+    if (field.kind !== 'scalar') {
+      return {
+        kind: 'skip',
+        reason:
+          `Codex TOML for agent "${agent.name}" cannot emit the nested field ` +
+          `"${field.key}": the flat TOML document has no table form for it`,
+      }
+    }
+    document[field.key] = field.value
   }
-  if (allowed.has('description')) {
-    document.description = agent.description
-  }
+
   // The canonical body is the system prompt; Codex calls it
   // developer_instructions. It is the one multiline field, so the round-trip
   // check below guards its escaping specifically.
-  document.developer_instructions = agent.body.trim()
+  document.developer_instructions = resolved.body
 
   const content = formatCodexFlatToml(document)
 
