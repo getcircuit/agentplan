@@ -47,6 +47,45 @@ test('rejects an invalid readonly value instead of silently dropping the restric
   }
 })
 
+test('parses surface: delegate and surface: primary as the typed surfacing intent', () => {
+  for (const value of ['delegate', 'primary'] as const) {
+    const result = parseCanonicalAgent(
+      agentFile(`name: rev\ndescription: Reviewer\nsurface: ${value}`, 'Body.'),
+      'rev.md',
+    )
+    expect(result.ok, `surface: ${value}`).toBe(true)
+    if (!result.ok) continue
+    expect(result.agent.surface).toBe(value)
+  }
+})
+
+test('omitting surface leaves it undefined (treated as delegate downstream)', () => {
+  const result = parseCanonicalAgent(
+    agentFile('name: rev\ndescription: Reviewer', 'Body.'),
+    'rev.md',
+  )
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(result.agent.surface).toBeUndefined()
+})
+
+test('rejects an invalid surface value instead of silently defaulting the surfacing', () => {
+  // surface selects where a harness exposes the agent. A non-exact value (a typo,
+  // an unsupported token) must be a hard error: ignoring it would silently fall
+  // back to the default surfacing the author did not declare.
+  for (const bad of ['both', 'Primary', 'all', 'subagent', 'yes', 'delegate!']) {
+    const result = parseCanonicalAgent(
+      agentFile(`name: rev\ndescription: Reviewer\nsurface: ${bad}`, 'Body.'),
+      'rev.md',
+    )
+    expect(result.ok, `surface: ${bad}`).toBe(false)
+    if (result.ok) continue
+    expect(result.diagnostics.map((d) => d.code)).toContain(
+      'custom-agent-invalid-surface',
+    )
+  }
+})
+
 test('rejects a file with no frontmatter', () => {
   const result = parseCanonicalAgent('just a body', 'x.md')
   expect(result.ok).toBe(false)

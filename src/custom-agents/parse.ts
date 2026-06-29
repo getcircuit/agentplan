@@ -33,6 +33,14 @@ type CanonicalAgent = {
   body: string
   /** Read-only restriction (Cursor). Portable bool; capability-restricting. */
   readonly?: boolean
+  /**
+   * Subagent surfacing intent. `primary` exposes the agent on a harness's
+   * primary surface; `delegate` keeps it a delegation-only subagent. Omitted
+   * leaves it undefined and is treated as `delegate` downstream, so the absence
+   * of the key renders identically to `delegate`. Not capability-restricting: a
+   * surface that cannot express surfacing drops the trait, never skips.
+   */
+  surface?: 'delegate' | 'primary'
   /** Source file path, root-relative, for diagnostics and ownership. */
   sourcePath: string
 }
@@ -69,6 +77,7 @@ const CANONICAL_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   'name',
   'description',
   'readonly',
+  'surface',
 ])
 
 function stripQuotes(value: string): string {
@@ -291,6 +300,31 @@ function parseCanonicalAgent(
     )
   }
 
+  // `surface` selects where a harness exposes the agent. Only the exact tokens
+  // `delegate` and `primary` are valid; an unrecognized value is rejected rather
+  // than ignored so a typo cannot silently fall back to the default surfacing the
+  // author did not intend. Omitted leaves it undefined (treated as `delegate`).
+  const surfaceRaw = raw.scalars.get('surface')?.trim()
+  if (
+    surfaceRaw !== undefined &&
+    surfaceRaw !== 'delegate' &&
+    surfaceRaw !== 'primary'
+  ) {
+    diagnostics.push(
+      diagError(
+        'custom-agent-invalid-surface',
+        `Custom agent ${sourcePath} has an invalid surface value "${surfaceRaw}"`,
+        {
+          source: sourcePath,
+          detail:
+            'surface must be exactly delegate or primary. An unrecognized value ' +
+            'is rejected rather than ignored, because falling back to a default ' +
+            'surfacing the author did not declare would surface the agent wrongly.',
+        },
+      ),
+    )
+  }
+
   if (diagnostics.length > 0 || !name || !description) {
     return { ok: false, diagnostics }
   }
@@ -303,6 +337,8 @@ function parseCanonicalAgent(
   }
   if (readonlyRaw === 'true') agent.readonly = true
   if (readonlyRaw === 'false') agent.readonly = false
+  if (surfaceRaw === 'delegate') agent.surface = 'delegate'
+  if (surfaceRaw === 'primary') agent.surface = 'primary'
 
   return { ok: true, agent }
 }

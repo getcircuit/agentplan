@@ -86,3 +86,47 @@ test('readonly: true skips the whole agent on a surface that can express neither
   expect(resolved.reason).toContain('readonly')
   expect(resolved.reason).toContain('claudeCode')
 })
+
+function defaultScalar(surfaceId: string, agent: CanonicalAgent) {
+  const resolved = resolveFrontmatter(agent, surface(surfaceId))
+  expect(resolved.kind).toBe('resolved')
+  if (resolved.kind !== 'resolved') return undefined
+  return resolved.fields.find((f) => f.key === 'mode')
+}
+
+test('surface: primary emits the opencode surfacing primary value (mode: all)', () => {
+  // opencode declares surfacing { key: mode, delegate: subagent, primary: all }.
+  // An agent surfaced as `primary` emits the descriptor's primary value as a
+  // scalar on the default slot.
+  expect(defaultScalar('opencode', { ...baseAgent, surface: 'primary' })).toEqual(
+    { kind: 'scalar', key: 'mode', value: 'all', escape: false },
+  )
+})
+
+test('surface: delegate and omitted both emit the opencode delegate value (mode: subagent)', () => {
+  // `delegate` and an omitted `surface` both resolve to the descriptor's delegate
+  // value, so opencode stays byte-identical to the former `mode: subagent`
+  // default frontmatter regardless of which form the author used.
+  const expected = { kind: 'scalar', key: 'mode', value: 'subagent', escape: false }
+  expect(defaultScalar('opencode', { ...baseAgent, surface: 'delegate' })).toEqual(
+    expected,
+  )
+  expect(defaultScalar('opencode', baseAgent)).toEqual(expected)
+})
+
+test('a non-opencode harness without a surfacing descriptor writes no surface/mode field', () => {
+  // claudeCode declares no surfacing descriptor, so the surface trait drops
+  // (never skips, since surfacing is not capability-restricting) and emits no key
+  // for either surfacing intent.
+  for (const intent of ['primary', 'delegate', undefined] as const) {
+    const resolved = resolveFrontmatter(
+      { ...baseAgent, surface: intent },
+      surface('claudeCode'),
+    )
+    expect(resolved.kind, `surface: ${intent}`).toBe('resolved')
+    if (resolved.kind !== 'resolved') continue
+    const keys = resolved.fields.map((f) => f.key)
+    expect(keys).not.toContain('surface')
+    expect(keys).not.toContain('mode')
+  }
+})

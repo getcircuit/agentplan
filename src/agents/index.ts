@@ -146,10 +146,12 @@ type CustomAgentsSurface = {
   /**
    * Frontmatter keys this harness adds by default, emitted verbatim by the
    * markdown renderer after the allowlisted fields. The renderer is generic: it
-   * emits whatever the surface declares, with no harness-specific literal. Today
-   * only opencode declares one (`mode: subagent`), expressing that an opencode
-   * subagent must declare its role; the value is harness-specific and never read
-   * from canonical frontmatter, so it lives here rather than in the manifest.
+   * emits whatever the surface declares, with no harness-specific literal. No
+   * harness declares one today: opencode's former `mode: subagent` default moved
+   * to the `surfacing` descriptor (the surface trait owns `mode` now). Kept as a
+   * generic slot for a future harness whose constant frontmatter carries no
+   * canonical trait. The value is harness-specific and never read from canonical
+   * frontmatter, so it lives here rather than in the manifest.
    */
   defaultFrontmatter: Record<string, string>
   /**
@@ -162,6 +164,18 @@ type CustomAgentsSurface = {
    * `readonly` natively (Cursor) or has no supported mechanism at all.
    */
   readonlyFrontmatter?: Record<string, Record<string, string>>
+  /**
+   * How this harness expresses the canonical `surface` trait, as registry DATA
+   * rather than a harness literal baked into the renderer. `key` is the
+   * frontmatter key the harness reads (opencode: `mode`); `delegate` and
+   * `primary` are the verbatim values for the two surfacing intents (opencode:
+   * `subagent` and `all`). When set, the surface trait emits a scalar
+   * `key: <delegate|primary>` on the default slot. The `delegate` value also
+   * covers an agent that omits `surface`, so a harness that previously emitted a
+   * fixed default frontmatter key now models it here and stays byte-identical.
+   * Unset for every harness that does not surface subagents on a primary surface.
+   */
+  surfacing?: { key: string; delegate: string; primary: string }
   /**
    * Other custom-agent surfaceIds this harness AUTO-LOADS in addition to its own
    * dir (a sibling-dir cross-read). The scan-graph resolves each id to its
@@ -189,12 +203,14 @@ type CustomAgentsSurface = {
 
 /**
  * A canonical frontmatter field a renderer may be asked to emit. The portable
- * core only: `name`, `description`, and `readonly`. Namespaced-token fields
+ * core: `name`, `description`, `readonly`, and `surface`. Namespaced-token fields
  * (`model`, `tools`, `mcpServers`) are intentionally absent: their values differ
  * per harness, so they are no longer accepted canonically (see parse.ts).
- * opencode's `mode` is a renderer-internal default, not a canonical field.
+ * `surface` is expressed through each harness's `surfacing` descriptor (registry
+ * data), not via any harness's `allowedFields`, so it identifies the trait row
+ * without ever appearing in a surface allowlist.
  */
-type CustomAgentField = 'name' | 'description' | 'readonly'
+type CustomAgentField = 'name' | 'description' | 'readonly' | 'surface'
 
 /**
  * Fields that CAN restrict what a subagent may do. If the canonical manifest
@@ -334,6 +350,7 @@ function customAgents(args: {
   renderFormat?: 'markdown' | 'codexToml'
   defaultFrontmatter?: Record<string, string>
   readonlyFrontmatter?: Record<string, Record<string, string>>
+  surfacing?: { key: string; delegate: string; primary: string }
   crossReadsSurfaceIds?: string[]
   extensionSignal?: CustomAgentExtensionSignal
   ownDirWins?: boolean
@@ -349,6 +366,7 @@ function customAgents(args: {
     allowedFields: args.allowedFields,
     defaultFrontmatter: args.defaultFrontmatter ?? {},
     readonlyFrontmatter: args.readonlyFrontmatter,
+    surfacing: args.surfacing,
     crossReadsSurfaceIds: args.crossReadsSurfaceIds ?? [],
     extensionSignal: args.extensionSignal ?? null,
     ownDirWins: args.ownDirWins ?? true,
@@ -375,8 +393,12 @@ const AGENTS: Agent[] = [
       },
       // opencode reads `.opencode/agents/` (plural; the official loader path)
       // and derives the agent identity from the file basename, so the canonical
-      // `name` is omitted from frontmatter. It declares `mode: subagent` as
-      // default frontmatter; `mode` is opencode-internal, not a canonical-accepted
+      // `name` is omitted from frontmatter. opencode's `mode` key carries the
+      // surfacing intent (`subagent` keeps it delegation-only, `all` exposes it on
+      // the primary surface), so it is modeled as the `surfacing` descriptor rather
+      // than a fixed `defaultFrontmatter`: an agent that omits `surface` still
+      // emits `mode: subagent` via the descriptor's `delegate` value, staying
+      // byte-identical. `mode` is opencode-internal, not a canonical-accepted
       // field, so it is not in allowedFields. opencode has no native `readonly`
       // field, but expresses the read-only-reviewer pattern via a `permission`
       // frontmatter map (opencode docs: read-only-reviewer example). That map is
@@ -388,7 +410,7 @@ const AGENTS: Agent[] = [
         dir: '.opencode/agents',
         identity: 'filename',
         allowedFields: ['description'],
-        defaultFrontmatter: { mode: 'subagent' },
+        surfacing: { key: 'mode', delegate: 'subagent', primary: 'all' },
         readonlyFrontmatter: { permission: { edit: 'deny', bash: 'deny' } },
       }),
     ],

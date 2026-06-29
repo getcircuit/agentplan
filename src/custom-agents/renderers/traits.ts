@@ -1,9 +1,9 @@
 // The trait table and the single resolution pass behind every custom-agent
-// renderer. A trait is one canonical axis (name, description, the body, and the
-// one portable restriction `readonly`); a surface is one harness's subagent
-// surface. `resolveFrontmatter` walks the trait table in a fixed order and, per
-// trait, decides how that surface expresses it: emit a field, drop it, or skip
-// the whole agent. The serializers (markdown.ts, codex-toml.ts) consume the
+// renderer. A trait is one canonical axis (name, description, the one portable
+// restriction `readonly`, and the `surface` surfacing intent); the body is
+// structural. A surface is one harness's subagent surface. `resolveFrontmatter`
+// walks the trait table in a fixed order and, per trait, decides how that
+// surface expresses it: emit a field, drop it, or skip the whole agent. The serializers (markdown.ts, codex-toml.ts) consume the
 // resolved result and emit YAML or TOML verbatim, carrying no field literals and
 // no capability gate of their own.
 //
@@ -110,9 +110,10 @@ function expressWhenAllowed(
 
 /**
  * The trait table, walked in this fixed order by `resolveFrontmatter`. The
- * shipped portable core only: identity (`name`), matching (`description`), and
- * the one capability restriction (`readonly`). The body is structural and
- * handled directly by the pass, not a row here. Adding a trait is one row.
+ * shipped portable core: identity (`name`), matching (`description`), the one
+ * capability restriction (`readonly`), and the surfacing intent (`surface`). The
+ * body is structural and handled directly by the pass, not a row here. Adding a
+ * trait is one row.
  */
 const TRAITS: Trait[] = [
   {
@@ -202,6 +203,46 @@ const TRAITS: Trait[] = [
       // Active (`true`) on such a surface: drop here, and the pass turns the
       // active-unexpressible case into a skip via `whenUnexpressible`.
       return { kind: 'drop' }
+    },
+  },
+  {
+    field: 'surface',
+    // Surfacing is NOT capability-restricting: a surface that cannot express it
+    // simply omits it. Dropping never broadens capability, so this must never
+    // skip, even when active.
+    whenUnexpressible: 'drop',
+    // Only `primary` carries intent: `delegate` and an omitted `surface` both
+    // resolve to the harness's delegate value, which is the existing default, so
+    // they are inactive.
+    isActive: (agent) => agent.surface === 'primary',
+    translate: (agent, surface) => {
+      // Surfacing is expressed through the harness's `surfacing` descriptor
+      // (registry data), never via `allowedFields`. A surface without the
+      // descriptor cannot express surfacing, so the trait drops (no skip).
+      if (surface.surfacing == null) return { kind: 'drop' }
+      // `primary` emits the descriptor's primary value; `delegate` and omitted
+      // both emit the delegate value, so a harness that always emitted its
+      // default key (opencode `mode: subagent`) stays byte-identical. The value
+      // is a surface-owned literal token, so it is emitted verbatim (escape:
+      // false), on the same `default` slot the former defaultFrontmatter used.
+      const value =
+        agent.surface === 'primary'
+          ? surface.surfacing.primary
+          : surface.surfacing.delegate
+      return {
+        kind: 'express',
+        fields: [
+          {
+            slot: 'default',
+            field: {
+              kind: 'scalar',
+              key: surface.surfacing.key,
+              value,
+              escape: false,
+            },
+          },
+        ],
+      }
     },
   },
 ]

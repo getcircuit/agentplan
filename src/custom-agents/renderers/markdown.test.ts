@@ -66,6 +66,56 @@ test('opencode golden: identity from filename, no name key, default mode subagen
   expect(out.content).toContain('mode: subagent')
 })
 
+test('opencode surface: primary renders mode: all', () => {
+  const out = renderAgent({ ...baseAgent, surface: 'primary' }, surface('opencode'))
+  expect(out.kind).toBe('file')
+  if (out.kind !== 'file') return
+  expect(out.content).toContain('mode: all')
+  expect(out.content).not.toContain('mode: subagent')
+})
+
+test('opencode surface: delegate renders mode: subagent', () => {
+  const out = renderAgent(
+    { ...baseAgent, surface: 'delegate' },
+    surface('opencode'),
+  )
+  expect(out.kind).toBe('file')
+  if (out.kind !== 'file') return
+  expect(out.content).toContain('mode: subagent')
+  expect(out.content).not.toContain('mode: all')
+})
+
+test('opencode omitting surface renders byte-identical to surface: delegate (mode: subagent)', () => {
+  // The omitted-surface render must equal the delegate render exactly, so an
+  // existing agent that never declared `surface` keeps its current bytes.
+  const omitted = renderAgent(baseAgent, surface('opencode'))
+  const delegate = renderAgent(
+    { ...baseAgent, surface: 'delegate' },
+    surface('opencode'),
+  )
+  expect(omitted.kind).toBe('file')
+  expect(delegate.kind).toBe('file')
+  if (omitted.kind !== 'file' || delegate.kind !== 'file') return
+  expect(omitted.content).toBe(delegate.content)
+})
+
+test('a non-opencode harness writes no surface or mode field for any surfacing intent', () => {
+  // Only opencode declares a surfacing descriptor today. Every other markdown
+  // harness must emit neither `surface` nor `mode`, whatever the agent declares.
+  for (const surfaceId of ['claudeCode', 'cursor', 'junie', 'gemini', 'copilot', 'pi']) {
+    for (const intent of ['primary', 'delegate'] as const) {
+      const out = renderAgent(
+        { ...baseAgent, surface: intent },
+        surface(surfaceId),
+      )
+      expect(out.kind, `${surfaceId} surface: ${intent}`).toBe('file')
+      if (out.kind !== 'file') continue
+      expect(out.content).not.toContain('surface:')
+      expect(out.content).not.toContain('mode:')
+    }
+  }
+})
+
 test('cursor golden: emits readonly (the one portable restriction)', () => {
   const out = renderAgent({ ...baseAgent, readonly: true }, surface('cursor'))
   expect(out.kind).toBe('file')
