@@ -9,7 +9,6 @@
 import { type AgentId } from '../agents/index.ts'
 import { type OwnedArtifact } from '../artifacts/ledger.ts'
 import { type Diagnostic, error as diagError } from '../diagnostics.ts'
-import { isRecord } from '../validation.ts'
 import { generateCustomAgents } from './generate.ts'
 import { type CustomAgentSources } from './sources.ts'
 
@@ -31,38 +30,29 @@ type DoctorCustomAgentsOptions = {
 
 /**
  * Validates the `sources.customAgents` config slice shape. Custom-agent sources
- * are global-only: `global` must be an array, and any other key (notably the
- * removed `scoped`) is an unknown-key error. There is no compatibility path for
- * `scoped`.
+ * are a flat list of source roots (global-only, no scoped concept), the same
+ * shape as `sources.instructions`: when present it must be an array of strings.
  */
 function validateSourceShape(raw: unknown, diagnostics: Diagnostic[]): void {
   if (raw === undefined) return
-  if (!isRecord(raw)) {
+  if (!Array.isArray(raw)) {
     diagnostics.push(
       diagError(
-        'custom-agent-config-unknown-key',
-        'agentplan config "sources.customAgents" must be an object',
+        'config-shape-sources-custom-agents',
+        'agentplan config "sources.customAgents" must be an array',
       ),
     )
     return
   }
-  for (const key of Object.keys(raw)) {
-    if (key !== 'global') {
+  for (const [index, item] of raw.entries()) {
+    if (typeof item !== 'string') {
       diagnostics.push(
         diagError(
-          'custom-agent-config-unknown-key',
-          `agentplan config "sources.customAgents" has unknown key: ${key}`,
+          'config-shape-sources-custom-agents',
+          `agentplan config sources.customAgents[${index}] must be a string`,
         ),
       )
     }
-  }
-  if (raw.global !== undefined && !Array.isArray(raw.global)) {
-    diagnostics.push(
-      diagError(
-        'custom-agent-config-unknown-key',
-        'agentplan config "sources.customAgents.global" must be an array',
-      ),
-    )
   }
 }
 

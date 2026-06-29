@@ -24,14 +24,12 @@ So custom agents use a **typed manifest + per-harness renderer**, not a symlink 
 
 ## Canonical source
 
-Config declares custom-agent sources as globs/paths, e.g. in `agentplan.jsonc`. Unlike skills, custom-agent sources are **global-only**: there is no `scoped` (per-repo namespaced) bucket, because agents are rendered as flat per-harness files with no namespace wrapper. A `global` glob still fans out across repos:
+Config declares custom-agent sources as a flat list of globs/paths, e.g. in `agentplan.jsonc`. Unlike skills, custom-agent sources are **global-only**: there is no `scoped` (per-repo namespaced) bucket, because agents are rendered as flat per-harness files with no namespace wrapper. So the value is a flat `string[]`, the same shape as `sources.instructions`, not a `{ global, scoped }` object. A glob still fans out across repos:
 
 ```jsonc
 {
   "sources": {
-    "customAgents": {
-      "global": ["./.agents/agents", "*/.agents/agents"]   // second entry is the Acme multi-repo fan-out
-    }
+    "customAgents": ["./.agents/agents", "*/.agents/agents"]   // second entry is the Acme multi-repo fan-out
   }
 }
 ```

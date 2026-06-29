@@ -44,13 +44,13 @@ type CustomAgentsGeneratorOptions = {
  * via its seen-path set. Mirrors how `resolveConfig`/`resolvePolicy` concatenate
  * inherited and user source arrays for instructions and skills.
  *
- * The tool-owned `.agentplan/agents` dir is ALWAYS prepended as a global source,
+ * The tool-owned `.agentplan/agents` dir is ALWAYS prepended to the source list,
  * regardless of config: it is an implicit, always-on built-in source so agentplan
  * reads agents authored there even when no config (default or user) declares a
  * `customAgents` source. It is a single flat dir (never scoped/recursive) and is
  * deduped, so configuring it explicitly does not double it. Because it flows
  * through the merged source set, the overlap guard and the flat scanner cover it
- * automatically. The result is therefore never undefined.
+ * automatically. The result is therefore always a non-empty list.
  */
 function mergeCustomAgentSources(
   rootDir: string,
@@ -61,14 +61,11 @@ function mergeCustomAgentSources(
     rootDir,
     extendsValue,
   ).customAgentSources
-  const configuredGlobal = [...inherited.global, ...(userSources?.global ?? [])]
-  const global = [
+  const configured = [...inherited, ...(userSources ?? [])]
+  return [
     IMPLICIT_CUSTOM_AGENT_SOURCE,
-    ...configuredGlobal.filter(
-      (source) => source !== IMPLICIT_CUSTOM_AGENT_SOURCE,
-    ),
+    ...configured.filter((source) => source !== IMPLICIT_CUSTOM_AGENT_SOURCE),
   ]
-  return { global }
 }
 
 type CustomAgentsResult = CustomAgentsPlan & {

@@ -1731,18 +1731,36 @@ test('generate fails with UserFacingError when sources.instructions contains a n
   expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
 })
 
-test('generate fails with UserFacingError when sources.customAgents.global is a string', () => {
+test('generate fails with UserFacingError when sources.customAgents is a string', () => {
   // The headline per-character bug: spreading a string into source paths produces
-  // one "source" per character. The shape validator must catch this before
+  // one "source" per character. sources.customAgents is a flat string[] (like
+  // sources.instructions), so a bare string is rejected before
   // mergeCustomAgentSources spreads it.
   const { configPath } = createAgentplanWorkspace({
     userConfigText: JSON.stringify({
-      sources: { customAgents: { global: '.agents/agents' } },
+      sources: { customAgents: '.agents/agents' },
     }),
   })
 
   expect(() => generate({ configPath })).toThrow(
-    /sources\.customAgents\.global.*must be an array/i,
+    /sources\.customAgents.*must be an array/i,
+  )
+
+  expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
+})
+
+test('generate rejects the removed object sources.customAgents shape (clean break)', () => {
+  // Clean break: the old `{ global: [...] }` object shape is NOT accepted. It
+  // must fail shape validation (an array is required) rather than silently
+  // resolving, so a stale config surfaces loudly instead of dropping its sources.
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      sources: { customAgents: { global: ['.agents/agents'] } },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /sources\.customAgents.*must be an array/i,
   )
 
   expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)

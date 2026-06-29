@@ -31,7 +31,7 @@ This differs from an earlier design-review draft that chose `.agents/agents/` (m
 
 The `.agents/agents/` location remains safe to use as a user-configured source and is a reasonable choice for users who want symmetry with `.agents/skills/`. The decision between the two is user-configurable via `sources.customAgents`; the built-in implicit source stays at `.agentplan/agents/`.
 
-Rationale, in one line: `.agentplan/agents/` is the implicit global source (tool-owned, safe from accidental harness ingestion), rendered per target into each harness's native dir. User-defined sources add to it via `sources.customAgents`, which mirrors the `global` bucket of `sources.skills` (custom agents have no `scoped` bucket).
+Rationale, in one line: `.agentplan/agents/` is the implicit global source (tool-owned, safe from accidental harness ingestion), rendered per target into each harness's native dir. User-defined sources add to it via `sources.customAgents`, a flat `string[]` that mirrors `sources.instructions` (custom agents have no `scoped` bucket, so no `{ global, scoped }` wrapper).
 
 Residual caveat: if a real shared subagent standard ever emerges, switch the implicit default and ship a one-shot `agentplan migrate` rather than a permanent compatibility branch.
 

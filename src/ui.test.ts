@@ -346,7 +346,7 @@ test('POST /regenerate carries a custom-agent capability-skip warning to the das
     JSON.stringify({
       sources: {
         instructions: [],
-        customAgents: { global: ['.agents/agents'] },
+        customAgents: ['.agents/agents'],
       },
       targets: { codex: 'enabled' },
       skills: {},

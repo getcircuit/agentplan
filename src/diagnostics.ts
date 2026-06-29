@@ -63,6 +63,7 @@ type DiagnosticCode =
   | 'config-shape-sources'
   | 'config-shape-sources-instructions'
   | 'config-shape-sources-skills'
+  | 'config-shape-sources-custom-agents'
   | 'config-unknown-key'
   // Instruction verify: lock (verify.ts)
   | 'lock-not-loaded'
@@ -183,7 +184,6 @@ type DiagnosticCode =
   | 'custom-agent-reserved-file'
   | 'custom-agent-capability-dropped'
   | 'custom-agent-target-skipped'
-  | 'custom-agent-config-unknown-key'
   | 'custom-agent-source-output-overlap'
   | 'custom-agent-name-filename-mismatch'
   | 'custom-agent-invalid-readonly'

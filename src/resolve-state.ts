@@ -841,8 +841,8 @@ function resolveCustomAgentSources(
   return [
     { ...implicit, implicit: true },
     ...resolveSourceBucket({
-      inheritedRoots: inherited.customAgentSources.global,
-      userRoots: user.customAgentSources.global,
+      inheritedRoots: inherited.customAgentSources,
+      userRoots: user.customAgentSources,
       exposure: 'global',
       repoRoot,
       // The implicit root is already shown; a config that also declares it must

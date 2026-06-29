@@ -29,36 +29,34 @@ function writeAgent(root: string, name: string): void {
 
 const enabled = new Set<AgentId>(['claudeCode'])
 
-test('rejects a non-object sources.customAgents', () => {
+test('rejects a non-array sources.customAgents', () => {
   const root = tempRoot()
   const result = doctorCustomAgents({
     rootDir: root,
     sources: undefined,
     enabledTargets: enabled,
     previousArtifacts: [],
-    rawCustomAgentsSource: 'not-an-object',
+    rawCustomAgentsSource: 'not-an-array',
   })
   expect(result.diagnostics.map((d) => d.code)).toContain(
-    'custom-agent-config-unknown-key',
+    'config-shape-sources-custom-agents',
   )
 })
 
-test('rejects a removed sources.customAgents.scoped key as unknown', () => {
-  // Clean break: custom-agent sources are global-only. A leftover `scoped` key
-  // is an unknown-key error, not a silently accepted compat path.
+test('rejects the removed object sources.customAgents shape', () => {
+  // Clean break: custom-agent sources are a flat string[], the same shape as
+  // sources.instructions. The old `{ global: [...] }` object is no longer
+  // accepted; it fails shape validation rather than silently working.
   const root = tempRoot()
   const result = doctorCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
     enabledTargets: enabled,
     previousArtifacts: [],
-    rawCustomAgentsSource: {
-      global: ['.agents/agents'],
-      scoped: ['*/.agents/agents'],
-    },
+    rawCustomAgentsSource: { global: ['.agents/agents'] },
   })
   expect(result.diagnostics.map((d) => d.code)).toContain(
-    'custom-agent-config-unknown-key',
+    'config-shape-sources-custom-agents',
   )
 })
 
@@ -67,10 +65,10 @@ test('flags a desired agent file not yet in the lock as needing generate', () =>
   writeAgent(root, 'scout')
   const result = doctorCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
     enabledTargets: enabled,
     previousArtifacts: [],
-    rawCustomAgentsSource: { global: ['.agents/agents'] },
+    rawCustomAgentsSource: ['.agents/agents'],
   })
   const drift = result.diagnostics.find(
     (d) => d.code === 'custom-agent-target-skipped',
@@ -88,10 +86,10 @@ test('flags a stale lock entry whose source no longer resolves', () => {
   }
   const result = doctorCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
     enabledTargets: enabled,
     previousArtifacts: [stale],
-    rawCustomAgentsSource: { global: ['.agents/agents'] },
+    rawCustomAgentsSource: ['.agents/agents'],
   })
   const stalediag = result.diagnostics.find(
     (d) =>
@@ -107,10 +105,10 @@ test('reports the source-output overlap diagnostic', () => {
   const root = tempRoot()
   const result = doctorCustomAgents({
     rootDir: root,
-    sources: { global: ['.claude/agents'] },
+    sources: ['.claude/agents'],
     enabledTargets: enabled,
     previousArtifacts: [],
-    rawCustomAgentsSource: { global: ['.claude/agents'] },
+    rawCustomAgentsSource: ['.claude/agents'],
   })
   const overlap = result.diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
@@ -129,10 +127,10 @@ test('a synced surface (lock matches desired) reports no drift', () => {
   }
   const result = doctorCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
     enabledTargets: enabled,
     previousArtifacts: [locked],
-    rawCustomAgentsSource: { global: ['.agents/agents'] },
+    rawCustomAgentsSource: ['.agents/agents'],
   })
   expect(
     result.diagnostics.filter((d) => d.code === 'custom-agent-target-skipped'),

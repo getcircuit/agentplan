@@ -55,7 +55,7 @@ function generatedWorkspace(): { configPath: string; root: string } {
     JSON.stringify({
       sources: {
         instructions: ['AGENTS.base.md'],
-        customAgents: { global: ['.agents/agents'] },
+        customAgents: ['.agents/agents'],
         skills: { global: ['skills'] },
       },
       targets: { claudeCode: 'enabled' },

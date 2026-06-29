@@ -153,36 +153,24 @@ function checkShapeBody(
         }
       }
       if (config.sources.customAgents !== undefined) {
-        if (!isPlainObject(config.sources.customAgents)) {
+        if (!Array.isArray(config.sources.customAgents)) {
           diagnostics.push(
             diagError(
-              'custom-agent-config-unknown-key',
-              'agentplan config "sources.customAgents" must be an object',
+              'config-shape-sources-custom-agents',
+              'agentplan config "sources.customAgents" must be an array',
             ),
           )
         } else {
-          const caGlobal = (
-            config.sources.customAgents as Record<string, unknown>
-          ).global
-          if (caGlobal !== undefined) {
-            if (!Array.isArray(caGlobal)) {
+          for (const [index, item] of (
+            config.sources.customAgents as unknown[]
+          ).entries()) {
+            if (typeof item !== 'string') {
               diagnostics.push(
                 diagError(
-                  'custom-agent-config-unknown-key',
-                  'agentplan config "sources.customAgents.global" must be an array',
+                  'config-shape-sources-custom-agents',
+                  `agentplan config sources.customAgents[${index}] must be a string`,
                 ),
               )
-            } else {
-              for (const [index, item] of (caGlobal as unknown[]).entries()) {
-                if (typeof item !== 'string') {
-                  diagnostics.push(
-                    diagError(
-                      'custom-agent-config-unknown-key',
-                      `agentplan config sources.customAgents.global[${index}] must be a string`,
-                    ),
-                  )
-                }
-              }
             }
           }
         }

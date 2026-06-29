@@ -48,7 +48,7 @@ test('degrades to empty sections when nothing is generated', () => {
 
 test('surfaces custom-agent sources and resolved agents with per-harness status', () => {
   const configPath = tempConfig(
-    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": { "global": ["agents"] }\n  }\n}\n',
+    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
   )
   const root = path.dirname(configPath)
   fs.mkdirSync(path.join(root, 'agents'))
@@ -105,7 +105,7 @@ test('resolves the artifact path for an agent whose name contains a colon', () =
   // one. The ledger id is custom-agent:<surfaceId>:<agentName>; naive splitting
   // on every colon would truncate the name and drop its artifact path.
   const configPath = tempConfig(
-    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": { "global": ["agents"] }\n  }\n}\n',
+    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
   )
   const root = path.dirname(configPath)
   fs.mkdirSync(path.join(root, 'agents'))
@@ -129,7 +129,7 @@ test('declaring the implicit custom-agent root does not double its source row', 
   // A config that redeclares the built-in `.agentplan/agents` root as a global
   // source must not yield two rows: the implicit row is shown once, deduped.
   const configPath = tempConfig(
-    '{\n  "sources": {\n    "customAgents": { "global": [".agentplan/agents"] }\n  }\n}\n',
+    '{\n  "sources": {\n    "customAgents": [".agentplan/agents"]\n  }\n}\n',
   )
 
   const { customAgents } = resolveState({ configPath })

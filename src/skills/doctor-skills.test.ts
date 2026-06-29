@@ -337,7 +337,7 @@ test('skills doctor accepts a sources.customAgents key (owned by another surface
       $schema: './agentplan.schema.json',
       sources: {
         skills: { global: ['.agents/skills'] },
-        customAgents: { global: ['.agents/agents'] },
+        customAgents: ['.agents/agents'],
       },
       skills: { '*': 'enabled' },
     },

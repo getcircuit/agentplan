@@ -27,7 +27,7 @@ test('resolves agents from a configured global dir, sorted by name', () => {
 
   const result = resolveCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
   })
   expect(result.diagnostics).toEqual([])
   expect(result.agents.map((a) => a.name)).toEqual(['alpha', 'zed'])
@@ -48,7 +48,7 @@ test('a duplicate canonical name across files is an error', () => {
 
   const result = resolveCustomAgents({
     rootDir: root,
-    sources: { global: ['*/.agents/agents'] },
+    sources: ['*/.agents/agents'],
   })
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'custom-agent-duplicate-name',
@@ -63,7 +63,7 @@ test('an agent file named like an ambient instruction file is rejected', () => {
 
   const result = resolveCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
   })
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'custom-agent-reserved-file',
@@ -81,7 +81,7 @@ test('a malformed agent file yields a parse diagnostic and is skipped', () => {
 
   const result = resolveCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
   })
   expect(result.agents.map((a) => a.name)).toEqual(['good'])
   expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -96,7 +96,7 @@ test('a global glob source resolves agents from each matched repo', () => {
 
   const result = resolveCustomAgents({
     rootDir: root,
-    sources: { global: ['*/.agents/agents'] },
+    sources: ['*/.agents/agents'],
   })
   expect(result.agents.map((a) => a.name).sort()).toEqual(['a', 'b'])
 })

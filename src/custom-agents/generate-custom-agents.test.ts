@@ -38,7 +38,7 @@ const enabled = new Set<AgentId>(['claudeCode', 'gemini'])
 function runGenerate(root: string, previousArtifacts: OwnedArtifact[]) {
   const result = generateCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
     enabledTargets: enabled,
     previousArtifacts,
   })
@@ -150,7 +150,7 @@ test('codex e2e: writes a valid .toml then a second generate is a no-op', () => 
   function runCodex(previous: OwnedArtifact[]) {
     const result = generateCustomAgents({
       rootDir: root,
-      sources: { global: ['.agents/agents'] },
+      sources: ['.agents/agents'],
       enabledTargets: codexEnabled,
       previousArtifacts: previous,
     })
@@ -221,7 +221,7 @@ test('the implicit source is deduped when also declared in config', () => {
 
   const result = generateCustomAgents({
     rootDir: root,
-    sources: { global: ['.agentplan/agents'] },
+    sources: ['.agentplan/agents'],
     enabledTargets: enabled,
     previousArtifacts: [],
   })
@@ -257,7 +257,7 @@ test('the implicit source is covered by the overlap guard', () => {
   // empty: the implicit source's agent does NOT leak through a guarded run.
   const guarded = generateCustomAgents({
     rootDir: root,
-    sources: { global: ['.claude/agents'] },
+    sources: ['.claude/agents'],
     enabledTargets: enabled,
     previousArtifacts: [],
   })
@@ -274,7 +274,7 @@ test('an unknown frontmatter field yields an ERROR diagnostic and writes no file
 
   const result = generateCustomAgents({
     rootDir: root,
-    sources: { global: ['.agents/agents'] },
+    sources: ['.agents/agents'],
     enabledTargets: enabled,
     previousArtifacts: [],
   })
@@ -293,7 +293,7 @@ test('an extends-provided customAgents source resolves even when the user config
   fs.writeFileSync(
     path.join(root, 'agentplan.default.json'),
     JSON.stringify({
-      sources: { customAgents: { global: ['.agents/agents'] } },
+      sources: { customAgents: ['.agents/agents'] },
     }),
   )
   // The agent lives in the base-declared dir.

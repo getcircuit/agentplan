@@ -39,7 +39,7 @@ function writeConfig(
     JSON.stringify({
       sources: {
         instructions: [],
-        customAgents: { global: ['.agents/agents'] },
+        customAgents: ['.agents/agents'],
       },
       targets,
       skills: {},
@@ -208,7 +208,7 @@ test('the lock never claims a skill artifact the run did not materialize', () =>
 })
 
 test('generateSkillsWorkspace returns ok:false for a malformed config instead of throwing', () => {
-  // sources.customAgents.global as a string triggers the shape validator inside
+  // sources.customAgents as a string triggers the shape validator inside
   // buildSurfaceInputs, which throws UserFacingError. The skills-only fast path
   // must catch that and return { ok: false }, not propagate the throw.
   const root = tempWorkspace()
@@ -216,7 +216,7 @@ test('generateSkillsWorkspace returns ok:false for a malformed config instead of
   fs.writeFileSync(
     configPath,
     JSON.stringify({
-      sources: { customAgents: { global: '.agents/agents' } },
+      sources: { customAgents: '.agents/agents' },
     }),
   )
 
@@ -224,7 +224,7 @@ test('generateSkillsWorkspace returns ok:false for a malformed config instead of
 
   expect(result.ok).toBe(false)
   if (result.ok) return
-  expect(result.error).toMatch(/sources\.customAgents\.global.*must be an array/i)
+  expect(result.error).toMatch(/sources\.customAgents.*must be an array/i)
 })
 
 test('if the skills runtime apply throws, the lock is not written', () => {
@@ -382,7 +382,7 @@ test('gitignore:false strips an existing managed block and writes none', () => {
     JSON.stringify({
       sources: {
         instructions: [],
-        customAgents: { global: ['.agents/agents'] },
+        customAgents: ['.agents/agents'],
       },
       targets: { claudeCode: 'enabled' },
       skills: {},

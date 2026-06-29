@@ -2328,7 +2328,7 @@ function writeWorkspaceCustomAgentsConfig(
         $schema: './agentplan.schema.json',
         sources: {
           instructions: [],
-          customAgents: { global: ['.agents/agents'] },
+          customAgents: ['.agents/agents'],
         },
         targets,
         skills: {},
@@ -2503,7 +2503,7 @@ function writeWorkspaceAllSurfacesConfig(workspaceRoot: string): void {
         sources: {
           instructions: ['AGENTS.base.md'],
           skills: { global: ['.agents/skills'], scoped: [] },
-          customAgents: { global: ['.agents/agents'] },
+          customAgents: ['.agents/agents'],
         },
         targets: { opencode: 'disabled', claudeCode: 'enabled' },
         skills: { '*': 'enabled' },

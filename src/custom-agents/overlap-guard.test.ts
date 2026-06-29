@@ -31,7 +31,7 @@ function tempRoot(): string {
   return dir
 }
 
-function overlapCodes(root: string, sources: { global?: string[] }): string[] {
+function overlapCodes(root: string, sources: string[]): string[] {
   return detectSourceOutputOverlaps({ rootDir: root, sources }).map(
     (d) => d.code,
   )
@@ -41,7 +41,7 @@ test('source exactly a harness output dir is an overlap error', () => {
   const root = tempRoot()
   const diagnostics = detectSourceOutputOverlaps({
     rootDir: root,
-    sources: { global: ['.claude/agents'] },
+    sources: ['.claude/agents'],
   })
   expect(diagnostics).toHaveLength(1)
   expect(diagnostics[0].code).toBe('custom-agent-source-output-overlap')
@@ -53,7 +53,7 @@ test('source parent dir that contains a harness output dir is an error', () => {
   const root = tempRoot()
   const diagnostics = detectSourceOutputOverlaps({
     rootDir: root,
-    sources: { global: ['.claude'] },
+    sources: ['.claude'],
   })
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
@@ -66,7 +66,7 @@ test('source nested under a harness output dir is an error', () => {
   const root = tempRoot()
   const diagnostics = detectSourceOutputOverlaps({
     rootDir: root,
-    sources: { global: ['.claude/agents/mine'] },
+    sources: ['.claude/agents/mine'],
   })
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
@@ -77,7 +77,7 @@ test('source nested under a harness output dir is an error', () => {
 
 test('the default .agents/agents source does not overlap any output', () => {
   const root = tempRoot()
-  expect(overlapCodes(root, { global: ['.agents/agents'] })).toEqual([])
+  expect(overlapCodes(root, ['.agents/agents'])).toEqual([])
 })
 
 test('a global glob validates each concrete match: a colliding match errors', () => {
@@ -89,7 +89,7 @@ test('a global glob validates each concrete match: a colliding match errors', ()
 
   const diagnostics = detectSourceOutputOverlaps({
     rootDir: root,
-    sources: { global: ['.github/*'] },
+    sources: ['.github/*'],
   })
   const overlaps = diagnostics.filter(
     (d) => d.code === 'custom-agent-source-output-overlap',
@@ -108,7 +108,7 @@ test('a symlinked ancestor pointing at an output dir is caught via realpath', ()
 
   const diagnostics = detectSourceOutputOverlaps({
     rootDir: root,
-    sources: { global: ['linked/agents'] },
+    sources: ['linked/agents'],
   })
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
@@ -120,7 +120,7 @@ test('a case-variant of an output dir overlaps under case-insensitive compare', 
   const root = tempRoot()
   const diagnostics = detectSourceOutputOverlaps({
     rootDir: root,
-    sources: { global: ['.Claude/Agents'] },
+    sources: ['.Claude/Agents'],
   })
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
@@ -136,7 +136,7 @@ test('every registered output dir is covered by the registry surface list', () =
   expect(outputs.length).toBeGreaterThan(0)
   for (const output of outputs) {
     expect(output).not.toBe('.agents/agents')
-    expect(overlapCodes(root, { global: ['.agents/agents'] })).toEqual([])
+    expect(overlapCodes(root, ['.agents/agents'])).toEqual([])
   }
 })
 
@@ -168,7 +168,7 @@ test('a guarded generate writes nothing and removes nothing even with a prior lo
 
   const result = generateCustomAgents({
     rootDir: root,
-    sources: { global: ['.claude/agents'] },
+    sources: ['.claude/agents'],
     enabledTargets: new Set<AgentId>(['claudeCode', 'gemini']),
     previousArtifacts: staleLock,
   })

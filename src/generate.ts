@@ -172,9 +172,7 @@ type SourcesConfig = {
     global?: string[]
     scoped?: string[]
   }
-  customAgents?: {
-    global?: string[]
-  }
+  customAgents?: string[]
 }
 
 /**
@@ -1046,18 +1044,10 @@ function buildUserSchema(): Record<string, unknown> {
             },
           },
           customAgents: {
-            type: 'object',
+            type: 'array',
             description:
-              'Directories to discover canonical custom-agent (subagent) definition files from. Global-only: each root is scanned for markdown+frontmatter agent files, with no repo-scoped namespacing.',
-            additionalProperties: false,
-            properties: {
-              global: {
-                type: 'array',
-                description:
-                  'Custom-agent source roots. Each directory holds markdown+frontmatter agent files. Supports one glob segment for multi-repo workspaces.',
-                items: { type: 'string' },
-              },
-            },
+              'Custom-agent (subagent) source roots. Each directory holds markdown+frontmatter agent files. Global-only: scanned with no repo-scoped namespacing. Supports glob patterns for multi-repo workspaces.',
+            items: { type: 'string' },
           },
         },
       },

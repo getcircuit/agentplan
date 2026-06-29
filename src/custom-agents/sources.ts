@@ -11,7 +11,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { reservedInstructionBasenames } from '../agents/index.ts'
-import { type SourceBucket } from '../declared-config.ts'
 import { type Diagnostic, error as diagError } from '../diagnostics.ts'
 import { normalizedRelativePath } from '../paths.ts'
 import { resolveSourcePath } from '../skills/skill-helpers.ts'
@@ -25,12 +24,11 @@ import { parseCanonicalAgent, type CanonicalAgent } from './parse.ts'
 const IMPLICIT_CUSTOM_AGENT_SOURCE = '.agentplan/agents'
 
 /**
- * The user-declared custom-agent sources: global-only, optional. Derived from
- * the shared `SourceBucket` (the skills/declared-config source shape) by
- * narrowing to its `global` bucket, so there is one source-of-truth type rather
- * than a parallel hand-rolled declaration.
+ * The user-declared custom-agent sources: a flat list of source dirs/globs,
+ * global-only (there is no scoped/namespaced concept for agents). The same flat
+ * `string[]` shape as `sources.instructions`.
  */
-type CustomAgentSources = Partial<Pick<SourceBucket, 'global'>>
+type CustomAgentSources = string[]
 
 type ResolveCustomAgentsResult = {
   agents: CanonicalAgent[]
@@ -79,7 +77,7 @@ function resolveCustomAgents({
     reservedInstructionBasenames().map((name) => name.toLowerCase()),
   )
 
-  const patterns = sources?.global ?? []
+  const patterns = sources ?? []
   const resolvedDirs: string[] = []
   for (const pattern of patterns) {
     for (const dir of resolveSourcePath({ rootDir }, pattern)) {

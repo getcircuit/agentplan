@@ -80,7 +80,7 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
 type SurfaceInputs = {
   rootDir: string
   skillOptions: SkillGeneratorOptions
-  customAgentsSources: { global?: string[] } | undefined
+  customAgentsSources: string[] | undefined
   extends?: string | string[]
   previousArtifacts: ReturnType<typeof readLockOwnedArtifacts>
 }
