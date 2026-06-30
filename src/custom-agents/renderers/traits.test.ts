@@ -177,6 +177,60 @@ test('surface: primary on an invocation harness emits no field but attaches the 
   }
 })
 
+test('an unsafe agent name is POSIX shell-quoted in the afford command, while a slug name stays bare', () => {
+  // The parser only requires name == filename stem, so a name may carry spaces or
+  // a single quote (e.g. from `route reviewer.md`). The afford command is meant to
+  // be copy-pasted into a shell, so an unsafe name must be single-quoted in both
+  // command shapes (`--agent <name>` and `--agent=<name>`); a plain slug stays bare.
+  const cases = [
+    {
+      name: 'route reviewer',
+      claudeCode: "claude --agent 'route reviewer'",
+      copilot: "copilot --agent='route reviewer'",
+    },
+    {
+      name: "a'b",
+      claudeCode: "claude --agent 'a'\\''b'",
+      copilot: "copilot --agent='a'\\''b'",
+    },
+  ]
+  for (const { name, claudeCode, copilot } of cases) {
+    for (const { surfaceId, command } of [
+      { surfaceId: 'claudeCode', command: claudeCode },
+      { surfaceId: 'copilot', command: copilot },
+    ] as const) {
+      const resolved = resolveFrontmatter(
+        { ...baseAgent, name, surface: 'primary' },
+        surface(surfaceId),
+      )
+      expect(resolved.kind, `${surfaceId} ${name}`).toBe('resolved')
+      if (resolved.kind !== 'resolved') continue
+      const notices = resolved.diagnostics.filter(
+        (d) => d.code === 'custom-agent-surface-afford',
+      )
+      expect(notices, `${surfaceId} ${name}`).toHaveLength(1)
+      expect(notices[0].summary, `${surfaceId} ${name}`).toContain(command)
+    }
+  }
+
+  // The common slug case is unchanged: the name is emitted bare, with no quotes.
+  for (const { surfaceId, command } of INVOCATION_HARNESSES) {
+    const resolved = resolveFrontmatter(
+      { ...baseAgent, name: 'reviewbot', surface: 'primary' },
+      surface(surfaceId),
+    )
+    expect(resolved.kind, surfaceId).toBe('resolved')
+    if (resolved.kind !== 'resolved') continue
+    const notices = resolved.diagnostics.filter(
+      (d) => d.code === 'custom-agent-surface-afford',
+    )
+    expect(notices, surfaceId).toHaveLength(1)
+    const bareCommand = command.replace('route-reviewer', 'reviewbot')
+    expect(notices[0].summary, surfaceId).toContain(bareCommand)
+    expect(notices[0].summary, surfaceId).not.toContain("'reviewbot'")
+  }
+})
+
 test('surface: primary on each delegate-only harness emits no field but attaches the drop notice', () => {
   for (const surfaceId of DELEGATE_ONLY_SURFACE_IDS) {
     const resolved = resolveFrontmatter(

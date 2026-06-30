@@ -240,6 +240,20 @@ type PrimarySupport =
   | { kind: 'invocation'; command: string }
   | { kind: 'none' }
 
+/**
+ * Quotes an agent name for safe inclusion in a copy-pasteable POSIX shell
+ * command. The parser only requires name == filename stem, so a name may contain
+ * spaces or shell metacharacters; substituting it bare would yield a broken or
+ * unsafe command (e.g. `claude --agent route reviewer`). A name that is already a
+ * safe shell token is emitted bare so the common case stays unchanged; anything
+ * else is single-quoted, with embedded single quotes escaped as the POSIX
+ * '\'' sequence (close quote, escaped quote, reopen quote).
+ */
+function shellQuoteAgentName(agentName: string): string {
+  if (/^[A-Za-z0-9_.\/-]+$/.test(agentName)) return agentName
+  return `'${agentName.replaceAll("'", "'\\''")}'`
+}
+
 /** Substitutes the agent name into an `invocation` command template. */
 function primaryInvocationCommand(
   primarySupport: PrimarySupport,
@@ -248,9 +262,11 @@ function primaryInvocationCommand(
   if (primarySupport.kind !== 'invocation') {
     throw new Error('primaryInvocationCommand requires an invocation descriptor')
   }
+  // Quote before substitution: wrapping only the name value keeps both command
+  // shapes correct (`--agent <name>` and `--agent=<name>`).
   return primarySupport.command.replaceAll(
     PRIMARY_COMMAND_NAME_TOKEN,
-    agentName,
+    shellQuoteAgentName(agentName),
   )
 }
 
