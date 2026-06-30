@@ -20,10 +20,10 @@ import { defineConfig } from 'tsdown'
  * vendor-script-only `src/vendor/_entries/` shim (which imports the npm package)
  * are never reached by that graph and so are never emitted.
  *
- * The prebuilt dashboard bundle is copied into `dist/ui-dist/` by the `build`
- * npm script after this runs: the compiled entry resolves the bundle as a sibling
- * of its own `import.meta.url` (see `src/ui.ts`), which after compilation points
- * into `dist/`.
+ * The dashboard bundle is built separately by vite into `dist/ui`. The `build`
+ * script runs `tsdown` then `vite` (`yarn build:ui`), so both tools fill `dist/`
+ * with no copy step; the CLI resolves the bundle at `<packageRoot>/dist/ui` (see
+ * `src/ui.ts`).
  */
 export default defineConfig({
   entry: { cli: 'cli.ts' },

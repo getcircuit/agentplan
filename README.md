@@ -1,14 +1,18 @@
 # agentplan
 
-A zero-runtime-dependency CLI that resolves instruction sources and MCP server
-config into a generated `AGENTS.md`, harness bridge files (Claude Code, Codex,
-Cursor, Junie, Gemini, GitHub Copilot, OpenCode, Pi), managed skills, and
-per-harness MCP artifacts — from a single `agentplan.jsonc`.
+One config, every agent tool. agentplan resolves a single `agentplan.jsonc`
+into a generated `AGENTS.md`, per-harness instruction files, skill symlinks,
+subagent definitions, and per-harness MCP config — for Claude Code, Codex,
+Cursor, Junie, Gemini, GitHub Copilot, OpenCode, and Pi.
+
+Declare your instructions, skills, subagents, and MCP servers once. agentplan
+writes the right file in the right format for each tool, tracks every file it
+generates in a lock, and re-proves ownership by content hash on each run so it
+never clobbers a file you edited by hand.
 
 It runs as raw TypeScript in development (`node cli.ts`, via Node 24
-type-stripping) and ships as a compiled, self-contained `dist/cli.mjs` so an
-installed copy needs no `node_modules`. It is distributed gh-natively, not via
-`npm install -g`.
+type-stripping) and ships as a compiled, self-contained `dist/cli.mjs` that
+needs no `node_modules`. Distributed gh-natively, not via `npm install -g`.
 
 ## Install
 
@@ -17,22 +21,239 @@ gh release download -R getcircuit/agentplan -p install.sh -O - | sh
 ```
 
 The shim downloads and verifies the release tarball, then hands off to
-`agentplan install-self`, which owns the install layout, bin-dir selection, and
-PATH guidance. Pin a version with `sh -s -- --version <v>`.
+`agentplan install-self`. Pin a version with `sh -s -- --version <v>`.
 
-## Usage
+## Quickstart
 
-From a workspace that has an `agentplan.jsonc`:
+Create an `agentplan.jsonc` and a base instruction file, then generate:
 
-```sh
-agentplan generate   # write AGENTS.md, harness bridges, skills, MCP artifacts
-agentplan list       # show resolved sources and harness status
-agentplan doctor     # audit generated surfaces for drift
+```jsonc
+// agentplan.jsonc
+{
+  "$schema": "./agentplan.schema.json",
+  "sources": {
+    "instructions": ["AGENTS.base.md", "AGENTS.*.md"],
+    "skills": { "global": [".agents/skills"], "scoped": [] },
+    "customAgents": [],
+  },
+  "skills": { "*": "enabled" },
+  "targets": { "claudeCode": "enabled", "opencode": "enabled" },
+  "mcp": {
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" },
+    },
+  },
+}
 ```
 
-The binary walks upward from the current directory to find the nearest
-`agentplan.jsonc`. See [docs/usage.md](docs/usage.md) for the full CLI and
-config reference.
+```sh
+agentplan generate
+```
+
+This writes `AGENTS.md`, a `CLAUDE.md` bridge, `.claude/skills/` symlinks,
+`.mcp.json` (Claude Code) and `opencode.json` (OpenCode), plus the lock
+(`agentplan.lock.json`) and editor schema (`agentplan.schema.json`).
+
+You hand-edit only `agentplan.jsonc` and your `AGENTS.*.md` / skill / subagent
+sources. Everything else is generated — never edit it directly (see
+[Generated files](#generated-files)).
+
+## Configuration
+
+`agentplan.jsonc` accepts these top-level keys. `doctor` rejects unknown keys;
+`generate` tolerates them (so a shared config survives branch switches).
+
+| Key         | Type                                     | Purpose                                                                                                                     |
+| ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `$schema`   | string                                   | Editor schema pointer. Use `"./agentplan.schema.json"`.                                                                     |
+| `extends`   | `string \| string[]`                     | Base config(s) to inherit, resolved relative to this file. **One level only** — a base that itself `extends` is not chased. |
+| `sources`   | object                                   | Where instructions, skills, and subagents are read from.                                                                    |
+| `skills`    | `Record<string, "enabled"\|"disabled">`  | Which skills are on (cascade, see [Skills](#skills)).                                                                       |
+| `targets`   | `Record<AgentId, "enabled"\|"disabled">` | The one gate per harness (see [Harnesses](#supported-harnesses)).                                                           |
+| `mcp`       | `Record<name, server>`                   | MCP server registry (see [MCP servers](#mcp-servers)).                                                                      |
+| `gitignore` | boolean                                  | Whether agentplan writes a managed `.gitignore` block for its outputs.                                                      |
+
+Merge order is **base → your config → built-in defaults** (defaults last, so
+they never erase your intent). `targets` and `mcp` merge by key; an `mcp`
+override replaces the **whole** server entry (no deep merge — restate the full
+server to change one field).
+
+### Instructions
+
+`sources.instructions` is an ordered list of paths/globs. agentplan concatenates
+them (base files first, then yours, in array order) into the canonical
+`AGENTS.md`, then bridges that into each harness's native instruction file.
+
+```jsonc
+"instructions": ["AGENTS.base.md", "AGENTS.*.md"]
+```
+
+Convention: `AGENTS.base.md` is the shared core; `AGENTS.*.md` (e.g.
+`AGENTS.role.md`, `AGENTS.user.md`) are overlays. `*` globs expand and assemble
+in order.
+
+### Skills
+
+Skills have a **source** (where they live) and a **preference** (whether
+they're on).
+
+```jsonc
+"sources": {
+  "skills": {
+    "global": [".agents/skills"],   // symlinked straight into each tool
+    "scoped": ["packages/*/skills"]  // namespaced per directory, rendered as proxies
+  }
+},
+"skills": {
+  "*": "enabled",                    // universal default
+  "android-client:*": "disabled",    // disable a whole namespace
+  "skillset:review": "enabled",      // enable a named bundle
+  "android-client:device-test": "enabled"  // re-enable one specific skill
+}
+```
+
+Preference values are exactly `"enabled"` or `"disabled"`. Keys select skills by
+tier; a more specific tier wins:
+
+| Tier (low → high) | Key form               | Selects                                                  |
+| ----------------- | ---------------------- | -------------------------------------------------------- |
+| default           | `*`                    | every skill                                              |
+| source            | `source:<root>`        | a whole source root                                      |
+| group             | `<namespace>:*`        | a namespace group                                        |
+| cross-cutting     | `*:<name>` or `<name>` | a skill name across all namespaces                       |
+| skillset          | `skillset:<name>`      | a named bundle (from a skill's `skillsets:` frontmatter) |
+| exact             | `<namespace>:<name>`   | one specific scoped skill                                |
+
+### Subagents (custom agents)
+
+A subagent is **one Markdown file** — YAML frontmatter plus a body that is the
+system prompt — rendered into each enabled harness's native subagent format.
+Sources come from `sources.customAgents` (a flat list of dirs/globs) plus the
+always-read implicit dir `.agentplan/agents`.
+
+```markdown
+---
+name: code-reviewer
+description: Reviews a diff for correctness and style. Use after implementing a change.
+readonly: true
+surface: delegate
+---
+
+You are a code reviewer. Read the diff and report concrete issues, grouped by
+severity. Do not make edits.
+```
+
+The frontmatter is a **closed, portable core** — only these four keys, anything
+else is a hard error:
+
+| Field         | Required | Type                  | Default    | Meaning                                                                            |
+| ------------- | -------- | --------------------- | ---------- | ---------------------------------------------------------------------------------- |
+| `name`        | yes      | string                | —          | Identity. **Must equal the filename stem** (`code-reviewer.md` → `code-reviewer`). |
+| `description` | yes      | string                | —          | Routing/delegation text the harness matches on.                                    |
+| `readonly`    | no       | `true`\|`false`       | `false`    | The one portable capability restriction: no edits, no state-changing commands.     |
+| `surface`     | no       | `delegate`\|`primary` | `delegate` | `delegate` = subagent only; `primary` = may drive a whole session.                 |
+| _body_        | yes      | markdown              | —          | The system prompt (everything after the closing `---`).                            |
+
+`model`, `tools`, `mcpServers`, and other tool-specific keys are **rejected** on
+purpose — agentplan refuses to pass through harness-specific tokens it can't
+translate.
+
+Each harness expresses what it can and **withholds an agent rather than emit it
+more capable than declared**. For example, `readonly: true` is enforced
+natively on OpenCode and Cursor, but on harnesses that can't enforce it the
+agent is skipped (with a notice) instead of silently shipped as writable.
+`surface: primary` is surfaced where possible (e.g. an advisory
+`claude --agent <name>` / `copilot --agent=<name>` launch command) and omitted
+elsewhere, never skipped. See [docs/custom-agents.md](docs/custom-agents.md) for
+the full per-harness translation table.
+
+### MCP servers
+
+`mcp` is a flat map from server name to definition. **Type is inferred** —
+`command` makes it local, `url` makes it remote; declaring `type` is an error.
+
+```jsonc
+"mcp": {
+  "local-docs": {                                  // local: has `command`
+    "command": "node",
+    "args": ["scripts/mcp/local-docs.js"],
+    "env": { "DOCS_ROOT": "./docs" },
+    "timeoutMs": 5000
+  },
+  "github": {                                      // remote: has `url`
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" },
+    "oauth": { "scopes": ["repo"] }
+  },
+  "internal-search": { "enabled": false }          // disabled stub (suppress an inherited server)
+}
+```
+
+| Field                              | Scope  | Notes                                                                   |
+| ---------------------------------- | ------ | ----------------------------------------------------------------------- |
+| `command` / `args` / `cwd` / `env` | local  | `command` present ⇒ local.                                              |
+| `url` / `headers` / `oauth`        | remote | `url` present ⇒ remote. `oauth`: `boolean` or `{ resource?, scopes? }`. |
+| `timeoutMs`                        | both   | Codex maps it to `startup_timeout_ms`.                                  |
+| `enabled`                          | both   | Defaults `true`. `{ "enabled": false }` alone is a disabled stub.       |
+
+Secrets live in `env` / `headers` (use `${VAR}` interpolation) — never in
+`oauth`, and they never appear in lock, `list`, or `doctor` output. agentplan
+emits each server in the right shape per tool (`.mcp.json`, `.cursor/mcp.json`,
+`.codex/config.toml`, `opencode.json`, `.vscode/mcp.json`, …); see
+[docs/output-families.md](docs/output-families.md).
+
+### Supported harnesses
+
+`targets` is the single gate per agent — one entry controls every surface that
+agent owns (instructions, skills, subagents, MCP). Values are `"enabled"` or
+`"disabled"`. **Omit** an agent to follow auto-detection (the tool is
+"installed" if its global config dir exists under `$HOME`); an explicit value
+always wins over detection.
+
+| `AgentId`    | Instruction file       | Skills           | MCP artifact                         |
+| ------------ | ---------------------- | ---------------- | ------------------------------------ |
+| `opencode`   | native `AGENTS.md`     | —                | `opencode.json`                      |
+| `claudeCode` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`                          |
+| `codex`      | native `AGENTS.md`     | —                | `.codex/config.toml`                 |
+| `cursor`     | native `AGENTS.md`     | —                | `.cursor/mcp.json`                   |
+| `junie`      | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`                |
+| `gemini`     | `GEMINI.md`            | —                | `.gemini/settings.json`              |
+| `copilot`    | native `AGENTS.md`     | —                | `.vscode/mcp.json`                   |
+| `pi`         | native `AGENTS.md`     | —                | — (via the `pi-subagents` extension) |
+
+An MCP file is only written when servers are declared **and** the tool is
+enabled/detected — an enabled agent with no servers gets bridges but no empty
+MCP file.
+
+## CLI
+
+The binary walks up from the current directory to the nearest `agentplan.jsonc`
+(stopping at `$HOME`); override with `--config <path>`.
+
+| Command                                 | Purpose                                                                                         |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `generate`                              | Resolve sources and write `AGENTS.md`, lock, schema, bridges, subagents, MCP artifacts.         |
+| `clean`                                 | Remove everything the lock owns (preserves files you edited).                                   |
+| `doctor`                                | Verify generated files match the config and sources.                                            |
+| `list`                                  | Report resolved sources, harness status, skills, and live MCP state (needs a prior `generate`). |
+| `skills <sub>`                          | Skill runtime mgmt: `generate`, `doctor`, `list`, `sources`, `enable <key>`, `disable <key>`.   |
+| `ui`                                    | Open the loopback-only, token-gated browser dashboard; edits regenerate immediately.            |
+| `update` / `uninstall` / `install-self` | Manage the self-hosted install.                                                                 |
+
+Common flags: `--config <path>`, `--dry-run`, `--json` / `--text` (default:
+text on a TTY, JSON in a pipe). See [docs/usage.md](docs/usage.md) for the full
+reference.
+
+## Generated files
+
+Never hand-edit these — agentplan owns them: `AGENTS.md`, `agentplan.lock.json`,
+`agentplan.schema.json`, every harness bridge, subagent file, and MCP artifact.
+An edited managed file becomes **drifted**: `doctor` errors, `generate` refuses
+to overwrite it, and `clean` preserves it. To re-take ownership, delete or
+rename the file and re-run `generate` (it adopts an existing file only when it
+is byte-identical to what it would write). Edit `agentplan.jsonc` and your
+source files instead.
 
 ## Development
 
@@ -40,10 +261,16 @@ config reference.
 yarn install
 node cli.ts --help        # run the CLI from source
 yarn check                # format:check + lint + knip + typecheck + test
-yarn build                # vite UI build + tsdown bundle + copy ui-dist
+yarn build                # tsdown (→ dist/cli.mjs) + vite (→ dist/ui)
+yarn dev:ui               # rebuild dist/ui on save (run `agentplan ui` alongside)
 ```
 
-`yarn build` produces `dist/cli.mjs` plus the dashboard bundle in
-`dist/ui-dist/`. See [AGENTS.md](AGENTS.md) for contributor guidance and the
-[docs/](docs/) directory for architecture, the generate lifecycle, harness
-support, output families, and the vendoring policy.
+`yarn build` runs the two right tools for the two artifacts — tsdown bundles the
+CLI to `dist/cli.mjs`, vite builds the Svelte dashboard straight into `dist/ui`
+— with no copy step. For dashboard work, run `agentplan ui` (or `node cli.ts ui`)
+in one terminal and `yarn dev:ui` in another: vite rebuilds `dist/ui` on every
+save and the server serves the fresh files on the next refresh.
+
+See [AGENTS.md](AGENTS.md) for contributor guidance and [docs/](docs/) for
+architecture, the generate lifecycle, harness support, output families, and the
+vendoring policy.

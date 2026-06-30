@@ -29,23 +29,13 @@ let extractedPackage = ''
 let packDir = ''
 
 beforeAll(() => {
-  // Run the real build script: vite ui build + tsdown bundle + ui-dist copy.
+  // dist/ is built once for the integration suite by test/build-dist.setup.ts.
   // The installed runtime entry can only be the compiled dist/cli.mjs (Node
   // cannot type-strip .ts under node_modules), so the dist is the unit under
   // test.
-  const built = childProcess.spawnSync('yarn', ['build'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    shell: true,
-  })
-
-  expect(
-    built.status,
-    `yarn build failed:\n${built.stdout}\n${built.stderr}`,
-  ).toBe(0)
-
+  //
   // Pack the npm tarball as a release would, then extract it. --ignore-scripts
-  // so pack does not re-run the prepare build (dist already exists from above).
+  // so pack does not re-run the prepare build (dist already exists from setup).
   packDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-pack-'))
   const packed = childProcess.spawnSync(
     'npm',

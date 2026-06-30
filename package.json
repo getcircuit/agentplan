@@ -14,8 +14,9 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "yarn build:ui && tsdown && node scripts/copy-ui-dist.mjs",
+    "build": "tsdown && yarn build:ui",
     "build:ui": "vite build -c ui/vite.config.ts",
+    "dev:ui": "vite build --watch -c ui/vite.config.ts",
     "check": "yarn format:check && yarn lint && yarn knip && yarn typecheck && yarn test",
     "format": "oxfmt",
     "format:check": "oxfmt --check",

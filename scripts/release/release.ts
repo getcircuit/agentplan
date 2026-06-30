@@ -4,7 +4,7 @@
  * Steps:
  *   1. Preflight: assert main branch + clean working tree; read version from
  *      package.json; derive tag.
- *   2. `npm run build` (produces dist/cli.mjs + dist/ui-dist).
+ *   2. `yarn build` (produces dist/cli.mjs + dist/ui).
  *   3. `npm pack --json --ignore-scripts` -> agentplan-<version>.tgz.
  *   4. Compute sha256 sidecar (format: `<hash>  <filename>`).
  *   5. Write agentplan-<version>.release.json manifest.
@@ -325,16 +325,16 @@ function validate({
 
   logSuccess('tarball contains package/dist/cli.mjs')
 
-  // The dashboard must ship too. A build that skipped the ui-dist copy would
+  // The dashboard must ship too. A build that skipped the vite UI step would
   // otherwise pass validation green and degrade `agentplan ui` to a stub.
-  if (!entries.includes('package/dist/ui-dist/index.html')) {
+  if (!entries.includes('package/dist/ui/index.html')) {
     throw new Error(
-      `tarball does not contain package/dist/ui-dist/index.html (the dashboard). ` +
+      `tarball does not contain package/dist/ui/index.html (the dashboard). ` +
         `Entries: ${entries.filter(Boolean).join(', ')}`,
     )
   }
 
-  logSuccess('tarball contains package/dist/ui-dist/index.html')
+  logSuccess('tarball contains package/dist/ui/index.html')
 }
 
 function printDryRunReport({

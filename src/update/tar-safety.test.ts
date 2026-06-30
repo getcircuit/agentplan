@@ -10,7 +10,7 @@ test('accepts a well-formed package/ listing', () => {
     'package/',
     'package/package.json',
     'package/dist/cli.mjs',
-    'package/dist/ui-dist/index.html',
+    'package/dist/ui/index.html',
   ]
 
   expect(checkTarEntries(entries)).toEqual({ ok: true })

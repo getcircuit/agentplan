@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 
+import { packageRoot } from './paths.ts'
 import { applyConfigEdit } from './config-pipeline.ts'
 import { generateWorkspace } from './generate-workspace.ts'
 import type { ConfigOp, McpServerEdit } from './config-edit.ts'
@@ -32,11 +32,16 @@ type AuthResult = { ok: true } | { ok: false; status: number; message: string }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
-/** The Svelte app bundle, produced by `yarn build:ui` (chained by `yarn build`). Absent in a fresh checkout until built. */
-const DEFAULT_UI_DIST = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  'ui-dist',
-)
+/**
+ * The Svelte app bundle at `dist/ui`, produced by `yarn build:ui` (chained by
+ * `yarn build`). Absent in a fresh checkout until built. Resolved lazily (only
+ * when a server is started without an explicit `uiDist`) so importing this
+ * module never touches the filesystem — tests that mock `node:fs` and pass
+ * their own `uiDist` must not trip the package-root walk at load time.
+ */
+function defaultUiDist(): string {
+  return path.join(packageRoot(), 'dist', 'ui')
+}
 
 /** The data API and the app shell are token-gated; static assets are loopback-only (they carry no secrets). */
 const API_PATHS = new Set([
@@ -389,7 +394,7 @@ function readBody(
 }
 
 /**
- * Fallback page served when ui-dist/index.html is absent (unbuilt checkout).
+ * Fallback page served when dist/ui/index.html is absent (unbuilt checkout).
  * This is a non-interactive static stub only. The real dashboard is built by
  * `yarn build:ui` (chained into `yarn build`); the bundle is an output, not a
  * committed artifact.
@@ -541,7 +546,7 @@ async function handlePick(
 function createUiServer({
   configPath,
   token,
-  uiDist = DEFAULT_UI_DIST,
+  uiDist = defaultUiDist(),
 }: {
   configPath: string
   token: string
@@ -652,6 +657,10 @@ function openBrowser(url: string): void {
  * the browser, and shut down after an idle window so a forgotten tab does not
  * leave a config-editing server running forever (ponytail: fixed idle timeout,
  * not activity-weighted; raise idleMs if that proves too eager).
+ *
+ * The server reads the dashboard files from disk on each request, so a
+ * `yarn dev:ui` rebuild of `dist/ui` is picked up on the next page refresh with
+ * no restart.
  */
 function startUi({
   configPath,

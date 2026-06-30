@@ -3,9 +3,6 @@ node_modules/
 dist/
 artifacts/
 
-# Vite-built dashboard bundle; produced by `yarn build:ui` (chained by `yarn build`).
-src/ui-dist/
-
 # yarn berry: keep releases/plugins/patches/sdks/versions in git; cache and
 # install-state are local-only since enableGlobalCache puts deps under $HOME.
 .yarn/*

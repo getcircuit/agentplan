@@ -12,8 +12,6 @@ export default defineConfig({
     'coverage/',
     'state/',
     'artifacts/',
-    // Built UI bundle baked into src/ for the agentplan UI server.
-    'src/ui-dist/',
     // Vendored copies of upstream libraries: not authored here.
     'src/vendor/',
     // Svelte single-file components; oxlint cannot parse them. The Svelte

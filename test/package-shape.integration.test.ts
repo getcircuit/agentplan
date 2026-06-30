@@ -2,7 +2,7 @@ import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 
 // Asserts the npm tarball packlist and package.json bin are correct for the
 // published package. Does NOT do a full npm install (too slow for a unit check);
@@ -10,19 +10,8 @@ import { beforeAll, expect, test } from 'vitest'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 
-// dist is gitignored and built on demand, so build it before inspecting the
-// packlist. Runs once for this file.
-beforeAll(() => {
-  const built = childProcess.spawnSync('npm', ['run', 'build'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-  })
-
-  expect(
-    built.status,
-    `npm run build failed:\n${built.stdout}\n${built.stderr}`,
-  ).toBe(0)
-}, 120000)
+// dist/ is gitignored and built once for the integration suite by
+// test/build-dist.setup.ts, so the packlist below inspects an existing dist.
 
 type PacklistEntry = {
   path: string
@@ -41,7 +30,7 @@ function packDryRun(): PacklistEntry[] {
 
   // --ignore-scripts stops the prepare build from writing to stdout (its logs can
   // contain a `[`, e.g. an ANSI escape, which corrupts the parse), so stdout is
-  // the clean JSON packlist. dist already exists from beforeAll. Slice from the
+  // the clean JSON packlist. dist already exists from setup. Slice from the
   // first `[` as defense against any stray leading output.
   const jsonStart = result.stdout.indexOf('[')
 

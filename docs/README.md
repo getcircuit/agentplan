@@ -106,9 +106,8 @@ features/agentplan/
     managed-packages.ts          # Managed package helpers
     skills/                      # Skill subsystem: discovery, preferences, and
       runtime-artifacts.ts       #   the runtime planner feeding the artifact engine
-    ui.ts                        # dashboard server: loopback + token gated; /state, /config-edit, /pick API
-    ui-dist/                     # built dashboard bundle the server ships (generated from ui/, committed)
-  ui/                            # Svelte 5 dashboard frontend source; DESIGN.md is its design-system spec
+    ui.ts                        # dashboard server: loopback + token gated; serves dist/ui + /state, /config-edit, /pick API
+  ui/                            # Svelte 5 dashboard frontend source; vite builds it into dist/ui; DESIGN.md is its design-system spec
 ```
 
 ### Dependency direction
@@ -132,7 +131,7 @@ cli.ts
 
 ### Dashboard
 
-The browser dashboard is a separate surface over the same engine. `src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `src/ui-dist/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), built by vite into the committed `ui-dist/` bundle. Edits made in the dashboard apply immediately, so it replaces the edit-then-`generate` loop while it is open. Launch it with `agentplan ui`; see [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../../features/agentplan/ui/DESIGN.md) for the visual design system.
+The browser dashboard is a separate surface over the same engine. `src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `dist/ui/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), built by vite straight into `dist/ui/` (a gitignored build artifact). Edits made in the dashboard apply immediately, so it replaces the edit-then-`generate` loop while it is open. Launch it with `agentplan ui`; for frontend work, run `yarn dev:ui` alongside to rebuild `dist/ui` on save (the server re-reads the files on the next refresh). See [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../../features/agentplan/ui/DESIGN.md) for the visual design system.
 
 The engine modules (`generate.ts`, `list.ts`, `doctor.ts`) return plain data structures, and `apply.ts` owns the artifact-materialization write transaction: the order of artifact writes, the per-surface ownership-proven materialization, and the single ledger write at the end. Both frontends funnel through one engine entry: `generateWorkspace` assembles every surface (instructions, MCP, harness bridges, skills, custom agents) and applies them through that transaction, and the CLI's `generate` calls it too (passing `dryRun` for a plan), so `cli.ts` is only argv parsing, report formatting, and exit codes and never writes files itself.
 

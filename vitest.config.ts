@@ -28,6 +28,8 @@ export default defineConfig({
           include: ['**/*.integration.test.ts'],
           exclude: sharedExclude,
           fileParallelism: false,
+          // Build dist/ once for the whole integration suite (see the setup file).
+          globalSetup: ['./test/build-dist.setup.ts'],
           testTimeout: 30000,
           hookTimeout: 30000,
         },

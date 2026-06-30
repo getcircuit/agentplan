@@ -32,8 +32,7 @@
     "CHANGELOG.md",
     // Vendored upstream source, kept byte-identical to the published package.
     "src/vendor/",
-    // The Svelte dashboard sub-app (its own toolchain) and its built bundle.
+    // The Svelte dashboard sub-app has its own toolchain.
     "ui/",
-    "src/ui-dist/",
   ],
 }

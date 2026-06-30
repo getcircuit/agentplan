@@ -2,8 +2,10 @@ import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { afterEach, beforeAll, expect, test } from 'vitest'
+import { fileURLToPath } from 'node:url'
+import { afterEach, expect, test } from 'vitest'
+
+import { packageRoot } from '../src/paths.ts'
 
 // Proves the shipped artifact, not the dev `node cli.ts` path. agentplan must
 // ship compiled ESM because Node disables type-stripping under node_modules, so
@@ -15,26 +17,12 @@ import { afterEach, beforeAll, expect, test } from 'vitest'
 // survives a repo move, matching the other integration tests here.
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const builtCli = path.join(repoRoot, 'dist', 'cli.mjs')
-const builtUiDistIndex = path.join(repoRoot, 'dist', 'ui-dist', 'index.html')
+const builtUiIndex = path.join(repoRoot, 'dist', 'ui', 'index.html')
 const defaultBasePath = path.join(repoRoot, 'agentplan.default.json')
 
 const tempRoots: string[] = []
 
-beforeAll(() => {
-  // Run the real build script: vite ui build + tsdown bundle + ui-dist copy.
-  // A fresh dist proves the build produces a runnable artifact from scratch on
-  // every CI run.
-  const built = childProcess.spawnSync('yarn', ['build'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    shell: true,
-  })
-
-  expect(
-    built.status,
-    `yarn build failed:\n${built.stdout}\n${built.stderr}`,
-  ).toBe(0)
-}, 120000)
+// dist/ is built once for the integration suite by test/build-dist.setup.ts.
 
 afterEach(() => {
   for (const tempRoot of tempRoots.splice(0)) {
@@ -52,9 +40,9 @@ function runBuiltCli(args: string[], cwd: string) {
   })
 }
 
-test('the build produces a self-contained dist/cli.mjs and a dist/ui-dist bundle', () => {
+test('the build produces a self-contained dist/cli.mjs and a dist/ui bundle', () => {
   expect(fs.existsSync(builtCli)).toBe(true)
-  expect(fs.existsSync(builtUiDistIndex)).toBe(true)
+  expect(fs.existsSync(builtUiIndex)).toBe(true)
 
   // The shebang must survive compilation so the artifact stays directly
   // executable as a CLI.
@@ -141,17 +129,16 @@ test('the built CLI generates in a fresh workspace that extends the shipped defa
   expect(second.stdout).toContain('No changes.')
 })
 
-test('the dashboard ui-dist resolves from the compiled entry location', () => {
-  // src/ui.ts resolves the dashboard as `ui-dist` next to the compiled entry's
-  // own import.meta.url. After compilation that entry is dist/cli.mjs, so the
-  // resolved path must be dist/ui-dist. Reproduce that exact computation against
-  // the built entry's location and assert the bundle is there.
-  const compiledEntryUrl = pathToFileURL(builtCli).href
-  const resolvedUiDist = path.join(
-    path.dirname(fileURLToPath(compiledEntryUrl)),
-    'ui-dist',
-  )
-
-  expect(resolvedUiDist).toBe(path.join(repoRoot, 'dist', 'ui-dist'))
-  expect(fs.existsSync(path.join(resolvedUiDist, 'index.html'))).toBe(true)
+test('the dashboard resolver lands at <packageRoot>/dist/ui where the bundle was built', () => {
+  // src/ui.ts serves the dashboard from `<packageRoot>/dist/ui`. Exercise the
+  // real resolver (`packageRoot`, not a copy of its walk) and assert the bundle
+  // the build produced sits where it resolves — the only fact the shipped server
+  // depends on. packageRoot() resolves the same in dev and the compiled bundle:
+  // both walk to the nearest `package.json` named `agentplan`.
+  // path.resolve normalizes the trailing slash that `new URL('..')` leaves on
+  // repoRoot; packageRoot() returns an already-normalized absolute path.
+  expect(packageRoot()).toBe(path.resolve(repoRoot))
+  expect(
+    fs.existsSync(path.join(packageRoot(), 'dist', 'ui', 'index.html')),
+  ).toBe(true)
 })
