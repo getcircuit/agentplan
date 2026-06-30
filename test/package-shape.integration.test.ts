@@ -2,13 +2,26 @@ import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test } from 'vitest'
+import { beforeAll, expect, test } from 'vitest'
 
 // Asserts the npm tarball packlist and package.json bin are correct for the
 // published package. Does NOT do a full npm install (too slow for a unit check);
 // the tarball-install proof lives in the manual verification step.
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+
+// dist is gitignored and built on demand, so build it before inspecting the
+// packlist. Runs once for this file.
+beforeAll(() => {
+  const built = childProcess.spawnSync('npm', ['run', 'build'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  })
+  expect(
+    built.status,
+    `npm run build failed:\n${built.stdout}\n${built.stderr}`,
+  ).toBe(0)
+}, 120000)
 
 type PacklistEntry = {
   path: string
@@ -17,15 +30,16 @@ type PacklistEntry = {
 function packDryRun(): PacklistEntry[] {
   const result = childProcess.spawnSync(
     'npm',
-    ['pack', '--dry-run', '--json'],
+    ['pack', '--dry-run', '--json', '--ignore-scripts'],
     { cwd: repoRoot, encoding: 'utf8' },
   )
   if (result.status !== 0) {
     throw new Error(`npm pack --dry-run failed:\n${result.stderr}`)
   }
-  // npm pack --json writes JSON to stdout, but prepare runs the build first and
-  // that build script also writes to stdout. Slice from the first `[` so the
-  // JSON parser only sees the packlist array.
+  // --ignore-scripts stops the prepare build from writing to stdout (its logs can
+  // contain a `[`, e.g. an ANSI escape, which corrupts the parse), so stdout is
+  // the clean JSON packlist. dist already exists from beforeAll. Slice from the
+  // first `[` as defense against any stray leading output.
   const jsonStart = result.stdout.indexOf('[')
   if (jsonStart === -1) {
     throw new Error(`No JSON array found in npm pack output:\n${result.stdout}`)
