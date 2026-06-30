@@ -8,7 +8,13 @@ function agent(
   name: string,
   harnesses: CustomAgentRow['harnesses'],
 ): CustomAgentRow {
-  return { name, description: '', sourcePath: `${name}.md`, harnesses }
+  return {
+    name,
+    description: '',
+    surface: 'delegate',
+    sourcePath: `${name}.md`,
+    harnesses,
+  }
 }
 
 test('an external-staleness skills problem reads as an actionable regenerate warning', () => {

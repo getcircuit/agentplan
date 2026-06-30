@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'vitest'
 
 import { type AgentId } from '../agents/index.ts'
 import { type OwnedArtifact } from '../artifacts/ledger.ts'
+import { hasErrors } from '../diagnostics.ts'
 import { doctorCustomAgents } from './doctor-custom-agents.ts'
 
 const tempDirs: string[] = []
@@ -135,4 +136,39 @@ test('a synced surface (lock matches desired) reports no drift', () => {
   expect(
     result.diagnostics.filter((d) => d.code === 'custom-agent-target-skipped'),
   ).toEqual([])
+})
+
+test('an agent declaring surface: primary surfaces the afford notice and doctor still exits 0', () => {
+  // doctor re-runs generate, so the planner-level afford notice an invocation
+  // harness (Claude Code) attaches for surface: primary must propagate here. The
+  // synced lock entry keeps the re-plan free of drift errors, so the only
+  // diagnostic is the notice, which is informational and never an error.
+  const root = tempRoot()
+  const full = path.join(root, '.agents/agents', 'scout.md')
+  fs.mkdirSync(path.dirname(full), { recursive: true })
+  fs.writeFileSync(
+    full,
+    '---\nname: scout\ndescription: d\nsurface: primary\n---\nBody.\n',
+  )
+  const locked: OwnedArtifact = {
+    id: 'custom-agent:claudeCode:scout',
+    path: '.claude/agents/scout.md',
+    kind: 'file',
+    contentHash: 'whatever',
+  }
+  const result = doctorCustomAgents({
+    rootDir: root,
+    sources: ['.agents/agents'],
+    enabledTargets: enabled,
+    previousArtifacts: [locked],
+    rawCustomAgentsSource: ['.agents/agents'],
+  })
+
+  const afford = result.diagnostics.find(
+    (d) => d.code === 'custom-agent-surface-afford',
+  )
+  expect(afford?.severity).toBe('notice')
+  expect(afford?.summary).toContain('claude --agent scout')
+  // The notice is informational: doctor reports no error and exits 0.
+  expect(hasErrors(result.diagnostics)).toBe(false)
 })

@@ -27,6 +27,13 @@ type CustomAgentHarnessRow = {
 type CustomAgentRow = {
   name: string
   description: string
+  /**
+   * The effective surfacing intent. `primary` exposes the agent on a harness's
+   * primary surface; `delegate` keeps it delegation-only. An omitted source
+   * `surface` resolves to `delegate` here, because absence renders identically
+   * to `delegate` downstream, so the list always shows a concrete value.
+   */
+  surface: 'delegate' | 'primary'
   /** Root-relative source file the agent was parsed from. */
   sourcePath: string
   harnesses: CustomAgentHarnessRow[]
@@ -95,6 +102,9 @@ function listCustomAgents({
   const resolvedAgents: CustomAgentRow[] = resolved.agents.map((agent) => ({
     name: agent.name,
     description: agent.description,
+    // An omitted source `surface` is treated as `delegate` everywhere downstream,
+    // so the projected row carries the effective value, never undefined.
+    surface: agent.surface ?? 'delegate',
     sourcePath: agent.sourcePath,
     harnesses: harnessRowsByAgent.get(agent.name) ?? [],
   }))
