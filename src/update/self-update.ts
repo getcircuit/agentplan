@@ -140,7 +140,8 @@ async function runSelfUpdate(
   log('Checking for the latest release...')
   try {
     release = (
-      options.readRelease ?? ((target) => readAgentplanRelease(target, { repo }))
+      options.readRelease ??
+      ((target) => readAgentplanRelease(target, { repo }))
     )(options.target)
   } catch (error) {
     throw releaseLookupError(error)

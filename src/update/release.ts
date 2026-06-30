@@ -7,7 +7,8 @@ import { compareSemver, isSemverString } from '../install/semver.ts'
  * Overridable through `AGENTPLAN_REPO` so a fork or a test can point the update
  * path at a different release source without code changes.
  */
-const DEFAULT_RELEASE_REPO = process.env.AGENTPLAN_REPO || 'getcircuit/agentplan'
+const DEFAULT_RELEASE_REPO =
+  process.env.AGENTPLAN_REPO || 'getcircuit/agentplan'
 
 /** Release metadata needed by update checks and the self-update command. */
 type AgentplanRelease = {

@@ -22,7 +22,11 @@ afterEach(() => {
 })
 
 function release(version: string): AgentplanRelease {
-  return { tagName: `v${version}`, version, url: `https://example.test/${version}` }
+  return {
+    tagName: `v${version}`,
+    version,
+    url: `https://example.test/${version}`,
+  }
 }
 
 // Build a real npm-style tarball (contents under package/) plus its sha256, so
@@ -77,7 +81,12 @@ test('reports no update when the installed version already matches', async () =>
     },
     runInstall: async () => {
       installed = true
-      return { version: '1.2.0', binPath: '/x', binMechanism: 'symlink', onPath: true }
+      return {
+        version: '1.2.0',
+        binPath: '/x',
+        binMechanism: 'symlink',
+        onPath: true,
+      }
     },
     log: () => {},
   })
@@ -136,7 +145,12 @@ test('aborts without installing when the downloaded checksum does not match', as
       }),
       runInstall: async () => {
         installed = true
-        return { version: '1.3.0', binPath: '/x', binMechanism: 'symlink', onPath: true }
+        return {
+          version: '1.3.0',
+          binPath: '/x',
+          binMechanism: 'symlink',
+          onPath: true,
+        }
       },
       log: () => {},
     }),

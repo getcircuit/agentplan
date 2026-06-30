@@ -95,4 +95,9 @@ function pathInstruction(
   }
 }
 
-export { detectShellKind, pathInstruction, type PathInstruction, type ShellKind }
+export {
+  detectShellKind,
+  pathInstruction,
+  type PathInstruction,
+  type ShellKind,
+}

@@ -15,7 +15,15 @@ test('isSemverString accepts supported release versions', () => {
 })
 
 test('isSemverString rejects malformed versions', () => {
-  for (const value of ['', '1.2', '1.2.3.4', '01.2.3', 'x.y.z', 'v1', '1.2.3-']) {
+  for (const value of [
+    '',
+    '1.2',
+    '1.2.3.4',
+    '01.2.3',
+    'x.y.z',
+    'v1',
+    '1.2.3-',
+  ]) {
     expect(isSemverString(value), value).toBe(false)
   }
 })

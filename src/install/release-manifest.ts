@@ -36,14 +36,18 @@ function requireNonEmptyString(
 ): string {
   const value = record[field]
   if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`release manifest field ${field} must be a non-empty string`)
+    throw new Error(
+      `release manifest field ${field} must be a non-empty string`,
+    )
   }
   return value
 }
 
 function optionalNonEmptyString(value: unknown, field: string): string {
   if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`release manifest field ${field} must be a non-empty string`)
+    throw new Error(
+      `release manifest field ${field} must be a non-empty string`,
+    )
   }
   return value
 }
@@ -62,7 +66,9 @@ function parseCli(value: unknown): ReleaseManifestCli | undefined {
   }
   if (value.size !== undefined) {
     if (typeof value.size !== 'number' || value.size <= 0) {
-      throw new Error('release manifest field cli.size must be a positive number')
+      throw new Error(
+        'release manifest field cli.size must be a positive number',
+      )
     }
     cli.size = value.size
   }
