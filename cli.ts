@@ -56,15 +56,23 @@ import {
   buildSurfaceInputs,
   type GenerateReportData,
 } from './src/generate-workspace.ts'
+import { readPackageVersion } from './src/version.ts'
+import { runInstallSelf } from './src/install/run-install-self.ts'
+import { runUninstall } from './src/install/run-uninstall.ts'
+import { runUpdate } from './src/update/run-update.ts'
 
 type Command =
   | 'clean'
   | 'doctor'
   | 'generate'
   | 'help'
+  | 'install-self'
   | 'list'
   | 'skills'
   | 'ui'
+  | 'uninstall'
+  | 'update'
+  | 'version'
 
 type SkillsSubcommand =
   | 'disable'
@@ -84,6 +92,30 @@ type CliOptions = {
   skillsSubcommand?: SkillsSubcommand
   skillsKey?: string
   open?: boolean
+  /** install-self/update/uninstall flags. */
+  install?: InstallCliOptions
+}
+
+/**
+ * Flags for the self-hosted install lifecycle commands (`install-self`,
+ * `update`, `uninstall`). Grouped so the shared parser stays readable and the
+ * three handlers read exactly the fields they own.
+ */
+type InstallCliOptions = {
+  /** install-self: extracted package directory (the npm tarball's `package/` root). */
+  from?: string
+  /** install-self: release manifest path for version cross-check. */
+  manifest?: string
+  /** install-self/uninstall: override the install root. */
+  installRoot?: string
+  /** install-self: override the bin directory. */
+  binDir?: string
+  /** update: explicit target version, such as `0.2.2`. */
+  target?: string
+  /** install-self/update: replace a foreign entry or reinstall/downgrade. */
+  force?: boolean
+  /** Emit a machine-readable JSON result. */
+  json?: boolean
 }
 
 type GenerateMcpArtifactReport = {
@@ -1224,6 +1256,8 @@ Commands:
   list                  List resolved sources, harness status, and MCP artifact state
   skills <subcommand>   Manage workspace skill packages
   ui                    Open the browser dashboard (loopback-only, token-gated)
+  update                Update the installed agentplan CLI from its GitHub release
+  uninstall             Remove the self-hosted agentplan install (keeps your workspaces)
   help                  Show this help
 
 Skills subcommands:
@@ -1242,6 +1276,9 @@ Options:
   --enabled             With skills list, show only enabled skills
   --disabled            With skills list, show only disabled skills
   --no-open             With ui, start the server without opening a browser
+  --target <version>    With update, the release version to install (default: latest)
+  --force               With update, reinstall the same version or downgrade
+  --version             Print the agentplan version
   --help                Show this help`)
 }
 
@@ -1251,16 +1288,30 @@ function parseCliArgs(argv: string[]): CliOptions | null {
     args: argv,
     allowPositionals: true,
     options: {
+      'bin-dir': { type: 'string' },
       config: { type: 'string' },
       disabled: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       enabled: { type: 'boolean' },
+      force: { type: 'boolean' },
+      from: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
+      'install-root': { type: 'string' },
       json: { type: 'boolean' },
+      manifest: { type: 'string' },
       'no-open': { type: 'boolean' },
+      target: { type: 'string' },
       text: { type: 'boolean' },
+      version: { type: 'boolean' },
     },
   })
+
+  if (values.version) {
+    return {
+      command: 'version',
+      configPath: values.config || defaultConfigPath(),
+    }
+  }
 
   if (values.help) {
     return { command: 'help', configPath: values.config || defaultConfigPath() }
@@ -1269,9 +1320,18 @@ function parseCliArgs(argv: string[]): CliOptions | null {
   const command = positionals[0] as Command | undefined
   if (
     !command ||
-    !['clean', 'doctor', 'generate', 'list', 'skills', 'help', 'ui'].includes(
-      command,
-    )
+    ![
+      'clean',
+      'doctor',
+      'generate',
+      'install-self',
+      'list',
+      'skills',
+      'help',
+      'ui',
+      'uninstall',
+      'update',
+    ].includes(command)
   ) {
     return null
   }
@@ -1290,6 +1350,27 @@ function parseCliArgs(argv: string[]): CliOptions | null {
     dryRun: values['dry-run'],
     format: values.json ? 'json' : values.text ? 'text' : undefined,
     open: !values['no-open'],
+  }
+
+  if (
+    command === 'install-self' ||
+    command === 'update' ||
+    command === 'uninstall'
+  ) {
+    result.install = {
+      from: values.from,
+      manifest: values.manifest,
+      installRoot: values['install-root'],
+      binDir: values['bin-dir'],
+      target: values.target,
+      force: values.force,
+      json: values.json,
+    }
+    // install-self is the install.sh handoff and cannot proceed without the
+    // extracted package directory; fail fast with a clear message.
+    if (command === 'install-self' && !values.from) {
+      throw new Error('install-self requires --from <extracted-package-dir>')
+    }
   }
 
   if (command === 'skills') {
@@ -1544,8 +1625,8 @@ function runSkillsCommand(parsed: CliOptions): number {
 
 // Main
 
-/** CLI entrypoint. Coordinates instruction and skill generation, verification, and listing. */
-function main(argv = process.argv.slice(2)): number {
+/** CLI entrypoint. Coordinates instruction and skill generation, verification, listing, and the install lifecycle. */
+async function main(argv = process.argv.slice(2)): Promise<number> {
   const parsed = parseCliArgs(argv)
   if (!parsed) {
     printHelp()
@@ -1555,6 +1636,39 @@ function main(argv = process.argv.slice(2)): number {
   if (parsed.command === 'help') {
     printHelp()
     return 0
+  }
+
+  if (parsed.command === 'version') {
+    console.log(readPackageVersion())
+    return 0
+  }
+
+  if (parsed.command === 'install-self') {
+    // install.sh hands off here after download/verify/extract. parseCliArgs
+    // already enforced --from, so the value is present.
+    return runInstallSelf({
+      from: parsed.install?.from as string,
+      manifest: parsed.install?.manifest,
+      binDir: parsed.install?.binDir,
+      installRoot: parsed.install?.installRoot,
+      force: parsed.install?.force,
+      json: parsed.install?.json,
+    })
+  }
+
+  if (parsed.command === 'update') {
+    return runUpdate({
+      target: parsed.install?.target ?? null,
+      json: parsed.install?.json ?? false,
+      force: parsed.install?.force ?? false,
+    })
+  }
+
+  if (parsed.command === 'uninstall') {
+    return runUninstall({
+      json: parsed.install?.json,
+      installRoot: parsed.install?.installRoot,
+    })
   }
 
   if (parsed.command === 'skills') {
@@ -1643,10 +1757,12 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href
 ) {
-  try {
-    process.exitCode = main()
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
-    process.exitCode = 1
-  }
+  main()
+    .then((code) => {
+      process.exitCode = code
+    })
+    .catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error))
+      process.exitCode = 1
+    })
 }

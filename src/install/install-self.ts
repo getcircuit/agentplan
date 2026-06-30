@@ -1,0 +1,474 @@
+/**
+ * Self-install orchestration for the self-hosted installer.
+ *
+ * `install.sh` downloads, verifies, and extracts the CLI tarball, then hands the
+ * extracted package directory to {@link installSelf}. This module owns the
+ * single-directory install layout: it stages the package into a sibling
+ * `.staging-*` dir, verifies the staged entry runs, atomically swaps it into
+ * `<installRoot>/pkg`, wires the `agentplan` launcher entry, verifies it again,
+ * writes `install.json`, and prints non-interactive PATH guidance. All real
+ * install logic lives here; the shell bootstrap stays small and auditable.
+ *
+ * The install is single-version: a reinstall atomically replaces `pkg`. There is
+ * no version history, no `current` pointer, and no rollback. The ordering bounds
+ * the failure modes: a failure BEFORE publish leaves the prior install fully
+ * intact (the existing `pkg`, bin entry, and `install.json` are untouched until
+ * the new package is staged and proven to run). After publish, `pkg` and
+ * `install.json` are written together so they always describe the same version;
+ * a later bin-wiring failure is reported actionably and never leaves the metadata
+ * pointing at a different version than what is live.
+ */
+
+import { spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { DEFAULT_RELEASE_REPO } from '../update/release.ts'
+import { parseReleaseManifestJson } from './release-manifest.ts'
+import { resolveAgentplanInstallRoot } from './app-paths.ts'
+import {
+  isExecutableDir,
+  isOnPath,
+  isWritableDir,
+  selectBinDir,
+} from './bin-dir.ts'
+import { pathInstruction } from './path-instruction.ts'
+
+/** Mechanism used to wire the `agentplan` launcher entry. */
+type BinMechanism = 'symlink' | 'launcher'
+
+/** Options accepted by {@link installSelf}. */
+type InstallSelfOptions = {
+  /** Extracted package directory (the npm tarball's `package/` root). */
+  from: string
+  /** Optional release manifest path; cross-checked against the package version. */
+  manifestPath?: string
+  /** Override the bin directory; defaults to {@link selectBinDir}. */
+  binDir?: string
+  /** Override the install root; defaults to {@link resolveAgentplanInstallRoot}. */
+  installRoot?: string
+  /** Replace a foreign `agentplan` at the bin path instead of refusing. */
+  force?: boolean
+  /** Sink for human-facing guidance. Defaults to `console.log`. */
+  log?: (message: string) => void
+  /**
+   * Verify a CLI entry by invoking it at a concrete path. Injectable so tests do
+   * not depend on a real Node module resolve. Should return the version string
+   * the entry prints, or null when the entry fails to run. The installer calls
+   * this on the staged absolute entry path before publishing, and again through
+   * the bin entry after publishing.
+   */
+  verifyEntry?: (entryPath: string) => string | null
+}
+
+/** Result of a successful {@link installSelf} run. */
+type InstallSelfResult = {
+  version: string
+  installRoot: string
+  /** The single install directory (`<installRoot>/pkg`). */
+  installDir: string
+  binDir: string
+  binPath: string
+  onPath: boolean
+  binMechanism: BinMechanism
+}
+
+/** Shape of the `install.json` metadata file written into the install root. */
+type InstallMetadata = {
+  repo: string
+  tag?: string
+  version: string
+  commit?: string
+  manifestSha256?: string
+  cliAsset?: string
+  binDir: string
+  binPath: string
+  installedAt: string
+}
+
+function randomToken(): string {
+  return crypto.randomBytes(6).toString('hex')
+}
+
+function readPackageVersion(packageDir: string): string {
+  const pkgPath = path.join(packageDir, 'package.json')
+  let raw: string
+  try {
+    raw = fs.readFileSync(pkgPath, 'utf8')
+  } catch {
+    throw new Error(`could not read package.json at ${pkgPath}`)
+  }
+  const parsed = JSON.parse(raw) as { version?: unknown }
+  if (typeof parsed.version !== 'string' || parsed.version.length === 0) {
+    throw new Error(`package.json at ${pkgPath} is missing a version`)
+  }
+  return parsed.version
+}
+
+/**
+ * Relative path from a package root to the CLI entry.
+ *
+ * Used for both the staged entry path (verify before publish) and the published
+ * `<installRoot>/pkg` entry path (the bin symlink target). agentplan compiles to
+ * a single self-contained `dist/cli.mjs` (not `dist/cli/index.mjs`).
+ */
+const CLI_ENTRY_REL = path.join('dist', 'cli.mjs')
+
+/**
+ * POSIX single-quote-escape a string for safe interpolation into `sh`.
+ *
+ * Wraps the value in single quotes and rewrites every embedded single quote as
+ * `'\''` (close-quote, escaped quote, reopen-quote). Inside single quotes the
+ * shell treats `$`, backticks, and double quotes literally, so the result is
+ * inert no matter what the path contains. Apply this to ANY path interpolated
+ * into a generated shell script.
+ */
+function shSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+/** Build the launcher-script body that execs the installed CLI through Node. */
+function launcherScript(cliEntry: string): string {
+  return `#!/bin/sh\nexec node ${shSingleQuote(cliEntry)} "$@"\n`
+}
+
+/**
+ * Publish the staged package as `<installRoot>/pkg`, replacing any existing one.
+ *
+ * Renames any existing `pkg` aside to `.old-*`, renames the staged dir into
+ * `pkg`, then removes the `.old`. On failure between the two renames it restores
+ * the previous `pkg` from `.old` so a failed reinstall never destroys the
+ * working install. Both renames stay within `installRoot`, so they are
+ * same-filesystem and effectively atomic.
+ *
+ * ponytail: there is a tiny window after `pkg` is renamed aside and before the
+ * staged dir takes its place where a SIGKILL would leave no `pkg` (only `.old-*`
+ * and `.staging-*`). This is the accepted ceiling for a single-user tool: simply
+ * re-running the installer fully recovers (it re-stages and re-publishes). No
+ * file lock is used by design.
+ */
+function publishStaged(installRoot: string, staging: string): string {
+  const pkgDir = path.join(installRoot, 'pkg')
+  let old: string | null = null
+  if (fs.existsSync(pkgDir)) {
+    old = path.join(installRoot, `.old-${randomToken()}`)
+    fs.renameSync(pkgDir, old)
+  }
+
+  try {
+    fs.renameSync(staging, pkgDir)
+  } catch (error) {
+    // Restore the previous install so we never leave a hole.
+    if (old) fs.renameSync(old, pkgDir)
+    throw error
+  }
+
+  if (old) fs.rmSync(old, { recursive: true, force: true })
+  return pkgDir
+}
+
+function writeInstallMetadata(
+  installRoot: string,
+  metadata: InstallMetadata,
+): void {
+  const metadataPath = path.join(installRoot, 'install.json')
+  const tmpPath = path.join(installRoot, `install.json.tmp-${randomToken()}`)
+  fs.writeFileSync(tmpPath, `${JSON.stringify(metadata, null, 2)}\n`, 'utf8')
+  fs.renameSync(tmpPath, metadataPath)
+}
+
+/**
+ * Default entry verification: spawn `<entryPath> --version` and return its output.
+ *
+ * Returns the trimmed first line of stdout on success, or null when the entry
+ * cannot run. `entryPath` is invoked through Node so it works for the staged
+ * concrete `.mjs` entry (pre-publish) as well as a launcher script. A bare
+ * symlink to the `.mjs` is exercised by spawning Node against the symlink path.
+ */
+function defaultVerifyEntry(entryPath: string): string | null {
+  // A `.mjs` (the staged entry, or a symlink to it) is not directly executable;
+  // run it through Node. A launcher script is executed directly.
+  const isModule = entryPath.endsWith('.mjs')
+  const result = isModule
+    ? spawnSync(process.execPath, [entryPath, '--version'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+    : spawnSync(entryPath, ['--version'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+  if (result.status !== 0 || !result.stdout) return null
+  return result.stdout.trim().split(/\r?\n/)[0] ?? null
+}
+
+/**
+ * Atomically write a symlink at `binPath` pointing at `target`.
+ *
+ * Writes a temp symlink beside the destination, then renames it over `binPath`.
+ */
+function placeSymlink(binPath: string, target: string): void {
+  const tmp = `${binPath}.tmp-${randomToken()}`
+  try {
+    fs.symlinkSync(target, tmp)
+    fs.renameSync(tmp, binPath)
+  } catch (error) {
+    fs.rmSync(tmp, { force: true })
+    throw error
+  }
+}
+
+/** Atomically write an executable launcher script at `binPath`. */
+function placeLauncher(binPath: string, cliEntry: string): void {
+  const tmp = `${binPath}.tmp-${randomToken()}`
+  try {
+    fs.writeFileSync(tmp, launcherScript(cliEntry), { mode: 0o755 })
+    fs.chmodSync(tmp, 0o755)
+    fs.renameSync(tmp, binPath)
+  } catch (error) {
+    fs.rmSync(tmp, { force: true })
+    throw error
+  }
+}
+
+/**
+ * Refuse to clobber a foreign `agentplan` at `binPath` unless `force` is set.
+ *
+ * A symlink whose realpath is under `installRoot` is ours and is always
+ * replaceable. Anything else (a real binary, a foreign symlink) is refused
+ * without `force`, with a message naming the path. Throws before any install
+ * mutation so a refusal never harms an existing install.
+ */
+function assertBinPathReplaceable(
+  binPath: string,
+  installRoot: string,
+  force: boolean,
+): void {
+  let lstat: fs.Stats
+  try {
+    lstat = fs.lstatSync(binPath)
+  } catch {
+    return // Nothing there; safe to create.
+  }
+
+  if (lstat.isSymbolicLink()) {
+    let real: string | null = null
+    try {
+      real = fs.realpathSync(binPath)
+    } catch {
+      real = null
+    }
+    let rootReal: string
+    try {
+      rootReal = fs.realpathSync(installRoot)
+    } catch {
+      rootReal = path.resolve(installRoot)
+    }
+    if (real && (real === rootReal || real.startsWith(rootReal + path.sep))) {
+      return // Our own previous entry; replace freely.
+    }
+  }
+
+  if (force) return
+
+  throw new Error(
+    `refusing to overwrite existing ${binPath}. ` +
+      `It was not created by this installer. ` +
+      `Re-run with --force to replace it, or remove it manually first.`,
+  )
+}
+
+/**
+ * Install an extracted agentplan package into the single-directory install
+ * layout and wire the `agentplan` launcher entry, then print non-interactive
+ * guidance.
+ *
+ * Ordering bounds the failure modes. A failure BEFORE publish leaves the prior
+ * install fully intact: the bin directory is validated (writable AND executable,
+ * to catch a noexec mount before publish) and the bin path proven replaceable
+ * before any mutation, and the package is staged and the staged entry verified
+ * before the existing `pkg` is touched. After publish, `pkg` and `install.json`
+ * are written together so they always describe the same version; if bin wiring
+ * then fails, the error reports that the package is installed but the entry could
+ * not be wired (re-run, or check the bin dir is not noexec / is on PATH).
+ *
+ * The sha256 of the tarball is verified by `install.sh` before extraction, so it
+ * is not re-verified here. The installer is non-interactive (stdin is the piped
+ * bootstrap script).
+ */
+async function installSelf(
+  opts: InstallSelfOptions,
+): Promise<InstallSelfResult> {
+  const log = opts.log ?? console.log
+  const verifyEntry = opts.verifyEntry ?? defaultVerifyEntry
+
+  const from = path.resolve(opts.from)
+  const version = readPackageVersion(from)
+
+  let tag: string | undefined
+  let commit: string | undefined
+  let manifestSha256: string | undefined
+  let cliAsset: string | undefined
+  if (opts.manifestPath) {
+    const manifest = parseReleaseManifestJson(
+      fs.readFileSync(opts.manifestPath, 'utf8'),
+    )
+    if (manifest.version !== version) {
+      throw new Error(
+        `manifest version ${manifest.version} does not match package version ${version}`,
+      )
+    }
+    tag = manifest.tag
+    commit = manifest.commit
+    cliAsset = manifest.cli?.asset
+    manifestSha256 = manifest.cli?.sha256
+  }
+
+  const installRoot = path.resolve(
+    opts.installRoot ?? resolveAgentplanInstallRoot(),
+  )
+
+  // Step 1: resolve and validate the bin dir, and prove the bin path
+  // replaceable, BEFORE any filesystem mutation of the install root. A failure
+  // here leaves the prior install fully intact.
+  const binDir = path.resolve(opts.binDir ?? selectBinDir().dir)
+  fs.mkdirSync(binDir, { recursive: true })
+  if (!isWritableDir(binDir)) {
+    throw new Error(
+      `bin directory is not writable: ${binDir}. ` +
+        `Pass --bin-dir <writable-dir>, or fix its permissions.`,
+    )
+  }
+  // A bin dir can be writable yet refuse execution (a `noexec` mount). The
+  // write-probe above would pass, but the symlink/launcher we place would fail
+  // only AFTER publish. Probe execution now so that failure lands before any
+  // install-root mutation, preserving the existing install.
+  if (!isExecutableDir(binDir)) {
+    throw new Error(
+      `bin directory does not permit execution: ${binDir}. ` +
+        `It may be on a noexec mount. ` +
+        `Pass --bin-dir <dir-that-allows-exec>, or remount without noexec.`,
+    )
+  }
+  const binPath = path.join(binDir, 'agentplan')
+  assertBinPathReplaceable(binPath, installRoot, opts.force ?? false)
+
+  fs.mkdirSync(installRoot, { recursive: true })
+
+  // Step 2: stage the package into a sibling dir within the install root.
+  const staging = path.join(installRoot, `.staging-${randomToken()}`)
+  fs.cpSync(from, staging, { recursive: true })
+
+  // Step 3: verify the STAGED concrete entry runs and prints the package
+  // version, BEFORE touching the existing pkg. On failure, clean up staging and
+  // abort, the existing install is untouched.
+  try {
+    const stagedEntry = path.join(staging, CLI_ENTRY_REL)
+    const stagedVersion = verifyEntry(stagedEntry)
+    if (stagedVersion !== version) {
+      throw new Error(
+        `staged package at ${staging} did not report version ${version} ` +
+          `(got ${stagedVersion ?? 'no output'}); aborting before publish`,
+      )
+    }
+  } catch (error) {
+    fs.rmSync(staging, { recursive: true, force: true })
+    throw error
+  }
+
+  // Step 4: publish, swap pkg, then write install.json as PART of the publish,
+  // BEFORE bin wiring. This keeps pkg and install.json describing the same
+  // version even if bin wiring later fails: the package is live and the metadata
+  // matches it, so a re-run (or a manual symlink) finishes the job.
+  const installDir = publishStaged(installRoot, staging)
+  const cliEntry = path.join(installDir, CLI_ENTRY_REL)
+
+  writeInstallMetadata(installRoot, {
+    repo: DEFAULT_RELEASE_REPO,
+    tag,
+    version,
+    commit,
+    manifestSha256,
+    cliAsset,
+    binDir,
+    binPath,
+    installedAt: new Date().toISOString(),
+  })
+
+  // Step 5: wire the bin entry. Prefer a symlink to the CLI entry. agentplan
+  // resolves its own package version relative to import.meta.url, so the symlink
+  // works only when that resolve succeeds through the chain. If --version fails,
+  // fall back to a launcher script that invokes Node against the absolute entry
+  // path.
+  let binMechanism: BinMechanism = 'symlink'
+  placeSymlink(binPath, cliEntry)
+  let verified = verifyEntry(binPath)
+  if (verified !== version) {
+    placeLauncher(binPath, cliEntry)
+    binMechanism = 'launcher'
+    verified = verifyEntry(binPath)
+    if (verified !== version) {
+      throw new Error(
+        `agentplan ${version} is installed (pkg and install.json are consistent), ` +
+          `but the agentplan entry at ${binPath} could not be wired ` +
+          `(symlink and launcher both failed; got ${verified ?? 'no output'}). ` +
+          `Re-run the installer, or check that ${binDir} is not a noexec mount ` +
+          `and is on your PATH.`,
+      )
+    }
+  }
+
+  const onPath = isOnPath(binDir)
+
+  printGuidance({
+    log,
+    version,
+    binDir,
+    binPath,
+    onPath,
+    binMechanism,
+  })
+
+  return {
+    version,
+    installRoot,
+    installDir,
+    binDir,
+    binPath,
+    onPath,
+    binMechanism,
+  }
+}
+
+/** Print non-interactive success and PATH guidance. */
+function printGuidance(args: {
+  log: (message: string) => void
+  version: string
+  binDir: string
+  binPath: string
+  onPath: boolean
+  binMechanism: BinMechanism
+}): void {
+  const { log, version, binDir, onPath, binMechanism } = args
+
+  log(`agentplan ${version} installed`)
+  log(`Entry: ${args.binPath} (${binMechanism})`)
+
+  if (!onPath) {
+    const instruction = pathInstruction(binDir)
+    log('')
+    log(`${binDir} is not on your PATH.`)
+    log(`  This session:       ${instruction.session}`)
+    log(`  Make it permanent:  ${instruction.persistent}`)
+  }
+
+  log('')
+  log('Next: agentplan --help')
+}
+
+export {
+  type BinMechanism,
+  installSelf,
+  type InstallSelfOptions,
+  type InstallSelfResult,
+}
