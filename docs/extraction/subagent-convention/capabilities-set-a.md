@@ -6,12 +6,12 @@ All claims cited inline. Access date for every citation: 2026-06-26. No fabricat
 
 ## Summary table
 
-| Harness | File or folder | Can carry/trigger scripts | Couple skills (field) | Determinism verdict |
-| :-- | :-- | :-- | :-- | :-- |
-| Claude Code | Single `.md` file | Yes, via `hooks` (runs a command) and via coupled skills' scripts | Yes: `skills:` (preloads full skill content) | Couple a skill that has a script, or attach a `hooks` command. First-class. |
-| Codex CLI | Single `.toml` file | Indirectly, via coupled skill scripts | Yes: `[[skills.config]]` with `path` to a `SKILL.md` | Couple a skill that has a script. No native hooks on the agent file. |
-| opencode | Single `.md` file | Indirectly, via coupled skill scripts (skills follow the Anthropic spec with a `scripts/` dir) | No `skills:` field; skills are auto-discovered via a native `skill` tool, gated by agent permissions | Skill bundles a script; agent reaches it through the skill tool. No prompt-level coupling field. |
-| Cursor | Single `.md` file | No native script/hook field on the agent | No skills field; skills are a separate, parallel concept | Prompt only on the agent itself. Determinism lives in skills/rules, not the agent file. |
+| Harness     | File or folder      | Can carry/trigger scripts                                                                      | Couple skills (field)                                                                                | Determinism verdict                                                                              |
+| :---------- | :------------------ | :--------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- |
+| Claude Code | Single `.md` file   | Yes, via `hooks` (runs a command) and via coupled skills' scripts                              | Yes: `skills:` (preloads full skill content)                                                         | Couple a skill that has a script, or attach a `hooks` command. First-class.                      |
+| Codex CLI   | Single `.toml` file | Indirectly, via coupled skill scripts                                                          | Yes: `[[skills.config]]` with `path` to a `SKILL.md`                                                 | Couple a skill that has a script. No native hooks on the agent file.                             |
+| opencode    | Single `.md` file   | Indirectly, via coupled skill scripts (skills follow the Anthropic spec with a `scripts/` dir) | No `skills:` field; skills are auto-discovered via a native `skill` tool, gated by agent permissions | Skill bundles a script; agent reaches it through the skill tool. No prompt-level coupling field. |
+| Cursor      | Single `.md` file   | No native script/hook field on the agent                                                       | No skills field; skills are a separate, parallel concept                                             | Prompt only on the agent itself. Determinism lives in skills/rules, not the agent file.          |
 
 ## Claude Code
 
@@ -20,6 +20,7 @@ All claims cited inline. Access date for every citation: 2026-06-26. No fabricat
 **Coupled skills.** Yes. The `skills:` frontmatter field. Semantics: "Use the `skills` field to inject skill content into a subagent's context at startup... The full content of each listed skill is injected into the subagent's context at startup." This is preloading, not just discovery; the subagent can also still invoke unlisted skills via the Skill tool. [1] Skills themselves are folders that can contain executable scripts (Anthropic Agent Skills spec), so coupling a skill is how an agent gets bundled scripted behavior. [1][5]
 
 **Tools / hooks / commands.** Yes to all of these as frontmatter fields. The full supported set: `name`, `description`, `tools`, `disallowedTools`, `model`, `permissionMode`, `maxTurns`, `skills`, `mcpServers`, `hooks`, `memory`, `background`, `effort`, `isolation`, `color`, `initialPrompt`. [1]
+
 - `tools` / `disallowedTools`: allowlist / denylist of tool access. [1]
 - `mcpServers`: attach MCP servers (inline definition or reference by name), scoped to the subagent. [1]
 - `hooks`: lifecycle hooks scoped to the subagent (`PreToolUse`, `PostToolUse`, `Stop`, etc.), each of `type: command` running a shell command. [1]
@@ -36,11 +37,13 @@ All claims cited inline. Access date for every citation: 2026-06-26. No fabricat
 **File vs folder.** A custom agent is a single standalone TOML file, not a folder. "Custom agents are defined as standalone TOML files under `~/.codex/agents/` for personal agents or `.codex/agents/` for project-scoped agents." [2]
 
 **Coupled skills.** Yes. The field is `[[skills.config]]` (a TOML array-of-tables). Each entry has a `path` pointing at a `SKILL.md` plus an `enabled` boolean:
+
 ```toml
 [[skills.config]]
 path = "/Users/me/.agents/skills/docs-editor/SKILL.md"
 enabled = false
 ```
+
 So a Codex agent couples skills by pointing at their `SKILL.md`. [2] Skills under the Anthropic spec are folders that can bundle scripts, so this is the path to scripted behavior. (Uncertainty: the Codex subagents page shows the field and the `SKILL.md` path convention but does not itself spell out that skills contain scripts; the script-bundling property comes from the Agent Skills spec the format follows. [2][5])
 
 **Tools / hooks / commands.** Supported optional fields: `name`, `description`, `developer_instructions` (required trio), then `nickname_candidates`, `model`, `model_reasoning_effort`, `sandbox_mode`, `mcp_servers`, `skills.config`. The doc also notes "other supported `config.toml` keys" may be included, since custom agents act as config layers for the spawned session. `mcp_servers` attaches MCP servers (example: `[mcp_servers.openaiDeveloperDocs] url = "https://developers.openai.com/mcp"`). No `tools` or `hooks` field is documented on the agent file itself. [2]

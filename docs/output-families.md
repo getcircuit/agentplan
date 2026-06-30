@@ -8,12 +8,12 @@ An output family is the rendering layer between the canonical MCP server model a
 
 The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists four entries:
 
-| Family id       | Format        | Harness targets                                    |
-| --------------- | ------------- | -------------------------------------------------- |
-| `mcpServers`    | JSON          | `claudeCode`, `cursor`, `junie`, `gemini`          |
-| `codexToml`     | TOML (subset) | `codex`                                            |
-| `opencode`      | JSON          | `opencode`                                         |
-| `vscodeServers` | JSON          | `copilot`                                          |
+| Family id       | Format        | Harness targets                           |
+| --------------- | ------------- | ----------------------------------------- |
+| `mcpServers`    | JSON          | `claudeCode`, `cursor`, `junie`, `gemini` |
+| `codexToml`     | TOML (subset) | `codex`                                   |
+| `opencode`      | JSON          | `opencode`                                |
+| `vscodeServers` | JSON          | `copilot`                                 |
 
 `vscodeServers` is the VS Code MCP shape GitHub Copilot reads from `.vscode/mcp.json`. Its root key is `servers` instead of `mcpServers`, and VS Code requires an explicit transport `type` on every entry: `"stdio"` for local servers and `"http"` (or `"sse"`) for remote servers. The canonical McpConfig has no http/sse discriminant, so all remote entries default to `type: "http"`. The family owns its own mapper and `validateVscodeServersOutput` validator that accept and require `type` on all entries. It cannot reuse `validateMcpServersOutput`, which rejects `type` on local entries.
 
@@ -393,11 +393,11 @@ Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested
 
 `McpOAuthConfig` is typed at the config boundary as `boolean | { resource?: string; scopes?: string[] }`. `validateOptionalOAuth` in `validator.ts` parses the raw input, rejects unknown keys (such as `clientSecret`), and type-checks `resource` and `scopes` before the value reaches any family. Families receive a typed value and do not re-validate it.
 
-| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport                                 |
-| ------------ | --------------------------------------------- | ------------------------- | ------------------------------------------------------------ |
+| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport                                          |
+| ------------ | --------------------------------------------- | ------------------------- | --------------------------------------------------------------------- |
 | `mcpServers` | Dropped entirely                              | Written as-is             | `type: "http"` for Claude Code; omitted for Cursor, Junie, and Gemini |
-| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                          |
-| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                          |
+| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                                   |
+| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                                   |
 
 Within the `mcpServers` family, Claude Code is the only harness that tags remote entries with a transport type. `buildClaudeCodeMcpArtifact` (`claude-code.ts`) opts in by passing the build option:
 

@@ -29,7 +29,10 @@ function writeAgent(
   const full = path.join(root, '.agents/agents', `${name}.md`)
   fs.mkdirSync(path.dirname(full), { recursive: true })
   const surfaceLine = surface ? `surface: ${surface}\n` : ''
-  fs.writeFileSync(full, `---\nname: ${name}\ndescription: d\n${surfaceLine}---\nBody.\n`)
+  fs.writeFileSync(
+    full,
+    `---\nname: ${name}\ndescription: d\n${surfaceLine}---\nBody.\n`,
+  )
 }
 
 const enabled = new Set<AgentId>(['claudeCode'])
@@ -41,7 +44,9 @@ function surfaceByName(root: string): Map<string, 'delegate' | 'primary'> {
     enabledTargets: enabled,
     previousArtifacts: [],
   })
-  return new Map(result.resolvedAgents.map((agent) => [agent.name, agent.surface]))
+  return new Map(
+    result.resolvedAgents.map((agent) => [agent.name, agent.surface]),
+  )
 }
 
 test('each resolved agent row carries its declared surface value', () => {

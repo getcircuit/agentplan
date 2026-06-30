@@ -805,9 +805,9 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
   // mcp.targets[] entry pointing to 'old-opencode.json'. The generator's
   // splitMcpOwnership will classify it as orphaned because the surface
   // registry says the current path is 'opencode.json', not 'old-opencode.json'.
-  const mcpEntry = (lock.artifacts as Array<{ id: string; contentHash?: string }>).find(
-    (entry) => entry.id === 'mcp:opencode',
-  )
+  const mcpEntry = (
+    lock.artifacts as Array<{ id: string; contentHash?: string }>
+  ).find((entry) => entry.id === 'mcp:opencode')
   const recordedHash = mcpEntry?.contentHash
   const relocatedLock = {
     ...lock,
@@ -876,9 +876,9 @@ test('doctor does not report an orphaned MCP artifact whose file is missing', ()
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
-  const mcpEntry = (lock.artifacts as Array<{ id: string; contentHash?: string }>).find(
-    (entry) => entry.id === 'mcp:opencode',
-  )
+  const mcpEntry = (
+    lock.artifacts as Array<{ id: string; contentHash?: string }>
+  ).find((entry) => entry.id === 'mcp:opencode')
   const relocatedLock = {
     ...lock,
     artifacts: (lock.artifacts as Array<{ id: string }>).filter(
@@ -900,7 +900,9 @@ test('doctor does not report an orphaned MCP artifact whose file is missing', ()
   const { status, diagnostics: diags } = runVerify(configPath)
 
   expect(status).toBe(0)
-  expect(diags.find((d) => d.code === 'mcp-stale-orphaned-artifact')).toBeUndefined()
+  expect(
+    diags.find((d) => d.code === 'mcp-stale-orphaned-artifact'),
+  ).toBeUndefined()
 })
 
 test('doctor does not report an orphaned MCP artifact whose content has drifted', () => {
@@ -915,9 +917,9 @@ test('doctor does not report an orphaned MCP artifact whose content has drifted'
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
-  const mcpEntry = (lock.artifacts as Array<{ id: string; contentHash?: string }>).find(
-    (entry) => entry.id === 'mcp:opencode',
-  )
+  const mcpEntry = (
+    lock.artifacts as Array<{ id: string; contentHash?: string }>
+  ).find((entry) => entry.id === 'mcp:opencode')
   const relocatedLock = {
     ...lock,
     artifacts: (lock.artifacts as Array<{ id: string }>).filter(
@@ -937,12 +939,17 @@ test('doctor does not report an orphaned MCP artifact whose content has drifted'
 
   // File exists at the old path but its content differs from the recorded hash;
   // Agentplan no longer owns it, so nothing to report.
-  writeText({ filePath: '/workspace/old-opencode.json', text: '{"user":"edited"}\n' })
+  writeText({
+    filePath: '/workspace/old-opencode.json',
+    text: '{"user":"edited"}\n',
+  })
 
   const { status, diagnostics: diags } = runVerify(configPath)
 
   expect(status).toBe(0)
-  expect(diags.find((d) => d.code === 'mcp-stale-orphaned-artifact')).toBeUndefined()
+  expect(
+    diags.find((d) => d.code === 'mcp-stale-orphaned-artifact'),
+  ).toBeUndefined()
 })
 
 test('doctor reports stale instruction copies when the config moved on', () => {

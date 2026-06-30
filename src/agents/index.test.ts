@@ -73,7 +73,12 @@ describe('Agentplan harness package registry', () => {
     const codex = getAgent('codex')
     expect(codex.detection).toEqual({ globalConfigPaths: ['.codex'] })
     expect(instructionSurfaces(codex)).toEqual([
-      { kind: 'instruction', surfaceId: 'codex', path: 'AGENTS.md', ambient: true },
+      {
+        kind: 'instruction',
+        surfaceId: 'codex',
+        path: 'AGENTS.md',
+        ambient: true,
+      },
     ])
     expect(skillsSurface(codex)).toBeNull()
     expect(agentNeedsBridge(codex)).toBe(false)
@@ -89,7 +94,12 @@ describe('Agentplan harness package registry', () => {
     const cursor = getAgent('cursor')
     expect(cursor.detection).toEqual({ globalConfigPaths: ['.cursor'] })
     expect(instructionSurfaces(cursor)).toEqual([
-      { kind: 'instruction', surfaceId: 'cursor', path: 'AGENTS.md', ambient: true },
+      {
+        kind: 'instruction',
+        surfaceId: 'cursor',
+        path: 'AGENTS.md',
+        ambient: true,
+      },
     ])
     expect(skillsSurface(cursor)).toBeNull()
     expect(agentNeedsBridge(cursor)).toBe(false)
@@ -105,7 +115,12 @@ describe('Agentplan harness package registry', () => {
 
   test('captures existing instruction and skill bridge paths', () => {
     expect(instructionSurfaces(getAgent('claudeCode'))).toEqual([
-      { kind: 'instruction', surfaceId: 'claudeCode', path: 'CLAUDE.md', ambient: true },
+      {
+        kind: 'instruction',
+        surfaceId: 'claudeCode',
+        path: 'CLAUDE.md',
+        ambient: true,
+      },
     ])
     expect(skillsSurface(getAgent('claudeCode'))).toMatchObject({
       path: '.claude/skills',
@@ -121,7 +136,12 @@ describe('Agentplan harness package registry', () => {
     expect(typeof mcpSurface('claudeCode').buildArtifact).toBe('function')
 
     expect(instructionSurfaces(getAgent('junie'))).toEqual([
-      { kind: 'instruction', surfaceId: 'junie', path: '.junie/guidelines.md', ambient: false },
+      {
+        kind: 'instruction',
+        surfaceId: 'junie',
+        path: '.junie/guidelines.md',
+        ambient: false,
+      },
     ])
     expect(skillsSurface(getAgent('junie'))).toMatchObject({
       path: '.junie/skills',
@@ -142,7 +162,12 @@ describe('Agentplan harness package registry', () => {
     const gemini = getAgent('gemini')
 
     expect(instructionSurfaces(gemini)).toEqual([
-      { kind: 'instruction', surfaceId: 'gemini', path: 'GEMINI.md', ambient: true },
+      {
+        kind: 'instruction',
+        surfaceId: 'gemini',
+        path: 'GEMINI.md',
+        ambient: true,
+      },
     ])
     expect(skillsSurface(gemini)).toBeNull()
     expect(gemini.detection).toEqual({ globalConfigPaths: ['.gemini'] })
@@ -165,7 +190,12 @@ describe('Agentplan harness package registry', () => {
     // declares only the ambient canonical instruction surface and needs neither
     // an instruction bridge nor a skills bridge.
     expect(instructionSurfaces(copilot)).toEqual([
-      { kind: 'instruction', surfaceId: 'copilot', path: 'AGENTS.md', ambient: true },
+      {
+        kind: 'instruction',
+        surfaceId: 'copilot',
+        path: 'AGENTS.md',
+        ambient: true,
+      },
     ])
     expect(skillsSurface(copilot)).toBeNull()
     expect(agentNeedsBridge(copilot)).toBe(false)
@@ -184,7 +214,12 @@ describe('Agentplan harness package registry', () => {
     const pi = getAgent('pi')
 
     expect(instructionSurfaces(pi)).toEqual([
-      { kind: 'instruction', surfaceId: 'pi', path: 'AGENTS.md', ambient: true },
+      {
+        kind: 'instruction',
+        surfaceId: 'pi',
+        path: 'AGENTS.md',
+        ambient: true,
+      },
     ])
     expect(skillsSurface(pi)).toBeNull()
     expect(agentNeedsBridge(pi)).toBe(false)

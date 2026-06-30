@@ -226,7 +226,8 @@ function scanManagedBlock(content: string): GitignoreBlockScan {
  * suffix, and nothing else about the surrounding bytes is altered.
  */
 function spliceBlockIn(prefix: string, block: string, suffix: string): string {
-  const head = prefix.length > 0 && !prefix.endsWith('\n') ? `${prefix}\n` : prefix
+  const head =
+    prefix.length > 0 && !prefix.endsWith('\n') ? `${prefix}\n` : prefix
   const tail =
     suffix.length > 0 && !suffix.startsWith('\n') ? `\n${suffix}` : suffix
   return `${head}${block}${tail}`
@@ -304,7 +305,11 @@ function readGitignore(rootDir: string): string | null {
  * already byte-identical); 'malformed' means the markers were ambiguous and the
  * file was deliberately left untouched.
  */
-type GitignoreWriteResult = 'reconciled' | 'stripped' | 'unchanged' | 'malformed'
+type GitignoreWriteResult =
+  | 'reconciled'
+  | 'stripped'
+  | 'unchanged'
+  | 'malformed'
 
 /**
  * Reconciles `<rootDir>/.gitignore` so the managed block holds exactly `entries`

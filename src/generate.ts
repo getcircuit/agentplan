@@ -1222,7 +1222,10 @@ function generate(options: GeneratorOptions): GenerateResult {
   const defaultConfigContent = defaultUserConfigTemplate()
   // When generateWorkspace already read + validated the file, reuse that single
   // snapshot; otherwise read it here so direct callers stay self-sufficient.
-  const existingConfig = resolveExistingUserConfig(ctx, options.userConfigSnapshot)
+  const existingConfig = resolveExistingUserConfig(
+    ctx,
+    options.userConfigSnapshot,
+  )
   const configCreated = !existingConfig
   const userConfig =
     existingConfig ?? parseJsonc<UserConfig>(defaultConfigContent)

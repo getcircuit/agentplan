@@ -56,18 +56,18 @@ The canonical frontmatter is the **portable core**: four fields plus the body. I
 
 **Required**
 
-| Field | Type | Notes |
-| --- | --- | --- |
-| `name` | string | Identity. Must equal the filename stem (`code-reviewer.md` -> `name: code-reviewer`, or Copilot-style `code-reviewer.agent.md`). Must be unique across all source files. |
-| `description` | string | When the main agent should delegate to this one. This is the matching and routing text on every harness; write it clearly. |
-| body | markdown | The system prompt: everything after the closing `---`. Must be non-empty. On Codex it maps to the `developer_instructions` TOML key. |
+| Field         | Type     | Notes                                                                                                                                                                    |
+| ------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`        | string   | Identity. Must equal the filename stem (`code-reviewer.md` -> `name: code-reviewer`, or Copilot-style `code-reviewer.agent.md`). Must be unique across all source files. |
+| `description` | string   | When the main agent should delegate to this one. This is the matching and routing text on every harness; write it clearly.                                               |
+| body          | markdown | The system prompt: everything after the closing `---`. Must be non-empty. On Codex it maps to the `developer_instructions` TOML key.                                     |
 
 **Optional**
 
-| Field | Type | Default | What it does | How it translates |
-| --- | --- | --- | --- | --- |
-| `readonly` | boolean | `false` | The one portable capability restriction: the agent may not edit files or run state-changing commands. Restricts only at `true`; `false` is the permissive default and restricts nothing. | **Express** on Cursor (native `readonly`) and opencode (a `permission` map). **Skip** on the harnesses that cannot enforce it (Claude, Codex, Junie, Gemini, Copilot, Pi): the agent is withheld there rather than emitted writable. |
-| `surface` | `delegate` \| `primary` | `delegate` | Surfacing intent: whether the agent is only a delegate, or can drive the whole session. Never restricts capability. | **Express** on opencode (`mode`). **Afford** on Claude Code and Copilot (the `--agent` launch command, surfaced as a notice). **Drop** on Cursor, Gemini, Codex, Pi, Junie (still emitted as a delegate). |
+| Field      | Type                    | Default    | What it does                                                                                                                                                                             | How it translates                                                                                                                                                                                                                    |
+| ---------- | ----------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `readonly` | boolean                 | `false`    | The one portable capability restriction: the agent may not edit files or run state-changing commands. Restricts only at `true`; `false` is the permissive default and restricts nothing. | **Express** on Cursor (native `readonly`) and opencode (a `permission` map). **Skip** on the harnesses that cannot enforce it (Claude, Codex, Junie, Gemini, Copilot, Pi): the agent is withheld there rather than emitted writable. |
+| `surface`  | `delegate` \| `primary` | `delegate` | Surfacing intent: whether the agent is only a delegate, or can drive the whole session. Never restricts capability.                                                                      | **Express** on opencode (`mode`). **Afford** on Claude Code and Copilot (the `--agent` launch command, surfaced as a notice). **Drop** on Cursor, Gemini, Codex, Pi, Junie (still emitted as a delegate).                            |
 
 An agent that sets neither optional field is a plain read/write delegate, rendered identically on all eight harnesses. Say only what is non-default: write `readonly: true` when you mean it, omit it otherwise.
 
@@ -75,16 +75,16 @@ An agent that sets neither optional field is a plain read/write delegate, render
 
 A canonical field does not always map to a same-named field. Each harness's surface in `agents/index.ts` declares its output directory, file format, identity rule, the frontmatter fields it documents, and how it expresses `readonly` and `surface`:
 
-| Agent id | Output dir | Format | Identity | Allowed fields | `readonly` | `surface: primary` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `opencode` | `.opencode/agents` | md+YAML | filename | `description` | `permission: { edit: deny, bash: deny }` | Express (`mode: all`) |
-| `claudeCode` | `.claude/agents` | md+YAML | frontmatter | `name`, `description` | skip | Afford (`claude --agent <name>`) |
-| `codex` | `.codex/agents` | TOML | frontmatter | `name`, `description` | skip | Drop |
-| `cursor` | `.cursor/agents` | md+YAML | frontmatter | `name`, `description`, `readonly` | native `readonly: true` | Drop |
-| `junie` | `.junie/agents` | md+YAML | frontmatter | `name`, `description` | skip | Drop |
-| `gemini` | `.gemini/agents` | md+YAML | frontmatter | `name`, `description` | skip | Drop |
-| `copilot` | `.github/agents` | md+YAML (`.agent.md`) | frontmatter | `name`, `description` | skip | Afford (`copilot --agent=<name>`) |
-| `pi` | `.pi/agents` | md+YAML | filename | `description` | skip | Drop |
+| Agent id     | Output dir         | Format                | Identity    | Allowed fields                    | `readonly`                               | `surface: primary`                |
+| ------------ | ------------------ | --------------------- | ----------- | --------------------------------- | ---------------------------------------- | --------------------------------- |
+| `opencode`   | `.opencode/agents` | md+YAML               | filename    | `description`                     | `permission: { edit: deny, bash: deny }` | Express (`mode: all`)             |
+| `claudeCode` | `.claude/agents`   | md+YAML               | frontmatter | `name`, `description`             | skip                                     | Afford (`claude --agent <name>`)  |
+| `codex`      | `.codex/agents`    | TOML                  | frontmatter | `name`, `description`             | skip                                     | Drop                              |
+| `cursor`     | `.cursor/agents`   | md+YAML               | frontmatter | `name`, `description`, `readonly` | native `readonly: true`                  | Drop                              |
+| `junie`      | `.junie/agents`    | md+YAML               | frontmatter | `name`, `description`             | skip                                     | Drop                              |
+| `gemini`     | `.gemini/agents`   | md+YAML               | frontmatter | `name`, `description`             | skip                                     | Drop                              |
+| `copilot`    | `.github/agents`   | md+YAML (`.agent.md`) | frontmatter | `name`, `description`             | skip                                     | Afford (`copilot --agent=<name>`) |
+| `pi`         | `.pi/agents`       | md+YAML               | filename    | `description`                     | skip                                     | Drop                              |
 
 The four translate outcomes are the model behind this table:
 
@@ -99,21 +99,21 @@ The four translate outcomes are the model behind this table:
 
 The canonical core is deliberately minimal. The following are **rejected at parse**, loudly, never silently dropped:
 
-| You wrote | Result | Why |
-| --- | --- | --- |
-| `model`, `tools`, `mcpServers` | `custom-agent-unknown-field` | These carry harness-specific tokens. A Claude `model: sonnet` means nothing to opencode (which wants a provider id); Gemini, Copilot, and Codex name models differently; tool and MCP-server names differ per harness. Copying them across harnesses materializes invalid config. |
-| any other unknown key | `custom-agent-unknown-field` | A silently dropped key could be a capability restriction (Junie `disallowedTools`, opencode `permission`, Pi `inheritProjectContext`). Dropping such a field would render the agent MORE capable than declared, so unknown keys fail loudly. |
-| a list where a scalar is expected (`readonly:` then `- true`) | `custom-agent-invalid-field-shape` | A list-shaped scalar lands outside the scalar reader and would be read as unset, silently dropping the field, the same broadening hazard. |
-| an invalid value (`readonly: maybe`, `surface: both`) | `custom-agent-invalid-readonly` / `custom-agent-invalid-surface` | A malformed restriction or surfacing intent must fail, not degrade to a silent default. |
+| You wrote                                                     | Result                                                           | Why                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`, `tools`, `mcpServers`                                | `custom-agent-unknown-field`                                     | These carry harness-specific tokens. A Claude `model: sonnet` means nothing to opencode (which wants a provider id); Gemini, Copilot, and Codex name models differently; tool and MCP-server names differ per harness. Copying them across harnesses materializes invalid config. |
+| any other unknown key                                         | `custom-agent-unknown-field`                                     | A silently dropped key could be a capability restriction (Junie `disallowedTools`, opencode `permission`, Pi `inheritProjectContext`). Dropping such a field would render the agent MORE capable than declared, so unknown keys fail loudly.                                      |
+| a list where a scalar is expected (`readonly:` then `- true`) | `custom-agent-invalid-field-shape`                               | A list-shaped scalar lands outside the scalar reader and would be read as unset, silently dropping the field, the same broadening hazard.                                                                                                                                         |
+| an invalid value (`readonly: maybe`, `surface: both`)         | `custom-agent-invalid-readonly` / `custom-agent-invalid-surface` | A malformed restriction or surfacing intent must fail, not degrade to a silent default.                                                                                                                                                                                           |
 
 This is the opposite of a passthrough generator. Tools like [Ruler](https://github.com/intellectronica/ruler) accept `tools`, `model`, and `is_background` and copy them per target. Agentplan refuses raw harness tokens in the canonical file, because the point of the portable core is that one file means the same thing everywhere. Capability and tuning come back not as raw passthrough but as **portable abstractions**, on the roadmap:
 
-| Planned trait | Shape | Replaces | Status |
-| --- | --- | --- | --- |
-| `permissions` | action-class allow / ask / deny over `edit`, `shell`, `web`, `mcp` | the `readonly` bit and raw `tools` | deferred (design-03 lane 1, bead `tracked task`) |
-| `maxTurns` | portable integer | n/a (new bound) | deferred (bead `tracked task`) |
-| `reasoning` | `standard` \| `extended` \| `deep` | raw effort / reasoning tokens | deferred (bead `tracked task`) |
-| per-harness `model` pin | explicit, per-harness, shape-validated, no portability claim | raw `model` | deferred (bead `tracked task`) |
+| Planned trait           | Shape                                                              | Replaces                           | Status                                               |
+| ----------------------- | ------------------------------------------------------------------ | ---------------------------------- | ---------------------------------------------------- |
+| `permissions`           | action-class allow / ask / deny over `edit`, `shell`, `web`, `mcp` | the `readonly` bit and raw `tools` | deferred (design-03 lane 1, bead `tracked task`) |
+| `maxTurns`              | portable integer                                                   | n/a (new bound)                    | deferred (bead `tracked task`)                   |
+| `reasoning`             | `standard` \| `extended` \| `deep`                                 | raw effort / reasoning tokens      | deferred (bead `tracked task`)                   |
+| per-harness `model` pin | explicit, per-harness, shape-validated, no portability claim       | raw `model`                        | deferred (bead `tracked task`)                   |
 
 The reasoning behind the gate, the four outcomes, and the lanes ahead are in [design-03-agent-trait-translation.md](design-03-agent-trait-translation.md). The per-harness invocation facts behind `surface` are in [extraction/harness-invocation-matrix.md](extraction/harness-invocation-matrix.md); the surface capabilities behind the table are in [extraction/harness-capability-matrix.md](extraction/harness-capability-matrix.md).
 
@@ -163,11 +163,11 @@ A hard error is different. A `custom-agent-reader-conflict` (below), an unknown 
 
 Unlike `readonly`, `surface` is not capability-restricting: a harness that cannot express it omits it and emits a plain delegate. Dropping never broadens capability, so the surface trait never skips, even at `surface: primary`. The invocation research found a custom agent can drive the session on only 3 of 8 harnesses, and that primacy is declared in three different places, so one `surface: primary` intent translates three ways (captured per harness by the `primarySupport` descriptor):
 
-| Outcome | Harnesses | What `surface: primary` does | Notice |
-| --- | --- | --- | --- |
-| **Express** | opencode | emits the in-file field: `mode: all` for `primary`, `mode: subagent` otherwise | none |
-| **Afford** | Claude Code, Copilot | emits no field; an advisory notice names the launch command (`claude --agent <name>`, `copilot --agent=<name>`), with the agent name shell-quoted | `custom-agent-surface-afford` |
-| **Drop** | Cursor, Gemini, Codex, Pi, Junie | emits no field; the agent still renders as a delegate, with an advisory notice that primacy cannot be honored | `custom-agent-surface-dropped` |
+| Outcome     | Harnesses                        | What `surface: primary` does                                                                                                                      | Notice                         |
+| ----------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| **Express** | opencode                         | emits the in-file field: `mode: all` for `primary`, `mode: subagent` otherwise                                                                    | none                           |
+| **Afford**  | Claude Code, Copilot             | emits no field; an advisory notice names the launch command (`claude --agent <name>`, `copilot --agent=<name>`), with the agent name shell-quoted | `custom-agent-surface-afford`  |
+| **Drop**    | Cursor, Gemini, Codex, Pi, Junie | emits no field; the agent still renders as a delegate, with an advisory notice that primacy cannot be honored                                     | `custom-agent-surface-dropped` |
 
 Both notices are advisories (`notice` severity), not warnings or errors. They ride alongside the rendered file to explain a translation the file alone cannot show, and they fire only for `surface: primary`. A `delegate` or omitted surface drops silently on every non-opencode harness and emits `mode: subagent` on opencode. The Afford companion-artifact form (writing Claude's settings `agent:` entry) is a deferred design-03 open question; today Afford is affordance-only.
 

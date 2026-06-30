@@ -226,7 +226,10 @@ test('clean reports nothing-to-clean when no lock exists', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-clean-empty-'))
   tempDirs.push(root)
   const configPath = path.join(root, 'agentplan.jsonc')
-  fs.writeFileSync(configPath, JSON.stringify({ sources: { instructions: [] } }))
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({ sources: { instructions: [] } }),
+  )
 
   const result = cleanWorkspace({ configPath })
 
@@ -357,7 +360,10 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
   fs.writeFileSync(path.join(root, '.agents/skills/pkg/SKILL.md'), skillContent)
 
   const configPath = path.join(root, 'agentplan.jsonc')
-  fs.writeFileSync(configPath, JSON.stringify({ sources: { instructions: [] } }))
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({ sources: { instructions: [] } }),
+  )
 
   // A hand-built lock owning exactly those two file artifacts.
   const lock = {
@@ -463,5 +469,7 @@ test('clean reports a malformed .gitignore as malformed and leaves it untouched'
   expect(result.gitignore.state).toBe('malformed')
   // The file is byte-for-byte unchanged; the user line survives.
   expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(corrupted)
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toContain('keep-this-user-line')
+  expect(fs.readFileSync(gitignorePath, 'utf8')).toContain(
+    'keep-this-user-line',
+  )
 })

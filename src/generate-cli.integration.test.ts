@@ -349,9 +349,9 @@ test('lock entries exist only for owned artifacts', () => {
   // Only the owned opencode artifact gets an MCP ledger entry in the unified
   // artifacts section, carrying exactly the ownership-proof fields and nothing
   // else (id, path, kind, contentHash).
-  const mcpEntries = (
-    lock.artifacts as Array<{ id: string }>
-  ).filter((entry) => entry.id.startsWith('mcp:'))
+  const mcpEntries = (lock.artifacts as Array<{ id: string }>).filter((entry) =>
+    entry.id.startsWith('mcp:'),
+  )
   expect(mcpEntries).toHaveLength(1)
   const [entry] = mcpEntries
   expect(Object.keys(entry).sort()).toEqual([
@@ -2215,9 +2215,9 @@ test('generate preserves blocked MCP artifact paths without claiming ownership',
     ),
   )
   // Preserved user-owned paths get no ledger entry, so no ownership is claimed.
-  expect(
-    mcpLockEntries(lock).map((target) => target.targetId),
-  ).not.toContain('opencode')
+  expect(mcpLockEntries(lock).map((target) => target.targetId)).not.toContain(
+    'opencode',
+  )
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
   expect(listResult.status).toBe(0)

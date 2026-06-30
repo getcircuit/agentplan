@@ -84,10 +84,10 @@ mode: subagent
 permission:
   edit: deny
   bash:
-    "*": ask
-    "git diff": allow
-    "git log*": allow
-    "grep *": allow
+    '*': ask
+    'git diff': allow
+    'git log*': allow
+    'grep *': allow
   webfetch: deny
 ---
 ```

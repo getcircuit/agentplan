@@ -18,17 +18,17 @@ This design answers it. The core is not the ceiling; the ceiling is a per-trait 
 
 When a harness cannot express a canonical trait, exactly one outcome is safe, and which one is a property of the TRAIT, not the harness:
 
-| Outcome | When it applies | What is emitted |
-| --- | --- | --- |
-| **Express** | the harness has a native field or an alternative in-file fragment | the field / fragment (e.g. `readonly: true` on Cursor; a `permission` map on opencode) |
-| **Afford** | the harness supports the intent, but NOT as a property of the agent file (a launch flag, a setting, or a separate artifact) | an invocation affordance (a documented command) or an opt-in companion artifact, never a frontmatter key, and never a "dropped, unsupported" notice |
-| **Drop** | the trait is non-capability and the harness has no concept of it | omit the field, with an advisory notice |
-| **Skip** | the trait RESTRICTS capability and the harness cannot express it | withhold the agent for that harness with a loud reason, because emitting it would grant more capability than declared |
+| Outcome     | When it applies                                                                                                             | What is emitted                                                                                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Express** | the harness has a native field or an alternative in-file fragment                                                           | the field / fragment (e.g. `readonly: true` on Cursor; a `permission` map on opencode)                                                              |
+| **Afford**  | the harness supports the intent, but NOT as a property of the agent file (a launch flag, a setting, or a separate artifact) | an invocation affordance (a documented command) or an opt-in companion artifact, never a frontmatter key, and never a "dropped, unsupported" notice |
+| **Drop**    | the trait is non-capability and the harness has no concept of it                                                            | omit the field, with an advisory notice                                                                                                             |
+| **Skip**    | the trait RESTRICTS capability and the harness cannot express it                                                            | withhold the agent for that harness with a loud reason, because emitting it would grant more capability than declared                               |
 
 And one outcome at the parse boundary, before translation:
 
-| Outcome | When it applies | What is emitted |
-| --- | --- | --- |
+| Outcome    | When it applies                                                                             | What is emitted                                            |
+| ---------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | **Reject** | the trait's VALUE is a harness-namespaced token (a model id, a tool name, an MCP server id) | a parse error; the trait never enters the canonical schema |
 
 The decisive rules, each a testable invariant:
@@ -41,18 +41,18 @@ Afford is the outcome the earlier file-format-only research could not see, becau
 
 ## Trait roster
 
-| Trait | Status | Type | Default | Class | Rationale |
-| --- | --- | --- | --- | --- | --- |
-| `name` | shipped | string | required | structural | identity; must equal the filename stem |
-| `description` | shipped | string | required | structural | delegation matching |
-| body | shipped | markdown | required | structural | system prompt; `developer_instructions` on Codex |
-| `readonly` | shipped | bool | `false` | Skip | the one convergent capability axis; Express on Cursor/opencode, Skip elsewhere |
-| `surface` | **shipped** | `delegate \| primary` | `delegate` | Express / Afford / Drop | the first Afford-bearing trait; see below |
-| `permissions` | defer (lane 1) | `{edit,shell,web,mcp: allow\|ask\|deny}` | `inherit` | Skip | the honest generalization of `readonly` over action-classes (not tool names); flips today's `readonly` Skips to Express on Codex (`sandbox_mode`), Junie/Gemini (tool allowlists) |
-| `maxTurns` | defer (candidate) | int | unset | Drop | honest (a plain integer transfers verbatim) but low value; the cleanest proof the Drop machinery works |
-| `reasoning` | defer (drift-class) | `standard \| extended \| deep` | `standard` | Drop | a closed, harness-owned ordinal, but the 3-into-N enum mapping is maintainer judgment; ships only behind the drift discipline below |
-| `model` / `modelTier` | **reject (portable)** | n/a | n/a | Reject | see model rationale; a bounded per-harness raw pin is the only honest in-file model knob, deferred until the need is real |
-| raw `tools`, `mcpServers` | reject (unchanged) | n/a | n/a | Reject | namespaced tokens; design-02, unchanged |
+| Trait                     | Status                | Type                                     | Default    | Class                   | Rationale                                                                                                                                                                         |
+| ------------------------- | --------------------- | ---------------------------------------- | ---------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                    | shipped               | string                                   | required   | structural              | identity; must equal the filename stem                                                                                                                                            |
+| `description`             | shipped               | string                                   | required   | structural              | delegation matching                                                                                                                                                               |
+| body                      | shipped               | markdown                                 | required   | structural              | system prompt; `developer_instructions` on Codex                                                                                                                                  |
+| `readonly`                | shipped               | bool                                     | `false`    | Skip                    | the one convergent capability axis; Express on Cursor/opencode, Skip elsewhere                                                                                                    |
+| `surface`                 | **shipped**           | `delegate \| primary`                    | `delegate` | Express / Afford / Drop | the first Afford-bearing trait; see below                                                                                                                                         |
+| `permissions`             | defer (lane 1)        | `{edit,shell,web,mcp: allow\|ask\|deny}` | `inherit`  | Skip                    | the honest generalization of `readonly` over action-classes (not tool names); flips today's `readonly` Skips to Express on Codex (`sandbox_mode`), Junie/Gemini (tool allowlists) |
+| `maxTurns`                | defer (candidate)     | int                                      | unset      | Drop                    | honest (a plain integer transfers verbatim) but low value; the cleanest proof the Drop machinery works                                                                            |
+| `reasoning`               | defer (drift-class)   | `standard \| extended \| deep`           | `standard` | Drop                    | a closed, harness-owned ordinal, but the 3-into-N enum mapping is maintainer judgment; ships only behind the drift discipline below                                               |
+| `model` / `modelTier`     | **reject (portable)** | n/a                                      | n/a        | Reject                  | see model rationale; a bounded per-harness raw pin is the only honest in-file model knob, deferred until the need is real                                                         |
+| raw `tools`, `mcpServers` | reject (unchanged)    | n/a                                      | n/a        | Reject                  | namespaced tokens; design-02, unchanged                                                                                                                                           |
 
 The floor never moves: an agent with only `name`, `description`, and a body renders as a plain delegate on every harness. Every optional trait defaults to "what the agent would do anyway," so the common file stays empty of them.
 
@@ -60,11 +60,11 @@ The floor never moves: an agent with only `name`, `description`, and a body rend
 
 The invocation research ([harness-invocation-matrix.md](extraction/harness-invocation-matrix.md)) establishes that a custom agent can drive the session on exactly 3 of 8 harnesses, and that primary-ness is declared in three different locations. A portable `surface: delegate | primary` intent therefore translates three ways:
 
-| Outcome | Harnesses | Emit for `surface: primary` |
-| --- | --- | --- |
-| Express | opencode | `mode: all` in the file via the surfacing descriptor (`mode: subagent` for `delegate`) |
-| Afford | Claude Code, Copilot | the `--agent <name>` invocation affordance; optionally Claude's settings `agent:` entry (project-global, opt-in) |
-| Drop | Cursor, Gemini, Codex, Pi, Junie | omit, with an advisory notice |
+| Outcome | Harnesses                        | Emit for `surface: primary`                                                                                      |
+| ------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Express | opencode                         | `mode: all` in the file via the surfacing descriptor (`mode: subagent` for `delegate`)                           |
+| Afford  | Claude Code, Copilot             | the `--agent <name>` invocation affordance; optionally Claude's settings `agent:` entry (project-global, opt-in) |
+| Drop    | Cursor, Gemini, Codex, Pi, Junie | omit, with an advisory notice                                                                                    |
 
 `surface` is not capability-restricting, so it never Skips. The default is `delegate`, which on opencode renders as the surfacing-descriptor value `mode: subagent` (the value is the harness's, not the author's; the descriptor replaced the former fixed `defaultFrontmatter` key and stays byte-identical for a delegate agent). The original "make this agent tabbable" request reduced to: one in-file change on opencode, an affordance emitter for Claude and Copilot, and inert on the other five. It is a thin trait, justified by being the author's single point of intent plus a genuinely supported capability on three harnesses, not by portability.
 

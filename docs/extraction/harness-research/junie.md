@@ -105,18 +105,18 @@ Subagents are Markdown files with YAML frontmatter. Search locations (https://ju
 
 YAML frontmatter fields (https://junie.jetbrains.com/docs/junie-cli-subagents.html, accessed 2026-06-26):
 
-| Field | Type | Required | Purpose |
-|-------|------|----------|---------|
-| `name` | String | No | Subagent identifier (lowercase, digits, hyphens) |
-| `description` | String | Yes | Used for task-delegation matching |
-| `tools` | List | No | Allowlist of permitted tool groups |
-| `disallowedTools` | List | No | Denylist of forbidden tools |
-| `mcpServers` | List | No | MCP server allowlist |
-| `model` | String | No | Default model for execution |
-| `reasoningLevel` | String | No | Reasoning effort override |
-| `maxTurns` | Int | No | Step limit cap |
-| `skills` | List | No | Agent skill IDs to load |
-| `allowPromptArgument` | Boolean | No | Exposes the `$prompt` argument |
+| Field                 | Type    | Required | Purpose                                          |
+| --------------------- | ------- | -------- | ------------------------------------------------ |
+| `name`                | String  | No       | Subagent identifier (lowercase, digits, hyphens) |
+| `description`         | String  | Yes      | Used for task-delegation matching                |
+| `tools`               | List    | No       | Allowlist of permitted tool groups               |
+| `disallowedTools`     | List    | No       | Denylist of forbidden tools                      |
+| `mcpServers`          | List    | No       | MCP server allowlist                             |
+| `model`               | String  | No       | Default model for execution                      |
+| `reasoningLevel`      | String  | No       | Reasoning effort override                        |
+| `maxTurns`            | Int     | No       | Step limit cap                                   |
+| `skills`              | List    | No       | Agent skill IDs to load                          |
+| `allowPromptArgument` | Boolean | No       | Exposes the `$prompt` argument                   |
 
 Note: `description` is required for delegation matching; `name` is optional. If `tools` is present and non-empty, only those tool groups are allowed and the rest are banned by default. (https://junie.jetbrains.com/docs/junie-cli-subagents.html, accessed 2026-06-26)
 
@@ -124,25 +124,28 @@ Exact example file (verbatim from the docs):
 
 ```markdown
 ---
-description: "Review a change and propose a safe patch"
-name: "code-review-helper"
-tools: ["Read", "Grep", "Edit"]
-disallowedTools: ["Bash", "WebSearch"]
-mcpServers: ["github"]
-model: "sonnet"
-reasoningLevel: "high"
+description: 'Review a change and propose a safe patch'
+name: 'code-review-helper'
+tools: ['Read', 'Grep', 'Edit']
+disallowedTools: ['Bash', 'WebSearch']
+mcpServers: ['github']
+model: 'sonnet'
+reasoningLevel: 'high'
 maxTurns: 20
-skills: ["kotlin", "writerside"]
+skills: ['kotlin', 'writerside']
 allowPromptArgument: true
 ---
+
 You are a careful code reviewer. Context:
+
 - File: $path
 - Focus area: $focus
 
 Tasks:
-1) Explain the issue concisely.
-2) Propose a minimal fix.
-3) If edits are needed, prepare a small patch.
+
+1. Explain the issue concisely.
+2. Propose a minimal fix.
+3. If edits are needed, prepare a small patch.
 
 If you need additional context, ask for it.
 ```

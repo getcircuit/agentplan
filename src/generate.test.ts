@@ -1110,7 +1110,9 @@ test('migration (a): does not clobber an unchanged managed MCP file from a legac
   executeGenerateResult(configPath, result)
 
   // The unchanged file is re-adopted, not preserved-as-user or rewritten.
-  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(managedBefore)
+  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(
+    managedBefore,
+  )
   expect(
     result.diagnostics.find((d) => d.code === 'mcp-preserve-user-owned'),
   ).toBeUndefined()
@@ -1141,7 +1143,9 @@ test('migration (b): updates a managed MCP file whose desired bytes changed from
 
   // Ownership from the legacy section lets the update land instead of being
   // preserved as user-owned.
-  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toContain('new.js')
+  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toContain(
+    'new.js',
+  )
   expect(
     result.diagnostics.find((d) => d.code === 'mcp-preserve-drifted'),
   ).toBeUndefined()

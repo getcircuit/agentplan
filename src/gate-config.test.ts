@@ -23,7 +23,10 @@ test('validateRootTargets rejects an unknown agent id', () => {
   validateRootTargets({ 'not-an-agent': 'enabled' }, AGENT_IDS, errors)
 
   expect(errors).toEqual([
-    { path: 'targets.not-an-agent', message: 'uses an unsupported agent target' },
+    {
+      path: 'targets.not-an-agent',
+      message: 'uses an unsupported agent target',
+    },
   ])
 })
 

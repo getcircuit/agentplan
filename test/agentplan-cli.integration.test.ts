@@ -6,10 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 
 const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
-const agentplanCliPath = path.join(
-  workspaceRoot,
-  'cli.ts',
-)
+const agentplanCliPath = path.join(workspaceRoot, 'cli.ts')
 const tempRoots: string[] = []
 
 afterEach(() => {

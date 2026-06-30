@@ -124,16 +124,16 @@ Adding an agent to the array is sufficient to register it in the schema, lock, l
 
 ## The eight agents
 
-| Agent id     | Global config paths           | Instructions bridge    | Skills bridge    | MCP artifact          | Output family   |
-| ------------ | ----------------------------- | ---------------------- | ---------------- | --------------------- | --------------- |
-| `opencode`   | `~/.config/opencode`          | none                   | none             | `opencode.json`       | `opencode`      |
-| `claudeCode` | `~/.claude`, `~/.claude.json` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`           | `mcpServers`    |
-| `codex`      | `~/.codex`                    | none                   | none             | `.codex/config.toml`  | `codexToml`     |
-| `cursor`     | `~/.cursor`                   | none                   | none             | `.cursor/mcp.json`    | `mcpServers`    |
-| `junie`      | `~/.junie`                    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json` | `mcpServers`    |
-| `gemini`     | `~/.gemini`                   | `GEMINI.md`            | none             | `.gemini/settings.json` | `mcpServers`  |
-| `copilot`    | `~/.copilot`                  | none                   | none             | `.vscode/mcp.json`    | `vscodeServers` |
-| `pi`         | `~/.pi/agent`                 | none                   | none             | none                  | none            |
+| Agent id     | Global config paths           | Instructions bridge    | Skills bridge    | MCP artifact            | Output family   |
+| ------------ | ----------------------------- | ---------------------- | ---------------- | ----------------------- | --------------- |
+| `opencode`   | `~/.config/opencode`          | none                   | none             | `opencode.json`         | `opencode`      |
+| `claudeCode` | `~/.claude`, `~/.claude.json` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `mcpServers`    |
+| `codex`      | `~/.codex`                    | none                   | none             | `.codex/config.toml`    | `codexToml`     |
+| `cursor`     | `~/.cursor`                   | none                   | none             | `.cursor/mcp.json`      | `mcpServers`    |
+| `junie`      | `~/.junie`                    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | `mcpServers`    |
+| `gemini`     | `~/.gemini`                   | `GEMINI.md`            | none             | `.gemini/settings.json` | `mcpServers`    |
+| `copilot`    | `~/.copilot`                  | none                   | none             | `.vscode/mcp.json`      | `vscodeServers` |
+| `pi`         | `~/.pi/agent`                 | none                   | none             | none                    | none            |
 
 `opencode`, `codex`, `cursor`, `copilot`, and `pi` read `AGENTS.md` natively and have no instruction or skill bridge surfaces; their declared `globalConfigPaths` serve only as an installation signal. `gemini` is a partial case: it reads its ambient `GEMINI.md`, which agentplan writes as an instruction bridge from the same assembled content as `CLAUDE.md`, but it declares no skills bridge. Every agent, bridged or native, also declares a `customAgents` surface, so each materializes per-harness subagent definition files. `pi` has no MCP surface at all: MCP reaches Pi only through the `pi-subagents` extension (the `mcp:` tool prefix), not a core file, so Pi declares no MCP surface and materializes no MCP artifact.
 

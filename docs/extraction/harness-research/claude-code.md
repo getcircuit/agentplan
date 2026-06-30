@@ -20,12 +20,12 @@ The auto-loaded filenames are `CLAUDE.md` and `CLAUDE.local.md`. (Source: https:
 
 ### Canonical paths and scopes (broadest to most specific load order)
 
-| Scope | Location | Source |
-| :--- | :--- | :--- |
-| Managed policy | macOS: `/Library/Application Support/ClaudeCode/CLAUDE.md`; Linux/WSL: `/etc/claude-code/CLAUDE.md`; Windows: `C:\Program Files\ClaudeCode\CLAUDE.md` | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
-| User instructions | `~/.claude/CLAUDE.md` | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
-| Project instructions | `./CLAUDE.md` or `./.claude/CLAUDE.md` | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
-| Local instructions | `./CLAUDE.local.md` (gitignore it) | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
+| Scope                | Location                                                                                                                                              | Source                                                      |
+| :------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------- |
+| Managed policy       | macOS: `/Library/Application Support/ClaudeCode/CLAUDE.md`; Linux/WSL: `/etc/claude-code/CLAUDE.md`; Windows: `C:\Program Files\ClaudeCode\CLAUDE.md` | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
+| User instructions    | `~/.claude/CLAUDE.md`                                                                                                                                 | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
+| Project instructions | `./CLAUDE.md` or `./.claude/CLAUDE.md`                                                                                                                | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
+| Local instructions   | `./CLAUDE.local.md` (gitignore it)                                                                                                                    | https://code.claude.com/docs/en/memory, accessed 2026-06-26 |
 
 Managed policy content can alternatively be embedded directly via the `claudeMd` key inside `managed-settings.json` rather than a separate file. (Source: https://code.claude.com/docs/en/memory, accessed 2026-06-26.)
 
@@ -53,12 +53,12 @@ Auto memory (Claude writes it itself) lives at `~/.claude/projects/<project>/mem
 
 ### Directory paths and scope
 
-| Location | Path | Applies to | Source |
-| :--- | :--- | :--- | :--- |
-| Enterprise | managed settings dir | All users in org | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
-| Personal | `~/.claude/skills/<skill-name>/SKILL.md` | All your projects | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
-| Project | `.claude/skills/<skill-name>/SKILL.md` | This project only | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
-| Plugin | `<plugin>/skills/<skill-name>/SKILL.md` | Where plugin enabled | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
+| Location   | Path                                     | Applies to           | Source                                                      |
+| :--------- | :--------------------------------------- | :------------------- | :---------------------------------------------------------- |
+| Enterprise | managed settings dir                     | All users in org     | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
+| Personal   | `~/.claude/skills/<skill-name>/SKILL.md` | All your projects    | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
+| Project    | `.claude/skills/<skill-name>/SKILL.md`   | This project only    | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
+| Plugin     | `<plugin>/skills/<skill-name>/SKILL.md`  | Where plugin enabled | https://code.claude.com/docs/en/skills, accessed 2026-06-26 |
 
 Precedence when names clash: enterprise > personal > project, and any of these overrides a bundled skill of the same name. Plugin skills use a `plugin-name:skill-name` namespace and cannot conflict. (Source: https://code.claude.com/docs/en/skills, accessed 2026-06-26.)
 
@@ -101,11 +101,11 @@ Note: the open-standard `allowed-tools` is the documented field name (hyphenated
 
 ### Config file paths and scopes
 
-| Scope | Loads in | Shared with team | Stored in | Source |
-| :--- | :--- | :--- | :--- | :--- |
-| Local (default) | Current project only | No | `~/.claude.json` (under that project's path) | https://code.claude.com/docs/en/mcp, accessed 2026-06-26 |
-| Project | Current project only | Yes (version control) | `.mcp.json` in project root | https://code.claude.com/docs/en/mcp, accessed 2026-06-26 |
-| User | All your projects | No | `~/.claude.json` | https://code.claude.com/docs/en/mcp, accessed 2026-06-26 |
+| Scope           | Loads in             | Shared with team      | Stored in                                    | Source                                                   |
+| :-------------- | :------------------- | :-------------------- | :------------------------------------------- | :------------------------------------------------------- |
+| Local (default) | Current project only | No                    | `~/.claude.json` (under that project's path) | https://code.claude.com/docs/en/mcp, accessed 2026-06-26 |
+| Project         | Current project only | Yes (version control) | `.mcp.json` in project root                  | https://code.claude.com/docs/en/mcp, accessed 2026-06-26 |
+| User            | All your projects    | No                    | `~/.claude.json`                             | https://code.claude.com/docs/en/mcp, accessed 2026-06-26 |
 
 Local-scope servers are nested under `projects.<path>.mcpServers` inside `~/.claude.json`; user-scope servers also live in `~/.claude.json`. Project scope is a standalone `.mcp.json` at the repo root. (Source: https://code.claude.com/docs/en/mcp, accessed 2026-06-26.)
 
@@ -171,13 +171,13 @@ UNCERTAIN: the exact default value of `enableAllProjectMcpServers` (a search sum
 
 Subagents are Markdown files with YAML frontmatter. Storage locations and priority (Source: https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26):
 
-| Location | Scope | Priority | Source |
-| :--- | :--- | :--- | :--- |
-| Managed settings (`.claude/agents/` in managed dir) | Org-wide | 1 (highest) | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
-| `--agents` CLI flag (JSON) | Current session | 2 | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
-| `.claude/agents/` | Current project | 3 | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
-| `~/.claude/agents/` | All your projects | 4 | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
-| Plugin `agents/` dir | Where plugin enabled | 5 (lowest) | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
+| Location                                            | Scope                | Priority    | Source                                                          |
+| :-------------------------------------------------- | :------------------- | :---------- | :-------------------------------------------------------------- |
+| Managed settings (`.claude/agents/` in managed dir) | Org-wide             | 1 (highest) | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
+| `--agents` CLI flag (JSON)                          | Current session      | 2           | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
+| `.claude/agents/`                                   | Current project      | 3           | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
+| `~/.claude/agents/`                                 | All your projects    | 4           | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
+| Plugin `agents/` dir                                | Where plugin enabled | 5 (lowest)  | https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26 |
 
 When multiple subagents share a `name`, the higher-priority location wins. Project subagents are discovered by walking up from the cwd, scanning every `.claude/agents/` to the repo root; as of v2.1.178, when nested dirs define the same `name`, the definition closest to the cwd wins. Both `.claude/agents/` and `~/.claude/agents/` are scanned recursively, so subfolders are allowed, but identity comes ONLY from the `name` frontmatter field, not the path (except plugin agents, where a subfolder becomes part of the scoped identifier, e.g. `my-plugin:review:security`). Subagents load at session start; editing a file on disk needs a session restart (the `/agents` UI takes effect immediately). (Source: https://code.claude.com/docs/en/sub-agents, accessed 2026-06-26.)
 

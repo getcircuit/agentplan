@@ -260,7 +260,9 @@ function primaryInvocationCommand(
   agentName: string,
 ): string {
   if (primarySupport.kind !== 'invocation') {
-    throw new Error('primaryInvocationCommand requires an invocation descriptor')
+    throw new Error(
+      'primaryInvocationCommand requires an invocation descriptor',
+    )
   }
   // Quote before substitution: wrapping only the name value keeps both command
   // shapes correct (`--agent <name>` and `--agent=<name>`).
@@ -528,7 +530,10 @@ const AGENTS: Agent[] = [
         // Primary is a launch choice (`claude --agent <name>`), not a frontmatter
         // field, so a `surface: primary` agent emits no field and earns an Afford
         // notice naming this command (matrix: "Afford" outcome).
-        primarySupport: { kind: 'invocation', command: 'claude --agent <name>' },
+        primarySupport: {
+          kind: 'invocation',
+          command: 'claude --agent <name>',
+        },
       }),
     ],
   },

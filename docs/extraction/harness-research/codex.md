@@ -101,6 +101,7 @@ UNCERTAIN: the exact precedence of `enabled = false` versus an allowlist mechani
 Codex CLI DOES support user-defined custom agents (subagents) as files. Source: https://developers.openai.com/codex/subagents (accessed 2026-06-26)
 
 Locations:
+
 - Personal agents: `~/.codex/agents/`
 - Project-scoped agents: `.codex/agents/`
 
@@ -109,11 +110,13 @@ Source: https://developers.openai.com/codex/subagents (accessed 2026-06-26)
 Format: TOML, one agent per standalone file. Codex identifies the agent by its `name` field; matching the filename to the agent name is a convention but the `name` field is the source of truth. Source: https://developers.openai.com/codex/subagents (accessed 2026-06-26)
 
 Required fields:
+
 - `name` - identifier Codex uses when spawning the agent.
 - `description` - guidance for when to deploy this agent.
 - `developer_instructions` - core behavioral instructions.
 
 Optional fields:
+
 - `nickname_candidates` - display-name pool for spawned instances.
 - `model` - model selection.
 - `model_reasoning_effort` - reasoning intensity.

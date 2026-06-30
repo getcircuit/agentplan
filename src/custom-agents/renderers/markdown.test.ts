@@ -67,7 +67,10 @@ test('opencode golden: identity from filename, no name key, default mode subagen
 })
 
 test('opencode surface: primary renders mode: all', () => {
-  const out = renderAgent({ ...baseAgent, surface: 'primary' }, surface('opencode'))
+  const out = renderAgent(
+    { ...baseAgent, surface: 'primary' },
+    surface('opencode'),
+  )
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).toContain('mode: all')
@@ -102,7 +105,14 @@ test('opencode omitting surface renders byte-identical to surface: delegate (mod
 test('a non-opencode harness writes no surface or mode field for any surfacing intent', () => {
   // Only opencode declares a surfacing descriptor today. Every other markdown
   // harness must emit neither `surface` nor `mode`, whatever the agent declares.
-  for (const surfaceId of ['claudeCode', 'cursor', 'junie', 'gemini', 'copilot', 'pi']) {
+  for (const surfaceId of [
+    'claudeCode',
+    'cursor',
+    'junie',
+    'gemini',
+    'copilot',
+    'pi',
+  ]) {
     for (const intent of ['primary', 'delegate'] as const) {
       const out = renderAgent(
         { ...baseAgent, surface: intent },
@@ -121,7 +131,10 @@ test('renderAgent carries the surface afford notice on the written file (claudeC
   // unchanged, but the file outcome carries the transparency notice so the
   // planner can surface it during generate.
   for (const surfaceId of ['claudeCode', 'copilot']) {
-    const out = renderAgent({ ...baseAgent, surface: 'primary' }, surface(surfaceId))
+    const out = renderAgent(
+      { ...baseAgent, surface: 'primary' },
+      surface(surfaceId),
+    )
     expect(out.kind, surfaceId).toBe('file')
     if (out.kind !== 'file') continue
     expect(out.content).not.toContain('surface:')
@@ -135,7 +148,10 @@ test('renderAgent carries the surface afford notice on the written file (claudeC
 
 test('renderAgent carries the surface drop notice on the written file (delegate-only harnesses)', () => {
   for (const surfaceId of ['cursor', 'gemini', 'pi', 'junie']) {
-    const out = renderAgent({ ...baseAgent, surface: 'primary' }, surface(surfaceId))
+    const out = renderAgent(
+      { ...baseAgent, surface: 'primary' },
+      surface(surfaceId),
+    )
     expect(out.kind, surfaceId).toBe('file')
     if (out.kind !== 'file') continue
     expect(out.content).not.toContain('surface:')
@@ -148,9 +164,20 @@ test('renderAgent carries the surface drop notice on the written file (delegate-
 })
 
 test('renderAgent attaches no surface notice for delegate or omitted surface', () => {
-  for (const surfaceId of ['claudeCode', 'copilot', 'cursor', 'gemini', 'pi', 'junie', 'opencode']) {
+  for (const surfaceId of [
+    'claudeCode',
+    'copilot',
+    'cursor',
+    'gemini',
+    'pi',
+    'junie',
+    'opencode',
+  ]) {
     for (const intent of ['delegate', undefined] as const) {
-      const out = renderAgent({ ...baseAgent, surface: intent }, surface(surfaceId))
+      const out = renderAgent(
+        { ...baseAgent, surface: intent },
+        surface(surfaceId),
+      )
       expect(out.kind, `${surfaceId} ${intent}`).toBe('file')
       if (out.kind !== 'file') continue
       const surfaceNotices = out.diagnostics.filter(

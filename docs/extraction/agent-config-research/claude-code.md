@@ -13,8 +13,8 @@ Accessed: 2026-06-27
 `name` + `description` frontmatter) fully registers and enables the subagent. There is no
 enablement, registration, or allowlist entry required in `settings.json` or anywhere else.
 Subagents are enabled-by-default once the file is discovered. settings.json is only used for
-the opposite direction — to *restrict* or *deny* subagents, or to set an optional session
-default agent. Nothing in settings.json is needed to *turn one on*.
+the opposite direction — to _restrict_ or _deny_ subagents, or to set an optional session
+default agent. Nothing in settings.json is needed to _turn one on_.
 
 One operational caveat: a file edited/created directly on disk loads at session start, so a
 running session must be restarted to pick it up. Files created through the `/agents`
@@ -25,14 +25,14 @@ interface take effect immediately. This is a load-timing detail, not a registrat
 Subagents are Markdown files with YAML frontmatter. The body is the system prompt. From the
 docs: "Subagents are defined in Markdown files with YAML frontmatter."
 
-There is no settings.json form that *defines* a subagent's prompt/tools/model. The
+There is no settings.json form that _defines_ a subagent's prompt/tools/model. The
 alternatives to the on-disk markdown file are not settings.json entries:
 
-| Form | Where | Notes |
-| :--- | :--- | :--- |
-| Markdown file | `.claude/agents/` (project), `~/.claude/agents/` (user), managed-settings dir, plugin `agents/` dir | The canonical form. |
-| `--agents` CLI flag | JSON passed at launch | Session-only, not saved to disk. Same fields as frontmatter. |
-| Managed settings | markdown files in `.claude/agents/` inside the managed-settings directory | Org-deployed; same markdown format. |
+| Form                | Where                                                                                               | Notes                                                        |
+| :------------------ | :-------------------------------------------------------------------------------------------------- | :----------------------------------------------------------- |
+| Markdown file       | `.claude/agents/` (project), `~/.claude/agents/` (user), managed-settings dir, plugin `agents/` dir | The canonical form.                                          |
+| `--agents` CLI flag | JSON passed at launch                                                                               | Session-only, not saved to disk. Same fields as frontmatter. |
+| Managed settings    | markdown files in `.claude/agents/` inside the managed-settings directory                           | Org-deployed; same markdown format.                          |
 
 So: the definition is a **file** (markdown on disk, or transient JSON via `--agents`). There
 is no "register this agent" block inside `settings.json`. The `agent` key in settings.json
@@ -54,7 +54,7 @@ There is no `enabledAgents` allowlist, no disabled-by-default state, and no per-
 
 - "Built-in subagents are always registered in interactive sessions." To restrict them you
   add `Agent(Name)` to `permissions.deny`, or deny the `Agent` tool entirely.
-- To disable a *custom* subagent: `{"permissions": {"deny": ["Agent(my-custom-agent)"]}}` or
+- To disable a _custom_ subagent: `{"permissions": {"deny": ["Agent(my-custom-agent)"]}}` or
   the `--disallowedTools "Agent(...)"` CLI flag.
 
 Both of those are opt-out, not opt-in. Absent any deny rule, a discovered file is live.
@@ -82,10 +82,11 @@ and @-mentionable (after the session-start load).
 
 Nothing is missing. A tool that materializes `.claude/agents/<name>.md` and never touches
 settings.json produces a fully working, enabled, discoverable, invocable subagent. The file
-is the registration. settings.json is needed only if you want to *deny/restrict* an agent or
+is the registration. settings.json is needed only if you want to _deny/restrict_ an agent or
 set a session-default agent — neither is required for normal operation.
 
 Practical notes for such a tool:
+
 - Ensure valid YAML frontmatter with `name` (lowercase + hyphens, unique across the scope
   tree) and `description`. Those two are the only hard requirements.
 - The subagent loads at session start; a direct-on-disk write needs a session restart to

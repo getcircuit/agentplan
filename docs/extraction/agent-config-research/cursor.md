@@ -4,6 +4,7 @@ Research question: when a tool materializes only `.cursor/agents/<name>.md`, is 
 subagent fully usable, or is enablement UI-only so the file is not enough?
 
 Sources (accessed 2026-06-27):
+
 - https://cursor.com/docs/subagents
 - https://cursor.com/docs/subagents.md
 - https://cursor.com/changelog/2-4 (Cursor 2.4: Subagents)
@@ -22,7 +23,7 @@ Precedence: project over user; within a level, `.cursor/` wins over `.claude/` o
 `.codex/` on name conflicts.
 
 There is **no separate config-file form** (no JSON/registry that lists subagents) and
-**no required UI-managed registry**. The Customize page (added 2026-06-22) can *manage*
+**no required UI-managed registry**. The Customize page (added 2026-06-22) can _manage_
 subagents alongside skills/MCPs/rules/commands/hooks, but it is a management surface, not
 a prerequisite for discovery. The file is the source of truth.
 
@@ -69,4 +70,4 @@ file-only subagent materialization.
   natural language, or auto-delegation.
 - Materializing only `.cursor/agents/<name>.md` (or `.claude/agents/`, `.codex/agents/`):
   **fully works.** Enablement is NOT UI-only for subagents, so the file is enough.
-  (Contrast: MCP enable/disable IS UI-only; custom *modes* ARE UI-only. Subagents are not.)
+  (Contrast: MCP enable/disable IS UI-only; custom _modes_ ARE UI-only. Subagents are not.)

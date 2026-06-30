@@ -157,7 +157,8 @@ function validateServer(
   if (hasCommand && hasUrl) {
     errors.push({
       path,
-      message: 'a server cannot set both command and url: command is local, url is remote',
+      message:
+        'a server cannot set both command and url: command is local, url is remote',
     })
     return null
   }

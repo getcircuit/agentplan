@@ -20,10 +20,7 @@ import { parseOwnedArtifacts, type OwnedArtifact } from './artifacts/ledger.ts'
 import { isRecord } from './validation.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { expectedContent } from './generate.ts'
-import {
-  scanGitignoreBlock,
-  stripManagedGitignore,
-} from './gitignore-block.ts'
+import { scanGitignoreBlock, stripManagedGitignore } from './gitignore-block.ts'
 
 /** What happened (or, on a dry run, would happen) to one owned artifact. */
 type CleanArtifactReport = {

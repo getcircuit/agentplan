@@ -381,7 +381,11 @@ function readUnifiedMcpOwnership(lock: unknown): ArtifactLedgerRecord[] {
  * The migration into the unified ledger reads through here.
  */
 function readLegacyMcpTargets(lock: unknown): ArtifactLedgerRecord[] {
-  if (!isRecord(lock) || !isRecord(lock.mcp) || !Array.isArray(lock.mcp.targets)) {
+  if (
+    !isRecord(lock) ||
+    !isRecord(lock.mcp) ||
+    !Array.isArray(lock.mcp.targets)
+  ) {
     return []
   }
   const records: ArtifactLedgerRecord[] = []

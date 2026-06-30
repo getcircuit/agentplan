@@ -22,7 +22,11 @@ Additional instruction files can be declared in `opencode.json` (or the global `
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": ["CONTRIBUTING.md", "docs/guidelines.md", ".cursor/rules/*.md"]
+  "instructions": [
+    "CONTRIBUTING.md",
+    "docs/guidelines.md",
+    ".cursor/rules/*.md"
+  ]
 }
 ```
 
@@ -252,11 +256,11 @@ Project-level signals: a project `opencode.json` (or `opencode.jsonc`), an `AGEN
 
 ## Summary table
 
-| Surface | Project path | Global path | Format | Ambient |
-| --- | --- | --- | --- | --- |
-| Instructions | `AGENTS.md` (root); `opencode.json` `instructions: []` | `~/.config/opencode/AGENTS.md`; `~/.config/opencode/opencode.json` | Markdown (AGENTS.md); JSON array of file/glob/URL | AGENTS.md ambient; `instructions` explicit |
-| Skills | `.opencode/skills/<name>/SKILL.md` (also `.claude/skills`, `.agents/skills`) | `~/.config/opencode/skills/<name>/SKILL.md` (also `~/.claude/skills`, `~/.agents/skills`) | Directory + `SKILL.md` with `name`/`description` frontmatter | Model-invoked |
-| MCP | `opencode.json` `mcp` key | `~/.config/opencode/opencode.json` `mcp` key | JSON object; `type` local/remote, `command`/`url`, `enabled` | n/a |
-| Agents | `.opencode/agents/<name>.md` (legacy `.opencode/agent/`); or `opencode.json` `agent` key | `~/.config/opencode/agents/<name>.md` | Markdown + YAML frontmatter; or JSON | Subagents invoked on demand |
+| Surface      | Project path                                                                             | Global path                                                                               | Format                                                       | Ambient                                    |
+| ------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
+| Instructions | `AGENTS.md` (root); `opencode.json` `instructions: []`                                   | `~/.config/opencode/AGENTS.md`; `~/.config/opencode/opencode.json`                        | Markdown (AGENTS.md); JSON array of file/glob/URL            | AGENTS.md ambient; `instructions` explicit |
+| Skills       | `.opencode/skills/<name>/SKILL.md` (also `.claude/skills`, `.agents/skills`)             | `~/.config/opencode/skills/<name>/SKILL.md` (also `~/.claude/skills`, `~/.agents/skills`) | Directory + `SKILL.md` with `name`/`description` frontmatter | Model-invoked                              |
+| MCP          | `opencode.json` `mcp` key                                                                | `~/.config/opencode/opencode.json` `mcp` key                                              | JSON object; `type` local/remote, `command`/`url`, `enabled` | n/a                                        |
+| Agents       | `.opencode/agents/<name>.md` (legacy `.opencode/agent/`); or `opencode.json` `agent` key | `~/.config/opencode/agents/<name>.md`                                                     | Markdown + YAML frontmatter; or JSON                         | Subagents invoked on demand                |
 
 (All paths and formats sourced as cited in the sections above; accessed 2026-06-26.)

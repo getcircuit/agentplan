@@ -72,8 +72,8 @@ is a prompt; the coupled skill is the code carrier.
 - Extensions (the bundle format) can package "any combination of: Agent skills, MCP
   servers, Subagents, Custom slash commands, Guidelines," but that is the extension as a
   whole, not the single subagent file.
-(https://junie.jetbrains.com/docs/junie-cli-subagents.html and
-https://junie.jetbrains.com/docs/junie-cli-extensions.html, 2026-06-26)
+  (https://junie.jetbrains.com/docs/junie-cli-subagents.html and
+  https://junie.jetbrains.com/docs/junie-cli-extensions.html, 2026-06-26)
 
 ### 4. Determinism angle
 
@@ -121,7 +121,7 @@ Gemini subagent.
 - MCP: `mcpServers` (inline, isolated to that agent).
 - Hooks: none documented at the subagent level.
 - Slash commands: not attachable in the subagent definition.
-(https://geminicli.com/docs/core/subagents/, 2026-06-26)
+  (https://geminicli.com/docs/core/subagents/, 2026-06-26)
 
 ### 4. Determinism angle
 
@@ -169,7 +169,7 @@ There is NO `skills` field in the Copilot custom-agent spec. The documented fron
   `command` launches a process.
 - Handoffs: `handoffs` defines agent-to-agent handoff targets (routing, not code).
 - Hooks / slash commands / lifecycle scripts: NONE documented for the agent file.
-(https://docs.github.com/en/copilot/reference/custom-agents-configuration, 2026-06-26)
+  (https://docs.github.com/en/copilot/reference/custom-agents-configuration, 2026-06-26)
 
 ### 4. Determinism angle
 
@@ -237,8 +237,8 @@ carries and runs scripts.
   sandbox, not a capability grant). `isolated: true` forces a hermetic specialist
   (`extensions: false` plus `skills: false`).
 - Hooks / slash commands: not part of the per-agent frontmatter.
-(https://deepwiki.com/tintinweb/pi-subagents/5.3-agent-configuration-properties and
-https://github.com/tintinweb/pi-subagents/blob/master/src/custom-agents.ts, 2026-06-26)
+  (https://deepwiki.com/tintinweb/pi-subagents/5.3-agent-configuration-properties and
+  https://github.com/tintinweb/pi-subagents/blob/master/src/custom-agents.ts, 2026-06-26)
 
 ### 4. Determinism angle
 
@@ -260,12 +260,12 @@ Junie.
 
 ## Cross-harness summary
 
-| Harness | File vs folder | Agent can carry/run scripts | Couple skills (field) | Determinism verdict |
-|---|---|---|---|---|
-| Junie | single `.md` | not in the file; via coupled skill or `Bash` tool | YES, `skills:` (`List<String>`) | Couple a skill whose `scripts/` runs; Junie executes bundled scripts. Strongest determinism path. |
-| Gemini CLI | single `.md` | no agent-owned script; only granted tools/MCP | NO skills concept | Prompt + tool/MCP allowlist; model-mediated call to a shell tool or MCP. No script coupling. |
-| GitHub Copilot | single `.agent.md` | no agent-owned script; only `tools`/`mcp-servers` | NO skills field | Declare an MCP server `command` or grant execute tool; model-mediated. No script coupling. |
-| Pi (tintinweb) | single `.md` | not in the file; via coupled skill or `bash` builtin | YES, `skills:` (alias `inherit_skills`), `true \| string[] \| false` | Couple a SKILL.md skill with a `scripts/` dir; agent references scripts by relative path. Same as Junie. |
+| Harness        | File vs folder     | Agent can carry/run scripts                          | Couple skills (field)                                                | Determinism verdict                                                                                      |
+| -------------- | ------------------ | ---------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Junie          | single `.md`       | not in the file; via coupled skill or `Bash` tool    | YES, `skills:` (`List<String>`)                                      | Couple a skill whose `scripts/` runs; Junie executes bundled scripts. Strongest determinism path.        |
+| Gemini CLI     | single `.md`       | no agent-owned script; only granted tools/MCP        | NO skills concept                                                    | Prompt + tool/MCP allowlist; model-mediated call to a shell tool or MCP. No script coupling.             |
+| GitHub Copilot | single `.agent.md` | no agent-owned script; only `tools`/`mcp-servers`    | NO skills field                                                      | Declare an MCP server `command` or grant execute tool; model-mediated. No script coupling.               |
+| Pi (tintinweb) | single `.md`       | not in the file; via coupled skill or `bash` builtin | YES, `skills:` (alias `inherit_skills`), `true \| string[] \| false` | Couple a SKILL.md skill with a `scripts/` dir; agent references scripts by relative path. Same as Junie. |
 
 Headline: Junie and Pi are the two harnesses where an agent definition can couple a
 SKILL.md skill folder that bundles and executes scripts, making "couple a skill with a
@@ -284,5 +284,5 @@ model-mediated rather than a fixed attached procedure.
 - tintinweb/pi-subagents discovery source `src/custom-agents.ts`, https://github.com/tintinweb/pi-subagents/blob/master/src/custom-agents.ts (2026-06-26)
 - tintinweb/pi-subagents agent configuration properties (DeepWiki), https://deepwiki.com/tintinweb/pi-subagents/5.3-agent-configuration-properties (2026-06-26)
 - Pi skills spec, https://hochej.github.io/pi-mono/coding-agent/skills/ (2026-06-26)
-</content>
-</invoke>
+  </content>
+  </invoke>

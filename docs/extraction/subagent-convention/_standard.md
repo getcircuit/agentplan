@@ -37,7 +37,7 @@ is no mention of subagent definitions, an `.agents/` directory, or agent composi
 AGENTS.md is now stewarded under the Linux Foundation's Agentic AI Foundation and
 is read natively by Codex CLI, Copilot, Cursor, Windsurf, Amp, Devin, Aider, Zed,
 Jules, VS Code, and JetBrains Junie; Claude Code also reads it. This breadth is for
-*instructions*, not subagents.
+_instructions_, not subagents.
 [vibecoding.app/blog/agents-md-guide, accessed 2026-06-26]
 (Uncertainty: "Linux Foundation / Agentic AI Foundation stewardship" is reported by
 a secondary guide, not verified against a primary foundation page in this pass.)
@@ -73,8 +73,8 @@ Not in the way `.agents/skills/` is shared for skills.
 
 - For subagents, each tool primarily reads its OWN tool-specific directory:
   - Claude Code: `.claude/agents/` (project), `~/.claude/agents/` (user). Markdown
-    + YAML frontmatter (`name`, `description`, `tools`, `model`, `permissionMode`).
-    [code.claude.com/docs/en/sub-agents, accessed 2026-06-26]
+    - YAML frontmatter (`name`, `description`, `tools`, `model`, `permissionMode`).
+      [code.claude.com/docs/en/sub-agents, accessed 2026-06-26]
   - OpenAI Codex CLI: `.codex/agents/` (project), `~/.codex/agents/` (user).
     **TOML files, one per agent.** Codex does not read other tools' subagent dirs.
     [developers.openai.com/codex/subagents, accessed 2026-06-26]
@@ -90,7 +90,7 @@ Not in the way `.agents/skills/` is shared for skills.
     [builder.io/blog/subagents, accessed 2026-06-26]
 
 The only directory that more than one tool touches is read asymmetrically: Cursor
-*reads* `.claude/agents/` and `.codex/agents/`, and Junie *imports* from them. No
+_reads_ `.claude/agents/` and `.codex/agents/`, and Junie _imports_ from them. No
 tool other than Junie reads bare `.agents/` for subagents.
 
 ## 3. The `.agents/` namespace: what lives under it, and is `.agents/agents/` real?
@@ -107,6 +107,7 @@ Documented uses of `.agents/`:
   [junie.jetbrains.com/docs/junie-cli-subagents.html, accessed 2026-06-26]
 
 So within `.agents/`, the de-facto split is:
+
 - `.agents/skills/` = skills (multi-tool)
 - `.agents/` (flat) = Junie subagents (Junie-only)
 
@@ -130,19 +131,21 @@ which agree. Treat the issue-level detail as medium confidence.]
 Ad-hoc interop, converging slowly and informally. No shared spec governs it.
 
 Evidence of interop:
+
 - Cursor reads subagents from `.cursor/`, `.claude/`, and `.codex/` directories, with
   `.cursor/` winning name conflicts (project scope beats user scope).
   [cursor.com/docs/context/subagents, accessed 2026-06-26]
 - Junie detects existing `.cursor/agents/`, `.claude/agents/`, `.codex/agents/`
-  files and *suggests importing* them into `.junie/agents/` (migration, not live
+  files and _suggests importing_ them into `.junie/agents/` (migration, not live
   read-through).
   [junie.jetbrains.com/docs/junie-cli-subagents.html, accessed 2026-06-26]
 
 Why this is interop and not a standard:
+
 - The file format diverges at the boundary: Claude/Cursor/Junie/Copilot use Markdown
-  + YAML frontmatter, but **Codex uses TOML**. A single canonical file cannot be
-  dropped into every tool's directory unchanged.
-  [developers.openai.com/codex/subagents; ruler GitHub, accessed 2026-06-26]
+  - YAML frontmatter, but **Codex uses TOML**. A single canonical file cannot be
+    dropped into every tool's directory unchanged.
+    [developers.openai.com/codex/subagents; ruler GitHub, accessed 2026-06-26]
 - Frontmatter field sets differ per tool (`permissionMode` in Claude;
   `readonly`/`is_background` in Cursor; `disallowedTools`/`reasoningLevel`/`maxTurns`/
   `allowPromptArgument` in Junie). There is no agreed field schema.

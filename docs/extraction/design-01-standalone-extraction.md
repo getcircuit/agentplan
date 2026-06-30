@@ -48,9 +48,11 @@ Decision: flatten so the repo root IS the tool. Every "agentplan assumes it live
 The audit confirmed the engine is clean; the couplings are packaging plus the default base config content. Decoupling levers:
 
 ### 2.1 Root discovery
+
 Root is already derived from the resolved config path everywhere except the `cli.ts:1064` `../../..` last-resort fallback that hard-codes Acme nesting depth. Replace the fallback with: (a) explicit `--root` / config path, then (b) walk up from cwd to the nearest `agentplan.jsonc`, then (c) cwd. No assumption about repo siblings or `.acme-workspace`.
 
 ### 2.2 Base config externalization
+
 `agentplan.base.json` is the only file with genuinely Acme-specific content (instruction sources naming `.acme-workspace/AGENTS.base.md`, skill globs `*/.agents/skills`, `shared:*`/`pr` skill prefs). The `extends` mechanism is already config-relative and fully configurable. Therefore:
 
 - Ship a neutral `agentplan.default.json` in the standalone repo: generic sources (`AGENTS.base.md`, `AGENTS.*.md` for instructions; `.agents/skills` for skills), empty mcp, no Acme skill prefs. NOTE: do NOT list `AGENTS.md` as an instruction source. `AGENTS.md` is agentplan's generated OUTPUT file and the generator does not self-exclude sources, so listing it concatenates the output into itself every run (non-idempotent). Use `AGENTS.base.md` as the source name; `AGENTS.*.md` then dedupes it.
@@ -58,9 +60,11 @@ Root is already derived from the resolved config path everywhere except the `cli
 - The default glob `*/.agents/skills` (scoped multi-repo) is a Acme-workspace shape, not generic; the tool's default is the single-repo `.agents/skills`. Acme's base config overrides with the multi-repo glob.
 
 ### 2.3 Invocation surface
+
 The standalone `bin/agentplan` resolves `cli.ts` relative to itself (`import.meta.url` / `dirname`), not via `.acme-workspace/features/agentplan/cli.ts`. Tests reference `cli.ts` via `import.meta.url`, not a hard-coded nested literal. Build tooling (`package.json` scripts, `scripts/vendor.mjs`, `vite build`) runs from the repo root against local paths.
 
 ### 2.4 session-start
+
 The audit flagged that `bin/session-start` delegates to a lifecycle script that does NOT call agentplan; session-start is not actually an agentplan runtime dependency. ACTION: verify this directly during decoupling (grep the lifecycle script). If confirmed, the extraction does not touch session-start except for the re-integration wiring in 6.
 
 ## 3. Architecture: data-driven `surfaces[]` (prerequisite refactor)
@@ -69,10 +73,29 @@ Per the GPT-5.5 review, refactor the MCP-centric `Agent` type before adding surf
 
 ```ts
 type Surface =
-  | { kind: 'instruction'; path: string; ambient: boolean; lazyDescendants?: boolean }
+  | {
+      kind: 'instruction'
+      path: string
+      ambient: boolean
+      lazyDescendants?: boolean
+    }
   | { kind: 'skills'; bridge: { path: string; target: string } }
-  | { kind: 'mcp'; targetId: string; artifactPath: string; outputFamily: OutputFamily; supportsDisabledEntries: boolean; buildArtifact; collectDiagnostics? }
-  | { kind: 'customAgents'; targetId: string; dir: string; renderer: CustomAgentRenderer; fileSuffix: string }
+  | {
+      kind: 'mcp'
+      targetId: string
+      artifactPath: string
+      outputFamily: OutputFamily
+      supportsDisabledEntries: boolean
+      buildArtifact
+      collectDiagnostics?
+    }
+  | {
+      kind: 'customAgents'
+      targetId: string
+      dir: string
+      renderer: CustomAgentRenderer
+      fileSuffix: string
+    }
 
 type Agent = {
   id: AgentId
@@ -107,6 +130,7 @@ Revised refactor order: (a) golden baseline of current output + ordering tests; 
 ## 5. CI (the full gate)
 
 `.github/workflows/ci.yml` runs, on PR and main:
+
 1. `npx vitest run`
 2. `npx tsc -p tsconfig.json --pretty false`
 3. `agentplan generate` twice in a fixture workspace; second run must report `No changes.` (idempotency)
@@ -119,11 +143,11 @@ Revised refactor order: (a) golden baseline of current output + ordering tests; 
 
 Options considered:
 
-| Option | Pros | Cons |
-| --- | --- | --- |
-| Git submodule | exact pin, history, simple | submodule UX friction, session-start must init |
-| Vendored copy (subtree/snapshot) | zero-install preserved, no submodule | manual sync, drift |
-| npm/package dependency | standard | violates zero-npm-install bootstrap principle for the workspace |
+| Option                           | Pros                                 | Cons                                                            |
+| -------------------------------- | ------------------------------------ | --------------------------------------------------------------- |
+| Git submodule                    | exact pin, history, simple           | submodule UX friction, session-start must init                  |
+| Vendored copy (subtree/snapshot) | zero-install preserved, no submodule | manual sync, drift                                              |
+| npm/package dependency           | standard                             | violates zero-npm-install bootstrap principle for the workspace |
 
 Recommendation: **git submodule** at `.acme-workspace/features/agentplan` pointing at the standalone repo, pinned to a commit. It preserves the exact on-disk path the workspace already uses (so wrappers, make targets, and the agentplan-meta skill keep working with minimal edits), keeps zero-install, and gives a clean version pin. session-start ensures the submodule is present. The Acme base config and `agentplan.jsonc` stay in the workspace; only the tool code becomes a submodule.
 

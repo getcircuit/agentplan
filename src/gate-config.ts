@@ -15,7 +15,10 @@ type RootTargetsResolution =
   | { ok: true; value: Record<string, TargetPreference> }
   | { ok: false; errors: ValidationIssue[]; source: 'base' | 'merged' }
 
-const targetPreferenceValues = new Set<TargetPreference>(['enabled', 'disabled'])
+const targetPreferenceValues = new Set<TargetPreference>([
+  'enabled',
+  'disabled',
+])
 
 /**
  * Validates the root `targets` gate: keys must be known agent ids, values

@@ -1087,7 +1087,9 @@ function formatCleanReportText(result: CleanResult): string {
     .map((report) => ({ label: cleanArtifactLabel(report), path: report.path }))
 
   if (artifactRows.length > 0) {
-    const stateW = Math.max(...artifactRows.map((row) => row.label.state.length))
+    const stateW = Math.max(
+      ...artifactRows.map((row) => row.label.state.length),
+    )
     lines.push('', 'Artifacts:')
     for (const row of artifactRows) {
       lines.push(
@@ -1106,18 +1108,12 @@ function formatCleanReportText(result: CleanResult): string {
       result.agents.reason === 'drifted'
         ? 'you edited it'
         : 'cannot verify it is generated'
-    lines.push(
-      '',
-      `${stdoutColor('preserved', 'cyan')} AGENTS.md (${why})`,
-    )
+    lines.push('', `${stdoutColor('preserved', 'cyan')} AGENTS.md (${why})`)
   }
 
   if (result.gitignore.state === 'stripped') {
     const verb = result.dryRun ? 'would strip' : 'stripped'
-    lines.push(
-      '',
-      `${stdoutColor(verb, 'yellow')} managed .gitignore block`,
-    )
+    lines.push('', `${stdoutColor(verb, 'yellow')} managed .gitignore block`)
   } else if (result.gitignore.state === 'malformed') {
     lines.push(
       '',
@@ -1163,7 +1159,11 @@ function emitCleanReport(
 ): number {
   if (format === 'json') {
     console.log(
-      JSON.stringify({ configPath: path.resolve(configPath), ...result }, null, 2),
+      JSON.stringify(
+        { configPath: path.resolve(configPath), ...result },
+        null,
+        2,
+      ),
     )
   } else {
     console.log(formatCleanReportText(result))

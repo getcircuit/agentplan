@@ -98,19 +98,24 @@ test('surface: primary emits the opencode surfacing primary value (mode: all)', 
   // opencode declares surfacing { key: mode, delegate: subagent, primary: all }.
   // An agent surfaced as `primary` emits the descriptor's primary value as a
   // scalar on the default slot.
-  expect(defaultScalar('opencode', { ...baseAgent, surface: 'primary' })).toEqual(
-    { kind: 'scalar', key: 'mode', value: 'all', escape: false },
-  )
+  expect(
+    defaultScalar('opencode', { ...baseAgent, surface: 'primary' }),
+  ).toEqual({ kind: 'scalar', key: 'mode', value: 'all', escape: false })
 })
 
 test('surface: delegate and omitted both emit the opencode delegate value (mode: subagent)', () => {
   // `delegate` and an omitted `surface` both resolve to the descriptor's delegate
   // value, so opencode stays byte-identical to the former `mode: subagent`
   // default frontmatter regardless of which form the author used.
-  const expected = { kind: 'scalar', key: 'mode', value: 'subagent', escape: false }
-  expect(defaultScalar('opencode', { ...baseAgent, surface: 'delegate' })).toEqual(
-    expected,
-  )
+  const expected = {
+    kind: 'scalar',
+    key: 'mode',
+    value: 'subagent',
+    escape: false,
+  }
+  expect(
+    defaultScalar('opencode', { ...baseAgent, surface: 'delegate' }),
+  ).toEqual(expected)
   expect(defaultScalar('opencode', baseAgent)).toEqual(expected)
 })
 
@@ -253,7 +258,9 @@ test('surface: primary on each delegate-only harness emits no field but attaches
     expect(notices[0].summary).toContain(surfaceId)
     // No afford notice on a delegate-only harness.
     expect(
-      resolved.diagnostics.some((d) => d.code === 'custom-agent-surface-afford'),
+      resolved.diagnostics.some(
+        (d) => d.code === 'custom-agent-surface-afford',
+      ),
     ).toBe(false)
   }
 })

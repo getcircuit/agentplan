@@ -29,8 +29,8 @@ Config declares custom-agent sources as a flat list of globs/paths, e.g. in `age
 ```jsonc
 {
   "sources": {
-    "customAgents": ["./.agents/agents", "*/.agents/agents"]   // second entry is the Acme multi-repo fan-out
-  }
+    "customAgents": ["./.agents/agents", "*/.agents/agents"], // second entry is the Acme multi-repo fan-out
+  },
 }
 ```
 
@@ -38,9 +38,9 @@ Each source dir holds canonical agent files: markdown with YAML frontmatter (the
 
 ```yaml
 ---
-name: route-reviewer            # required; identity; must match the filename stem
-description: Reviews route changes  # required; matching
-readonly: false                 # optional; capability-restricting (Cursor)
+name: route-reviewer # required; identity; must match the filename stem
+description: Reviews route changes # required; matching
+readonly: false # optional; capability-restricting (Cursor)
 ---
 <system prompt body>
 ```
@@ -51,20 +51,21 @@ readonly: false                 # optional; capability-restricting (Cursor)
 
 Each harness with a `customAgents` surface in the registry declares a renderer. The renderer takes the parsed canonical manifest and emits the harness-native artifact over an allowlisted field set. No unknown keys pass through.
 
-| Harness | Native dir | File | Format | Allowlisted fields | Notes |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code | `.claude/agents/` | `<name>.md` | md+yaml | name, description | |
-| opencode | `.opencode/agents/` | `<name>.md` | md+yaml | description | identity from filename; renderer adds `mode: subagent` default |
-| Cursor | `.cursor/agents/` | `<name>.md` | md+yaml | name, description, readonly | `readonly` is the one portable capability restriction |
-| Junie | `.junie/agents/` | `<name>.md` | md+yaml | name, description | |
-| Gemini | `.gemini/agents/` | `<name>.md` | md+yaml | name, description | |
-| Copilot (CLI) | `.github/agents/` | `<name>.agent.md` | md+yaml | name, description | `.agent.md` suffix |
-| Pi | `.pi/agents/` | `<name>.md` | md+yaml | name, description | best-effort, gated on pi-subagents detection; identity from filename |
-| Codex | `.codex/agents/` | `<name>.toml` | TOML | name, description, developer_instructions | body maps to `developer_instructions` |
+| Harness       | Native dir          | File              | Format  | Allowlisted fields                        | Notes                                                                |
+| ------------- | ------------------- | ----------------- | ------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| Claude Code   | `.claude/agents/`   | `<name>.md`       | md+yaml | name, description                         |                                                                      |
+| opencode      | `.opencode/agents/` | `<name>.md`       | md+yaml | description                               | identity from filename; renderer adds `mode: subagent` default       |
+| Cursor        | `.cursor/agents/`   | `<name>.md`       | md+yaml | name, description, readonly               | `readonly` is the one portable capability restriction                |
+| Junie         | `.junie/agents/`    | `<name>.md`       | md+yaml | name, description                         |                                                                      |
+| Gemini        | `.gemini/agents/`   | `<name>.md`       | md+yaml | name, description                         |                                                                      |
+| Copilot (CLI) | `.github/agents/`   | `<name>.agent.md` | md+yaml | name, description                         | `.agent.md` suffix                                                   |
+| Pi            | `.pi/agents/`       | `<name>.md`       | md+yaml | name, description                         | best-effort, gated on pi-subagents detection; identity from filename |
+| Codex         | `.codex/agents/`    | `<name>.toml`     | TOML    | name, description, developer_instructions | body maps to `developer_instructions`                                |
 
 `model`, `tools`, and `mcpServers` are not in any harness's allowlist. They were removed from the canonical frontmatter (they carry harness-specific namespaced tokens; verbatim copy across harnesses materializes invalid config). Cursor is the only harness that adds `readonly` to its allowlist, because it is a plain bool restriction the renderer can express directly. All other harnesses emit only `name`/`description` (plus the system prompt body).
 
 Renderer responsibilities:
+
 - Emit only allowlisted fields; drop or warn on unmappable canonical fields.
 - Map the canonical `model` token (`sonnet`/`opus`/etc.) to the harness's accepted form, single string where required.
 - Apply the harness filename rule (`<name>.md` vs `<name>.agent.md`, identity-from-filename for opencode/Pi).
@@ -73,6 +74,7 @@ Renderer responsibilities:
 ## Ownership, materialization, projection
 
 Reuse the surface-neutral artifact engine exactly as MCP does:
+
 - Each rendered file is an owned artifact with a SHA-256 content hash recorded in `agentplan.lock.json` (`targetId`, `artifactPath`, `contentHash`).
 - On re-generate: hash match -> owned, may update/remove; mismatch -> drifted, preserved with a warning; no lock entry -> user-owned, preserved.
 - Re-check hash immediately before write/remove (close the plan-write race), same as `materializeMcpArtifacts`.

@@ -73,7 +73,14 @@ test('rejects an invalid surface value instead of silently defaulting the surfac
   // surface selects where a harness exposes the agent. A non-exact value (a typo,
   // an unsupported token) must be a hard error: ignoring it would silently fall
   // back to the default surfacing the author did not declare.
-  for (const bad of ['both', 'Primary', 'all', 'subagent', 'yes', 'delegate!']) {
+  for (const bad of [
+    'both',
+    'Primary',
+    'all',
+    'subagent',
+    'yes',
+    'delegate!',
+  ]) {
     const result = parseCanonicalAgent(
       agentFile(`name: rev\ndescription: Reviewer\nsurface: ${bad}`, 'Body.'),
       'rev.md',

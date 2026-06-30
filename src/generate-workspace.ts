@@ -295,7 +295,11 @@ function generateWorkspace({
 
   let result: GenerateResult
   try {
-    result = generate({ configPath: resolved, dryRun, userConfigSnapshot: snapshot })
+    result = generate({
+      configPath: resolved,
+      dryRun,
+      userConfigSnapshot: snapshot,
+    })
   } catch (error) {
     if (error instanceof UserFacingError) {
       return { ok: false, error: error.message, diagnostics: [] }

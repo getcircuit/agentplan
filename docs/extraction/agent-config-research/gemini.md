@@ -30,7 +30,7 @@ cannot define a subagent inside `settings.json`. `settings.json` only carries:
 - `experimental.enableAgents` (boolean, default true) — a global on/off kill switch for the
   whole subagent feature, not a per-agent registration.
 - `agents.overrides` — optional per-agent override block to tweak or disable an
-  *already-discovered* agent's run config. This is an override layer, not the source of truth
+  _already-discovered_ agent's run config. This is an override layer, not the source of truth
   and not required for an agent to exist or be used.
 
 ### The `agents.json` seen in storage.ts — what it actually is
@@ -87,8 +87,8 @@ on the next load / `/agents reload`.
 
 Nothing is missing. Specifically:
 
-- No `settings.json` entry is required (it would only be needed to *disable* via
-  `enableAgents: false` or to *override* via `agents.overrides`).
+- No `settings.json` entry is required (it would only be needed to _disable_ via
+  `enableAgents: false` or to _override_ via `agents.overrides`).
 - No separate per-agent enablement file exists or is needed. The MCP-style
   `mcp-server-enablement.json` has no subagent counterpart.
 - `agents.json` (acknowledgments) is a trust ledger, irrelevant to discovery/registration; a
@@ -101,9 +101,9 @@ materialization works.
 
 ## Contrast with MCP (the thing you were checking against)
 
-| Aspect | MCP servers | File-defined subagents |
-| --- | --- | --- |
-| Definition source | `settings.json` (`mcpServers`) | `.gemini/agents/*.md` file |
-| Separate enablement file | Yes: `~/.gemini/mcp-server-enablement.json` | **No equivalent** |
-| Default state | Per-server enablement gate (`/mcp enable`) | **Enabled by default on discovery** |
-| Is a file/definition alone enough? | Needs enablement entry | **Yes, file alone** |
+| Aspect                             | MCP servers                                 | File-defined subagents              |
+| ---------------------------------- | ------------------------------------------- | ----------------------------------- |
+| Definition source                  | `settings.json` (`mcpServers`)              | `.gemini/agents/*.md` file          |
+| Separate enablement file           | Yes: `~/.gemini/mcp-server-enablement.json` | **No equivalent**                   |
+| Default state                      | Per-server enablement gate (`/mcp enable`)  | **Enabled by default on discovery** |
+| Is a file/definition alone enough? | Needs enablement entry                      | **Yes, file alone**                 |

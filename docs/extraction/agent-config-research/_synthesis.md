@@ -8,30 +8,33 @@ Question (2026-06-27): some harnesses define agents via a config-file entry (e.g
 
 ## Verdict: for custom AGENTS, the file is sufficient on all 8 harnesses
 
-| Harness | Definition forms | File alone sufficient? | Notes / caveats |
-| --- | --- | --- | --- |
-| opencode | `.opencode/agents/*.md` OR `opencode.json` `agent` key (equivalent) | YES | `agent` key is an alternative/override, never required. agentplan emits `mode: subagent` + `description` (verified), so the file is a proper subagent, not the default `mode: all`. |
-| Claude Code | `.claude/agents/*.md` only | YES | The file IS the registration; enabled by default; no `enabledAgents` allowlist. settings.json only restricts (`permissions.deny: Agent(name)`). |
-| Codex | `.codex/agents/*.toml` (auto-scanned) | YES | config.toml `[agents]` = global orchestration limits (max_threads/depth), NOT per-agent registration. RUNTIME gap: tool-backed/API sessions cannot name-invoke custom agents (openai/codex#15250) - no config fixes it. |
-| Cursor | `.cursor/agents/*.md` (+ reads `.claude`/`.codex`) | YES | Auto-enabled. Unlike Cursor MCP (UI-only toggle), subagents are NOT UI-gated. Custom modes are a separate UI feature. |
-| Junie | `.junie/agents/*.md`, `.agents/*.md` | YES (CLI) | File-only mechanism, auto-discovered, CLI delegation only (no slash invoke). IDE-plugin subagent support is undocumented (likely a no-op in the IDE). Must live in a Junie-scanned dir. |
-| Gemini | `.gemini/agents/*.md` | YES | Auto-discovered + enabled (verified vs agentLoader.ts). No per-agent enablement file (`agents.json` is a trust-acknowledgment ledger, not a registry). Global kill switch `experimental.enableAgents` defaults on. |
-| GitHub Copilot | `.github/agents/*.agent.md` (+ `~/.copilot/agents` CLI) | YES (all 3 surfaces) | The "cloud agent is UI-only" worry is a CONFLATION with Copilot MCP config (which IS UI-paste). Agent definitions are file-based everywhere. CLI requires a single-string `model` (array fails to load) - agentplan does not emit `model`, so safe. Cloud needs merge to the default branch. |
-| Pi | `.pi/agents/**/*.md` via pi-subagents extension | YES if extension installed | The gate is the extension (`pi install npm:pi-subagents`), which agentplan already detects. No package.json registration needed for project agents. |
+| Harness        | Definition forms                                                    | File alone sufficient?     | Notes / caveats                                                                                                                                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| opencode       | `.opencode/agents/*.md` OR `opencode.json` `agent` key (equivalent) | YES                        | `agent` key is an alternative/override, never required. agentplan emits `mode: subagent` + `description` (verified), so the file is a proper subagent, not the default `mode: all`.                                                                                                          |
+| Claude Code    | `.claude/agents/*.md` only                                          | YES                        | The file IS the registration; enabled by default; no `enabledAgents` allowlist. settings.json only restricts (`permissions.deny: Agent(name)`).                                                                                                                                              |
+| Codex          | `.codex/agents/*.toml` (auto-scanned)                               | YES                        | config.toml `[agents]` = global orchestration limits (max_threads/depth), NOT per-agent registration. RUNTIME gap: tool-backed/API sessions cannot name-invoke custom agents (openai/codex#15250) - no config fixes it.                                                                      |
+| Cursor         | `.cursor/agents/*.md` (+ reads `.claude`/`.codex`)                  | YES                        | Auto-enabled. Unlike Cursor MCP (UI-only toggle), subagents are NOT UI-gated. Custom modes are a separate UI feature.                                                                                                                                                                        |
+| Junie          | `.junie/agents/*.md`, `.agents/*.md`                                | YES (CLI)                  | File-only mechanism, auto-discovered, CLI delegation only (no slash invoke). IDE-plugin subagent support is undocumented (likely a no-op in the IDE). Must live in a Junie-scanned dir.                                                                                                      |
+| Gemini         | `.gemini/agents/*.md`                                               | YES                        | Auto-discovered + enabled (verified vs agentLoader.ts). No per-agent enablement file (`agents.json` is a trust-acknowledgment ledger, not a registry). Global kill switch `experimental.enableAgents` defaults on.                                                                           |
+| GitHub Copilot | `.github/agents/*.agent.md` (+ `~/.copilot/agents` CLI)             | YES (all 3 surfaces)       | The "cloud agent is UI-only" worry is a CONFLATION with Copilot MCP config (which IS UI-paste). Agent definitions are file-based everywhere. CLI requires a single-string `model` (array fails to load) - agentplan does not emit `model`, so safe. Cloud needs merge to the default branch. |
+| Pi             | `.pi/agents/**/*.md` via pi-subagents extension                     | YES if extension installed | The gate is the extension (`pi install npm:pi-subagents`), which agentplan already detects. No package.json registration needed for project agents.                                                                                                                                          |
 
 So: agentplan's file-only model for custom agents is VALIDATED. The config-block forms (opencode `agent`, Codex `[agents]`) are alternatives or limits, never a prerequisite. No config-entry materialization is needed for agents.
 
 ## Caveats agentplan should carry (correctness, not missing config)
+
 - opencode: emit `mode: subagent` + `description` in the file (DONE: renderer-internal default + required canonical field).
 - Copilot CLI: never emit an array `model` (DONE: model is not in the canonical / not emitted).
 - Documentation-only (not agentplan's job to fix): Codex API-session named-invocation gap; Junie IDE-plugin undocumented (CLI-only); Copilot cloud needs default-branch merge; most harnesses load agents at session start (restart to pick up a new file).
 
 ## The real "materialize-only-files-isn't-enough" case: MCP enablement
+
 For custom agents the file carries everything. For MCP servers it does not, on some harnesses: enablement is stored OUTSIDE the definition file.
+
 - Gemini: server definitions in `.gemini/settings.json` `mcpServers`, but enablement in a SEPARATE `~/.gemini/mcp-server-enablement.json` (toggled by `/mcp enable`). UNCERTAIN whether a newly-defined server defaults to enabled or disabled - this decides whether agentplan needs to write the enablement file.
 - Cursor: MCP enable/disable is UI-only.
 - Claude: `.mcp.json` carries no toggle; enablement lives in settings.json (`enabledMcpjsonServers`/approval).
-agentplan already models the in-file impossibility via `supportsDisabledEntries: false` on these targets, but it does not write the SEPARATE enablement artifact (e.g. Gemini's). That is the genuine "config beyond the definition file" enhancement. Tracked as a follow-up: verify Gemini's default-enable behavior first; only materialize an enablement artifact if a freshly-defined server is disabled-by-default.
+  agentplan already models the in-file impossibility via `supportsDisabledEntries: false` on these targets, but it does not write the SEPARATE enablement artifact (e.g. Gemini's). That is the genuine "config beyond the definition file" enhancement. Tracked as a follow-up: verify Gemini's default-enable behavior first; only materialize an enablement artifact if a freshly-defined server is disabled-by-default.
 
 ## MCP enablement defaults (verified)
 

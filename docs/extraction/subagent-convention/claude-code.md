@@ -13,13 +13,13 @@ AGENTS.md standard: https://agents.md/ (referenced 2026-06-26).
 Subagent definitions are Markdown files with YAML frontmatter. Scopes, by precedence
 (highest first), exactly as documented:
 
-| Location | Scope | Priority |
-| :-- | :-- | :-- |
-| Managed settings `.claude/agents/` | Organization-wide | 1 (highest) |
-| `--agents` CLI flag (JSON) | Current session | 2 |
-| `.claude/agents/` | Current project | 3 |
-| `~/.claude/agents/` | All your projects | 4 |
-| Plugin `agents/` directory | Where plugin is enabled | 5 (lowest) |
+| Location                           | Scope                   | Priority    |
+| :--------------------------------- | :---------------------- | :---------- |
+| Managed settings `.claude/agents/` | Organization-wide       | 1 (highest) |
+| `--agents` CLI flag (JSON)         | Current session         | 2           |
+| `.claude/agents/`                  | Current project         | 3           |
+| `~/.claude/agents/`                | All your projects       | 4           |
+| Plugin `agents/` directory         | Where plugin is enabled | 5 (lowest)  |
 
 Source: https://code.claude.com/docs/en/sub-agents (2026-06-26).
 
@@ -75,24 +75,24 @@ roots), and materialize generated copies into the agents dir as a build step.
 Only `name` and `description` are required. Fields that RESTRICT capability are flagged
 [RESTRICTS]. Verbatim from the supported-frontmatter-fields table.
 
-| Field | Required | Restricts? | Meaning |
-| :-- | :-- | :-- | :-- |
-| `name` | Yes | no | Unique identifier, lowercase letters and hyphens. Hooks receive it as `agent_type`. Filename does NOT have to match. |
-| `description` | Yes | no | When Claude should delegate to this subagent. Drives automatic delegation. |
-| `tools` | No | [RESTRICTS] allowlist | Tools the subagent can use. Inherits ALL tools if omitted. To preload Skills use `skills`, not `Skill` here. |
-| `disallowedTools` | No | [RESTRICTS] denylist | Tools to deny, removed from the inherited or specified list. |
-| `model` | No | no (selection) | `sonnet`, `opus`, `haiku`, `fable`, a full model ID (e.g. `claude-opus-4-8`), or `inherit`. Defaults to `inherit`. |
-| `permissionMode` | No | [RESTRICTS] (or loosens) | `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, or `plan`. Ignored for plugin subagents. |
-| `maxTurns` | No | [RESTRICTS] | Max agentic turns before the subagent stops. |
-| `skills` | No | no | Skills to PRELOAD into context at startup (full content injected). Does not gate which skills are reachable. |
-| `mcpServers` | No | no (grants) | MCP servers available to this subagent; inline definition or name reference. Ignored for plugin subagents. |
-| `hooks` | No | depends | Lifecycle hooks scoped to this subagent. Can enforce restrictions via PreToolUse. Ignored for plugin subagents. |
-| `memory` | No | no | Persistent memory scope: `user`, `project`, or `local`. Auto-enables Read/Write/Edit. |
-| `background` | No | no | `true` to always run as a background task. Default `false`. |
-| `effort` | No | no | Effort level when active: `low`, `medium`, `high`, `xhigh`, `max`; available levels depend on model. |
-| `isolation` | No | no (isolates) | `worktree` runs the subagent in a temporary git worktree. |
-| `color` | No | no | Display color: red, blue, green, yellow, purple, orange, pink, cyan. |
-| `initialPrompt` | No | no | Auto-submitted first user turn when run as main session agent via `--agent`/`agent` setting. |
+| Field             | Required | Restricts?               | Meaning                                                                                                              |
+| :---------------- | :------- | :----------------------- | :------------------------------------------------------------------------------------------------------------------- |
+| `name`            | Yes      | no                       | Unique identifier, lowercase letters and hyphens. Hooks receive it as `agent_type`. Filename does NOT have to match. |
+| `description`     | Yes      | no                       | When Claude should delegate to this subagent. Drives automatic delegation.                                           |
+| `tools`           | No       | [RESTRICTS] allowlist    | Tools the subagent can use. Inherits ALL tools if omitted. To preload Skills use `skills`, not `Skill` here.         |
+| `disallowedTools` | No       | [RESTRICTS] denylist     | Tools to deny, removed from the inherited or specified list.                                                         |
+| `model`           | No       | no (selection)           | `sonnet`, `opus`, `haiku`, `fable`, a full model ID (e.g. `claude-opus-4-8`), or `inherit`. Defaults to `inherit`.   |
+| `permissionMode`  | No       | [RESTRICTS] (or loosens) | `default`, `acceptEdits`, `auto`, `dontAsk`, `bypassPermissions`, or `plan`. Ignored for plugin subagents.           |
+| `maxTurns`        | No       | [RESTRICTS]              | Max agentic turns before the subagent stops.                                                                         |
+| `skills`          | No       | no                       | Skills to PRELOAD into context at startup (full content injected). Does not gate which skills are reachable.         |
+| `mcpServers`      | No       | no (grants)              | MCP servers available to this subagent; inline definition or name reference. Ignored for plugin subagents.           |
+| `hooks`           | No       | depends                  | Lifecycle hooks scoped to this subagent. Can enforce restrictions via PreToolUse. Ignored for plugin subagents.      |
+| `memory`          | No       | no                       | Persistent memory scope: `user`, `project`, or `local`. Auto-enables Read/Write/Edit.                                |
+| `background`      | No       | no                       | `true` to always run as a background task. Default `false`.                                                          |
+| `effort`          | No       | no                       | Effort level when active: `low`, `medium`, `high`, `xhigh`, `max`; available levels depend on model.                 |
+| `isolation`       | No       | no (isolates)            | `worktree` runs the subagent in a temporary git worktree.                                                            |
+| `color`           | No       | no                       | Display color: red, blue, green, yellow, purple, orange, pink, cyan.                                                 |
+| `initialPrompt`   | No       | no                       | Auto-submitted first user turn when run as main session agent via `--agent`/`agent` setting.                         |
 
 Source: https://code.claude.com/docs/en/sub-agents (2026-06-26).
 

@@ -4,7 +4,10 @@ import path from 'node:path'
 import { GENERATED_HEADER, resolveHarnesses, HARNESSES } from './harnesses.ts'
 import { type AgentId } from './agents/index.ts'
 import { type TargetPreference } from './gate.ts'
-import { parseOwnedArtifacts, type ArtifactLedgerRecord } from './artifacts/ledger.ts'
+import {
+  parseOwnedArtifacts,
+  type ArtifactLedgerRecord,
+} from './artifacts/ledger.ts'
 import { doctorOwnedArtifactsOnDisk } from './artifacts/doctor.ts'
 import { hashText, parseJsonc } from './validation.ts'
 import { loadInheritedConfig } from './declared-config.ts'

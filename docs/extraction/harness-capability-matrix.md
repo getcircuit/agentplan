@@ -10,16 +10,16 @@ Legend: **Y** supported / file-definable, **N** not supported, **~** supported w
 
 ## Summary matrix
 
-| Harness | Detection (home) | Instructions | Skills | MCP (file, key) | Custom agents (path, format) |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code | `~/.claude`, `~/.claude.json` | Y `CLAUDE.md` (ambient) | Y `.claude/skills` | Y `.mcp.json`, `mcpServers` | Y `.claude/agents/*.md` (md+yaml) |
-| opencode | `~/.config/opencode` | Y `AGENTS.md` native (ambient) | Y `.opencode/skills`, `.agents/skills` | Y `opencode.json`, `mcp` | Y `.opencode/agent[s]/*.md` (md+yaml) |
-| Codex | `~/.codex` | Y `AGENTS.md` (ambient) | Y `~/.codex/skills` | Y `.codex/config.toml`, `[mcp_servers.*]` | ~ `.codex/agents/*.toml` (TOML, not md) |
-| Cursor | `~/.cursor` | Y `AGENTS.md` + `.cursor/rules/*.mdc` | Y `.cursor/skills`, `.agents/skills` | Y `.cursor/mcp.json`, `mcpServers` | Y `.cursor/agents/*.md` (md+yaml) |
-| Junie | `~/.junie`, `~/.agents` | Y `.junie/guidelines.md` / `AGENTS.md` | Y `.junie/skills` | Y `.junie/mcp/mcp.json`, `mcpServers` | Y `.junie/agents/*.md`, `.agents/*.md` (md+yaml) |
-| Gemini | `~/.gemini` | Y `GEMINI.md` (ambient) | N | Y `.gemini/settings.json`, `mcpServers` | Y `.gemini/agents/*.md` (md+yaml) |
-| GitHub Copilot | `~/.copilot` (CLI) | Y `.github/copilot-instructions.md`, `AGENTS.md` | Y (Apr 2026) `.github/skills`, `.claude/skills` | ~ split: CLI `~/.copilot/mcp-config.json` `mcpServers`; VS Code `.vscode/mcp.json` `servers` | Y `.github/agents/*.agent.md` (md+yaml) |
-| Pi | `~/.pi/agent`, project `.pi` | Y `AGENTS.md` (ambient, concatenated) | Y `.pi/skills`, `.agents/skills` | ~ extension-only (`pi-subagents` `mcp:` prefix) | ~ `.pi/agents/**/*.md` via `pi-subagents` extension |
+| Harness        | Detection (home)              | Instructions                                     | Skills                                          | MCP (file, key)                                                                              | Custom agents (path, format)                        |
+| -------------- | ----------------------------- | ------------------------------------------------ | ----------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Claude Code    | `~/.claude`, `~/.claude.json` | Y `CLAUDE.md` (ambient)                          | Y `.claude/skills`                              | Y `.mcp.json`, `mcpServers`                                                                  | Y `.claude/agents/*.md` (md+yaml)                   |
+| opencode       | `~/.config/opencode`          | Y `AGENTS.md` native (ambient)                   | Y `.opencode/skills`, `.agents/skills`          | Y `opencode.json`, `mcp`                                                                     | Y `.opencode/agent[s]/*.md` (md+yaml)               |
+| Codex          | `~/.codex`                    | Y `AGENTS.md` (ambient)                          | Y `~/.codex/skills`                             | Y `.codex/config.toml`, `[mcp_servers.*]`                                                    | ~ `.codex/agents/*.toml` (TOML, not md)             |
+| Cursor         | `~/.cursor`                   | Y `AGENTS.md` + `.cursor/rules/*.mdc`            | Y `.cursor/skills`, `.agents/skills`            | Y `.cursor/mcp.json`, `mcpServers`                                                           | Y `.cursor/agents/*.md` (md+yaml)                   |
+| Junie          | `~/.junie`, `~/.agents`       | Y `.junie/guidelines.md` / `AGENTS.md`           | Y `.junie/skills`                               | Y `.junie/mcp/mcp.json`, `mcpServers`                                                        | Y `.junie/agents/*.md`, `.agents/*.md` (md+yaml)    |
+| Gemini         | `~/.gemini`                   | Y `GEMINI.md` (ambient)                          | N                                               | Y `.gemini/settings.json`, `mcpServers`                                                      | Y `.gemini/agents/*.md` (md+yaml)                   |
+| GitHub Copilot | `~/.copilot` (CLI)            | Y `.github/copilot-instructions.md`, `AGENTS.md` | Y (Apr 2026) `.github/skills`, `.claude/skills` | ~ split: CLI `~/.copilot/mcp-config.json` `mcpServers`; VS Code `.vscode/mcp.json` `servers` | Y `.github/agents/*.agent.md` (md+yaml)             |
+| Pi             | `~/.pi/agent`, project `.pi`  | Y `AGENTS.md` (ambient, concatenated)            | Y `.pi/skills`, `.agents/skills`                | ~ extension-only (`pi-subagents` `mcp:` prefix)                                              | ~ `.pi/agents/**/*.md` via `pi-subagents` extension |
 
 Currently implemented in agentplan: opencode, Claude Code, Codex, Cursor, Junie, Gemini, GitHub Copilot, Pi (eight agents total).
 
@@ -29,16 +29,16 @@ This is the new surface to design. Findings: custom/subagent definitions are **n
 
 ### Format convergence
 
-| Harness | Dir (project) | Dir (global) | File | Body | Reads others' dirs? |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code | `.claude/agents/` | `~/.claude/agents/` | `*.md` | system prompt | no |
-| opencode | `.opencode/agent[s]/` | `~/.config/opencode/agent[s]/` | `*.md` | system prompt | reads `.claude` skill layout |
-| Cursor | `.cursor/agents/` | `~/.cursor/agents/` | `*.md` | system prompt | reads `.claude/agents`, `.codex/agents` |
-| Junie | `.junie/agents/`, `.agents/` | `~/.junie/agents/`, `~/.agents/` | `*.md` | system prompt | imports `.cursor`/`.claude`/`.codex` agents |
-| Gemini | `.gemini/agents/` | `~/.gemini/agents/` | `*.md` | system prompt | no |
-| GitHub Copilot | `.github/agents/` | `~/.copilot/agents/` (CLI) | `*.agent.md` | system prompt (max 30k chars) | no |
-| Pi | `.pi/agents/**/` | `~/.pi/agent/agents/` | `*.md` | system prompt | no (extension) |
-| Codex | `.codex/agents/` | `~/.codex/agents/` | `*.toml` | `developer_instructions` field | reads `.claude`/`.cursor` (Junie-style import, unconfirmed) |
+| Harness        | Dir (project)                | Dir (global)                     | File         | Body                           | Reads others' dirs?                                         |
+| -------------- | ---------------------------- | -------------------------------- | ------------ | ------------------------------ | ----------------------------------------------------------- |
+| Claude Code    | `.claude/agents/`            | `~/.claude/agents/`              | `*.md`       | system prompt                  | no                                                          |
+| opencode       | `.opencode/agent[s]/`        | `~/.config/opencode/agent[s]/`   | `*.md`       | system prompt                  | reads `.claude` skill layout                                |
+| Cursor         | `.cursor/agents/`            | `~/.cursor/agents/`              | `*.md`       | system prompt                  | reads `.claude/agents`, `.codex/agents`                     |
+| Junie          | `.junie/agents/`, `.agents/` | `~/.junie/agents/`, `~/.agents/` | `*.md`       | system prompt                  | imports `.cursor`/`.claude`/`.codex` agents                 |
+| Gemini         | `.gemini/agents/`            | `~/.gemini/agents/`              | `*.md`       | system prompt                  | no                                                          |
+| GitHub Copilot | `.github/agents/`            | `~/.copilot/agents/` (CLI)       | `*.agent.md` | system prompt (max 30k chars)  | no                                                          |
+| Pi             | `.pi/agents/**/`             | `~/.pi/agent/agents/`            | `*.md`       | system prompt                  | no (extension)                                              |
+| Codex          | `.codex/agents/`             | `~/.codex/agents/`               | `*.toml`     | `developer_instructions` field | reads `.claude`/`.cursor` (Junie-style import, unconfirmed) |
 
 ### Frontmatter field union
 
@@ -97,4 +97,3 @@ A second-opinion review (GPT-5.5, 2026-06-26) flagged the following. These overr
 - Refactor `Agent` to `surfaces[]` first (prerequisite for both custom-agents and Copilot variants).
 - Copilot enters as CLI surface for MCP + `.github/agents` for custom agents + instructions; VS Code/cloud documented, not materialized in v1.
 - Conformance/golden tests assert exact path + schema key for every generated artifact, per harness.
-

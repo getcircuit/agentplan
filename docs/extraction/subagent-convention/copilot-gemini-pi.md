@@ -25,20 +25,20 @@ is recursive.
 
 ### Frontmatter fields and which restrict capability
 
-| Field | Restricts? | Notes |
-|-------|-----------|-------|
-| `name` | no | Optional display name and identifier. |
-| `description` | no | Required. |
-| `tools` | YES | List of allowed tools. If omitted, the agent gets all available tools (built-in and MCP). If a list is given, the agent can only use those tools. |
-| `mcp-servers` | YES (scopes) | MCP server configuration; tools referenced with namespacing such as `custom-mcp/tool-1`. |
-| `model` | no (selects) | Selects the model. Can be a single string or a string array of fallbacks, for example `['Claude Opus 4.5', 'GPT-5.2']`; the system tries them in order. Entry format is `Model Name (vendor)`. |
-| `target` | scopes | `vscode` or `github-copilot`; controls where the agent is available. |
-| `disable-model-invocation` | behavior | Whether the model can auto-invoke the agent. |
-| `user-invocable` | behavior | Whether a user can invoke it directly. |
-| `mcp-servers` | YES | (See above.) |
-| `metadata` | no | Free-form. |
-| `handoffs` | behavior | Defines handoff targets (target agent, button label, optional prompt). |
-| `infer` | retired | Listed as retired. |
+| Field                      | Restricts?   | Notes                                                                                                                                                                                          |
+| -------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                     | no           | Optional display name and identifier.                                                                                                                                                          |
+| `description`              | no           | Required.                                                                                                                                                                                      |
+| `tools`                    | YES          | List of allowed tools. If omitted, the agent gets all available tools (built-in and MCP). If a list is given, the agent can only use those tools.                                              |
+| `mcp-servers`              | YES (scopes) | MCP server configuration; tools referenced with namespacing such as `custom-mcp/tool-1`.                                                                                                       |
+| `model`                    | no (selects) | Selects the model. Can be a single string or a string array of fallbacks, for example `['Claude Opus 4.5', 'GPT-5.2']`; the system tries them in order. Entry format is `Model Name (vendor)`. |
+| `target`                   | scopes       | `vscode` or `github-copilot`; controls where the agent is available.                                                                                                                           |
+| `disable-model-invocation` | behavior     | Whether the model can auto-invoke the agent.                                                                                                                                                   |
+| `user-invocable`           | behavior     | Whether a user can invoke it directly.                                                                                                                                                         |
+| `mcp-servers`              | YES          | (See above.)                                                                                                                                                                                   |
+| `metadata`                 | no           | Free-form.                                                                                                                                                                                     |
+| `handoffs`                 | behavior     | Defines handoff targets (target agent, button label, optional prompt).                                                                                                                         |
+| `infer`                    | retired      | Listed as retired.                                                                                                                                                                             |
 
 Capability-restricting fields: `tools` (allowlist), `mcp-servers` (which MCP tools are
 available), and `target` (where the agent runs). `model` selects rather than restricts.
@@ -81,17 +81,17 @@ flat (`.github/agents/*.agent.md`) unless confirmed otherwise.
 
 ### Frontmatter fields and which restrict capability
 
-| Field | Restricts? | Notes |
-|-------|-----------|-------|
-| `name` | no | Required. Slug used as the tool name for the agent (identity). |
-| `description` | no | Required. |
-| `kind` | scopes | Optional, `local` or `remote`. |
-| `tools` | YES | Array of allowed tool names. Supports wildcards: `*` (all built-in and discovered tools), `mcp_*` (all MCP server tools), `mcp_<server>_*` (one server). Omitting it inherits all tools. Main-agent tool grants do NOT flow to subagents; each subagent must list its own. |
-| `mcpServers` | YES | Inline MCP server definitions isolated to that agent. (Note the camelCase here, distinct from Copilot's `mcp-servers`.) |
-| `model` | no (selects) | Single string. Overrides the session model; defaults to `inherit`. |
-| `temperature` | behavior | 0.0 to 2.0, default 1. |
-| `max_turns` | limit | Conversation turn limit, default 30. |
-| `timeout_mins` | limit | Execution time ceiling, default 10. |
+| Field          | Restricts?   | Notes                                                                                                                                                                                                                                                                      |
+| -------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | no           | Required. Slug used as the tool name for the agent (identity).                                                                                                                                                                                                             |
+| `description`  | no           | Required.                                                                                                                                                                                                                                                                  |
+| `kind`         | scopes       | Optional, `local` or `remote`.                                                                                                                                                                                                                                             |
+| `tools`        | YES          | Array of allowed tool names. Supports wildcards: `*` (all built-in and discovered tools), `mcp_*` (all MCP server tools), `mcp_<server>_*` (one server). Omitting it inherits all tools. Main-agent tool grants do NOT flow to subagents; each subagent must list its own. |
+| `mcpServers`   | YES          | Inline MCP server definitions isolated to that agent. (Note the camelCase here, distinct from Copilot's `mcp-servers`.)                                                                                                                                                    |
+| `model`        | no (selects) | Single string. Overrides the session model; defaults to `inherit`.                                                                                                                                                                                                         |
+| `temperature`  | behavior     | 0.0 to 2.0, default 1.                                                                                                                                                                                                                                                     |
+| `max_turns`    | limit        | Conversation turn limit, default 30.                                                                                                                                                                                                                                       |
+| `timeout_mins` | limit        | Execution time ceiling, default 10.                                                                                                                                                                                                                                        |
 
 Capability-restricting fields: `tools` (per-subagent allowlist, no inheritance from the
 main agent) and `mcpServers` (isolated MCP scope). `model` selects.
@@ -152,20 +152,20 @@ may override built-in defaults such as `Explore`.
 
 ### Frontmatter fields and which restrict capability (tintinweb)
 
-| Field | Restricts? | Notes |
-|-------|-----------|-------|
-| `display_name` | no | UI-only label. Identity is still the filename. |
-| `description` | no | Defaults to the agent name if omitted. |
-| `tools` | YES | Allowlist. Built-in names, `*` / `all` (all built-ins), `none`, or `ext:<extension>` selectors. With `tools:` present and only `ext:` entries, zero built-ins are granted (use `*` to get them). |
-| `disallowed_tools` | YES | CSV denylist applied after `extensions:`; "exclude wins" even if an extension provides the tool. |
-| `extensions` (alias `inherit_extensions`) | YES | Which extensions load: `true` (inherit all), `false`, or an explicit list, including `["*", "/path"]`. Gates MCP and other extension tools. |
-| `exclude_extensions` | YES | Denylist applied after `extensions:`. |
-| `isolated` | YES | Hermetic specialist mode: forces `extensions: false` plus `skills: false` and drops `ext:` selectors. |
-| `model` | no (selects, authoritative) | `provider/modelId` or a fuzzy name. Frontmatter is authoritative and cannot be overridden by the caller. |
-| `isolation` | scopes FS | `"worktree"` for filesystem sandboxing (separate from tool capability). |
-| `thinking` | behavior | off / minimal / low / medium / high / xhigh. |
-| `max_turns` | limit | Agentic turn limit; `0` or omitted means unlimited. |
-| `memory`, `prompt_mode`, `inherit_context`, `run_in_background`, `enabled` | no | Behavior, not capability restriction. |
+| Field                                                                      | Restricts?                  | Notes                                                                                                                                                                                            |
+| -------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `display_name`                                                             | no                          | UI-only label. Identity is still the filename.                                                                                                                                                   |
+| `description`                                                              | no                          | Defaults to the agent name if omitted.                                                                                                                                                           |
+| `tools`                                                                    | YES                         | Allowlist. Built-in names, `*` / `all` (all built-ins), `none`, or `ext:<extension>` selectors. With `tools:` present and only `ext:` entries, zero built-ins are granted (use `*` to get them). |
+| `disallowed_tools`                                                         | YES                         | CSV denylist applied after `extensions:`; "exclude wins" even if an extension provides the tool.                                                                                                 |
+| `extensions` (alias `inherit_extensions`)                                  | YES                         | Which extensions load: `true` (inherit all), `false`, or an explicit list, including `["*", "/path"]`. Gates MCP and other extension tools.                                                      |
+| `exclude_extensions`                                                       | YES                         | Denylist applied after `extensions:`.                                                                                                                                                            |
+| `isolated`                                                                 | YES                         | Hermetic specialist mode: forces `extensions: false` plus `skills: false` and drops `ext:` selectors.                                                                                            |
+| `model`                                                                    | no (selects, authoritative) | `provider/modelId` or a fuzzy name. Frontmatter is authoritative and cannot be overridden by the caller.                                                                                         |
+| `isolation`                                                                | scopes FS                   | `"worktree"` for filesystem sandboxing (separate from tool capability).                                                                                                                          |
+| `thinking`                                                                 | behavior                    | off / minimal / low / medium / high / xhigh.                                                                                                                                                     |
+| `max_turns`                                                                | limit                       | Agentic turn limit; `0` or omitted means unlimited.                                                                                                                                              |
+| `memory`, `prompt_mode`, `inherit_context`, `run_in_background`, `enabled` | no                          | Behavior, not capability restriction.                                                                                                                                                            |
 
 Capability-restricting fields: `tools`, `disallowed_tools`, `extensions`,
 `exclude_extensions`, and `isolated`. `model` selects (and is authoritative over the

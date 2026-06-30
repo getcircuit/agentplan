@@ -4,6 +4,7 @@ Research question: is a standalone `.junie/agents/<name>.md` file enough for Jun
 discover and use a subagent, or is a config/registration/enablement step also required?
 
 Sources (accessed 2026-06-27):
+
 - Custom subagents — https://junie.jetbrains.com/docs/junie-cli-subagents.html
 - Add and configure extensions — https://junie.jetbrains.com/docs/junie-cli-extensions.html
 - Junie IDE plugin (AI Assistant help) — https://www.jetbrains.com/help/ai-assistant/junie-agent.html
@@ -23,6 +24,7 @@ file's own YAML frontmatter is the complete definition (fields seen: `name`, `de
 `allowPromptArgument`).
 
 Discovery locations (verbatim from the docs):
+
 - Project scope: `.junie/agents/` and `.agents/`
 - User scope: `~/.junie/agents/` and `~/.agents/` (macOS/Linux);
   `%USERPROFILE%\.junie\agents\` and `%USERPROFILE%\.agents\` (Windows)
@@ -52,7 +54,7 @@ from other tools (`.cursor/agents/`, `.claude/agents/`, or `.codex/agents/`), Ju
 detects such files when opening the project and suggests importing them into Junie's
 `.junie/agents/` directory automatically." This implies the file must live in a
 Junie-scanned directory (`.junie/agents/` or `.agents/`) to be used — sibling
-`.cursor/.claude/.codex` agent files are *not* used in place; they are copied/imported into
+`.cursor/.claude/.codex` agent files are _not_ used in place; they are copied/imported into
 `.junie/agents/`. So "anywhere" is not enough; the path matters.
 
 ## 4. Key question: does materializing only the file work in CLI AND IDE plugin?
@@ -73,6 +75,7 @@ Junie-scanned directory (`.junie/agents/` or `.agents/`) to be used — sibling
 define, register, or enable them.
 
 **Is-file-sufficient (CLI vs IDE):**
+
 - CLI — **yes**, the file alone is fully sufficient; discovery is automatic by directory scan
   and invocation is automatic delegation.
 - IDE plugin — **no documented support**; the feature appears CLI-only, and the file alone is

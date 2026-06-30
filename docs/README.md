@@ -43,7 +43,7 @@ With a server declared in your own config and no explicit targets, every tool de
 | Agent          | One entry in `AGENTS` describing a tool: its detection, instruction/skill bridges, and MCP surface. An agent may declare any subset of these.                                                                         |
 | Surface        | One capability an agent declares: an instruction bridge, a skill bridge, or an MCP target. Each is an independent nullable field.                                                                                     |
 | Target         | An agent's MCP surface specifically: the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                                                                         |
-| Output family  | The rendering format a target uses (`opencode`, `mcpServers`, `codexToml`, or `vscodeServers`). Multiple targets can share one family.                                                                                  |
+| Output family  | The rendering format a target uses (`opencode`, `mcpServers`, `codexToml`, or `vscodeServers`). Multiple targets can share one family.                                                                                |
 | Materialize    | Write, update, or remove the on-disk artifact for a target according to the plan.                                                                                                                                     |
 | Bridge         | A managed instruction copy (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.                                                        |
 | Harness        | The bridge layer for a specific tool. An agent with instruction or skill bridge surfaces is gated by its `AgentId` under root `targets`; the bridge is managed via `harnesses.ts`.                                    |
@@ -228,12 +228,12 @@ Start from what you are trying to do:
 
 Or by document:
 
-| Doc                                      | What it covers                                                                                                                                       |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [harnesses.md](harnesses.md)             | The `Agent` type, every registered agent, detection logic, and how to add a new agent                                                                |
-| [lifecycle.md](lifecycle.md)             | The full MCP materialization pipeline, lock ownership, drift detection, and artifact cleanup                                                         |
+| Doc                                      | What it covers                                                                                                                                                       |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [harnesses.md](harnesses.md)             | The `Agent` type, every registered agent, detection logic, and how to add a new agent                                                                                |
+| [lifecycle.md](lifecycle.md)             | The full MCP materialization pipeline, lock ownership, drift detection, and artifact cleanup                                                                         |
 | [output-families.md](output-families.md) | The four output families (`opencode`, `mcpServers`, `codexToml`, `vscodeServers`), how per-agent adapters map `McpConfig` to artifact content, and output validation |
-| [usage.md](usage.md)                     | CLI commands and flags, config reference (`agentplan.jsonc` shape), base/user merge rules, testing approach                                          |
+| [usage.md](usage.md)                     | CLI commands and flags, config reference (`agentplan.jsonc` shape), base/user merge rules, testing approach                                                          |
 
 ## See Also
 

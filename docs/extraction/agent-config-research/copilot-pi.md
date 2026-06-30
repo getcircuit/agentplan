@@ -5,8 +5,9 @@ Question under study: for each harness, is the standalone agent definition **fil
 Research date / access date for every source below: 2026-06-27.
 Method: official GitHub docs (docs.github.com), VS Code docs (code.visualstudio.com), the github/copilot-cli issue tracker, and the pi-subagents GitHub README. Each claim carries a source URL. Items not pinned to a primary source are labeled UNCERTAIN.
 
-Headline finding: for **both** harnesses, the definition file is the source of truth and no UI/registration step *defines* the agent. The two real gates are:
-1. Copilot **cloud agent**: file is sufficient, but it must be committed and merged to the **default branch** before it appears (this is a branch-state gate, not a Settings-UI gate). Do not confuse this with cloud-agent **MCP** config, which *is* UI-only.
+Headline finding: for **both** harnesses, the definition file is the source of truth and no UI/registration step _defines_ the agent. The two real gates are:
+
+1. Copilot **cloud agent**: file is sufficient, but it must be committed and merged to the **default branch** before it appears (this is a branch-state gate, not a Settings-UI gate). Do not confuse this with cloud-agent **MCP** config, which _is_ UI-only.
 2. **Pi**: the file is sufficient only once the **pi-subagents extension is installed** (`pi install npm:pi-subagents`). Core Pi has no subagents. No `package.json` registration is needed for project-local `.pi/agents/` files.
 
 ---
@@ -26,7 +27,7 @@ Sources: https://code.visualstudio.com/docs/agent-customization/custom-agents (a
 ### Per-surface: file vs config, and is-file-sufficient
 
 **VS Code — file alone is sufficient. No enablement.**
-"VS Code detects any `.md` files in the `.github/agents` folder of your workspace as custom agents." Detected agents appear automatically in the agents dropdown; no setting, registration, or UI action is required. An optional `chat.agentFilesLocations` setting can *add* search paths but is not required for the default locations. Source: https://code.visualstudio.com/docs/agent-customization/custom-agents (accessed 2026-06-27)
+"VS Code detects any `.md` files in the `.github/agents` folder of your workspace as custom agents." Detected agents appear automatically in the agents dropdown; no setting, registration, or UI action is required. An optional `chat.agentFilesLocations` setting can _add_ search paths but is not required for the default locations. Source: https://code.visualstudio.com/docs/agent-customization/custom-agents (accessed 2026-06-27)
 
 **Copilot CLI — file alone is sufficient, but restart the CLI to load it.**
 The CLI reads `.github/agents/` (project) and `~/.copilot/agents/` (user; home wins on name collision). No Settings UI or registration. The one operational step: "Restart the CLI to load your new custom agent." Selection: `/agent` slash command, the `--agent <file>` flag, explicit naming, or model inference. So: file is sufficient; the only "enablement" is a process restart, not config. Source: https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli (accessed 2026-06-27)
@@ -46,6 +47,7 @@ The cloud agent's MCP **servers** are configured by pasting JSON into the repo S
 ### Verdict — Copilot
 
 Materializing only `.github/agents/<name>.agent.md` works for **all three surfaces**, with these qualifications:
+
 - VS Code: works immediately, file is enough.
 - CLI: works after a CLI restart; the `model` field must be a single string, not an array.
 - Cloud agent: works once the file is committed and merged to the **default branch**; selected from the agents dropdown. No Settings-UI registration for the agent. (Cloud-agent MCP, a different thing, is UI-only.)
@@ -77,7 +79,7 @@ Yes. With `pi-subagents` installed, placing `.pi/agents/<name>.md` makes the age
 
 Project definitions override user/builtin agents of the same name; nested subdirs are recursive. Source: https://github.com/nicobailon/pi-subagents (accessed 2026-06-27)
 
-### Where registration *is* needed (and where it is not)
+### Where registration _is_ needed (and where it is not)
 
 The `package.json` `pi-subagents.agents` (or `pi.subagents.agents`) key is **only** for packages that **distribute** agents as installed dependencies (discovery tier 2). It is **not** required for project-local `.pi/agents/` files (tier 4), which are auto-discovered. So a workspace materializing files into `.pi/agents/` needs no `package.json` entry. Source: https://github.com/nicobailon/pi-subagents (accessed 2026-06-27)
 
@@ -89,11 +91,11 @@ Materializing only `.pi/agents/<name>.md` works **if and only if** the `pi-subag
 
 ## Cross-harness summary
 
-| Harness / surface | Agent defined by | File alone sufficient? | Non-file gate |
-|---|---|---|---|
-| Copilot VS Code | `.github/agents/*.agent.md` | Yes | none (auto-detected; optional `chat.agentFilesLocations` to add paths) |
-| Copilot CLI | `.github/agents/*.agent.md` + `~/.copilot/agents/` | Yes | CLI restart; `model` must be single string (arrays rejected) |
-| Copilot cloud agent | committed `.github/agents/*.agent.md` (root `agents/` for org/enterprise) | Yes | must be merged to **default branch**; selected via dropdown. (Cloud-agent **MCP** is UI-only, separate from agents.) |
-| Pi (pi-subagents) | `.pi/agents/*.md` | Yes, **iff** extension installed | `pi install npm:pi-subagents`. No `package.json` registration for project-local files |
+| Harness / surface   | Agent defined by                                                          | File alone sufficient?           | Non-file gate                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Copilot VS Code     | `.github/agents/*.agent.md`                                               | Yes                              | none (auto-detected; optional `chat.agentFilesLocations` to add paths)                                               |
+| Copilot CLI         | `.github/agents/*.agent.md` + `~/.copilot/agents/`                        | Yes                              | CLI restart; `model` must be single string (arrays rejected)                                                         |
+| Copilot cloud agent | committed `.github/agents/*.agent.md` (root `agents/` for org/enterprise) | Yes                              | must be merged to **default branch**; selected via dropdown. (Cloud-agent **MCP** is UI-only, separate from agents.) |
+| Pi (pi-subagents)   | `.pi/agents/*.md`                                                         | Yes, **iff** extension installed | `pi install npm:pi-subagents`. No `package.json` registration for project-local files                                |
 
 Bottom line: for custom **agents**, files are sufficient everywhere. The only true blockers are Pi's extension install and Copilot's per-surface mechanics (CLI restart + string `model`, cloud-agent default-branch merge). The UI-only registration story belongs to Copilot cloud-agent **MCP**, not to agent definitions.

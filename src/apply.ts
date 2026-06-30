@@ -25,10 +25,7 @@ import {
   type GitignoreWriteResult,
 } from './gitignore-block.ts'
 import { warning, type Diagnostic } from './diagnostics.ts'
-import {
-  parseOwnedArtifacts,
-  type OwnedArtifact,
-} from './artifacts/ledger.ts'
+import { parseOwnedArtifacts, type OwnedArtifact } from './artifacts/ledger.ts'
 import { isRecord } from './validation.ts'
 import { writeAtomic, writeIfChanged } from './write-atomic.ts'
 
@@ -105,7 +102,9 @@ function gitignoreMalformedWarning(): Diagnostic {
  * Only the fail-closed 'malformed' case is user-facing; the write outcomes are
  * already reflected in the change summary.
  */
-function gitignoreDiagnosticFor(result: GitignoreWriteResult): Diagnostic | null {
+function gitignoreDiagnosticFor(
+  result: GitignoreWriteResult,
+): Diagnostic | null {
   return result === 'malformed' ? gitignoreMalformedWarning() : null
 }
 
@@ -254,7 +253,9 @@ function applyGenerateOutputs({
       path.join(rootDir, 'AGENTS.md'),
       lockPath,
       schemaPath,
-    ].map((filePath) => normalizedRelativePath(path.relative(rootDir, filePath)))
+    ].map((filePath) =>
+      normalizedRelativePath(path.relative(rootDir, filePath)),
+    )
     const entries = computeManagedGitignoreEntries([
       ...ledgerArtifacts.map((artifact) => artifact.path),
       ...alwaysWritten,

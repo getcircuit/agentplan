@@ -489,9 +489,24 @@ test('readUnifiedMcpOwnership reads a unified-only lock', () => {
   const records = readUnifiedMcpOwnership({
     schemaVersion: 1,
     artifacts: [
-      { id: 'instructions:claudeCode', path: 'CLAUDE.md', kind: 'file', contentHash: 'aaa' },
-      { id: 'mcp:opencode', path: 'opencode.json', kind: 'file', contentHash: 'oc' },
-      { id: 'mcp:claudeCode', path: '.mcp.json', kind: 'file', contentHash: 'cc' },
+      {
+        id: 'instructions:claudeCode',
+        path: 'CLAUDE.md',
+        kind: 'file',
+        contentHash: 'aaa',
+      },
+      {
+        id: 'mcp:opencode',
+        path: 'opencode.json',
+        kind: 'file',
+        contentHash: 'oc',
+      },
+      {
+        id: 'mcp:claudeCode',
+        path: '.mcp.json',
+        kind: 'file',
+        contentHash: 'cc',
+      },
     ],
   })
 
@@ -507,8 +522,16 @@ test('readUnifiedMcpOwnership migrates a legacy-only lock', () => {
     artifacts: [],
     mcp: {
       targets: [
-        { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
-        { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc' },
+        {
+          targetId: 'opencode',
+          artifactPath: 'opencode.json',
+          contentHash: 'oc',
+        },
+        {
+          targetId: 'claudeCode',
+          artifactPath: '.mcp.json',
+          contentHash: 'cc',
+        },
       ],
     },
   })
@@ -525,20 +548,41 @@ test('readUnifiedMcpOwnership unions a mixed lock without dropping either half',
   const records = readUnifiedMcpOwnership({
     schemaVersion: 1,
     artifacts: [
-      { id: 'mcp:opencode', path: 'opencode.json', kind: 'file', contentHash: 'oc-unified' },
+      {
+        id: 'mcp:opencode',
+        path: 'opencode.json',
+        kind: 'file',
+        contentHash: 'oc-unified',
+      },
     ],
     mcp: {
       targets: [
         // Same surface in the legacy section must NOT override the unified entry.
-        { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc-legacy' },
-        { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc-legacy' },
+        {
+          targetId: 'opencode',
+          artifactPath: 'opencode.json',
+          contentHash: 'oc-legacy',
+        },
+        {
+          targetId: 'claudeCode',
+          artifactPath: '.mcp.json',
+          contentHash: 'cc-legacy',
+        },
       ],
     },
   })
 
   expect(records).toEqual([
-    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc-unified' },
-    { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc-legacy' },
+    {
+      targetId: 'opencode',
+      artifactPath: 'opencode.json',
+      contentHash: 'oc-unified',
+    },
+    {
+      targetId: 'claudeCode',
+      artifactPath: '.mcp.json',
+      contentHash: 'cc-legacy',
+    },
   ])
 })
 
@@ -552,7 +596,11 @@ test('readUnifiedMcpOwnership drops hashless and path-escaping records', () => {
     mcp: {
       targets: [
         // Escapes the root: refused before it can drive an unlink.
-        { targetId: 'claudeCode', artifactPath: '../evil.json', contentHash: 'cc' },
+        {
+          targetId: 'claudeCode',
+          artifactPath: '../evil.json',
+          contentHash: 'cc',
+        },
         // Hashless legacy entry: reporting residue with no authority.
         { targetId: 'codex', artifactPath: '.codex/config.toml' },
       ],

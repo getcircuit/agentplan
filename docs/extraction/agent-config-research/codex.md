@@ -14,7 +14,7 @@ confirming `openai/codex` GitHub issue. URLs and access date at the bottom.
   or enable individual agents. Those limits have working defaults, so omitting
   the table is fine.
 - **`[agents.<name>]` entries exist in the config reference** (`description`,
-  `config_file`, `nickname_candidates`) as an *optional* alternate registration
+  `config_file`, `nickname_candidates`) as an _optional_ alternate registration
   path that points at a config layer. They are not the required way to define an
   agent; the standalone-file path is what the Subagents guide documents and uses
   in every example.
@@ -51,11 +51,11 @@ From the same guide:
 
 > "Global subagent settings still live under `[agents]` in your configuration."
 
-| Field | Default | Purpose |
-| --- | --- | --- |
-| `agents.max_threads` | `6` | Concurrent open agent thread cap. |
-| `agents.max_depth` | `1` | Spawned agent nesting depth (root session starts at 0; `1` allows a direct child but no deeper recursion). |
-| `agents.job_max_runtime_seconds` | `1800` | Default per-worker timeout for `spawn_agents_on_csv` jobs. |
+| Field                            | Default | Purpose                                                                                                    |
+| -------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
+| `agents.max_threads`             | `6`     | Concurrent open agent thread cap.                                                                          |
+| `agents.max_depth`               | `1`     | Spawned agent nesting depth (root session starts at 0; `1` allows a direct child but no deeper recursion). |
+| `agents.job_max_runtime_seconds` | `1800`  | Default per-worker timeout for `spawn_agents_on_csv` jobs.                                                 |
 
 Every official example pairs a standalone agent file with a `config.toml` that
 contains only limits and **no `[agents.<name>]` entries**, e.g.:
@@ -129,8 +129,8 @@ experimental `spawn_agents_on_csv` fan-out tool. Codex only spawns subagents
 when explicitly asked.
 
 **Known session-type limitation (confirms a file is not always enough):**
-`openai/codex` issue #15250, *"Custom subagents in .codex/agents are not
-accessible from tool-backed Codex sessions as docs imply"* (open; labeled
+`openai/codex` issue #15250, _"Custom subagents in .codex/agents are not
+accessible from tool-backed Codex sessions as docs imply"_ (open; labeled
 `bug`, `tool-calls`):
 
 > "repo-local custom agents are visible on disk and valid TOML, but there is no

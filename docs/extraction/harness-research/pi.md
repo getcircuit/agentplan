@@ -23,6 +23,7 @@ Pi ships a minimal four-tool core (Read, Write, Edit, Bash) and is provider-agno
 Pi auto-loads `AGENTS.md` project instructions at startup. Discovery walks, in order: `~/.pi/agent/AGENTS.md` (global), parent directories from cwd upward, and the current directory. "All matching files are concatenated." Source: https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/README.md (accessed 2026-06-26); https://pi.dev/ (accessed 2026-06-26).
 
 System prompt control via dedicated files:
+
 - `.pi/SYSTEM.md` (project) and `~/.pi/agent/SYSTEM.md` (global) replace the default system prompt.
 - `APPEND_SYSTEM.md` appends to the default system prompt without replacing it.
 
@@ -33,6 +34,7 @@ Source: https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding
 Pi supports Skills as "capability packages with instructions and tools, loaded on-demand." Source: https://pi.dev/ (accessed 2026-06-26).
 
 Skill discovery directories (searched from cwd up through parents, plus global):
+
 - `~/.pi/agent/skills/`
 - `~/.agents/skills/`
 - `.pi/skills/`
@@ -115,28 +117,28 @@ Source: https://github.com/nicobailon/pi-subagents (accessed 2026-06-26).
 
 ### Frontmatter fields
 
-| Field | Purpose |
-|-------|---------|
-| `name` | Agent identifier |
-| `package` | Optional namespace; runtime name becomes `{package}.{name}` |
-| `description` | Human-readable summary |
-| `tools` | Comma-separated builtin tool allowlist; `mcp:` prefixes select direct MCP tools |
-| `extensions` | Extension allowlist; empty means none; omitted means normal extensions |
-| `subagentOnlyExtensions` | Extension paths loaded only in spawned child sessions |
-| `model` | Default model ID |
-| `fallbackModels` | Ordered backup models for provider failures |
-| `thinking` | Appended as `:level` suffix (e.g. `:high`) |
-| `systemPromptMode` | `replace` (default) or `append` to keep Pi's base prompt |
-| `inheritProjectContext` | Boolean; preserve project instruction files (AGENTS.md) |
-| `inheritSkills` | Boolean; inherit Pi's discovered skills |
-| `defaultContext` | Default context for the agent |
-| `skills` | Specific skills added regardless of `inheritSkills` |
-| `output` | Default single-agent output file path |
-| `defaultReads` | Files to read before chain/parallel execution |
-| `defaultProgress` | Maintain `progress.md` during execution |
-| `completionGuard` | Set `false` for non-implementation advisors using mutation tools |
-| `interactive` | Allow mid-run interaction/clarification |
-| `maxSubagentDepth` | Tightens nested delegation limits |
+| Field                    | Purpose                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| `name`                   | Agent identifier                                                                |
+| `package`                | Optional namespace; runtime name becomes `{package}.{name}`                     |
+| `description`            | Human-readable summary                                                          |
+| `tools`                  | Comma-separated builtin tool allowlist; `mcp:` prefixes select direct MCP tools |
+| `extensions`             | Extension allowlist; empty means none; omitted means normal extensions          |
+| `subagentOnlyExtensions` | Extension paths loaded only in spawned child sessions                           |
+| `model`                  | Default model ID                                                                |
+| `fallbackModels`         | Ordered backup models for provider failures                                     |
+| `thinking`               | Appended as `:level` suffix (e.g. `:high`)                                      |
+| `systemPromptMode`       | `replace` (default) or `append` to keep Pi's base prompt                        |
+| `inheritProjectContext`  | Boolean; preserve project instruction files (AGENTS.md)                         |
+| `inheritSkills`          | Boolean; inherit Pi's discovered skills                                         |
+| `defaultContext`         | Default context for the agent                                                   |
+| `skills`                 | Specific skills added regardless of `inheritSkills`                             |
+| `output`                 | Default single-agent output file path                                           |
+| `defaultReads`           | Files to read before chain/parallel execution                                   |
+| `defaultProgress`        | Maintain `progress.md` during execution                                         |
+| `completionGuard`        | Set `false` for non-implementation advisors using mutation tools                |
+| `interactive`            | Allow mid-run interaction/clarification                                         |
+| `maxSubagentDepth`       | Tightens nested delegation limits                                               |
 
 Source: https://github.com/nicobailon/pi-subagents (accessed 2026-06-26).
 

@@ -72,18 +72,18 @@ body, which becomes the subagent's system prompt
 
 Full frontmatter field list:
 
-| Field | Type | Required | Restricts capability? | Notes |
-|---|---|---|---|---|
-| `name` | String | no | no | Subagent name; defaults to filename without extension. Must match `[a-z][a-z0-9-]*`. |
-| `description` | String | YES | no | Used by the main agent to decide when to delegate. |
-| `tools` | List<String> | no | YES (allowlist) | If present and non-empty, an allowlist of tool groups; everything else is banned by default. |
-| `disallowedTools` | List<String> | no | YES (denylist) | Denylist of tool groups; applied after `tools` filtering. |
-| `mcpServers` | List<String> | no | YES (allowlist) | If present and non-empty, only those MCP servers are exposed; empty/omitted keeps all configured servers. |
-| `model` | String | no | no (changes model, not capability) | Default model for this subagent. Aliases like `sonnet`, `opus`, `grok`, and `custom:<profile-id>` may be supported. |
-| `reasoningLevel` | String | no | no | Reasoning override (low/medium/high). `effort` is an accepted alias and takes precedence if both present. |
-| `maxTurns` | Int | no | YES (caps steps) | Positive integer cap on turns before the subagent must finish; overrides default step limit. |
-| `skills` | List<String> | no | no (adds skills) | Agent skill IDs/names to load for the subagent worker. |
-| `allowPromptArgument` | Boolean | no | no | If true, exposes a `$prompt` argument; unreferenced user request is appended as `User Input: ...`. |
+| Field                 | Type         | Required | Restricts capability?              | Notes                                                                                                               |
+| --------------------- | ------------ | -------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `name`                | String       | no       | no                                 | Subagent name; defaults to filename without extension. Must match `[a-z][a-z0-9-]*`.                                |
+| `description`         | String       | YES      | no                                 | Used by the main agent to decide when to delegate.                                                                  |
+| `tools`               | List<String> | no       | YES (allowlist)                    | If present and non-empty, an allowlist of tool groups; everything else is banned by default.                        |
+| `disallowedTools`     | List<String> | no       | YES (denylist)                     | Denylist of tool groups; applied after `tools` filtering.                                                           |
+| `mcpServers`          | List<String> | no       | YES (allowlist)                    | If present and non-empty, only those MCP servers are exposed; empty/omitted keeps all configured servers.           |
+| `model`               | String       | no       | no (changes model, not capability) | Default model for this subagent. Aliases like `sonnet`, `opus`, `grok`, and `custom:<profile-id>` may be supported. |
+| `reasoningLevel`      | String       | no       | no                                 | Reasoning override (low/medium/high). `effort` is an accepted alias and takes precedence if both present.           |
+| `maxTurns`            | Int          | no       | YES (caps steps)                   | Positive integer cap on turns before the subagent must finish; overrides default step limit.                        |
+| `skills`              | List<String> | no       | no (adds skills)                   | Agent skill IDs/names to load for the subagent worker.                                                              |
+| `allowPromptArgument` | Boolean      | no       | no                                 | If true, exposes a `$prompt` argument; unreferenced user request is appended as `User Input: ...`.                  |
 
 Capability-RESTRICTING fields: `tools` (allowlist), `disallowedTools` (denylist),
 `mcpServers` (allowlist), `maxTurns` (step cap). The others (`model`,
@@ -99,15 +99,15 @@ Example (read-only reviewer):
 
 ```yaml
 ---
-description: "Review a change and propose a safe patch"
-name: "code-review-helper"
-tools: ["Read", "Grep", "Edit"]
-disallowedTools: ["Bash", "WebSearch"]
-mcpServers: ["github"]
-model: "sonnet"
-reasoningLevel: "high"
+description: 'Review a change and propose a safe patch'
+name: 'code-review-helper'
+tools: ['Read', 'Grep', 'Edit']
+disallowedTools: ['Bash', 'WebSearch']
+mcpServers: ['github']
+model: 'sonnet'
+reasoningLevel: 'high'
 maxTurns: 20
-skills: ["kotlin", "writerside"]
+skills: ['kotlin', 'writerside']
 allowPromptArgument: true
 ---
 ```

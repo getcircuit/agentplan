@@ -63,7 +63,6 @@ Each `agentplan generate` run passes through these steps in order. Module names 
    - After processing targets, remove any orphaned artifacts that still pass `canModifyArtifact`.
 
 7. **Lock** (`generate.ts` `buildMcpLedger`/`buildLock`, `apply.ts` `applyGenerateOutputs`). `applyGenerateOutputs` writes `agentplan.lock.json` after all surfaces materialize. Every surface's ownership lives in one unified `artifacts[]` ledger:
-
    - `artifacts[]` (unified ownership ledger): one record per owned artifact across all surfaces. Each entry carries `{ id, path, kind }` plus the proof field: `contentHash` for files, `linkTarget` for symlinks. MCP artifacts are recorded under `mcp:<surfaceId>` ids (built by `buildMcpLedger`, one per owned MCP artifact with plan status `write`, `update`, or `unchanged`); harness instruction copies and skills symlinks land here from the harness surface plan; skill runtime entries and custom-agent file entries are merged in at apply time (`extraArtifacts` in `applyGenerateOutputs`, `apply.ts`). Unowned surfaces get no entry. Secret-bearing fields never appear. Entries without a proof field carry no authority and are dropped on readback.
 
    The ledger is written in a single atomic write (temp file plus `renameSync`) after all pre-lock surfaces AND the skills runtime materialize. Live status for all surfaces comes from rerunning the plan; `list` and `doctor` always recompute rather than trust the recorded snapshot.

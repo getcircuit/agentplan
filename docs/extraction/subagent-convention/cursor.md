@@ -17,11 +17,13 @@ Canonical docs host: `cursor.com/docs`. Primary source for this doc is the Subag
 Subagents are markdown files placed in agent directories at two scopes. Source: https://cursor.com/docs/subagents (accessed 2026-06-26).
 
 Project scope (current project only):
+
 - `.cursor/agents/`
 - `.claude/agents/` ("Claude compatibility")
 - `.codex/agents/` ("Codex compatibility")
 
 User scope (all projects for current user):
+
 - `~/.cursor/agents/`
 - `~/.claude/agents/` ("Claude compatibility")
 - `~/.codex/agents/` ("Codex compatibility")

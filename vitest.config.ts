@@ -2,7 +2,11 @@ import { defineConfig } from 'vitest/config'
 
 // Browser-mode UI tests run under their own config
 // (features/agentplan/ui/vitest.config.ts) in real Chromium.
-const sharedExclude = ['**/node_modules/**', '**/dist/**', '**/*.browser.test.ts']
+const sharedExclude = [
+  '**/node_modules/**',
+  '**/dist/**',
+  '**/*.browser.test.ts',
+]
 
 export default defineConfig({
   test: {

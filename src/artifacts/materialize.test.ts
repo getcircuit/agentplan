@@ -48,7 +48,9 @@ test('declines an operation whose path escapes the root, leaving the outside fil
   // Defense in depth: artifacts are parsed with a containment guard, but if an
   // escaping path ever reaches the executor (a regressed caller, a hand-edited
   // or corrupt lock), it must never write or unlink outside the workspace root.
-  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-outside-'))
+  const outsideDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-outside-'),
+  )
   const victimPath = path.join(outsideDir, 'victim.txt')
   const victimContent = 'do not touch\n'
   fs.writeFileSync(victimPath, victimContent)

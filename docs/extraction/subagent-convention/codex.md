@@ -93,7 +93,7 @@ Codex exposes agents through two surfaces; do not confuse them:
    - `agents.<name>.description` (string) - role guidance.
    - `agents.<name>.nickname_candidates` (array<string>).
    - `agents.max_threads` (number, default 6), `agents.max_depth` (number, root = depth 0, default 1), `agents.job_max_runtime_seconds` (number, default 1800).
-   Source: https://developers.openai.com/codex/config-reference (accessed 2026-06-26)
+     Source: https://developers.openai.com/codex/config-reference (accessed 2026-06-26)
 
 For Agentplan extraction purposes, the standalone `.codex/agents/*.toml` files are the convention to target. The `[agents]` config table is orchestration/limits plus an optional `config_file` pointer, not the natural home for portable per-agent definitions.
 

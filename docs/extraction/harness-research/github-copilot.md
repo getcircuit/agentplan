@@ -22,7 +22,7 @@ Frontmatter shape:
 
 ```markdown
 ---
-applyTo: "app/models/**/*.rb"
+applyTo: 'app/models/**/*.rb'
 ---
 ```
 
@@ -32,8 +32,8 @@ An optional `excludeAgent` keyword can keep an instructions file from being appl
 
 ```markdown
 ---
-applyTo: "**"
-excludeAgent: "code-review"
+applyTo: '**'
+excludeAgent: 'code-review'
 ---
 ```
 
@@ -229,15 +229,15 @@ Enable/disable: no persistent `enabled`/`disabled` boolean in the JSON. It is a 
 
 ### MCP cross-surface summary
 
-| | VS Code | Coding agent (github.com) | Copilot CLI |
-|---|---|---|---|
-| Path | `.vscode/mcp.json` + user-profile `mcp.json` | Repo UI: Settings > Copilot > coding agent (no repo file) | `~/.copilot/mcp-config.json` (`COPILOT_HOME` override) |
-| Top-level key | `servers` | `mcpServers` | `mcpServers` |
-| Transports | `stdio`, `http`, `sse` | `local`/`stdio`, `http`, `sse` | `local`/`stdio`, `http`, `sse` |
-| `tools` field | No | Yes (required) | Yes (`["*"]`) |
-| `inputs` array | Yes | No (uses `COPILOT_MCP_` secrets) | No (raw `env`/`headers`) |
-| Secret mechanism | `${input:...}`, `${env:...}` | `COPILOT_MCP_`-prefixed secrets, `$VAR`/`${VAR:-default}` | plain `env`/`headers` values |
-| Enable/disable | UI only (state outside `mcp.json`) | No toggle; scope via `tools` | `/mcp enable|disable` (session, not JSON) |
+|                  | VS Code                                      | Coding agent (github.com)                                 | Copilot CLI                                            |
+| ---------------- | -------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------ | ---------------------------- |
+| Path             | `.vscode/mcp.json` + user-profile `mcp.json` | Repo UI: Settings > Copilot > coding agent (no repo file) | `~/.copilot/mcp-config.json` (`COPILOT_HOME` override) |
+| Top-level key    | `servers`                                    | `mcpServers`                                              | `mcpServers`                                           |
+| Transports       | `stdio`, `http`, `sse`                       | `local`/`stdio`, `http`, `sse`                            | `local`/`stdio`, `http`, `sse`                         |
+| `tools` field    | No                                           | Yes (required)                                            | Yes (`["*"]`)                                          |
+| `inputs` array   | Yes                                          | No (uses `COPILOT_MCP_` secrets)                          | No (raw `env`/`headers`)                               |
+| Secret mechanism | `${input:...}`, `${env:...}`                 | `COPILOT_MCP_`-prefixed secrets, `$VAR`/`${VAR:-default}` | plain `env`/`headers` values                           |
+| Enable/disable   | UI only (state outside `mcp.json`)           | No toggle; scope via `tools`                              | `/mcp enable                                           | disable` (session, not JSON) |
 
 ## 4. Custom agents / subagents
 
@@ -259,22 +259,22 @@ Practical takeaway for a harness integration: target `.github/agents/*.agent.md`
 
 An agent profile is a markdown file with YAML frontmatter, then the agent prompt body (max 30,000 characters per the cloud-agent reference). Fields below, consolidated from the VS Code and GitHub docs; field availability differs by surface (flagged inline).
 
-| Field | Type | Notes |
-|---|---|---|
-| `name` | string | Optional; defaults to filename without the `.agent.md`/`.md` suffix |
-| `description` | string | Required; shown as the chat input placeholder |
-| `tools` | list/string | Tools the agent can access; comma-separated or YAML array. Omitting grants all available tools |
-| `model` | string or array | Model to use. Array = prioritized list, tried in order until one is available |
-| `target` | string | `vscode` or `github-copilot`; defaults to both |
-| `mcp-servers` | object/array | Per-agent MCP servers. Not used in VS Code/IDE agents; for GitHub Copilot targets |
-| `agents` | array | Allowed subagents (`*` for all, `[]` for none). VS Code |
-| `handoffs` | array | Sequential workflow transitions to other agents. VS Code; not supported on cloud agent |
-| `argument-hint` | string | User-interaction hint. VS Code; not supported on cloud agent |
-| `user-invocable` | boolean | Show in agents dropdown; default `true` |
-| `disable-model-invocation` | boolean | Prevent the model from auto-invoking this as a subagent; default `false` |
-| `hooks` | object | Agent-scoped hook commands. VS Code; behind a feature flag |
-| `metadata` | object | Not used in VS Code/IDE agents |
-| `infer` | (retired) | Replaced by `user-invocable` + `disable-model-invocation` |
+| Field                      | Type            | Notes                                                                                          |
+| -------------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| `name`                     | string          | Optional; defaults to filename without the `.agent.md`/`.md` suffix                            |
+| `description`              | string          | Required; shown as the chat input placeholder                                                  |
+| `tools`                    | list/string     | Tools the agent can access; comma-separated or YAML array. Omitting grants all available tools |
+| `model`                    | string or array | Model to use. Array = prioritized list, tried in order until one is available                  |
+| `target`                   | string          | `vscode` or `github-copilot`; defaults to both                                                 |
+| `mcp-servers`              | object/array    | Per-agent MCP servers. Not used in VS Code/IDE agents; for GitHub Copilot targets              |
+| `agents`                   | array           | Allowed subagents (`*` for all, `[]` for none). VS Code                                        |
+| `handoffs`                 | array           | Sequential workflow transitions to other agents. VS Code; not supported on cloud agent         |
+| `argument-hint`            | string          | User-interaction hint. VS Code; not supported on cloud agent                                   |
+| `user-invocable`           | boolean         | Show in agents dropdown; default `true`                                                        |
+| `disable-model-invocation` | boolean         | Prevent the model from auto-invoking this as a subagent; default `false`                       |
+| `hooks`                    | object          | Agent-scoped hook commands. VS Code; behind a feature flag                                     |
+| `metadata`                 | object          | Not used in VS Code/IDE agents                                                                 |
+| `infer`                    | (retired)       | Replaced by `user-invocable` + `disable-model-invocation`                                      |
 
 Sources: https://docs.github.com/en/copilot/reference/custom-agents-configuration (accessed 2026-06-26) and https://code.visualstudio.com/docs/agent-customization/custom-agents (accessed 2026-06-26)
 
@@ -331,8 +331,8 @@ Do NOT use `~/.config/github-copilot/` as the standalone-CLI signal. That path i
 
 ## Cross-surface quick reference
 
-| Surface | Instructions | Skills | MCP key + path | Custom agents | Home signal |
-|---|---|---|---|---|---|
-| VS Code | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md` (`applyTo`), `AGENTS.md` | `.github/skills` / `.claude/skills` / `.agents/skills`; user `~/.copilot/skills` / `~/.agents/skills` | `servers` in `.vscode/mcp.json` + user `mcp.json` | `.github/agents/*.agent.md` (model array OK) | n/a |
-| Coding agent (github.com) | same repo files; `excludeAgent: cloud-agent` to scope out | same skill paths (cloud agent) | `mcpServers` via repo Settings UI | `.github/agents/*.agent.md` (no `handoffs`/`argument-hint`) | n/a |
-| Copilot CLI | same repo files + `~/.copilot/copilot-instructions.md` + `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` | same paths incl. `~/.copilot/skills` | `mcpServers` in `~/.copilot/mcp-config.json` | `.github/agents/*.agent.md` + `~/.copilot/agents/` (model must be single string) | `~/.copilot/` (or `$COPILOT_HOME`) |
+| Surface                   | Instructions                                                                                         | Skills                                                                                                | MCP key + path                                    | Custom agents                                                                    | Home signal                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------- |
+| VS Code                   | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md` (`applyTo`), `AGENTS.md` | `.github/skills` / `.claude/skills` / `.agents/skills`; user `~/.copilot/skills` / `~/.agents/skills` | `servers` in `.vscode/mcp.json` + user `mcp.json` | `.github/agents/*.agent.md` (model array OK)                                     | n/a                                |
+| Coding agent (github.com) | same repo files; `excludeAgent: cloud-agent` to scope out                                            | same skill paths (cloud agent)                                                                        | `mcpServers` via repo Settings UI                 | `.github/agents/*.agent.md` (no `handoffs`/`argument-hint`)                      | n/a                                |
+| Copilot CLI               | same repo files + `~/.copilot/copilot-instructions.md` + `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`          | same paths incl. `~/.copilot/skills`                                                                  | `mcpServers` in `~/.copilot/mcp-config.json`      | `.github/agents/*.agent.md` + `~/.copilot/agents/` (model must be single string) | `~/.copilot/` (or `$COPILOT_HOME`) |
