@@ -2,12 +2,13 @@ import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 
-const workspaceRoot = path.resolve('..')
+const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
 const agentplanCliPath = path.join(
   workspaceRoot,
-  '.acme-workspace/features/agentplan/cli.ts',
+  'cli.ts',
 )
 const tempRoots: string[] = []
 
@@ -633,18 +634,5 @@ describe('agentplan skills subcommands', () => {
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('Config not found')
-  })
-})
-
-describe('make targets', () => {
-  test('make skills opens the text skill tree by default', () => {
-    const result = childProcess.spawnSync('make', ['skills'], {
-      cwd: workspaceRoot,
-      encoding: 'utf8',
-    })
-
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain('Skills status:')
-    expect(result.stdout).toContain('SCOPE')
   })
 })

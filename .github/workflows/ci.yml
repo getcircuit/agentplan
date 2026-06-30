@@ -1,0 +1,22 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - name: typecheck
+        run: npx tsc -p tsconfig.json --pretty false
+      - name: test
+        run: npx vitest run
+      - name: cli boots
+        run: node cli.ts --help

@@ -1,16 +1,24 @@
 {
+  "name": "agentplan",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "agentplan": "./bin/agentplan"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "imports": {
     "#test/*": "./test/*"
   },
   "scripts": {
-    "build:ui": "vite build -c features/agentplan/ui/vite.config.ts",
+    "build:ui": "vite build -c ui/vite.config.ts",
     "check": "npm run typecheck && npm run test",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest",
-    "test:ui": "vitest run -c features/agentplan/ui/vitest.config.ts",
+    "test:ui": "vitest run -c ui/vitest.config.ts",
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "vendor": "node scripts/vendor.mjs"
   },

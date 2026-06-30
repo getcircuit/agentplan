@@ -31,9 +31,9 @@
     ".junie/",
     "CHANGELOG.md",
     // Vendored upstream source, kept byte-identical to the published package.
-    "features/agentplan/src/vendor/",
+    "src/vendor/",
     // The Svelte dashboard sub-app (its own toolchain) and its built bundle.
-    "features/agentplan/ui/",
-    "features/agentplan/src/ui-dist/",
+    "ui/",
+    "src/ui-dist/",
   ],
 }

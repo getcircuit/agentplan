@@ -1,12 +1,12 @@
 import path from 'node:path'
 import fs from 'node:fs'
 
-import { type SkillGeneratorOptions } from '../../features/agentplan/src/skills/generate-skills.ts'
-import { materializeArtifacts } from '../../features/agentplan/src/artifacts/materialize.ts'
+import { type SkillGeneratorOptions } from '../../src/skills/generate-skills.ts'
+import { materializeArtifacts } from '../../src/artifacts/materialize.ts'
 import {
   removeLegacySkillPackages,
   type SkillRuntimePlan,
-} from '../../features/agentplan/src/skills/runtime-artifacts.ts'
+} from '../../src/skills/runtime-artifacts.ts'
 
 type GenerateResult = {
   runtime: SkillRuntimePlan

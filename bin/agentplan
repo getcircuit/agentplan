@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "agentplan: node not found on PATH" >&2
+  echo "If using Volta, ensure \$HOME/.volta/bin is on your PATH." >&2
+  exit 1
+fi
+
+exec node "$repo_root/cli.ts" "$@"

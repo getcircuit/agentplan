@@ -2,6 +2,7 @@ import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'vitest'
 
 /**
@@ -25,10 +26,10 @@ import { afterEach, expect, test } from 'vitest'
 
 const ownershipMarker = '.agentplan-owned'
 
-const workspaceRoot = path.resolve('..')
+const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
 const agentplanCli = path.join(
   workspaceRoot,
-  '.acme-workspace/features/agentplan/cli.ts',
+  'cli.ts',
 )
 const vercelSkillsBin = path.join(
   workspaceRoot,

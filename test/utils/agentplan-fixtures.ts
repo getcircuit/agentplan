@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { applyGenerateOutputs } from '../../features/agentplan/src/apply.ts'
-import { type GenerateResult } from '../../features/agentplan/src/generate.ts'
-import { type McpServer } from '../../features/agentplan/src/mcp/validator.ts'
+import { applyGenerateOutputs } from '../../src/apply.ts'
+import { type GenerateResult } from '../../src/generate.ts'
+import { type McpServer } from '../../src/mcp/validator.ts'
 
 type TestLocalServerOverrides = Partial<Extract<McpServer, { type: 'local' }>>
 

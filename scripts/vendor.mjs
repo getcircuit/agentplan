@@ -14,7 +14,7 @@ import { createRequire } from 'node:module'
 import { build } from 'tsdown'
 
 const require = createRequire(import.meta.url)
-const VENDOR_DIR = 'features/agentplan/src/vendor'
+const VENDOR_DIR = 'src/vendor'
 const LIBS = ['jsonc-parser']
 
 const LICENSE_NAMES = ['LICENSE.md', 'LICENSE', 'LICENSE.txt', 'license']

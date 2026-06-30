@@ -8,9 +8,19 @@
     "skipLibCheck": true,
     "strict": true,
     "target": "ES2024",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "verbatimModuleSyntax": true
   },
-  "include": ["features/**/*.ts", "test/**/*.ts"],
-  "exclude": ["features/agentplan/ui"]
+  "include": [
+    "cli.ts",
+    "src/**/*.ts",
+    "test/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "ui",
+    "src/ui-dist"
+  ]
 }
