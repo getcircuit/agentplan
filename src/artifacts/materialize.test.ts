@@ -178,6 +178,128 @@ test('declines a write whose file drifted from the proof since planning', () => 
   expect(fs.readFileSync(filePath, 'utf8')).toBe(driftedContent)
 })
 
+test('declines a write whose ancestor is a symlink escaping the root', () => {
+  // A workspace where a managed artifact's home directory is a symlink pointing
+  // OUTSIDE the root (e.g. `.claude -> ~/.claude`). The path is lexically under
+  // the root, so the lexical guard passes, but writing through the link would
+  // land bytes outside the workspace. The write must be declined and the outside
+  // directory left untouched.
+  const outsideDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-escape-target-'),
+  )
+  try {
+    fs.symlinkSync(outsideDir, path.join(rootDir, '.claude'))
+
+    const operations = emptyOperations()
+    operations.writes.push({
+      rootRelativePath: '.claude/settings.json',
+      content: '{"managed":true}\n',
+    })
+
+    const outcomes = materializeArtifacts({ operations, rootDir })
+
+    expect(outcomes).toEqual([
+      {
+        rootRelativePath: '.claude/settings.json',
+        operation: 'write',
+        result: 'declined',
+      },
+    ])
+    // Nothing was written through the link into the outside directory.
+    expect(fs.existsSync(path.join(outsideDir, 'settings.json'))).toBe(false)
+  } finally {
+    fs.rmSync(outsideDir, { force: true, recursive: true })
+  }
+})
+
+test('declines a managed symlink write whose ancestor escapes the root', () => {
+  // Same escape, but for a managed symlink (the skills runtime case): a skills
+  // home whose parent links outside the workspace must not get a link written
+  // through it.
+  const outsideDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-escape-link-'),
+  )
+  try {
+    fs.symlinkSync(outsideDir, path.join(rootDir, '.agents'))
+
+    const operations = emptyOperations()
+    operations.linkWrites.push({
+      rootRelativePath: '.agents/skills/example',
+      target: '../../sources/example',
+      acceptedTargets: [],
+    })
+
+    const outcomes = materializeArtifacts({ operations, rootDir })
+
+    expect(outcomes).toEqual([
+      {
+        rootRelativePath: '.agents/skills/example',
+        operation: 'link',
+        result: 'declined',
+      },
+    ])
+    expect(fs.existsSync(path.join(outsideDir, 'skills'))).toBe(false)
+  } finally {
+    fs.rmSync(outsideDir, { force: true, recursive: true })
+  }
+})
+
+test('declines a write to a path the user replaced with a symlink', () => {
+  // A managed file the user swapped for a symlink (even one whose target bytes
+  // match the recorded hash) stays theirs: the write follows the removal path's
+  // lstat reasoning and declines rather than clobbering the link.
+  const targetFile = path.join(rootDir, 'real-target.md')
+  const content = 'managed bytes\n'
+  fs.writeFileSync(targetFile, content)
+  const linkPath = path.join(rootDir, 'AGENTS.md')
+  fs.symlinkSync('real-target.md', linkPath)
+
+  const operations = emptyOperations()
+  operations.writes.push({
+    rootRelativePath: 'AGENTS.md',
+    content: 'new managed bytes\n',
+    previousContentHash: hashText(content),
+  })
+
+  const outcomes = materializeArtifacts({ operations, rootDir })
+
+  expect(outcomes).toEqual([
+    {
+      rootRelativePath: 'AGENTS.md',
+      operation: 'write',
+      result: 'declined',
+    },
+  ])
+  // The symlink and its target are both untouched.
+  expect(fs.lstatSync(linkPath).isSymbolicLink()).toBe(true)
+  expect(fs.readFileSync(targetFile, 'utf8')).toBe(content)
+})
+
+test('writes normally through a contained (within-root) symlinked ancestor', () => {
+  // A symlinked ancestor that resolves to a real directory INSIDE the root is
+  // fine: the realpath guard only rejects ancestors that escape the root.
+  const realHome = path.join(rootDir, 'real-home')
+  fs.mkdirSync(realHome, { recursive: true })
+  fs.symlinkSync('real-home', path.join(rootDir, '.linked-home'))
+
+  const operations = emptyOperations()
+  operations.writes.push({
+    rootRelativePath: '.linked-home/note.md',
+    content: 'ok\n',
+  })
+
+  const outcomes = materializeArtifacts({ operations, rootDir })
+
+  expect(outcomes).toEqual([
+    {
+      rootRelativePath: '.linked-home/note.md',
+      operation: 'write',
+      result: 'applied',
+    },
+  ])
+  expect(fs.readFileSync(path.join(realHome, 'note.md'), 'utf8')).toBe('ok\n')
+})
+
 test('retargets a managed symlink and reports it applied', () => {
   const linkPath = path.join(rootDir, '.claude/skills/example')
   fs.mkdirSync(path.dirname(linkPath), { recursive: true })

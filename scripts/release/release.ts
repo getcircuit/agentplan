@@ -30,6 +30,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs, styleText } from 'node:util'
 import { parseNpmPackReport } from './npm-pack-report.ts'
 import { parseReleaseManifest } from '../../src/install/release-manifest.ts'
+import { assertSafeTarEntries } from '../../src/update/tar-safety.ts'
 
 const packageRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -271,13 +272,32 @@ function validate({
   const tarListOutput = execFileSync('tar', ['-tzf', tarballPath], {
     encoding: 'utf8',
   })
-  const entries = tarListOutput.split('\n').map((l) => l.trim())
+  const rawEntries = tarListOutput.split('\n')
+  const entries = rawEntries.map((l) => l.trim())
+
+  // Defense in depth: the published tarball must contain no entry that could
+  // escape extraction on a consumer (absolute path, traversal, or anything
+  // outside package/). This is the same guard install.sh and update apply at
+  // extraction time, asserted here so a malformed pack never ships.
+  assertSafeTarEntries(rawEntries)
+  logSuccess('tarball entries are all safe package/ members')
+
   if (!entries.includes('package/dist/cli.mjs')) {
     throw new Error(
       `tarball does not contain package/dist/cli.mjs. Entries: ${entries.filter(Boolean).join(', ')}`,
     )
   }
   logSuccess('tarball contains package/dist/cli.mjs')
+
+  // The dashboard must ship too. A build that skipped the ui-dist copy would
+  // otherwise pass validation green and degrade `agentplan ui` to a stub.
+  if (!entries.includes('package/dist/ui-dist/index.html')) {
+    throw new Error(
+      `tarball does not contain package/dist/ui-dist/index.html (the dashboard). ` +
+        `Entries: ${entries.filter(Boolean).join(', ')}`,
+    )
+  }
+  logSuccess('tarball contains package/dist/ui-dist/index.html')
 }
 
 function printDryRunReport({

@@ -3,8 +3,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { resolveAgentplanInstallRoot } from '../install/app-paths.ts'
 import { installSelf, type BinMechanism } from '../install/install-self.ts'
+import {
+  resolveInstallLocation,
+  type ResolvedInstallLocation,
+} from '../install/locate-install.ts'
+import { parseReleaseManifestJson } from '../install/release-manifest.ts'
 import { downloadGhReleaseAsset } from './gh-release.ts'
+import { assertSafeTarEntries } from './tar-safety.ts'
 import {
   type AgentplanRelease,
   compareReleaseVersions,
@@ -39,12 +46,21 @@ type SelfUpdateResult = {
   assetName: string
   releaseUrl: string | null
   installedVersion: string | null
-  /** Absolute path to the wired `agentplan` launcher entry. */
-  binPath: string
-  /** Mechanism used to wire the entry (`symlink` or `launcher`). */
-  binMechanism: SelfUpdateBinMechanism
-  /** Whether the entry's bin directory is on PATH. */
-  onPath: boolean
+  /**
+   * Absolute path to the wired `agentplan` entry, or null when no install ran
+   * (`updated: false`).
+   */
+  binPath: string | null
+  /**
+   * Mechanism used to wire the entry, or null when no install ran
+   * (`updated: false`).
+   */
+  binMechanism: SelfUpdateBinMechanism | null
+  /**
+   * Whether the entry's bin directory is on PATH, or null when no install ran
+   * (`updated: false`).
+   */
+  onPath: boolean | null
 }
 
 /** Result of running the installer against the extracted package directory. */
@@ -53,6 +69,16 @@ type RunInstallResult = {
   binPath: string
   binMechanism: BinMechanism
   onPath: boolean
+}
+
+/** Options threaded into the install seam, including the resolved target location. */
+type RunInstallOptions = {
+  from: string
+  manifestPath?: string
+  force?: boolean
+  installRoot?: string
+  binDir?: string
+  log?: (message: string) => void
 }
 
 /** Inputs and test seams for running the self-update workflow. */
@@ -71,15 +97,17 @@ type SelfUpdateOptions = {
     destinationDir: string
   }) => { localPath: string }
   /**
+   * Resolve where to install (the running CLI's managed install, else the
+   * default root). Defaults to {@link resolveInstallLocation}. Injectable so
+   * tests assert the recorded location is threaded through without depending on
+   * the test runner's own module path.
+   */
+  resolveLocation?: () => ResolvedInstallLocation
+  /**
    * Install the extracted package. Defaults to {@link installSelf}. Injectable so
    * tests exercise the download/verify/extract flow without a real install.
    */
-  runInstall?: (options: {
-    from: string
-    manifestPath?: string
-    force?: boolean
-    log?: (message: string) => void
-  }) => Promise<RunInstallResult>
+  runInstall?: (options: RunInstallOptions) => Promise<RunInstallResult>
 }
 
 function releaseLookupError(error: unknown): UpdateError {
@@ -111,17 +139,82 @@ function sha256File(filePath: string): string {
     .digest('hex')
 }
 
-function verifySha256(tarballPath: string, checksumPath: string): void {
-  const expected = parseSha256File(fs.readFileSync(checksumPath, 'utf8'))
-  if (!expected) {
+/**
+ * Verify the downloaded tarball the same way install.sh does: require the
+ * release manifest and confirm a 3-way agreement.
+ *
+ * All three independent sources must agree, and the manifest must name this
+ * tarball: manifest.cli.sha256 == sidecar hash == locally computed hash, AND
+ * manifest.cli.asset == the tarball asset name. This detects corruption and
+ * release inconsistency (a tarball swapped without updating the manifest). It is
+ * NOT protection against a compromised release: all three share the same trust
+ * root. The manifest is REQUIRED, matching install.sh, so update never verifies
+ * weaker than the bootstrap installer.
+ */
+function verifyTarball(args: {
+  tarballPath: string
+  checksumPath: string
+  manifestPath: string | undefined
+  assetName: string
+}): void {
+  const { tarballPath, checksumPath, manifestPath, assetName } = args
+
+  if (!manifestPath) {
+    throw new UpdateError(
+      'missing_manifest',
+      'Release manifest was not found for this release.',
+      'The package was not installed. Older releases without a manifest cannot be verified; install a release that ships agentplan-<version>.release.json.',
+    )
+  }
+
+  let manifest
+  try {
+    manifest = parseReleaseManifestJson(fs.readFileSync(manifestPath, 'utf8'))
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new UpdateError(
+      'invalid_manifest',
+      `Release manifest could not be parsed: ${detail}`,
+      'The package was not installed. Inspect the release assets on GitHub.',
+    )
+  }
+
+  const manifestSha = manifest.cli?.sha256
+  const manifestAsset = manifest.cli?.asset
+  if (!manifestSha) {
+    throw new UpdateError(
+      'invalid_manifest',
+      'Release manifest is missing cli.sha256.',
+      'The package was not installed. Inspect the release assets on GitHub.',
+    )
+  }
+  if (manifestAsset !== assetName) {
+    throw new UpdateError(
+      'manifest_asset_mismatch',
+      `Release manifest cli.asset (${manifestAsset ?? 'absent'}) does not match ${assetName}.`,
+      'The package was not installed. The release manifest is inconsistent; do not install it.',
+    )
+  }
+
+  const sidecarSha = parseSha256File(fs.readFileSync(checksumPath, 'utf8'))
+  if (!sidecarSha) {
     throw new UpdateError(
       'invalid_checksum_file',
       'Downloaded checksum file did not contain a SHA-256 digest.',
       'Try again, or inspect the release assets on GitHub.',
     )
   }
+
   const actual = sha256File(tarballPath)
-  if (actual !== expected) {
+
+  if (manifestSha.toLowerCase() !== sidecarSha) {
+    throw new UpdateError(
+      'manifest_sidecar_mismatch',
+      'Release manifest cli.sha256 does not match the .sha256 sidecar.',
+      'The package was not installed. The release is inconsistent; do not install it.',
+    )
+  }
+  if (sidecarSha !== actual) {
     throw new UpdateError(
       'checksum_mismatch',
       `Downloaded agentplan package checksum did not match release metadata.`,
@@ -155,6 +248,8 @@ async function runSelfUpdate(
   )
 
   if (versionComparison === 0 && !options.force) {
+    // Nothing was installed: the bin fields do not apply, so report null rather
+    // than fabricated values.
     return {
       currentVersion,
       targetVersion: release.version,
@@ -163,9 +258,9 @@ async function runSelfUpdate(
       assetName,
       releaseUrl: release.url,
       installedVersion: currentVersion,
-      binPath: '',
-      binMechanism: 'symlink',
-      onPath: false,
+      binPath: null,
+      binMechanism: null,
+      onPath: null,
     }
   }
 
@@ -181,12 +276,33 @@ async function runSelfUpdate(
     `Updating agentplan${currentVersion ? ' v' + currentVersion : ''} to v${release.version}...`,
   )
 
+  // Resolve where to install. An update reinstalls in place, so it must target
+  // the same root and bin dir the running CLI was installed into. When the
+  // running binary is not from a managed install (dev checkout, npx, a moved
+  // copy), fall back to the default root WITH a clear notice, never silently
+  // creating a second install.
+  const location = (
+    options.resolveLocation ??
+    (() =>
+      resolveInstallLocation({
+        defaultInstallRoot: resolveAgentplanInstallRoot(),
+      }))
+  )()
+  if (!location.fromManaged) {
+    log(
+      'Notice: the running agentplan is not from a managed self-hosted install. ' +
+        `Installing to the default location (${location.installRoot}).`,
+    )
+  }
+
   const downloadAsset = options.downloadAsset ?? downloadGhReleaseAsset
   const runInstall = options.runInstall ?? installSelf
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-update-'))
 
   try {
-    // Download the tarball, its checksum sidecar, and (best-effort) the manifest.
+    // Download the tarball, its checksum sidecar, and the release manifest. The
+    // manifest is REQUIRED: update verifies the same 3-way agreement install.sh
+    // does, so it never verifies weaker than the bootstrap installer.
     log(`Downloading ${assetName}...`)
     const { localPath: tarballPath } = downloadAsset({
       repo,
@@ -212,13 +328,38 @@ async function runSelfUpdate(
       })
       manifestPath = manifest.localPath
     } catch {
-      // The manifest is best-effort: an older release may not ship one. Proceed
-      // without it; installSelf records less provenance but installs the same.
+      // A missing manifest is fatal (verifyTarball rejects it below). Leave it
+      // undefined so the failure carries the actionable 'missing_manifest' code.
       manifestPath = undefined
     }
 
     log('Verifying checksum...')
-    verifySha256(tarballPath, checksumPath)
+    verifyTarball({ tarballPath, checksumPath, manifestPath, assetName })
+
+    // Defense in depth: reject an unsafe entry list before extracting, even
+    // though the sha was already verified above. NEVER move this ahead of
+    // verification, the sha check is the real boundary.
+    const listing = spawnSync('tar', ['-tzf', tarballPath], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf8',
+    })
+    if (listing.status !== 0) {
+      throw new UpdateError(
+        'extract_failed',
+        `Could not list ${assetName}.`,
+        listing.stderr?.trim() ||
+          'The downloaded archive may be corrupt. Delete it and retry later.',
+      )
+    }
+    assertSafeTarEntries(
+      listing.stdout.split('\n'),
+      (message) =>
+        new UpdateError(
+          'unsafe_tarball',
+          message,
+          'The package was not installed. The release archive is malformed; do not install it.',
+        ),
+    )
 
     // Extract the npm tarball. Its contents live under a top-level "package/"
     // dir, matching install.sh and the install-self contract.
@@ -239,13 +380,17 @@ async function runSelfUpdate(
     }
     const from = path.join(pkgRoot, 'package')
 
-    // Install through the self-hosted installer. It stages, verifies, atomically
-    // swaps pkg, wires the bin entry, and prints PATH guidance via `log`.
+    // Install through the self-hosted installer, threading the resolved location
+    // so the update lands where the running CLI was installed. It stages,
+    // verifies, atomically swaps pkg, wires the bin entry, and prints PATH
+    // guidance via `log`.
     log('Installing...')
     const installed = await runInstall({
       from,
       manifestPath,
       force: options.force,
+      installRoot: location.installRoot,
+      binDir: location.binDir,
       log,
     })
 

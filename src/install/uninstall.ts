@@ -18,6 +18,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { resolveAgentplanInstallRoot } from './app-paths.ts'
+import { isManagedBinEntry } from './bin-ownership.ts'
 
 /** Options accepted by {@link uninstall}. */
 type UninstallOptions = {
@@ -62,39 +63,6 @@ function readBinPath(installRoot: string): string | null {
   }
 }
 
-/**
- * Whether the bin entry is one this installer created and may safely remove.
- *
- * Mirrors the ownership check in install-self's `assertBinPathReplaceable`: a
- * symlink whose realpath resolves under the install root is ours. Anything else
- * (a real binary, a foreign symlink) is left untouched.
- */
-function isOurBinEntry(binPath: string, installRoot: string): boolean {
-  let lstat: fs.Stats
-  try {
-    lstat = fs.lstatSync(binPath)
-  } catch {
-    return false
-  }
-  if (!lstat.isSymbolicLink()) return false
-
-  let real: string | null
-  try {
-    real = fs.realpathSync(binPath)
-  } catch {
-    real = null
-  }
-  let rootReal: string
-  try {
-    rootReal = fs.realpathSync(installRoot)
-  } catch {
-    rootReal = path.resolve(installRoot)
-  }
-  return (
-    real != null && (real === rootReal || real.startsWith(rootReal + path.sep))
-  )
-}
-
 const KEPT_NOTE = [
   'workspace agentplan.jsonc and generated artifacts (AGENTS.md, lock, schema, bridges, skills, MCP configs)',
 ]
@@ -121,7 +89,9 @@ function uninstall(options: UninstallOptions = {}): UninstallResult {
   let binRemoved = false
   let foreignBin = false
   if (binPath) {
-    if (isOurBinEntry(binPath, installRoot)) {
+    // A managed entry is ours to remove whether it was wired as a symlink into
+    // the install root or as a marked launcher script referencing it.
+    if (isManagedBinEntry(binPath, installRoot)) {
       fs.rmSync(binPath, { force: true })
       binRemoved = true
     } else if (fs.existsSync(binPath)) {

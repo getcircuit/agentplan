@@ -32,6 +32,8 @@ import {
   isWritableDir,
   selectBinDir,
 } from './bin-dir.ts'
+import { isManagedBinEntry } from './bin-ownership.ts'
+import { LAUNCHER_MARKER } from './launcher-marker.ts'
 import { pathInstruction } from './path-instruction.ts'
 
 /** Mechanism used to wire the `agentplan` launcher entry. */
@@ -83,6 +85,8 @@ type InstallMetadata = {
   cliAsset?: string
   binDir: string
   binPath: string
+  /** How the bin entry was wired, so update/uninstall recognize and reproduce it. */
+  binMechanism: BinMechanism
   installedAt: string
 }
 
@@ -129,7 +133,7 @@ function shSingleQuote(value: string): string {
 
 /** Build the launcher-script body that execs the installed CLI through Node. */
 function launcherScript(cliEntry: string): string {
-  return `#!/bin/sh\nexec node ${shSingleQuote(cliEntry)} "$@"\n`
+  return `#!/bin/sh\n${LAUNCHER_MARKER}\nexec node ${shSingleQuote(cliEntry)} "$@"\n`
 }
 
 /**
@@ -234,40 +238,30 @@ function placeLauncher(binPath: string, cliEntry: string): void {
 /**
  * Refuse to clobber a foreign `agentplan` at `binPath` unless `force` is set.
  *
- * A symlink whose realpath is under `installRoot` is ours and is always
- * replaceable. Anything else (a real binary, a foreign symlink) is refused
- * without `force`, with a message naming the path. Throws before any install
- * mutation so a refusal never harms an existing install.
+ * A managed entry (a symlink whose realpath is under `installRoot`, or a marked
+ * launcher referencing the install root) is ours and is always replaceable.
+ * Anything else (a real binary, a foreign symlink, an unmarked script) is
+ * refused without `force`, with a message naming the path. Throws before any
+ * install mutation so a refusal never harms an existing install.
  */
 function assertBinPathReplaceable(
   binPath: string,
   installRoot: string,
   force: boolean,
 ): void {
-  let lstat: fs.Stats
-  try {
-    lstat = fs.lstatSync(binPath)
-  } catch {
-    return // Nothing there; safe to create.
+  if (isManagedBinEntry(binPath, installRoot)) {
+    return // Our own previous entry (symlink or launcher); replace freely.
   }
 
-  if (lstat.isSymbolicLink()) {
-    let real: string | null = null
-    try {
-      real = fs.realpathSync(binPath)
-    } catch {
-      real = null
-    }
-    let rootReal: string
-    try {
-      rootReal = fs.realpathSync(installRoot)
-    } catch {
-      rootReal = path.resolve(installRoot)
-    }
-    if (real && (real === rootReal || real.startsWith(rootReal + path.sep))) {
-      return // Our own previous entry; replace freely.
-    }
+  // Nothing at the path is also safe to create. isManagedBinEntry returns false
+  // for a missing path, so distinguish the two with an existence probe.
+  let exists = true
+  try {
+    fs.lstatSync(binPath)
+  } catch {
+    exists = false
   }
+  if (!exists) return
 
   if (force) return
 
@@ -379,11 +373,14 @@ async function installSelf(
   // Step 4: publish, swap pkg, then write install.json as PART of the publish,
   // BEFORE bin wiring. This keeps pkg and install.json describing the same
   // version even if bin wiring later fails: the package is live and the metadata
-  // matches it, so a re-run (or a manual symlink) finishes the job.
+  // matches it, so a re-run (or a manual symlink) finishes the job. The recorded
+  // mechanism starts as 'symlink' (the path tried first) and is corrected to
+  // 'launcher' below only if the fallback is taken, so install.json always names
+  // the mechanism that is actually live.
   const installDir = publishStaged(installRoot, staging)
   const cliEntry = path.join(installDir, CLI_ENTRY_REL)
 
-  writeInstallMetadata(installRoot, {
+  const metadata: InstallMetadata = {
     repo: DEFAULT_RELEASE_REPO,
     tag,
     version,
@@ -392,20 +389,23 @@ async function installSelf(
     cliAsset,
     binDir,
     binPath,
+    binMechanism: 'symlink',
     installedAt: new Date().toISOString(),
-  })
+  }
+  writeInstallMetadata(installRoot, metadata)
 
   // Step 5: wire the bin entry. Prefer a symlink to the CLI entry. agentplan
   // resolves its own package version relative to import.meta.url, so the symlink
   // works only when that resolve succeeds through the chain. If --version fails,
   // fall back to a launcher script that invokes Node against the absolute entry
-  // path.
+  // path, and rewrite install.json so its recorded mechanism matches.
   let binMechanism: BinMechanism = 'symlink'
   placeSymlink(binPath, cliEntry)
   let verified = verifyEntry(binPath)
   if (verified !== version) {
     placeLauncher(binPath, cliEntry)
     binMechanism = 'launcher'
+    writeInstallMetadata(installRoot, { ...metadata, binMechanism })
     verified = verifyEntry(binPath)
     if (verified !== version) {
       throw new Error(

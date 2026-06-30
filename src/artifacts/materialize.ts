@@ -113,6 +113,57 @@ function staysWithinRoot(rootDir: string, rootRelativePath: string): boolean {
   return resolved === root || resolved.startsWith(root + path.sep)
 }
 
+/**
+ * True when the deepest already-existing ancestor of `absolutePath` physically
+ * resolves under `rootDir`.
+ *
+ * `staysWithinRoot` is lexical, so a symlinked ancestor that is lexically under
+ * the root (for example `.claude -> ~/.claude`) would pass it yet redirect a
+ * generated write OUTSIDE the workspace. Writes must never follow such a link.
+ * This walks up from the target to the first ancestor that exists on disk,
+ * resolves its realpath (following any links in that existing prefix), and
+ * requires the result to be the root or under it. A target whose entire chain is
+ * yet to be created resolves to the root itself, which is contained.
+ *
+ * Used only on the write/link-write path. The clean/delete path stays lexical
+ * plus lstat (it already refuses to follow a symlink at the artifact path), so a
+ * symlinked ancestor there cannot redirect a delete.
+ */
+function parentRealpathWithinRoot(
+  rootDir: string,
+  absolutePath: string,
+): boolean {
+  let rootReal: string
+  try {
+    rootReal = fs.realpathSync(path.resolve(rootDir))
+  } catch {
+    // The root itself does not resolve (it is created lazily during apply);
+    // fall back to its lexical resolution. The lexical staysWithinRoot guard
+    // still applies separately.
+    rootReal = path.resolve(rootDir)
+  }
+
+  // Walk up to the deepest ancestor that exists, then realpath it. The target
+  // file and any not-yet-created intermediate dirs are skipped.
+  let ancestor = path.dirname(path.resolve(absolutePath))
+  while (true) {
+    let real: string | null = null
+    try {
+      real = fs.realpathSync(ancestor)
+    } catch {
+      const parent = path.dirname(ancestor)
+      if (parent === ancestor) {
+        // Reached the filesystem root without finding an existing ancestor.
+        // Nothing physical to escape through; the lexical guard governs.
+        return true
+      }
+      ancestor = parent
+      continue
+    }
+    return real === rootReal || real.startsWith(rootReal + path.sep)
+  }
+}
+
 function materializeArtifacts({
   operations,
   rootDir,
@@ -214,13 +265,21 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
   if (!staysWithinRoot(rootDir, write.rootRelativePath)) {
     return outcome('declined')
   }
+  // A symlinked ancestor lexically under the root can still point its target
+  // outside the workspace; refuse to write through it. The lexical guard above
+  // is necessary but not sufficient on its own.
+  if (!parentRealpathWithinRoot(rootDir, absolutePath)) {
+    return outcome('declined')
+  }
   if (!canModifyArtifact(absolutePath, write.previousContentHash)) {
     return outcome('declined')
   }
 
   // A non-directory squatting on the parent path (e.g. a file where the
   // artifact's home directory should be) means the artifact's home cannot
-  // exist; the squatter is the user's.
+  // exist; the squatter is the user's. A symlinked parent that escapes the root
+  // was already declined by parentRealpathWithinRoot above; one that stays
+  // within the root resolves to a real directory and is fine to write into.
   const parentDir = path.dirname(absolutePath)
   if (fs.existsSync(parentDir) && !fs.statSync(parentDir).isDirectory()) {
     return outcome('declined')
@@ -255,6 +314,11 @@ function executeLinkWrite(
   })
 
   if (!staysWithinRoot(rootDir, write.rootRelativePath)) {
+    return outcome('declined')
+  }
+  // Refuse to create a managed symlink through a symlinked ancestor that escapes
+  // the workspace root (e.g. a skills dir whose parent links outside).
+  if (!parentRealpathWithinRoot(rootDir, absolutePath)) {
     return outcome('declined')
   }
 
@@ -361,20 +425,31 @@ function pruneEmptyParentDirs(startDir: string, rootDir: string): void {
 /**
  * The ownership proof: a path may be touched when nothing exists there, or
  * when the on-disk content hashes to exactly what the ledger recorded.
+ *
+ * Uses lstat, never following a symlink at the artifact path: a user who
+ * replaced a managed file with a symlink keeps it (the write is declined), even
+ * if the link's target bytes happen to match the recorded hash, and a dangling
+ * symlink counts as "something is here" rather than absent. This mirrors the
+ * removal path's lstat reasoning so write and delete agree on what is ours.
  */
 function canModifyArtifact(
   artifactPath: string,
   previousContentHash: string | undefined,
 ): boolean {
-  if (!fs.existsSync(artifactPath)) {
-    return true
+  let stats: fs.Stats
+  try {
+    stats = fs.lstatSync(artifactPath)
+  } catch {
+    return true // Nothing at the path.
   }
 
   if (!previousContentHash) {
     return false
   }
 
-  if (!fs.statSync(artifactPath).isFile()) {
+  // Only a real regular file can satisfy the proof. A symlink, directory, or
+  // special file at this path is the user's and is preserved.
+  if (!stats.isFile()) {
     return false
   }
 

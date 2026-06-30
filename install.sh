@@ -153,6 +153,41 @@ if [ "$sidecar_sha" != "$actual" ]; then
   exit 1
 fi
 
+# Defense in depth: inspect the entry list and reject anything that could escape
+# the extraction dir BEFORE extracting. The sha was already verified above (that
+# is the real boundary); this never runs ahead of verification. Reject absolute
+# paths, any ".." segment, and any entry not rooted under "package/". The npm
+# listing is bytes only, so hardlink/device type bits are not visible here; the
+# package/-rooted, traversal-free invariant still bounds where an entry can land.
+entries="$(tar -tzf "$tgz")"
+printf '%s\n' "$entries" | while IFS= read -r entry; do
+  [ -z "$entry" ] && continue
+  case "$entry" in
+    /*)
+      echo "agentplan: refusing to extract unsafe tarball entry (absolute path): $entry" >&2
+      exit 1
+      ;;
+    ..|../*|*/../*|*/..)
+      echo "agentplan: refusing to extract unsafe tarball entry (path traversal): $entry" >&2
+      exit 1
+      ;;
+    package|package/|package/*) : ;;
+    *)
+      echo "agentplan: refusing to extract unsafe tarball entry (not under package/): $entry" >&2
+      exit 1
+      ;;
+  esac
+done || exit 1
+# The while loop runs in a subshell (piped), so a variable set inside it would
+# not survive. Re-check for at least one package/ entry in the parent shell.
+case "$entries" in
+  *package/*) ;;
+  *)
+    echo "agentplan: tarball listing contained no package/ entries. Aborting." >&2
+    exit 1
+    ;;
+esac
+
 # Extract the npm tarball. Its contents live under a top-level "package/" dir.
 mkdir "$work/pkg"
 tar -xzf "$tgz" -C "$work/pkg"
