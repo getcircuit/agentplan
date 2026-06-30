@@ -156,9 +156,7 @@ fi
 # Defense in depth: inspect the entry list and reject anything that could escape
 # the extraction dir BEFORE extracting. The sha was already verified above (that
 # is the real boundary); this never runs ahead of verification. Reject absolute
-# paths, any ".." segment, and any entry not rooted under "package/". The npm
-# listing is bytes only, so hardlink/device type bits are not visible here; the
-# package/-rooted, traversal-free invariant still bounds where an entry can land.
+# paths, any ".." segment, and any entry not rooted under "package/".
 entries="$(tar -tzf "$tgz")"
 printf '%s\n' "$entries" | while IFS= read -r entry; do
   [ -z "$entry" ] && continue
@@ -187,6 +185,27 @@ case "$entries" in
     exit 1
     ;;
 esac
+
+# Also reject by entry TYPE: a symlink/hardlink/device/fifo entry passes the
+# name checks above (e.g. "package/link -> /outside") yet would let a later
+# "package/link/file" entry write outside the extraction dir. The verbose
+# listing leads each line with the symbolic mode; its first character is the
+# type. Accept only "-" (regular file) and "d" (directory). bsdtar (macOS) and
+# GNU tar (Linux) both print the mode first, so the leading char is portable.
+verbose_entries="$(tar -tvf "$tgz")"
+printf '%s\n' "$verbose_entries" | while IFS= read -r line; do
+  [ -z "$line" ] && continue
+  # Strip leading whitespace, then take the first character of the mode string.
+  trimmed="${line#"${line%%[![:space:]]*}"}"
+  type_char="$(printf '%s' "$trimmed" | cut -c1)"
+  case "$type_char" in
+    -|d) : ;;
+    *)
+      echo "agentplan: refusing to extract unsafe tarball entry (non-regular, non-directory entry): $trimmed" >&2
+      exit 1
+      ;;
+  esac
+done || exit 1
 
 # Extract the npm tarball. Its contents live under a top-level "package/" dir.
 mkdir "$work/pkg"

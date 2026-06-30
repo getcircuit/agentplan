@@ -10,14 +10,14 @@
  *
  * An entry is ours when:
  * - it is a symlink whose realpath resolves to or under the install root, OR
- * - it is a regular file containing {@link LAUNCHER_MARKER} that also references
- *   a path under the install root (the launcher we wrote embeds the marker and
- *   the absolute CLI entry path, which lives under the install root).
+ * - it is a regular file whose contents are byte-for-byte the launcher this
+ *   exact install root would generate (the canonical {@link launcherScript}
+ *   output). A foreign file that merely contains the marker is NOT owned.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { LAUNCHER_MARKER } from './launcher-marker.ts'
+import { cliEntryForInstallRoot, launcherScript } from './launcher-script.ts'
 
 /** Resolve the install root's realpath, falling back to a lexical resolve. */
 function resolveRootReal(installRoot: string): string {
@@ -59,9 +59,12 @@ function isManagedBinEntry(binPath: string, installRoot: string): boolean {
     return real != null && isUnderRoot(real, rootReal)
   }
 
-  // A regular-file launcher is ours only when it carries our marker AND points
-  // back into the install root. The marker alone is not enough: a copied or
-  // stale launcher pointing at a different root is not this install's to touch.
+  // A regular-file launcher is ours only when its bytes are EXACTLY the launcher
+  // this install root would generate. A near-miss file that merely contains the
+  // marker, or one that execs a different entry path, is the user's. The launcher
+  // body embeds the absolute CLI entry path; the installer derives that from
+  // whatever `installRoot` resolved to at install time, so accept the canonical
+  // body built from either the realpath'd root or the lexical root.
   if (lstat.isFile()) {
     let contents: string
     try {
@@ -69,27 +72,15 @@ function isManagedBinEntry(binPath: string, installRoot: string): boolean {
     } catch {
       return false
     }
-    if (!contents.includes(LAUNCHER_MARKER)) return false
     const rootLexical = path.resolve(installRoot)
-    return (
-      referencesPathUnder(contents, rootReal) ||
-      referencesPathUnder(contents, rootLexical)
-    )
+    const expectedBodies = new Set([
+      launcherScript(cliEntryForInstallRoot(rootReal)),
+      launcherScript(cliEntryForInstallRoot(rootLexical)),
+    ])
+    return expectedBodies.has(contents)
   }
 
   return false
-}
-
-/**
- * Whether the launcher body references an absolute path at or under `root`.
- *
- * The launcher execs the CLI by its absolute, single-quoted entry path
- * (`<installRoot>/pkg/dist/cli.mjs`). A plain substring test for the root prefix
- * is enough to confirm the launcher belongs to this install root, and is robust
- * to the surrounding shell quoting.
- */
-function referencesPathUnder(contents: string, root: string): boolean {
-  return contents.includes(root + path.sep) || contents.includes(`${root}'`)
 }
 
 export { isManagedBinEntry }

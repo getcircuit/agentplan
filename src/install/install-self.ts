@@ -33,7 +33,7 @@ import {
   selectBinDir,
 } from './bin-dir.ts'
 import { isManagedBinEntry } from './bin-ownership.ts'
-import { LAUNCHER_MARKER } from './launcher-marker.ts'
+import { CLI_ENTRY_REL, launcherScript } from './launcher-script.ts'
 import { pathInstruction } from './path-instruction.ts'
 
 /** Mechanism used to wire the `agentplan` launcher entry. */
@@ -107,33 +107,6 @@ function readPackageVersion(packageDir: string): string {
     throw new Error(`package.json at ${pkgPath} is missing a version`)
   }
   return parsed.version
-}
-
-/**
- * Relative path from a package root to the CLI entry.
- *
- * Used for both the staged entry path (verify before publish) and the published
- * `<installRoot>/pkg` entry path (the bin symlink target). agentplan compiles to
- * a single self-contained `dist/cli.mjs` (not `dist/cli/index.mjs`).
- */
-const CLI_ENTRY_REL = path.join('dist', 'cli.mjs')
-
-/**
- * POSIX single-quote-escape a string for safe interpolation into `sh`.
- *
- * Wraps the value in single quotes and rewrites every embedded single quote as
- * `'\''` (close-quote, escaped quote, reopen-quote). Inside single quotes the
- * shell treats `$`, backticks, and double quotes literally, so the result is
- * inert no matter what the path contains. Apply this to ANY path interpolated
- * into a generated shell script.
- */
-function shSingleQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`
-}
-
-/** Build the launcher-script body that execs the installed CLI through Node. */
-function launcherScript(cliEntry: string): string {
-  return `#!/bin/sh\n${LAUNCHER_MARKER}\nexec node ${shSingleQuote(cliEntry)} "$@"\n`
 }
 
 /**

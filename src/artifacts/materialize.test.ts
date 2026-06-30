@@ -300,6 +300,70 @@ test('writes normally through a contained (within-root) symlinked ancestor', () 
   expect(fs.readFileSync(path.join(realHome, 'note.md'), 'utf8')).toBe('ok\n')
 })
 
+test('declines a removal whose artifact ancestor is a symlink escaping the root, leaving the outside file untouched', () => {
+  // A managed artifact whose HOME directory is a symlink pointing outside the
+  // root (e.g. `.claude -> ~/.claude`). The artifact path is lexically under the
+  // root, and the outside file's bytes match the recorded ledger hash, so the
+  // lexical guard and the content proof both pass. lstat at the artifact path
+  // would follow the symlinked ANCESTOR and resolve the outside file as a real
+  // regular file, which without the ancestor guard would unlink it. The removal
+  // must be declined and the outside file preserved.
+  const outsideDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-rm-ancestor-'),
+  )
+  const victimPath = path.join(outsideDir, 'victim.txt')
+  const victimContent = 'do not delete\n'
+  fs.writeFileSync(victimPath, victimContent)
+  try {
+    fs.symlinkSync(outsideDir, path.join(rootDir, '.claude'))
+
+    const operations = emptyOperations()
+    operations.removals.push({
+      rootRelativePath: '.claude/victim.txt',
+      previousContentHash: hashText(victimContent),
+      prune: false,
+    })
+
+    const outcomes = materializeArtifacts({ operations, rootDir })
+
+    expect(outcomes).toEqual([
+      {
+        rootRelativePath: '.claude/victim.txt',
+        operation: 'remove',
+        result: 'declined',
+      },
+    ])
+    // The file outside the root survives the would-be unlink.
+    expect(fs.existsSync(victimPath)).toBe(true)
+    expect(fs.readFileSync(victimPath, 'utf8')).toBe(victimContent)
+  } finally {
+    fs.rmSync(outsideDir, { force: true, recursive: true })
+  }
+})
+
+test('declines an ensureDirs entry under a symlinked ancestor escaping the root, creating nothing outside', () => {
+  // `.agents -> /outside` makes ensureDirs(['.agents/skills']) lexically land
+  // under the root while physically creating `/outside/skills`. The realpath
+  // guard must refuse it so no directory is created outside the workspace.
+  const outsideDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-mkdir-ancestor-'),
+  )
+  try {
+    fs.symlinkSync(outsideDir, path.join(rootDir, '.agents'))
+
+    const operations = emptyOperations()
+    operations.ensureDirs.push('.agents/skills')
+
+    materializeArtifacts({ operations, rootDir })
+
+    // Nothing was created through the link into the outside directory.
+    expect(fs.existsSync(path.join(outsideDir, 'skills'))).toBe(false)
+    expect(fs.readdirSync(outsideDir)).toEqual([])
+  } finally {
+    fs.rmSync(outsideDir, { force: true, recursive: true })
+  }
+})
+
 test('retargets a managed symlink and reports it applied', () => {
   const linkPath = path.join(rootDir, '.claude/skills/example')
   fs.mkdirSync(path.dirname(linkPath), { recursive: true })

@@ -274,12 +274,17 @@ function validate({
   })
   const rawEntries = tarListOutput.split('\n')
   const entries = rawEntries.map((l) => l.trim())
+  const verboseListOutput = execFileSync('tar', ['-tvf', tarballPath], {
+    encoding: 'utf8',
+  })
+  const verboseEntries = verboseListOutput.split('\n')
 
   // Defense in depth: the published tarball must contain no entry that could
-  // escape extraction on a consumer (absolute path, traversal, or anything
-  // outside package/). This is the same guard install.sh and update apply at
-  // extraction time, asserted here so a malformed pack never ships.
-  assertSafeTarEntries(rawEntries)
+  // escape extraction on a consumer (absolute path, traversal, anything outside
+  // package/, or any non-regular, non-directory entry such as a symlink). This
+  // is the same guard install.sh and update apply at extraction time, asserted
+  // here so a malformed pack never ships.
+  assertSafeTarEntries(rawEntries, verboseEntries)
   logSuccess('tarball entries are all safe package/ members')
 
   if (!entries.includes('package/dist/cli.mjs')) {

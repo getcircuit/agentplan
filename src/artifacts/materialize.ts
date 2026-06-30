@@ -119,15 +119,18 @@ function staysWithinRoot(rootDir: string, rootRelativePath: string): boolean {
  *
  * `staysWithinRoot` is lexical, so a symlinked ancestor that is lexically under
  * the root (for example `.claude -> ~/.claude`) would pass it yet redirect a
- * generated write OUTSIDE the workspace. Writes must never follow such a link.
- * This walks up from the target to the first ancestor that exists on disk,
- * resolves its realpath (following any links in that existing prefix), and
- * requires the result to be the root or under it. A target whose entire chain is
- * yet to be created resolves to the root itself, which is contained.
+ * filesystem touch OUTSIDE the workspace. This walks up from the target to the
+ * first ancestor that exists on disk, resolves its realpath (following any links
+ * in that existing prefix), and requires the result to be the root or under it. A
+ * target whose entire chain is yet to be created resolves to the root itself,
+ * which is contained.
  *
- * Used only on the write/link-write path. The clean/delete path stays lexical
- * plus lstat (it already refuses to follow a symlink at the artifact path), so a
- * symlinked ancestor there cannot redirect a delete.
+ * Applied on EVERY filesystem-touching path: directory creation (ensureDirs),
+ * writes, link writes, and removals (via planRemovalResult and the prune walk).
+ * lstat-at-the-final-component only spares the artifact path itself from being
+ * followed; it does NOT spare a symlinked ANCESTOR (lstat on `.claude/x` follows
+ * `.claude -> ~/.claude` and stats the outside file). This guard closes that gap
+ * so a symlinked ancestor can never redirect a create, write, or unlink.
  */
 function parentRealpathWithinRoot(
   rootDir: string,
@@ -175,7 +178,13 @@ function materializeArtifacts({
 
   for (const dir of operations.ensureDirs) {
     if (!staysWithinRoot(rootDir, dir)) continue
-    fs.mkdirSync(path.join(rootDir, dir), { recursive: true })
+    const absoluteDir = path.join(rootDir, dir)
+    // A symlinked ancestor lexically under the root can redirect the mkdir
+    // outside the workspace (e.g. `.agents -> /outside` would make
+    // ensureDirs(['.agents/skills']) create `/outside/skills`). Refuse it. The
+    // lexical guard above is necessary but not sufficient on its own.
+    if (!parentRealpathWithinRoot(rootDir, absoluteDir)) continue
+    fs.mkdirSync(absoluteDir, { recursive: true })
   }
   for (const removal of operations.removals) {
     outcomes.push(executeRemoval(removal, rootDir))
@@ -207,6 +216,15 @@ function planRemovalResult(
     return 'declined'
   }
   const absolutePath = path.join(rootDir, removal.rootRelativePath)
+  // A symlinked ANCESTOR lexically under the root (e.g. `.claude -> ~/.claude`)
+  // would let the lstat below resolve through the link and an unlink delete the
+  // outside file when its bytes match the ledger hash. lstat only spares the
+  // FINAL component from being followed, not an ancestor; this guard closes that
+  // gap. Shared by executeRemoval and the clean --dry-run reporting path, so the
+  // two cannot drift.
+  if (!parentRealpathWithinRoot(rootDir, absolutePath)) {
+    return 'declined'
+  }
   // lstat (not exists/stat) so the proof never follows a symlink: a user who
   // replaced a managed file with a symlink keeps it, even if the symlink's
   // target bytes happen to match the recorded hash. A dangling symlink lstats
@@ -408,13 +426,36 @@ function readLinkTarget(absolutePath: string): string | null {
  * Removes now-empty parent directories left by a nested artifact (one written
  * under a dedicated subdirectory), walking upward but never removing a non-empty
  * directory or escaping the project root.
+ *
+ * The lexical bound below is not enough on its own: a symlinked ancestor lexically
+ * under the root (e.g. `.claude -> ~/.claude`) would let rmdir walk into a real
+ * directory OUTSIDE the workspace. Each candidate directory is therefore realpath
+ * checked and removed only when it physically resolves strictly under the root.
  */
 function pruneEmptyParentDirs(startDir: string, rootDir: string): void {
+  let rootReal: string
+  try {
+    rootReal = fs.realpathSync(path.resolve(rootDir))
+  } catch {
+    rootReal = path.resolve(rootDir)
+  }
   const resolvedRoot = path.resolve(rootDir)
   let dir = path.resolve(startDir)
 
   while (dir !== resolvedRoot && dir.startsWith(resolvedRoot + path.sep)) {
     if (!fs.existsSync(dir) || fs.readdirSync(dir).length > 0) {
+      break
+    }
+    // Resolve the candidate physically and require it to sit strictly under the
+    // root. A symlinked ancestor that escaped the lexical bound is refused here,
+    // so the prune walk can never rmdir an outside directory.
+    let dirReal: string
+    try {
+      dirReal = fs.realpathSync(dir)
+    } catch {
+      break
+    }
+    if (!dirReal.startsWith(rootReal + path.sep)) {
       break
     }
     fs.rmdirSync(dir)
@@ -431,6 +472,10 @@ function pruneEmptyParentDirs(startDir: string, rootDir: string): void {
  * if the link's target bytes happen to match the recorded hash, and a dangling
  * symlink counts as "something is here" rather than absent. This mirrors the
  * removal path's lstat reasoning so write and delete agree on what is ours.
+ *
+ * lstat here only governs the FINAL component. A symlinked ANCESTOR that escapes
+ * the workspace is rejected separately by parentRealpathWithinRoot on both the
+ * write and the removal path, so neither follows a redirecting ancestor link.
  */
 function canModifyArtifact(
   artifactPath: string,

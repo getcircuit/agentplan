@@ -338,21 +338,28 @@ async function runSelfUpdate(
 
     // Defense in depth: reject an unsafe entry list before extracting, even
     // though the sha was already verified above. NEVER move this ahead of
-    // verification, the sha check is the real boundary.
+    // verification, the sha check is the real boundary. Two listings: names
+    // (-tzf) for path safety, and the verbose listing (-tvf) for entry TYPES, so
+    // a symlink, hardlink, device, or fifo entry is rejected too.
     const listing = spawnSync('tar', ['-tzf', tarballPath], {
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8',
     })
-    if (listing.status !== 0) {
+    const verboseListing = spawnSync('tar', ['-tvf', tarballPath], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf8',
+    })
+    if (listing.status !== 0 || verboseListing.status !== 0) {
       throw new UpdateError(
         'extract_failed',
         `Could not list ${assetName}.`,
-        listing.stderr?.trim() ||
+        (listing.stderr || verboseListing.stderr)?.trim() ||
           'The downloaded archive may be corrupt. Delete it and retry later.',
       )
     }
     assertSafeTarEntries(
       listing.stdout.split('\n'),
+      verboseListing.stdout.split('\n'),
       (message) =>
         new UpdateError(
           'unsafe_tarball',
