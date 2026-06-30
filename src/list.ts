@@ -1,21 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { AGENTS, agentNeedsBridge, type AgentId } from './agents/index.ts'
-import { type Diagnostic } from './diagnostics.ts'
-import {
-  detectInstalledTargets,
-  planMcpCapabilities,
-  type McpCapabilityPlan,
-} from './generate.ts'
-import { type Lock, type ResolvedInstructionSource } from './lock.ts'
+import { AGENTS, agentNeedsBridge } from './agents/index.ts'
+import type { AgentId } from './agents/index.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import { detectInstalledTargets, planMcpCapabilities } from './generate.ts'
+import type { McpCapabilityPlan } from './generate.ts'
+import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import {
   isMcpListManagedArtifactState,
   projectMcpListArtifactState,
-  type McpListArtifactState,
 } from './mcp/state-projection.ts'
+import type { McpListArtifactState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
-import { listSkills, type SkillProblem } from './skills/index.ts'
+import { listSkills } from './skills/index.ts'
+import type { SkillProblem } from './skills/index.ts'
 
 type ListOptions = {
   configPath: string
@@ -119,6 +118,7 @@ function buildUniversalAgents(
 function buildSkillsSummary(configPath: string): ListSkillsSummary {
   try {
     const skills = listSkills({ configPath })
+
     if (!skills) {
       return null
     }
@@ -150,6 +150,7 @@ function buildMcpListResult(
     preferenceSource: target.preferenceSource,
     outputFamily: target.outputFamily,
   }))
+
   // These report arrays are keyed by `targetId` (the owning agent id), the
   // identity the dashboard labels by. Ownership in the lock is keyed by
   // `surfaceId` (see .41/.42); the two are equal for every agent today because
@@ -160,9 +161,11 @@ function buildMcpListResult(
   const targetById = new Map(
     result.mcpPlan.targets.map((target) => [target.targetId, target]),
   )
+
   const materializedTargetIds = targetEntries
     .filter((target) => isMcpListManagedArtifactState(target.artifactState))
     .map((target) => target.targetId)
+
   const materializedTargetIdSet = new Set(materializedTargetIds)
 
   return {
@@ -173,8 +176,10 @@ function buildMcpListResult(
         const desiredTargets = result.mcpPlan.targets
           .filter((target) => target.preference === 'enabled')
           .map((target) => target.targetId)
+
         const materializedTargets = desiredTargets.filter((targetId) => {
           const target = targetById.get(targetId)
+
           if (!materializedTargetIdSet.has(targetId)) {
             return false
           }
@@ -184,8 +189,10 @@ function buildMcpListResult(
               serverPlan.serverName === name && serverPlan.status === 'emit',
           )
         })
+
         const omittedTargets = desiredTargets.filter((targetId) => {
           const target = targetById.get(targetId)
+
           return target?.serverPlans.some(
             (serverPlan) =>
               serverPlan.serverName === name &&
@@ -244,6 +251,7 @@ function list({
   }
 
   const lock = preloadedLock ?? readLockFile(lockFile)
+
   if (!lock) {
     return null
   }

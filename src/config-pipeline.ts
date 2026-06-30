@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { editConfig, type ConfigOp } from './config-edit.ts'
+import { editConfig } from './config-edit.ts'
+import type { ConfigOp } from './config-edit.ts'
 import {
   generateSkillsWorkspace,
   generateWorkspace,
@@ -24,6 +25,7 @@ function skillEditConflicts(op: ConfigOp, preEditConfigText: string): string[] {
       state: op.state,
     })
   }
+
   if (op.kind === 'skillset.set') {
     return skillPreferenceConflicts({
       configText: preEditConfigText,
@@ -31,6 +33,7 @@ function skillEditConflicts(op: ConfigOp, preEditConfigText: string): string[] {
       state: op.state,
     })
   }
+
   return []
 }
 
@@ -95,12 +98,14 @@ function applyConfigEdit({
   dryRun?: boolean
 }): ConfigEditOutcome {
   const resolved = path.resolve(configPath)
+
   if (!fs.existsSync(resolved)) {
     return { ok: false, status: 400, error: 'No workspace config found.' }
   }
 
   const configText = fs.readFileSync(resolved, 'utf8')
   const edited = editConfig(configText, op)
+
   if (!edited.ok) {
     return { ok: false, status: 400, error: edited.error }
   }
@@ -129,6 +134,7 @@ function applyConfigEdit({
   const generated = regeneratesEverything(op)
     ? generateWorkspace({ configPath: resolved })
     : generateSkillsWorkspace({ configPath: resolved })
+
   if (!generated.ok) {
     return {
       ok: true,

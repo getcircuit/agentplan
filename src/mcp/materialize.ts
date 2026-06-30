@@ -1,10 +1,12 @@
 import {
   emptyOperations,
   materializeArtifacts,
-  type ArtifactOperations,
-  type ArtifactOutcome,
 } from '../artifacts/materialize.ts'
-import { type McpMaterializationPlan } from './targets.ts'
+import type {
+  ArtifactOperations,
+  ArtifactOutcome,
+} from '../artifacts/materialize.ts'
+import type { McpMaterializationPlan } from './targets.ts'
 
 type McpArtifact = {
   /** The surface this artifact materializes. Unique across all surfaces. */
@@ -50,6 +52,7 @@ function planToArtifactOperations({
     }
 
     const artifact = artifactsBySurface.get(target.surfaceId)
+
     if (!artifact) continue
 
     operations.writes.push({

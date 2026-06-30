@@ -32,6 +32,7 @@ const vercelSkillsBin = path.join(
   workspaceRoot,
   '.acme-workspace/node_modules/.bin/skills',
 )
+
 const testWithVercelSkills = fs.existsSync(vercelSkillsBin) ? test : test.skip
 
 const tempRoots: string[] = []
@@ -44,7 +45,9 @@ afterEach(() => {
 
 function makeTempProject(): string {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-coexist-'))
+
   tempRoots.push(tempRoot)
+
   return tempRoot
 }
 
@@ -118,12 +121,14 @@ Body for the Vercel-managed skill.
 
     // --- Phase A: Agentplan materializes first.
     const agentplanGenerate = runAgentplanSkills(['generate'], projectRoot)
+
     expect(agentplanGenerate.status, agentplanGenerate.stderr).toBe(0)
 
     const agentplanDir = path.join(
       projectRoot,
       '.agents/skills/agentplan-only-skill',
     )
+
     expect(fs.existsSync(path.join(agentplanDir, 'SKILL.md'))).toBe(true)
     expect(fs.lstatSync(agentplanDir).isSymbolicLink()).toBe(true)
     expect(fs.existsSync(path.join(agentplanDir, ownershipMarker))).toBe(false)
@@ -133,9 +138,11 @@ Body for the Vercel-managed skill.
       ['add', './vercel-source', '-y', '-a', 'opencode'],
       projectRoot,
     )
+
     expect(vercelAdd.status, `${vercelAdd.stdout}\n${vercelAdd.stderr}`).toBe(0)
 
     const vercelDir = path.join(projectRoot, '.agents/skills/vercel-only-skill')
+
     expect(fs.existsSync(path.join(vercelDir, 'SKILL.md'))).toBe(true)
     // Vercel skills does not write any ownership marker; absence is the marker.
     expect(fs.existsSync(path.join(vercelDir, ownershipMarker))).toBe(false)
@@ -146,6 +153,7 @@ Body for the Vercel-managed skill.
 
     // --- Phase C: Re-run Agentplan. It must not delete the Vercel sibling.
     const agentplanRegenerate = runAgentplanSkills(['generate'], projectRoot)
+
     expect(agentplanRegenerate.status, agentplanRegenerate.stderr).toBe(0)
     expect(fs.existsSync(path.join(vercelDir, 'SKILL.md'))).toBe(true)
     expect(fs.lstatSync(agentplanDir).isSymbolicLink()).toBe(true)
@@ -155,6 +163,7 @@ Body for the Vercel-managed skill.
     // The Vercel-managed sibling has no Agentplan ownership marker and is not
     // tracked in the lock; Agentplan must ignore it rather than flag drift.
     const agentplanValidate = runAgentplanSkills(['doctor'], projectRoot)
+
     expect(agentplanValidate.status, agentplanValidate.stderr).toBe(0)
   },
 )

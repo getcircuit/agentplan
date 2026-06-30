@@ -1,10 +1,8 @@
 import { notice } from '../diagnostics.ts'
-import {
-  buildMcpServersArtifact,
-  type McpServersArtifact,
-} from './mcp-servers.ts'
-import { type AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
-import { type McpConfig } from '../mcp/validator.ts'
+import { buildMcpServersArtifact } from './mcp-servers.ts'
+import type { McpServersArtifact } from './mcp-servers.ts'
+import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
+import type { McpConfig } from '../mcp/validator.ts'
 
 // Claude Code's project `.mcp.json` tags remote HTTP entries with
 // `type: "http"` (verified against https://code.claude.com/docs/en/mcp on

@@ -12,11 +12,14 @@ import {
   materializeArtifacts,
   planLinkRemovalResult,
   planRemovalResult,
-  type ArtifactLinkRemoval,
-  type ArtifactOutcome,
-  type ArtifactRemoval,
 } from './artifacts/materialize.ts'
-import { parseOwnedArtifacts, type OwnedArtifact } from './artifacts/ledger.ts'
+import type {
+  ArtifactLinkRemoval,
+  ArtifactOutcome,
+  ArtifactRemoval,
+} from './artifacts/materialize.ts'
+import { parseOwnedArtifacts } from './artifacts/ledger.ts'
+import type { OwnedArtifact } from './artifacts/ledger.ts'
 import { isRecord } from './validation.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { expectedContent } from './generate.ts'
@@ -110,17 +113,22 @@ function readLockForClean(lockPath: string): LockReadResult {
   if (!fs.existsSync(lockPath)) {
     return { status: 'missing' }
   }
+
   let parsed: unknown
+
   try {
     parsed = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
   } catch {
     return { status: 'unreadable' }
   }
+
   if (!isRecord(parsed) || !Array.isArray(parsed.artifacts)) {
     return { status: 'unreadable' }
   }
+
   const rawCount = parsed.artifacts.length
   const owned = parseOwnedArtifacts(parsed.artifacts)
+
   return {
     status: 'ok',
     owned,
@@ -141,6 +149,7 @@ function filePrune(id: string): Pick<ArtifactRemoval, 'prune' | 'pruneWithin'> {
   if (id.startsWith('skill:')) {
     return { prune: true, pruneWithin: '.agents/skills' }
   }
+
   return { prune: false }
 }
 
@@ -195,24 +204,31 @@ function decideAgents(configPath: string, rootDir: string): CleanAgentsReport {
   // (even one whose target bytes match the re-assembly), the proof must not
   // follow it and delete their link. Only a regular file is provable.
   let stats: fs.Stats
+
   try {
     stats = fs.lstatSync(agentsPath)
   } catch {
     return { state: 'missing' }
   }
+
   if (!stats.isFile()) {
     return { state: 'preserved', reason: 'unverifiable' }
   }
+
   let expected: string
+
   try {
     expected = expectedContent(configPath).content
   } catch {
     return { state: 'preserved', reason: 'unverifiable' }
   }
+
   const onDisk = fs.readFileSync(agentsPath, 'utf8')
+
   if (onDisk === expected) {
     return { state: 'removed' }
   }
+
   return { state: 'preserved', reason: 'drifted' }
 }
 
@@ -227,6 +243,7 @@ function decideAgents(configPath: string, rootDir: string): CleanAgentsReport {
  */
 function gitignoreReportState(rootDir: string): CleanGitignoreReport['state'] {
   const state = scanGitignoreBlock(rootDir)
+
   if (state === 'present') return 'stripped'
   if (state === 'malformed') return 'malformed'
   return 'absent'
@@ -271,22 +288,25 @@ function cleanWorkspace({
   // lock is nothing to clean; an unreadable lock removes and deletes nothing
   // (never orphan the real files); only an OK lock proceeds.
   const lockRead = readLockForClean(lockPath)
+
   if (lockRead.status === 'missing') {
     return { status: 'nothing-to-clean' }
   }
+
   if (lockRead.status === 'unreadable') {
     return { status: 'lock-unreadable' }
   }
 
   const rootDir = path.dirname(path.resolve(configPath))
-  const owned: OwnedArtifact[] = lockRead.owned
+  const { owned } = lockRead
   // Entries that did not parse back to a usable proof. They may still be on
   // disk and cannot be safely removed, so their count alone retains the lock.
-  const unaccountedCount = lockRead.unaccountedCount
+  const { unaccountedCount } = lockRead
 
   const fileRemovals = owned
     .filter((artifact) => artifact.kind === 'file')
     .map((artifact) => fileRemoval(artifact))
+
   const linkRemovals = owned
     .filter((artifact) => artifact.kind === 'symlink')
     .map(symlinkRemoval)
@@ -332,6 +352,7 @@ function cleanWorkspace({
   // the deterministic re-assembly; remove it here only on an exact match and
   // only on a real run.
   const agents = decideAgents(configPath, rootDir)
+
   if (agents.state === 'removed' && !dryRun) {
     fs.rmSync(path.join(rootDir, 'AGENTS.md'), { force: true })
   }
@@ -346,6 +367,7 @@ function cleanWorkspace({
   const gitignore: CleanGitignoreReport = {
     state: gitignoreReportState(rootDir),
   }
+
   if (gitignore.state === 'stripped' && !dryRun) {
     stripManagedGitignore(rootDir)
   }
@@ -359,6 +381,7 @@ function cleanWorkspace({
     (agents.state === 'preserved' ? 1 : 0)
 
   let meta: CleanMetaReport
+
   if (preservedCount === 0 && unaccountedCount === 0) {
     if (!dryRun) {
       // Schema first, then the lock, so a crash between them never leaves a
@@ -367,6 +390,7 @@ function cleanWorkspace({
       fs.rmSync(schemaPath, { force: true })
       fs.rmSync(lockPath, { force: true })
     }
+
     meta = { state: 'deleted' }
   } else {
     meta = { state: 'retained', preservedCount, unaccountedCount }

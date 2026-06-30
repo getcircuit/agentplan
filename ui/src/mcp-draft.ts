@@ -38,37 +38,45 @@ export function splitCommand(line: string): string[] {
   let quote: '"' | "'" | null = null
 
   let escaped = false
+
   for (const char of line) {
     if (escaped) {
       current += char
       escaped = false
       continue
     }
+
     if (quote === '"' && char === '\\') {
       escaped = true
       continue
     }
+
     if (quote) {
       if (char === quote) quote = null
       else current += char
       continue
     }
+
     if (char === '"' || char === "'") {
       quote = char
       inToken = true
       continue
     }
+
     if (char === ' ' || char === '\t' || char === '\n' || char === '\r') {
       if (inToken) {
         tokens.push(current)
         current = ''
         inToken = false
       }
+
       continue
     }
+
     current += char
     inToken = true
   }
+
   if (inToken) tokens.push(current)
   return tokens
 }
@@ -116,13 +124,17 @@ export type EditDraft = {
 // are skipped. Used only for the add-server form (new secrets).
 function parseRecord(text: string): Record<string, string> {
   const out: Record<string, string> = {}
+
   for (const line of text.split('\n')) {
     const trimmed = line.trim()
+
     if (!trimmed) continue
     const eq = trimmed.indexOf('=')
+
     if (eq === -1) continue
     out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim()
   }
+
   return out
 }
 
@@ -135,14 +147,17 @@ function parseRecord(text: string): Record<string, string> {
 export function buildAddServer(draft: AddDraft): McpServerDef {
   if (draft.transport === 'remote') {
     const headers = parseRecord(draft.headers)
+
     return {
       url: draft.url.trim() || undefined,
       ...(Object.keys(headers).length ? { headers } : {}),
     }
   }
+
   const [command, ...args] = splitCommand(draft.command.trim())
   const cwd = draft.cwd.trim()
   const env = parseRecord(draft.env)
+
   return {
     command: command || undefined,
     ...(args.length ? { args } : {}),
@@ -164,6 +179,7 @@ export function editDraftFor(server: McpServer): EditDraft {
   const cwd = server.cwd ?? ''
   const url = server.url ?? ''
   const keys = transport === 'remote' ? server.headerKeys ?? [] : server.envKeys ?? []
+
   return {
     transport,
     command,
@@ -187,31 +203,37 @@ export function buildEdit(draft: EditDraft): McpServerEdit {
   const changes: McpServerEdit = {}
   const scalar = (next: string, orig: string): string | null | undefined => {
     const trimmed = next.trim()
+
     if (trimmed === orig.trim()) return undefined
     return trimmed === '' ? null : trimmed
   }
 
   if (draft.transport === 'remote') {
     const url = scalar(draft.url, draft.origUrl)
+
     if (url !== undefined) changes.url = url
   } else {
     const cwd = scalar(draft.cwd, draft.origCwd)
+
     if (cwd !== undefined) changes.cwd = cwd
     // command + args are non-secret, so on any command-line change we re-send
     // both: the first token as command, the rest as args.
     if (draft.command.trim() !== draft.origCommand.trim()) {
       const [command, ...args] = splitCommand(draft.command.trim())
+
       changes.command = command || null
       changes.args = args.length ? args : null
     }
   }
 
   const bag: Record<string, string | null> = {}
+
   for (const row of draft.secrets) {
     if (row.isNew) bag[row.key] = row.value
     else if (row.removed) bag[row.key] = null
     else if (row.changing && row.value.trim() !== '') bag[row.key] = row.value
   }
+
   if (Object.keys(bag).length) {
     if (draft.transport === 'remote') changes.headers = bag
     else changes.env = bag

@@ -25,6 +25,7 @@ function printUpdateResult(
 ): void {
   if (!result.updated) {
     console.log(`agentplan is already up to date (v${result.targetVersion}).`)
+
     return
   }
 
@@ -48,8 +49,10 @@ function printUpdateError(error: UpdateError, json: boolean): void {
         2,
       ),
     )
+
     return
   }
+
   console.error(`Error: ${error.message}`)
   console.error(`  ${error.recommendation}`)
 }
@@ -68,23 +71,29 @@ async function runUpdate(options: UpdateCommandOptions): Promise<number> {
 
     if (options.json) {
       console.log(JSON.stringify(result, null, 2))
+
       return 0
     }
 
     printUpdateResult(result)
+
     return 0
   } catch (error) {
     if (error instanceof UpdateError) {
       printUpdateError(error, options.json)
+
       return 1
     }
+
     const message = error instanceof Error ? error.message : String(error)
     const wrapped = new UpdateError(
       'update_failed',
       message,
       'Rerun agentplan update; if it persists, check gh auth and available disk space.',
     )
+
     printUpdateError(wrapped, options.json)
+
     return 1
   }
 }

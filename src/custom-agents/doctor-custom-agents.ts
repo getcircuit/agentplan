@@ -6,11 +6,12 @@
 // matches what regenerating from current sources would own. State is projected,
 // never persisted beyond the ledger.
 
-import { type AgentId } from '../agents/index.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
-import { type Diagnostic, error as diagError } from '../diagnostics.ts'
+import type { AgentId } from '../agents/index.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import { error as diagError } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 import { generateCustomAgents } from './generate.ts'
-import { type CustomAgentSources } from './sources.ts'
+import type { CustomAgentSources } from './sources.ts'
 
 type DoctorCustomAgentsResult = {
   diagnostics: Diagnostic[]
@@ -42,8 +43,10 @@ function validateSourceShape(raw: unknown, diagnostics: Diagnostic[]): void {
         'agentplan config "sources.customAgents" must be an array',
       ),
     )
+
     return
   }
+
   for (const [index, item] of raw.entries()) {
     if (typeof item !== 'string') {
       diagnostics.push(
@@ -67,6 +70,7 @@ function doctorCustomAgents(
   options: DoctorCustomAgentsOptions,
 ): DoctorCustomAgentsResult {
   const diagnostics: Diagnostic[] = []
+
   validateSourceShape(options.rawCustomAgentsSource, diagnostics)
 
   const result = generateCustomAgents({
@@ -100,6 +104,7 @@ function doctorCustomAgents(
       )
     }
   }
+
   for (const id of lockedIds) {
     if (!desiredIds.has(id)) {
       diagnostics.push(

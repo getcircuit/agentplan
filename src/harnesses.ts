@@ -7,16 +7,15 @@ import {
   agentNeedsBridge,
   instructionSurfaces,
   skillsSurface,
-  type AgentDetection,
-  type AgentId,
 } from './agents/index.ts'
-import {
-  emptyOperations,
-  type ArtifactOperations,
-} from './artifacts/materialize.ts'
-import { type OwnedArtifact } from './artifacts/ledger.ts'
-import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
-import { resolveAgentGate, type TargetPreference } from './gate.ts'
+import type { AgentDetection, AgentId } from './agents/index.ts'
+import { emptyOperations } from './artifacts/materialize.ts'
+import type { ArtifactOperations } from './artifacts/materialize.ts'
+import type { OwnedArtifact } from './artifacts/ledger.ts'
+import { warning as diagWarning } from './diagnostics.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import { resolveAgentGate } from './gate.ts'
+import type { TargetPreference } from './gate.ts'
 import { hashText } from './validation.ts'
 
 // The user's home directory is fixed for the process lifetime, so resolve it
@@ -106,6 +105,7 @@ const HARNESSES: Record<string, HarnessSurface> = Object.fromEntries(
     const bridgeInstructionSurfaces = instructionSurfaces(agent).filter(
       (surface) => surface.path !== 'AGENTS.md',
     )
+
     return [
       [
         agent.id,
@@ -153,11 +153,13 @@ function resolveHarnesses(
     if (!agentNeedsBridge(agent)) {
       continue
     }
+
     const gate = resolveAgentGate(
       agent.id,
       targets,
       detectedAgents.has(agent.id),
     )
+
     result[agent.id] = {
       active: gate.value === 'enabled',
       reason: gate.source === 'explicit' ? 'config' : 'detected',
@@ -211,6 +213,7 @@ function planHarnessArtifacts({
 
   for (const [name, resolution] of Object.entries(harnesses)) {
     const surface = HARNESSES[name]
+
     if (!surface) continue
 
     for (const bridge of surface.instructions) {
@@ -269,6 +272,7 @@ function planInstructionCopy({
   const existing = readFileIfPresent(absolutePath)
   const previousHash =
     previous?.kind === 'file' ? previous.contentHash : undefined
+
   const ownedEntry: OwnedArtifact = {
     id: ledgerId,
     path: relativePath,
@@ -283,14 +287,18 @@ function planInstructionCopy({
         content: agentsContent,
       })
       ledger.push(ownedEntry)
+
       return
     }
+
     // Byte-identical content is adopted regardless of what the ledger
     // remembers; claiming it re-records ownership and self-heals the ledger.
     if (existing === agentsContent) {
       ledger.push(ownedEntry)
+
       return
     }
+
     if (previousHash !== undefined) {
       if (hashText(existing) === previousHash) {
         operations.writes.push({
@@ -299,8 +307,10 @@ function planInstructionCopy({
           previousContentHash: previousHash,
         })
         ledger.push(ownedEntry)
+
         return
       }
+
       diagnostics.push(
         diagWarning(
           'bridge-preserve-drifted',
@@ -314,8 +324,10 @@ function planInstructionCopy({
           },
         ),
       )
+
       return
     }
+
     if (isAdoptableInstructionFile(existing)) {
       operations.writes.push({
         rootRelativePath: relativePath,
@@ -323,8 +335,10 @@ function planInstructionCopy({
         previousContentHash: hashText(existing),
       })
       ledger.push(ownedEntry)
+
       return
     }
+
     // A file without any marker and without a ledger record is the user's;
     // earlier versions also left these alone, silently.
     return
@@ -337,8 +351,10 @@ function planInstructionCopy({
       previousContentHash: previousHash,
       prune: false,
     })
+
     return
   }
+
   if (isAdoptableInstructionFile(existing)) {
     operations.removals.push({
       rootRelativePath: relativePath,
@@ -373,10 +389,12 @@ function planSkillsBridge({
   const legacyAbsoluteTarget = path.join(rootDir, '.agents/skills')
   const previousTarget =
     previous?.kind === 'symlink' ? previous.linkTarget : undefined
+
   const acceptedTargets = [
     ...(previousTarget ? [previousTarget] : []),
     legacyAbsoluteTarget,
   ]
+
   const currentTarget = readLinkTargetIfPresent(absolutePath)
   const ownedEntry: OwnedArtifact = {
     id: ledgerId,
@@ -388,27 +406,33 @@ function planSkillsBridge({
   if (active) {
     if (currentTarget === target) {
       ledger.push(ownedEntry)
+
       return
     }
+
     if (currentTarget === null && fs.existsSync(absolutePath)) {
       // A non-symlink occupying the bridge path is the user's.
       return
     }
+
     if (currentTarget !== null && !acceptedTargets.includes(currentTarget)) {
       // A symlink the user pointed somewhere else stays theirs.
       return
     }
+
     operations.linkWrites.push({
       rootRelativePath: relativePath,
       target,
       acceptedTargets,
     })
     ledger.push(ownedEntry)
+
     return
   }
 
   if (currentTarget === null) return
   const removableTargets = [target, ...acceptedTargets]
+
   if (removableTargets.includes(currentTarget)) {
     operations.linkRemovals.push({
       rootRelativePath: relativePath,

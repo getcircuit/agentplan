@@ -57,19 +57,24 @@ function optionalString(value: unknown): string | undefined {
 function readRecordedInstall(installRoot: string): RecordedInstall | null {
   const metadataPath = path.join(installRoot, 'install.json')
   let raw: string
+
   try {
     raw = fs.readFileSync(metadataPath, 'utf8')
   } catch {
     return null
   }
+
   let parsed: unknown
+
   try {
     parsed = JSON.parse(raw)
   } catch {
     return null
   }
+
   if (typeof parsed !== 'object' || parsed === null) return null
   const record = parsed as Record<string, unknown>
+
   return {
     installRoot,
     binDir: optionalString(record.binDir),
@@ -87,16 +92,21 @@ function readRecordedInstall(installRoot: string): RecordedInstall | null {
  */
 function findManagedInstall(fromPath: string): RecordedInstall | null {
   let dir = path.dirname(path.resolve(fromPath))
+
   while (true) {
     const pkgDir = path.join(dir, 'pkg')
     const resolvedFrom = path.resolve(fromPath)
     const underPkg =
       resolvedFrom === pkgDir || resolvedFrom.startsWith(pkgDir + path.sep)
+
     if (underPkg && fs.existsSync(path.join(dir, 'install.json'))) {
       const record = readRecordedInstall(dir)
+
       if (record) return record
     }
+
     const parent = path.dirname(dir)
+
     if (parent === dir) return null
     dir = parent
   }
@@ -116,7 +126,9 @@ function resolveInstallLocation(options: {
 }): ResolvedInstallLocation {
   const runningModulePath =
     options.runningModulePath ?? fileURLToPath(import.meta.url)
+
   const managed = findManagedInstall(runningModulePath)
+
   if (managed) {
     return {
       fromManaged: true,
@@ -125,6 +137,7 @@ function resolveInstallLocation(options: {
       binMechanism: managed.binMechanism,
     }
   }
+
   return {
     fromManaged: false,
     installRoot: options.defaultInstallRoot,

@@ -1,8 +1,6 @@
-import {
-  buildMcpServersArtifact,
-  type McpServersArtifact,
-} from './mcp-servers.ts'
-import { type McpConfig } from '../mcp/validator.ts'
+import { buildMcpServersArtifact } from './mcp-servers.ts'
+import type { McpServersArtifact } from './mcp-servers.ts'
+import type { McpConfig } from '../mcp/validator.ts'
 
 // Gemini CLI reads project MCP servers from `.gemini/settings.json` under the
 // common `mcpServers` root. Its modern remote transport is `url` + `type`

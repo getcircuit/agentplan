@@ -1,13 +1,14 @@
 import { expect, test } from 'vitest'
 
 import { customAgentsSurfaces } from '../../agents/index.ts'
-import { type CanonicalAgent } from '../parse.ts'
+import type { CanonicalAgent } from '../parse.ts'
 import { resolveFrontmatter } from './traits.ts'
 
 function surface(surfaceId: string) {
   const found = customAgentsSurfaces().find(
     ({ surface }) => surface.surfaceId === surfaceId,
   )
+
   if (!found) throw new Error(`no surface ${surfaceId}`)
   return found.surface
 }
@@ -27,6 +28,7 @@ test('readonly: false resolves (no skip) and emits no readonly field where it is
     { ...baseAgent, readonly: false },
     surface('claudeCode'),
   )
+
   expect(resolved.kind).toBe('resolved')
   if (resolved.kind !== 'resolved') return
   expect(resolved.fields.map((f) => f.key)).not.toContain('readonly')
@@ -39,9 +41,11 @@ test('readonly: true expressed natively becomes a scalar readonly field (Cursor 
     { ...baseAgent, readonly: true },
     surface('cursor'),
   )
+
   expect(resolved.kind).toBe('resolved')
   if (resolved.kind !== 'resolved') return
   const readonlyField = resolved.fields.find((f) => f.key === 'readonly')
+
   expect(readonlyField).toEqual({
     kind: 'scalar',
     key: 'readonly',
@@ -57,9 +61,11 @@ test('readonly: true expressed via the readonlyFrontmatter fragment (opencode pe
     { ...baseAgent, readonly: true },
     surface('opencode'),
   )
+
   expect(resolved.kind).toBe('resolved')
   if (resolved.kind !== 'resolved') return
   const permission = resolved.fields.find((f) => f.key === 'permission')
+
   expect(permission).toEqual({
     kind: 'map',
     key: 'permission',
@@ -70,6 +76,7 @@ test('readonly: true expressed via the readonlyFrontmatter fragment (opencode pe
   })
   // The fragment lands AFTER the surface's default frontmatter (`mode: subagent`).
   const keys = resolved.fields.map((f) => f.key)
+
   expect(keys.indexOf('permission')).toBeGreaterThan(keys.indexOf('mode'))
 })
 
@@ -81,6 +88,7 @@ test('readonly: true skips the whole agent on a surface that can express neither
     { ...baseAgent, readonly: true },
     surface('claudeCode'),
   )
+
   expect(resolved.kind).toBe('skip')
   if (resolved.kind !== 'skip') return
   expect(resolved.reason).toContain('readonly')
@@ -89,6 +97,7 @@ test('readonly: true skips the whole agent on a surface that can express neither
 
 function defaultScalar(surfaceId: string, agent: CanonicalAgent) {
   const resolved = resolveFrontmatter(agent, surface(surfaceId))
+
   expect(resolved.kind).toBe('resolved')
   if (resolved.kind !== 'resolved') return undefined
   return resolved.fields.find((f) => f.key === 'mode')
@@ -113,6 +122,7 @@ test('surface: delegate and omitted both emit the opencode delegate value (mode:
     value: 'subagent',
     escape: false,
   }
+
   expect(
     defaultScalar('opencode', { ...baseAgent, surface: 'delegate' }),
   ).toEqual(expected)
@@ -128,9 +138,11 @@ test('a non-opencode harness without a surfacing descriptor writes no surface/mo
       { ...baseAgent, surface: intent },
       surface('claudeCode'),
     )
+
     expect(resolved.kind, `surface: ${intent}`).toBe('resolved')
     if (resolved.kind !== 'resolved') continue
     const keys = resolved.fields.map((f) => f.key)
+
     expect(keys).not.toContain('surface')
     expect(keys).not.toContain('mode')
   }
@@ -157,11 +169,13 @@ test('surface: primary on an invocation harness emits no field but attaches the 
       { ...baseAgent, surface: 'primary' },
       surface(surfaceId),
     )
+
     expect(resolved.kind, surfaceId).toBe('resolved')
     if (resolved.kind !== 'resolved') continue
 
     // No frontmatter field is written for the surfacing intent.
     const keys = resolved.fields.map((f) => f.key)
+
     expect(keys, surfaceId).not.toContain('surface')
     expect(keys, surfaceId).not.toContain('mode')
 
@@ -169,6 +183,7 @@ test('surface: primary on an invocation harness emits no field but attaches the 
     const notices = resolved.diagnostics.filter(
       (d) => d.code === 'custom-agent-surface-afford',
     )
+
     expect(notices, surfaceId).toHaveLength(1)
     expect(notices[0].severity).toBe('notice')
     expect(notices[0].summary).toContain('route-reviewer')
@@ -199,6 +214,7 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
       copilot: "copilot --agent='a'\\''b'",
     },
   ]
+
   for (const { name, claudeCode, copilot } of cases) {
     for (const { surfaceId, command } of [
       { surfaceId: 'claudeCode', command: claudeCode },
@@ -208,11 +224,13 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
         { ...baseAgent, name, surface: 'primary' },
         surface(surfaceId),
       )
+
       expect(resolved.kind, `${surfaceId} ${name}`).toBe('resolved')
       if (resolved.kind !== 'resolved') continue
       const notices = resolved.diagnostics.filter(
         (d) => d.code === 'custom-agent-surface-afford',
       )
+
       expect(notices, `${surfaceId} ${name}`).toHaveLength(1)
       expect(notices[0].summary, `${surfaceId} ${name}`).toContain(command)
     }
@@ -224,13 +242,16 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
       { ...baseAgent, name: 'reviewbot', surface: 'primary' },
       surface(surfaceId),
     )
+
     expect(resolved.kind, surfaceId).toBe('resolved')
     if (resolved.kind !== 'resolved') continue
     const notices = resolved.diagnostics.filter(
       (d) => d.code === 'custom-agent-surface-afford',
     )
+
     expect(notices, surfaceId).toHaveLength(1)
     const bareCommand = command.replace('route-reviewer', 'reviewbot')
+
     expect(notices[0].summary, surfaceId).toContain(bareCommand)
     expect(notices[0].summary, surfaceId).not.toContain("'reviewbot'")
   }
@@ -242,16 +263,19 @@ test('surface: primary on each delegate-only harness emits no field but attaches
       { ...baseAgent, surface: 'primary' },
       surface(surfaceId),
     )
+
     expect(resolved.kind, surfaceId).toBe('resolved')
     if (resolved.kind !== 'resolved') continue
 
     const keys = resolved.fields.map((f) => f.key)
+
     expect(keys, surfaceId).not.toContain('surface')
     expect(keys, surfaceId).not.toContain('mode')
 
     const notices = resolved.diagnostics.filter(
       (d) => d.code === 'custom-agent-surface-dropped',
     )
+
     expect(notices, surfaceId).toHaveLength(1)
     expect(notices[0].severity).toBe('notice')
     expect(notices[0].summary).toContain('route-reviewer')
@@ -274,12 +298,14 @@ test('surface: delegate or omitted attaches no surface notice on any harness', (
     ...INVOCATION_HARNESSES.map((h) => h.surfaceId),
     ...DELEGATE_ONLY_SURFACE_IDS,
   ]
+
   for (const surfaceId of allSurfaceIds) {
     for (const intent of ['delegate', undefined] as const) {
       const resolved = resolveFrontmatter(
         { ...baseAgent, surface: intent },
         surface(surfaceId),
       )
+
       expect(resolved.kind, `${surfaceId} surface: ${intent}`).toBe('resolved')
       if (resolved.kind !== 'resolved') continue
       const surfaceNotices = resolved.diagnostics.filter(
@@ -287,6 +313,7 @@ test('surface: delegate or omitted attaches no surface notice on any harness', (
           d.code === 'custom-agent-surface-afford' ||
           d.code === 'custom-agent-surface-dropped',
       )
+
       expect(surfaceNotices, `${surfaceId} surface: ${intent}`).toEqual([])
     }
   }
@@ -299,6 +326,7 @@ test('opencode (in-file primary) attaches no surface notice even for surface: pr
     { ...baseAgent, surface: 'primary' },
     surface('opencode'),
   )
+
   expect(resolved.kind).toBe('resolved')
   if (resolved.kind !== 'resolved') return
   expect(

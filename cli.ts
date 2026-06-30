@@ -6,56 +6,50 @@ import path from 'node:path'
 import { parseArgs, styleText } from 'node:util'
 import { pathToFileURL } from 'node:url'
 
-import {
-  UserFacingError,
-  generate,
-  type GenerateResult,
-  type UserConfig,
-} from './src/generate.ts'
+import { UserFacingError, generate } from './src/generate.ts'
+import type { GenerateResult, UserConfig } from './src/generate.ts'
 import { applySkillOutputs } from './src/apply.ts'
-import {
-  type ArtifactOperations,
-  type ArtifactOutcome,
+import type {
+  ArtifactOperations,
+  ArtifactOutcome,
 } from './src/artifacts/materialize.ts'
-import { AGENTS, type AgentId } from './src/agents/index.ts'
-import {
-  type Diagnostic,
-  type DiagnosticFix,
-  type DiagnosticSeverity,
-  hasErrors,
-  warning as diagWarning,
+import { AGENTS } from './src/agents/index.ts'
+import type { AgentId } from './src/agents/index.ts'
+import { hasErrors, warning as diagWarning } from './src/diagnostics.ts'
+import type {
+  Diagnostic,
+  DiagnosticFix,
+  DiagnosticSeverity,
 } from './src/diagnostics.ts'
 import { parseJsonc } from './src/validation.ts'
-import { list, type ListResult } from './src/list.ts'
-import {
-  projectMcpGenerateState,
-  type McpGenerateArtifactState,
-} from './src/mcp/state-projection.ts'
+import { list } from './src/list.ts'
+import type { ListResult } from './src/list.ts'
+import { projectMcpGenerateState } from './src/mcp/state-projection.ts'
+import type { McpGenerateArtifactState } from './src/mcp/state-projection.ts'
 import { siblingGeneratedPath } from './src/paths.ts'
 import { doctor } from './src/doctor.ts'
-import {
-  cleanWorkspace,
-  type CleanArtifactReport,
-  type CleanResult,
-} from './src/clean.ts'
+import { cleanWorkspace } from './src/clean.ts'
+import type { CleanArtifactReport, CleanResult } from './src/clean.ts'
 import { startUi } from './src/ui.ts'
 
 import {
   UserFacingError as SkillUserFacingError,
-  type SkillGeneratorOptions,
   generateSkills,
   listSkills,
-  type ListSkillsResult,
   resolvedSourcesFromConfig,
   doctorSkills,
+} from './src/skills/index.ts'
+import type {
+  SkillGeneratorOptions,
+  ListSkillsResult,
 } from './src/skills/index.ts'
 import { applyConfigEdit } from './src/config-pipeline.ts'
 import { doctorCustomAgents } from './src/custom-agents/index.ts'
 import {
   generateWorkspace,
   buildSurfaceInputs,
-  type GenerateReportData,
 } from './src/generate-workspace.ts'
+import type { GenerateReportData } from './src/generate-workspace.ts'
 import { readPackageVersion } from './src/version.ts'
 import { runInstallSelf } from './src/install/run-install-self.ts'
 import { runUninstall } from './src/install/run-uninstall.ts'
@@ -189,6 +183,7 @@ function formatUserFacingError(message: string): string {
   const summary = message.split('\n')[0]
   const tail = message.split('\n').slice(1).join('\n')
   const head = `${stderrColor('Error:', ['bold', 'red'])} ${stderrColor(summary, 'bold')}`
+
   return tail ? `${head}\n${tail}` : head
 }
 
@@ -217,6 +212,7 @@ function formatDiagnostic(diagnostic: Diagnostic): string {
 
   if (severity === 'notice') {
     const sourceTail = source ? ` ${source}` : ''
+
     return stderrColor(`${label}: ${summary}${sourceTail}`, style)
   }
 
@@ -225,26 +221,33 @@ function formatDiagnostic(diagnostic: Diagnostic): string {
       source ? ` ${stderrColor(`(${source})`, 'dim')}` : ''
     }`,
   ]
+
   if (detail) {
     for (const detailLine of detail.split('\n')) {
       lines.push(`  ${detailLine}`)
     }
   }
+
   if (fix) {
     lines.push(`  ${formatDiagnosticFix(fix)}`)
   }
+
   lines.push(`  ${stderrColor(`Code: ${code}`, 'dim')}`)
+
   return lines.join('\n')
 }
 
 function formatDiagnosticFix(fix: DiagnosticFix): string {
   const label = stderrColor('Fix:', ['bold', 'cyan'])
+
   if (fix.kind === 'run') {
     return `${label} ${fix.command}`
   }
+
   if (fix.kind === 'edit') {
     return `${label} edit ${fix.path} (${fix.instruction})`
   }
+
   return `${label} ${fix.text}`
 }
 
@@ -256,6 +259,7 @@ function emitDiagnostics(diagnostics: Diagnostic[]): void {
 
 function emitVerificationResult(result: { diagnostics: Diagnostic[] }): number {
   emitDiagnostics(result.diagnostics)
+
   return hasErrors(result.diagnostics) ? 1 : 0
 }
 
@@ -293,12 +297,14 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
     4,
     ...sources.map((source) => String(source.path).length),
   )
+
   const originW = 6
   const anyMatchedBy = sources.some((source) => Boolean(source.matchedBy))
 
   const header = anyMatchedBy
     ? `  ${'PATH'.padEnd(pathW)}  ${'ORIGIN'.padEnd(originW)}  MATCHED BY`
     : `  ${'PATH'.padEnd(pathW)}  ORIGIN`
+
   const divider = anyMatchedBy
     ? `  ${'-'.repeat(pathW)}  ${'-'.repeat(originW)}  ${'-'.repeat(20)}`
     : `  ${'-'.repeat(pathW)}  ${'-'.repeat(originW)}`
@@ -316,13 +322,16 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
       source.origin === 'base'
         ? stdoutColor(origin, 'blue')
         : stdoutColor(origin, 'green')
+
     if (!anyMatchedBy) {
       lines.push(`  ${sourcePath}  ${originColored}`)
       continue
     }
+
     const matchedBy = source.matchedBy
       ? stdoutColor(source.matchedBy, 'cyan')
       : '-'
+
     lines.push(`  ${sourcePath}  ${originColored}  ${matchedBy}`)
   }
 }
@@ -339,6 +348,7 @@ function appendSourcesSection(lines: string[], result: ListResult): void {
 function inactiveAgentReason(key: string): string | null {
   const agent = AGENTS.find((entry) => entry.id === key)
   const firstPath = agent?.detection?.globalConfigPaths?.[0]
+
   return firstPath ? `no ~/${firstPath}` : null
 }
 
@@ -357,13 +367,16 @@ function appendHarnessesSection(lines: string[], result: ListResult): void {
       if (harness.active) return name
       const reason = inactiveAgentReason(name)
       const label = reason ? `${name} (${reason})` : name
+
       return stdoutColor(label, 'dim')
     },
   )
+
   const universalEntries = result.universalAgents.map((agent) => {
     if (agent.detected) return agent.id
     const reason = inactiveAgentReason(agent.id)
     const label = reason ? `${agent.id} (${reason})` : agent.id
+
     return stdoutColor(label, 'dim')
   })
 
@@ -381,6 +394,7 @@ function appendHarnessesSection(lines: string[], result: ListResult): void {
   if (bridgeEntries.length > 0) {
     lines.push(`${stdoutColor('Bridges:', 'bold')} ${bridgeEntries.join(', ')}`)
   }
+
   if (universalEntries.length > 0) {
     lines.push(
       `${stdoutColor('Universal:', 'bold')} ${universalEntries.join(', ')}`,
@@ -395,7 +409,9 @@ function appendMcpServerLines(lines: string[], result: ListResult): void {
       lines.push(`  ${server.name} ${stdoutColor('(disabled)', 'dim')}`)
       continue
     }
+
     const targets = server.materializedTargets.join(', ')
+
     lines.push(`  ${server.name} -> ${targets}`)
   }
 }
@@ -410,15 +426,18 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
   const managedTargets = result.mcp.targets.filter(
     (target) => target.artifactState !== 'inactive-target',
   )
+
   const inactiveTargets = result.mcp.targets.filter(
     (target) => target.artifactState === 'inactive-target',
   )
+
   const inactiveNote =
     inactiveTargets.length > 0
       ? ` ${stdoutColor(
           `(inactive: ${inactiveTargets
             .map((target) => {
               const reason = inactiveAgentReason(target.targetId)
+
               return reason ? `${target.targetId} (${reason})` : target.targetId
             })
             .join(', ')})`,
@@ -429,10 +448,12 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
   const exceptions = managedTargets.filter((target) =>
     MCP_EXCEPTION_STATES.has(target.artifactState),
   )
+
   const inSyncCount = managedTargets.length - exceptions.length
 
   if (exceptions.length === 0) {
     lines.push(`  ${inSyncCount} targets managed, in sync${inactiveNote}`)
+
     return
   }
 
@@ -440,15 +461,18 @@ function appendMcpTargetStatus(lines: string[], result: ListResult): void {
     5,
     ...exceptions.map((target) => target.artifactState.length),
   )
+
   const targetW = Math.max(
     6,
     ...exceptions.map((target) => target.targetId.length),
   )
+
   for (const target of exceptions) {
     lines.push(
       `  ${stdoutColor(target.artifactState.padEnd(stateW), 'yellow')}  ${target.targetId.padEnd(targetW)}  ${target.artifactPath}`,
     )
   }
+
   lines.push(`  ${inSyncCount} targets managed, in sync${inactiveNote}`)
   // The MCP block surfaces only the MCP-domain warnings here as dim inline
   // hints; the full diagnostics array still reaches the global emitter via
@@ -475,9 +499,11 @@ function summarizeNames(names: string[]): string {
   const sorted = [...names].sort((left, right) => left.localeCompare(right))
   const shown = sorted.slice(0, 3)
   const remaining = sorted.length - shown.length
+
   if (remaining <= 0) {
     return shown.join(', ')
   }
+
   return `${shown.join(', ')}, +${remaining} more`
 }
 
@@ -486,11 +512,15 @@ function summarizeNames(names: string[]): string {
  * repos by count as `repo (count)`, then `+n more repos`. A scoped skill's
  * repo is the namespace before the first `:` in its source.
  */
-function summarizeScopedRepos(scopedSkills: { source?: string }[]): string {
+function summarizeScopedRepos(
+  scopedSkills: Array<{ source?: string }>,
+): string {
   const countsByRepo = new Map<string, number>()
+
   for (const skill of scopedSkills) {
     const repo =
       typeof skill.source === 'string' ? skill.source.split(':')[0] : ''
+
     if (!repo) continue
     countsByRepo.set(repo, (countsByRepo.get(repo) ?? 0) + 1)
   }
@@ -501,11 +531,14 @@ function summarizeScopedRepos(scopedSkills: { source?: string }[]): string {
         ? rightCount - leftCount
         : leftRepo.localeCompare(rightRepo),
   )
+
   const shown = sorted.slice(0, 3).map(([repo, count]) => `${repo} (${count})`)
   const remaining = sorted.length - shown.length
+
   if (remaining <= 0) {
     return shown.join(', ')
   }
+
   return `${shown.join(', ')}, +${remaining} more repos`
 }
 
@@ -529,6 +562,7 @@ function appendSkillsSection(
         'dim',
       ),
     )
+
     return
   }
 
@@ -537,6 +571,7 @@ function appendSkillsSection(
     status === 'synced'
       ? stdoutColor('synced', 'green')
       : stdoutColor('out of sync', 'yellow')
+
   lines.push(
     `${stdoutColor('Skills:', 'bold')} ${enabled} enabled, ${disabled} disabled, ${statusText}`,
   )
@@ -548,6 +583,7 @@ function appendSkillsSection(
     const standaloneNames = enabledSkills
       .filter((skill) => skill.materialization !== 'proxied')
       .map((skill) => String(skill.name))
+
     const scopedSkills = enabledSkills.filter(
       (skill) => skill.materialization === 'proxied',
     )
@@ -555,6 +591,7 @@ function appendSkillsSection(
     if (standaloneNames.length > 0) {
       lines.push(`  standalone: ${summarizeNames(standaloneNames)}`)
     }
+
     if (scopedSkills.length > 0) {
       lines.push(`  scoped: ${summarizeScopedRepos(scopedSkills)}`)
     }
@@ -599,12 +636,14 @@ function appendStatusFooter(lines: string[], result: ListResult): void {
   const userOwnedPresent = result.mcp.targets.some(
     (target) => target.artifactState === 'user-owned-preserved',
   )
+
   const regeneratableDrift = result.mcp.targets.some(
     (target) =>
       target.artifactState !== 'inactive-target' &&
       target.artifactState !== 'user-owned-preserved' &&
       MCP_EXCEPTION_STATES.has(target.artifactState),
   )
+
   const skillsOutOfSync = result.skills?.status === 'out-of-sync'
 
   lines.push('')
@@ -638,6 +677,7 @@ function formatSkillsListText(result: ListSkillsResult): string {
     skills,
     unmanagedRuntimeSkills,
   } = result
+
   const nameW = Math.max(4, ...skills.map((skill) => String(skill.name).length))
   const statusW = 8
   const scopeW = 10
@@ -645,27 +685,35 @@ function formatSkillsListText(result: ListSkillsResult): string {
     6,
     ...skills.map((skill) => String(skill.source).length),
   )
+
   const statusText = (skill: ListSkillsResult['skills'][number]) =>
     skill.enabled
       ? stdoutColor('enabled'.padEnd(statusW), 'green')
       : stdoutColor('disabled'.padEnd(statusW), 'red')
+
   const scopeText = (skill: ListSkillsResult['skills'][number]) =>
     skill.materialization === 'proxied'
       ? stdoutColor('scoped'.padEnd(scopeW), 'yellow')
       : stdoutColor('standalone'.padEnd(scopeW), 'blue')
+
   const nameText = (skill: ListSkillsResult['skills'][number]) => {
     const name = String(skill.name).padEnd(nameW)
+
     if (skill.materialization !== 'proxied') return name
 
     const sourceRepo =
       typeof skill.source === 'string' ? skill.source.split(':')[0] : ''
+
     const prefix = `${sourceRepo}-`
+
     if (!sourceRepo || !String(skill.name).startsWith(prefix)) return name
 
     return stdoutColor(prefix, 'dim') + name.slice(prefix.length)
   }
+
   const matchedByText = (skill: ListSkillsResult['skills'][number]) => {
     const matchedBy = skill.matchedBy?.replace(/^(manifest|skill):/, '') || '-'
+
     if (matchedBy !== '-') {
       return stdoutColor(matchedBy, 'cyan')
     }
@@ -695,6 +743,7 @@ function formatSkillsListText(result: ListSkillsResult): string {
       4,
       ...unmanagedRuntimeSkills.map((skill) => skill.length),
     )
+
     const unmanagedSourceW = Math.max(
       6,
       ...unmanagedRuntimeSkills.map(
@@ -737,6 +786,7 @@ function formatSkillsListText(result: ListSkillsResult): string {
     if (problems.length > 1) {
       lines.push(`Also: ${problems.length - 1} more issue(s)`)
     }
+
     lines.push(stdoutColor('NEXT: agentplan skills generate', 'bold'))
   }
 
@@ -748,16 +798,20 @@ function emitInstructionList(
   format: 'json' | 'text' | undefined,
 ): number {
   const result = list({ configPath })
+
   if (!result) {
     const lockFile = siblingGeneratedPath(configPath, 'lock.json')
+
     console.error(
       `No ${path.basename(lockFile)} found. Run 'agentplan generate' first.`,
     )
+
     return 1
   }
 
   if (outputFormat(format) === 'json') {
     console.log(JSON.stringify(result, null, 2))
+
     return 0
   }
 
@@ -765,7 +819,9 @@ function emitInstructionList(
   // inventory the lean summary intentionally omits. Fetched only here, in the
   // text path; a missing or unreadable skills lock degrades to counts alone.
   const skillsDetail = readSkillsDetail(configPath)
+
   console.log(formatInstructionListText(result, skillsDetail))
+
   return 0
 }
 
@@ -784,20 +840,25 @@ function emitSkillsList(
   format: 'json' | 'text' | undefined,
 ): number {
   const result = listSkills({ configPath, filter })
+
   if (!result) {
     const lockFile = siblingGeneratedPath(configPath, 'lock.json')
+
     console.error(
       `No ${path.basename(lockFile)} found. Run 'agentplan skills generate' first.`,
     )
+
     return 1
   }
 
   if (outputFormat(format) === 'json') {
     console.log(JSON.stringify(result, null, 2))
+
     return 0
   }
 
   console.log(formatSkillsListText(result))
+
   return 0
 }
 
@@ -814,6 +875,7 @@ function buildGenerateReport(
       outcome,
     ]),
   )
+
   const mcpArtifacts = result.mcpPlan.targets.map((target) => ({
     targetId: target.targetId,
     artifactPath: target.rootRelativePath,
@@ -834,11 +896,13 @@ function buildGenerateReport(
   const harnessArtifacts = result.dryRun
     ? planRowsFromOperations(harnessSurfaceOperations(result))
     : outcomeRows(applied?.harnessOutcomes ?? [])
+
   const skillArtifacts = result.dryRun
     ? planRowsFromOperations(
         dryRunPlans?.skillOperations ?? emptyArtifactOperations(),
       )
     : outcomeRows(applied?.skillOutcomes ?? [])
+
   const customAgentArtifacts = result.dryRun
     ? planRowsFromOperations(
         dryRunPlans?.customAgentOperations ?? emptyArtifactOperations(),
@@ -850,15 +914,19 @@ function buildGenerateReport(
   const mcpChanged = mcpArtifacts.some(
     (artifact) => !['unchanged', 'skipped-inactive'].includes(artifact.state),
   )
+
   const harnessChanged = harnessArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
+
   const skillsChanged = skillArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
+
   const customAgentsChanged = customAgentArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
+
   const noOp =
     agents !== 'updated' &&
     !mcpChanged &&
@@ -886,6 +954,7 @@ function harnessSurfaceOperations(result: GenerateResult): ArtifactOperations {
   const harness = result.surfacePlans.find(
     (surface) => surface.surfaceId === 'harness',
   )
+
   return harness?.operations ?? emptyArtifactOperations()
 }
 
@@ -935,6 +1004,7 @@ const HIDDEN_TEXT_SURFACE_STATES = new Set(['unchanged'])
  */
 function outcomeRows(outcomes: ArtifactOutcome[]): GenerateSurfaceRow[] {
   const rows: GenerateSurfaceRow[] = []
+
   for (const outcome of outcomes) {
     if (outcome.result === 'missing') continue
     rows.push({
@@ -942,6 +1012,7 @@ function outcomeRows(outcomes: ArtifactOutcome[]): GenerateSurfaceRow[] {
       artifactPath: outcome.rootRelativePath,
     })
   }
+
   return rows
 }
 
@@ -954,18 +1025,23 @@ function planRowsFromOperations(
   operations: ArtifactOperations,
 ): GenerateSurfaceRow[] {
   const rows: GenerateSurfaceRow[] = []
+
   for (const removal of operations.removals) {
     rows.push({ state: 'removed', artifactPath: removal.rootRelativePath })
   }
+
   for (const removal of operations.linkRemovals) {
     rows.push({ state: 'unlinked', artifactPath: removal.rootRelativePath })
   }
+
   for (const write of operations.writes) {
     rows.push({ state: 'written', artifactPath: write.rootRelativePath })
   }
+
   for (const write of operations.linkWrites) {
     rows.push({ state: 'linked', artifactPath: write.rootRelativePath })
   }
+
   return rows
 }
 
@@ -980,6 +1056,7 @@ function formatGenerateReportText(report: GenerateReport): string {
   // Nothing touched any surface: a single line, no section headers.
   if (report.noOp) {
     lines.push('', 'No changes.')
+
     return lines.join('\n')
   }
 
@@ -1023,16 +1100,19 @@ function appendMcpSection(
   const activeArtifacts = artifacts.filter(
     (artifact) => artifact.state !== 'skipped-inactive',
   )
+
   if (activeArtifacts.length === 0) return
 
   const targetW = Math.max(
     6,
     ...activeArtifacts.map((artifact) => artifact.targetId.length),
   )
+
   const stateW = Math.max(
     5,
     ...activeArtifacts.map((artifact) => artifact.state.length),
   )
+
   lines.push('', 'MCP artifacts:')
   for (const artifact of activeArtifacts) {
     lines.push(
@@ -1055,9 +1135,11 @@ function appendSurfaceSection(
   const visibleRows = rows.filter(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
+
   if (visibleRows.length === 0) return
 
   const stateW = Math.max(...visibleRows.map((row) => row.state.length))
+
   lines.push('', header)
   for (const row of visibleRows) {
     lines.push(
@@ -1075,6 +1157,7 @@ function emitGenerateReport(
 
   if (format === 'json') {
     console.log(JSON.stringify(report, null, 2))
+
     return
   }
 
@@ -1090,6 +1173,7 @@ function cleanArtifactLabel(report: CleanArtifactReport): {
   if (report.state === 'preserved') {
     return { state: 'preserved (user-edited)', color: 'cyan' }
   }
+
   return { state: 'missing', color: 'dim' }
 }
 
@@ -1122,6 +1206,7 @@ function formatCleanReportText(result: CleanResult): string {
     const stateW = Math.max(
       ...artifactRows.map((row) => row.label.state.length),
     )
+
     lines.push('', 'Artifacts:')
     for (const row of artifactRows) {
       lines.push(
@@ -1140,11 +1225,13 @@ function formatCleanReportText(result: CleanResult): string {
       result.agents.reason === 'drifted'
         ? 'you edited it'
         : 'cannot verify it is generated'
+
     lines.push('', `${stdoutColor('preserved', 'cyan')} AGENTS.md (${why})`)
   }
 
   if (result.gitignore.state === 'stripped') {
     const verb = result.dryRun ? 'would strip' : 'stripped'
+
     lines.push('', `${stdoutColor(verb, 'yellow')} managed .gitignore block`)
   } else if (result.gitignore.state === 'malformed') {
     lines.push(
@@ -1168,9 +1255,11 @@ function formatCleanReportText(result: CleanResult): string {
   } else {
     const { preservedCount, unaccountedCount } = result.meta
     const reasons = [`${preservedCount} path(s) preserved`]
+
     if (unaccountedCount > 0) {
       reasons.push(`${unaccountedCount} unreadable lock entr(ies)`)
     }
+
     lines.push(stdoutColor(`lock retained (${reasons.join(', ')})`, 'cyan'))
   }
 
@@ -1204,9 +1293,11 @@ function emitCleanReport(
   if (result.status === 'lock-unreadable') {
     return 1
   }
+
   if (result.status === 'cleaned' && result.meta.state === 'retained') {
     return 1
   }
+
   return 0
 }
 
@@ -1221,13 +1312,16 @@ function findWorkspaceConfig(
   while (true) {
     for (const configFileName of fileNames) {
       const configPath = path.join(currentDir, configFileName)
+
       if (fs.existsSync(configPath)) {
         return configPath
       }
     }
+
     if (currentDir === homeDir || currentDir === path.dirname(currentDir)) {
       return null
     }
+
     currentDir = path.dirname(currentDir)
   }
 }
@@ -1318,6 +1412,7 @@ function parseCliArgs(argv: string[]): CliOptions | null {
   }
 
   const command = positionals[0] as Command | undefined
+
   if (
     !command ||
     ![
@@ -1375,6 +1470,7 @@ function parseCliArgs(argv: string[]): CliOptions | null {
 
   if (command === 'skills') {
     const subcommand = positionals[1] as SkillsSubcommand | undefined
+
     if (
       !subcommand ||
       ![
@@ -1389,6 +1485,7 @@ function parseCliArgs(argv: string[]): CliOptions | null {
     ) {
       return null
     }
+
     result.skillsSubcommand = subcommand
     result.filter = values.enabled
       ? 'enabled'
@@ -1444,6 +1541,7 @@ function tryReadJsonc(
         },
       ),
     ])
+
     return undefined
   }
 }
@@ -1466,6 +1564,7 @@ function tryReadJson(
         },
       ),
     ])
+
     return undefined
   }
 }
@@ -1494,13 +1593,16 @@ function doctorCustomAgentsForConfig(configPath: string): {
   diagnostics: Diagnostic[]
 } {
   const inputs = buildSurfaceInputs(configPath)
+
   if (!inputs) return { diagnostics: [] }
   let result: GenerateResult
+
   try {
     result = generate({ configPath, dryRun: true })
   } catch {
     return { diagnostics: [] }
   }
+
   return doctorCustomAgents({
     rootDir: inputs.rootDir,
     sources: inputs.customAgentsSources,
@@ -1515,10 +1617,11 @@ function doctorCustomAgentsForConfig(configPath: string): {
 
 /** Dispatches skills subcommands: generate, doctor, list, sources, enable, and disable. */
 function runSkillsCommand(parsed: CliOptions): number {
-  const configPath = parsed.configPath
+  const { configPath } = parsed
 
   if (parsed.skillsSubcommand === 'help') {
     printHelp()
+
     return 0
   }
 
@@ -1527,11 +1630,15 @@ function runSkillsCommand(parsed: CliOptions): number {
       const skillOptions = buildSkillGeneratorOptions(configPath, {
         dryRun: parsed.dryRun,
       })
+
       if (!skillOptions) {
         console.error(`Config not found: ${configPath}`)
+
         return 1
       }
+
       const result = generateSkills(skillOptions)
+
       emitDiagnostics(result.diagnostics)
 
       if (!result.dryRun) {
@@ -1541,12 +1648,15 @@ function runSkillsCommand(parsed: CliOptions): number {
       if (result.dryRun) {
         console.log('Dry run complete. No files were written.')
       }
+
       return 0
     } catch (error) {
       if (error instanceof SkillUserFacingError) {
         console.error(formatUserFacingError(error.message))
+
         return 1
       }
+
       throw error
     }
   }
@@ -1562,18 +1672,25 @@ function runSkillsCommand(parsed: CliOptions): number {
 
   if (parsed.skillsSubcommand === 'sources') {
     const skillOptions = buildSkillGeneratorOptions(configPath)
+
     if (!skillOptions) {
       console.error(`Config not found: ${configPath}`)
+
       return 1
     }
+
     const sources = resolvedSourcesFromConfig(skillOptions)
+
     if (parsed.format === 'json' || (!parsed.format && !process.stdout.isTTY)) {
       console.log(JSON.stringify({ sources }, null, 2))
+
       return 0
     }
+
     for (const source of sources) {
       console.log(source)
     }
+
     return 0
   }
 
@@ -1585,12 +1702,15 @@ function runSkillsCommand(parsed: CliOptions): number {
       console.error(
         `Usage: agentplan skills ${parsed.skillsSubcommand} <preference-key>`,
       )
+
       return 1
     }
 
     const resolvedPath = path.resolve(configPath)
+
     if (!fs.existsSync(resolvedPath)) {
       console.error("No workspace skill config found. Run 'make setup' first.")
+
       return 1
     }
 
@@ -1600,8 +1720,10 @@ function runSkillsCommand(parsed: CliOptions): number {
       configPath: resolvedPath,
       op: { kind: 'skill.set', key: parsed.skillsKey, state },
     })
+
     if (!result.ok) {
       console.error(result.error)
+
       return 1
     }
 
@@ -1612,10 +1734,12 @@ function runSkillsCommand(parsed: CliOptions): number {
       for (const warning of result.warnings) {
         console.warn(warning)
       }
+
       if (result.runtimeStale) {
         console.warn(`Warning: runtime not regenerated: ${result.runtimeError}`)
       }
     }
+
     return 0
   }
 
@@ -1628,18 +1752,22 @@ function runSkillsCommand(parsed: CliOptions): number {
 /** CLI entrypoint. Coordinates instruction and skill generation, verification, listing, and the install lifecycle. */
 async function main(argv = process.argv.slice(2)): Promise<number> {
   const parsed = parseCliArgs(argv)
+
   if (!parsed) {
     printHelp()
+
     return 1
   }
 
   if (parsed.command === 'help') {
     printHelp()
+
     return 0
   }
 
   if (parsed.command === 'version') {
     console.log(readPackageVersion())
+
     return 0
   }
 
@@ -1677,6 +1805,7 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
 
   if (parsed.command === 'ui') {
     startUi({ configPath: parsed.configPath, open: parsed.open })
+
     return 0
   }
 
@@ -1700,6 +1829,7 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
       } else {
         console.error(formatUserFacingError(generated.error))
       }
+
       return 1
     }
 
@@ -1725,6 +1855,7 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
       configPath: parsed.configPath,
       dryRun: parsed.dryRun,
     })
+
     return emitCleanReport(parsed.configPath, result, parsed.format)
   }
 
@@ -1732,21 +1863,26 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
     const instructionResult = emitVerificationResult(
       doctor({ configPath: parsed.configPath }),
     )
+
     const skillResult = emitVerificationResult(
       doctorSkills({
         configPath: parsed.configPath,
         ...readDoctorInputs(parsed.configPath),
       }),
     )
+
     const customAgentsResult = emitVerificationResult(
       doctorCustomAgentsForConfig(parsed.configPath),
     )
+
     if (instructionResult !== 0) {
       return instructionResult
     }
+
     if (skillResult !== 0) {
       return skillResult
     }
+
     return customAgentsResult
   }
 

@@ -1,4 +1,4 @@
-import http from 'node:http'
+import type http from 'node:http'
 import { vol } from 'memfs'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 // round-trips for real without touching the disk.
 vi.mock('node:fs', async () => {
   const { fs } = await import('memfs')
+
   return { default: fs, ...fs }
 })
 
@@ -18,6 +19,7 @@ const WORK = '/work'
 const CONFIG = `${WORK}/agentplan.jsonc`
 
 const servers: http.Server[] = []
+
 afterEach(() => {
   for (const server of servers.splice(0)) server.close()
 })
@@ -29,6 +31,7 @@ function seedWorkspace(): void {
   // Pretty-printed (2-space) like a real agentplan.jsonc, so in-place edits keep
   // the `"key": "value"` spacing the assertions check.
   const pretty = (value: unknown) => JSON.stringify(value, null, 2)
+
   vol.fromJSON({
     [`${WORK}/base.json`]: pretty({
       skills: { '*': 'enabled', 'shared:*': 'disabled' },
@@ -56,10 +59,13 @@ function start(): Promise<number> {
     token: TOKEN,
     uiDist: `${WORK}/__no_bundle__`,
   })
+
   servers.push(server)
+
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
       const address = server.address()
+
       resolve(address && typeof address === 'object' ? address.port : 0)
     })
   })
@@ -85,6 +91,7 @@ test('GET /state resolves the merged config from the in-memory workspace', async
   const port = await start()
 
   const res = await getState(port)
+
   expect(res.status).toBe(200)
   const state = await res.json()
 
@@ -99,9 +106,11 @@ test('GET /state resolves the merged config from the in-memory workspace', async
   const glob = state.config.sources.instructions.find(
     (s: { path: string }) => s.path === 'AGENTS.*.md',
   )
+
   expect(glob.match.covered).toBe(true)
   // MCP non-secret fields are present; the secret value is not.
   const knip = state.config.mcp.find((m: { name: string }) => m.name === 'knip')
+
   expect(knip.command).toBe('npx')
   expect(knip.envKeys).toEqual(['KNIP_TOKEN'])
   expect(JSON.stringify(state)).not.toContain('super-secret')
@@ -116,12 +125,14 @@ test('a bulk namespace disable round-trips through the pipeline to disk and back
     key: 'frontend:*',
     state: 'disabled',
   })
+
   expect(res.status).toBe(200)
 
   // Written to the in-memory config...
   expect(vol.readFileSync(CONFIG, 'utf8')).toContain('"frontend:*": "disabled"')
   // ...and reflected as a user preference in the freshly resolved state.
   const state = await res.json()
+
   expect(state.state.config.preferences).toContainEqual({
     key: 'frontend:*',
     state: 'disabled',
@@ -139,9 +150,11 @@ test('mcp.edit over HTTP preserves a secret the client never saw', async () => {
     name: 'knip',
     changes: { command: 'bunx' },
   })
+
   expect(res.status).toBe(200)
 
   const onDisk = vol.readFileSync(CONFIG, 'utf8') as string
+
   expect(onDisk).toContain('"command": "bunx"')
   expect(onDisk).toContain('"KNIP_TOKEN": "super-secret"')
 })
@@ -155,9 +168,11 @@ test('config.reset strips every override, keeping extends, back to inherited', a
   await edit(port, { kind: 'target.set', agentId: 'cursor', state: 'disabled' })
 
   const res = await edit(port, { kind: 'config.reset' })
+
   expect(res.status).toBe(200)
 
   const onDisk = vol.readFileSync(CONFIG, 'utf8') as string
+
   expect(onDisk).toContain('"extends": "base.json"')
   expect(onDisk).not.toContain('frontend')
   expect(onDisk).not.toContain('cursor')
@@ -168,6 +183,7 @@ test('config.reset strips every override, keeping extends, back to inherited', a
   const userPrefs = state.state.config.preferences.filter(
     (p: { provenance: string }) => p.provenance === 'user',
   )
+
   expect(userPrefs).toEqual([])
 })
 
@@ -179,6 +195,7 @@ test('target.set then target.unset reverts the gate to inherit', async () => {
   expect(vol.readFileSync(CONFIG, 'utf8')).toContain('"cursor"')
 
   const res = await edit(port, { kind: 'target.unset', agentId: 'cursor' })
+
   expect(res.status).toBe(200)
   expect(vol.readFileSync(CONFIG, 'utf8')).not.toContain('"cursor"')
 })

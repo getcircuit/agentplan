@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -80,7 +81,9 @@ test('list surfaces universal agents with detection status', () => {
   const opencode = result?.universalAgents.find(
     (agent) => agent.id === 'opencode',
   )
+
   const codex = result?.universalAgents.find((agent) => agent.id === 'codex')
+
   expect(opencode).toEqual({ id: 'opencode', detected: true })
   expect(codex).toEqual({ id: 'codex', detected: false })
   // claudeCode and junie are bridge agents, not universal.
@@ -136,6 +139,7 @@ test('list reports stale managed MCP artifacts from current config state', () =>
       },
     },
   })
+
   executeGenerateResult(configPath, generate({ configPath }))
   writeJson({
     filePath: configPath,
@@ -162,6 +166,7 @@ test('list reports stale managed MCP artifacts from current config state', () =>
 
 test('list reports preserved user-owned MCP artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
+
   executeGenerateResult(configPath, generate({ configPath }))
   writeText({
     filePath: '/workspace/opencode.json',

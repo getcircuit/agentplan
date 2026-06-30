@@ -22,6 +22,7 @@ test('does not remove an artifact that changed after planning', () => {
   const previousContent = '{"mcp":{}}\n'
   const editedContent = '{"theme":"manual"}\n'
   const artifactPath = path.join(rootDir, 'opencode.json')
+
   fs.writeFileSync(artifactPath, previousContent)
 
   const plan = buildMcpMaterializationPlan(
@@ -40,6 +41,7 @@ test('does not remove an artifact that changed after planning', () => {
       ],
     },
   )
+
   fs.writeFileSync(artifactPath, editedContent)
 
   const outcomes = materializeMcpArtifacts({ artifacts: [], plan, rootDir })
@@ -59,6 +61,7 @@ test('does not remove an artifact that changed after planning', () => {
 test('tolerates an artifact that vanished between planning and removal', () => {
   const previousContent = '{"mcp":{}}\n'
   const artifactPath = path.join(rootDir, 'opencode.json')
+
   fs.writeFileSync(artifactPath, previousContent)
 
   const plan = buildMcpMaterializationPlan(
@@ -77,6 +80,7 @@ test('tolerates an artifact that vanished between planning and removal', () => {
       ],
     },
   )
+
   fs.unlinkSync(artifactPath)
 
   expect(() =>
@@ -90,6 +94,7 @@ test('does not update an artifact that changed after planning', () => {
   const editedContent = '{"theme":"manual"}\n'
   const desiredContent = '{"mcp":{"docs":{"enabled":true}}}\n'
   const artifactPath = path.join(rootDir, 'opencode.json')
+
   fs.writeFileSync(artifactPath, previousContent)
 
   const plan = buildMcpMaterializationPlan(
@@ -118,6 +123,7 @@ test('does not update an artifact that changed after planning', () => {
       ],
     },
   )
+
   fs.writeFileSync(artifactPath, editedContent)
 
   materializeMcpArtifacts({
@@ -145,6 +151,7 @@ test('removes lock-owned artifacts and prunes empty directories for every suppor
     const relPath = target.rootRelativePath
     const artifactPath = path.join(rootDir, relPath)
     const content = `{"target":"${target.targetId}"}\n`
+
     fs.mkdirSync(path.dirname(artifactPath), { recursive: true })
     fs.writeFileSync(artifactPath, content)
 
@@ -167,6 +174,7 @@ test('removes lock-owned artifacts and prunes empty directories for every suppor
 
     expect(fs.existsSync(artifactPath)).toBe(false)
     const topSegment = relPath.split(path.sep)[0]
+
     if (topSegment !== relPath) {
       expect(fs.existsSync(path.join(rootDir, topSegment))).toBe(false)
     }
@@ -178,6 +186,7 @@ test('pruning stops at a parent directory the target does not own', () => {
   const artifactPath = path.join(rootDir, relPath)
   const siblingPath = path.join(rootDir, '.junie/guidelines.md')
   const content = '{"target":"junie"}\n'
+
   fs.mkdirSync(path.dirname(artifactPath), { recursive: true })
   fs.writeFileSync(artifactPath, content)
   fs.writeFileSync(siblingPath, 'harness bridge')
@@ -210,6 +219,7 @@ test('removes a lock-owned artifact left at a relocated path', () => {
   const oldRelPath = '.old-location/mcp.json'
   const oldPath = path.join(rootDir, oldRelPath)
   const content = '{"relocated":true}\n'
+
   fs.mkdirSync(path.dirname(oldPath), { recursive: true })
   fs.writeFileSync(oldPath, content)
 
@@ -236,6 +246,7 @@ test('removes a lock-owned artifact left at a relocated path', () => {
 test('preserves a user-modified artifact at a relocated path', () => {
   const oldRelPath = '.old-location/mcp.json'
   const oldPath = path.join(rootDir, oldRelPath)
+
   fs.mkdirSync(path.dirname(oldPath), { recursive: true })
   fs.writeFileSync(oldPath, '{"user":"edit"}\n')
 

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
-import { type AgentplanRelease } from './release.ts'
+import type { AgentplanRelease } from './release.ts'
 import { runSelfUpdate } from './self-update.ts'
 import type { ResolvedInstallLocation } from '../install/locate-install.ts'
 
@@ -46,8 +46,10 @@ function managedLocation(): ResolvedInstallLocation {
 // the verify and extract steps run against genuine bytes.
 function buildTarball(version: string): { tarball: string; sha256: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-su-src-'))
+
   tempRoots.push(dir)
   const pkg = path.join(dir, 'package')
+
   fs.mkdirSync(pkg, { recursive: true })
   fs.writeFileSync(
     path.join(pkg, 'package.json'),
@@ -59,11 +61,13 @@ function buildTarball(version: string): { tarball: string; sha256: string } {
     ['-czf', tarball, '-C', dir, 'package'],
     { encoding: 'utf8' },
   )
+
   expect(tar.status, tar.stderr).toBe(0)
   const sha256 = crypto
     .createHash('sha256')
     .update(fs.readFileSync(tarball))
     .digest('hex')
+
   return { tarball, sha256 }
 }
 
@@ -75,8 +79,10 @@ function buildEvilTarball(version: string): {
   sha256: string
 } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-su-evil-'))
+
   tempRoots.push(dir)
   const pkg = path.join(dir, 'package')
+
   fs.mkdirSync(pkg, { recursive: true })
   fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version }))
   // A sibling file referenced through a parent-escaping member path.
@@ -88,11 +94,13 @@ function buildEvilTarball(version: string): {
     ['-czf', tarball, '-C', dir, 'package', 'package/../escape'],
     { cwd: dir, encoding: 'utf8' },
   )
+
   expect(tar.status, tar.stderr).toBe(0)
   const sha256 = crypto
     .createHash('sha256')
     .update(fs.readFileSync(tarball))
     .digest('hex')
+
   return { tarball, sha256 }
 }
 
@@ -116,8 +124,10 @@ function fakeDownloader(
   opts: DownloaderOptions = {},
 ) {
   const tarballName = `agentplan-${version}.tgz`
+
   return (options: { assetName: string; destinationDir: string }) => {
     const dest = path.join(options.destinationDir, options.assetName)
+
     if (options.assetName.endsWith('.sha256')) {
       fs.writeFileSync(
         dest,
@@ -127,6 +137,7 @@ function fakeDownloader(
       if (opts.omitManifest) {
         throw new Error('no manifest for this release')
       }
+
       fs.writeFileSync(
         dest,
         JSON.stringify({
@@ -143,6 +154,7 @@ function fakeDownloader(
     } else {
       throw new Error(`unexpected asset request: ${options.assetName}`)
     }
+
     return { localPath: dest }
   }
 }
@@ -157,6 +169,7 @@ test('reports no update with null bin fields when already current', async () => 
     },
     runInstall: async () => {
       installed = true
+
       return {
         version: '1.2.0',
         binPath: '/x',
@@ -166,6 +179,7 @@ test('reports no update with null bin fields when already current', async () => 
     },
     log: () => {},
   })
+
   expect(result.updated).toBe(false)
   expect(installed).toBe(false)
   // The bin fields do not apply when nothing was installed; they are null, not
@@ -193,6 +207,7 @@ test('downloads, verifies, extracts, and installs a newer release', async () => 
   let installArgs: { from: string; installRoot?: string; binDir?: string } = {
     from: '',
   }
+
   const result = await runSelfUpdate({
     currentVersion: '1.2.0',
     readRelease: () => release('1.3.0'),
@@ -202,6 +217,7 @@ test('downloads, verifies, extracts, and installs a newer release', async () => 
       installArgs = { from, installRoot, binDir }
       // install-self receives the extracted package root (contents under package/).
       expect(fs.existsSync(path.join(from, 'package.json'))).toBe(true)
+
       return {
         version: '1.3.0',
         binPath: '/managed/bin/agentplan',
@@ -211,6 +227,7 @@ test('downloads, verifies, extracts, and installs a newer release', async () => 
     },
     log: () => {},
   })
+
   expect(result.updated).toBe(true)
   expect(result.installedVersion).toBe('1.3.0')
   expect(installArgs.from).toMatch(/package$/)
@@ -219,6 +236,7 @@ test('downloads, verifies, extracts, and installs a newer release', async () => 
 test('threads the recorded install location into the install', async () => {
   const fixture = buildTarball('1.3.0')
   let seen: { installRoot?: string; binDir?: string } = {}
+
   await runSelfUpdate({
     currentVersion: '1.2.0',
     readRelease: () => release('1.3.0'),
@@ -231,6 +249,7 @@ test('threads the recorded install location into the install', async () => {
     downloadAsset: fakeDownloader('1.3.0', fixture),
     runInstall: async ({ installRoot, binDir }) => {
       seen = { installRoot, binDir }
+
       return {
         version: '1.3.0',
         binPath: '/home/me/bin/agentplan',
@@ -250,6 +269,7 @@ test('warns and uses the default root when not from a managed install', async ()
   const fixture = buildTarball('1.3.0')
   const messages: string[] = []
   let seenRoot: string | undefined
+
   await runSelfUpdate({
     currentVersion: '1.2.0',
     readRelease: () => release('1.3.0'),
@@ -262,6 +282,7 @@ test('warns and uses the default root when not from a managed install', async ()
       seenRoot = installRoot
       // No recorded bin dir for a non-managed origin; installer picks the default.
       expect(binDir).toBeUndefined()
+
       return {
         version: '1.3.0',
         binPath: '/default/root/agentplan',
@@ -278,6 +299,7 @@ test('warns and uses the default root when not from a managed install', async ()
 test('aborts without installing when the downloaded checksum does not match', async () => {
   const fixture = buildTarball('1.3.0')
   let installed = false
+
   await expect(
     runSelfUpdate({
       currentVersion: '1.2.0',
@@ -290,6 +312,7 @@ test('aborts without installing when the downloaded checksum does not match', as
       }),
       runInstall: async () => {
         installed = true
+
         return {
           version: '1.3.0',
           binPath: '/x',
@@ -306,6 +329,7 @@ test('aborts without installing when the downloaded checksum does not match', as
 test('aborts when the release manifest is missing', async () => {
   const fixture = buildTarball('1.3.0')
   let installed = false
+
   await expect(
     runSelfUpdate({
       currentVersion: '1.2.0',
@@ -314,6 +338,7 @@ test('aborts when the release manifest is missing', async () => {
       downloadAsset: fakeDownloader('1.3.0', fixture, { omitManifest: true }),
       runInstall: async () => {
         installed = true
+
         return {
           version: '1.3.0',
           binPath: '/x',
@@ -329,6 +354,7 @@ test('aborts when the release manifest is missing', async () => {
 
 test('aborts when the manifest sha disagrees with the sidecar', async () => {
   const fixture = buildTarball('1.3.0')
+
   await expect(
     runSelfUpdate({
       currentVersion: '1.2.0',
@@ -345,6 +371,7 @@ test('aborts when the manifest sha disagrees with the sidecar', async () => {
 
 test('aborts when the manifest asset name does not match the tarball', async () => {
   const fixture = buildTarball('1.3.0')
+
   await expect(
     runSelfUpdate({
       currentVersion: '1.2.0',
@@ -361,6 +388,7 @@ test('aborts when the manifest asset name does not match the tarball', async () 
 test('rejects a tarball whose entries escape the extraction dir', async () => {
   const evil = buildEvilTarball('1.3.0')
   let installed = false
+
   await expect(
     runSelfUpdate({
       currentVersion: '1.2.0',
@@ -369,6 +397,7 @@ test('rejects a tarball whose entries escape the extraction dir', async () => {
       downloadAsset: fakeDownloader('1.3.0', evil),
       runInstall: async () => {
         installed = true
+
         return {
           version: '1.3.0',
           binPath: '/x',

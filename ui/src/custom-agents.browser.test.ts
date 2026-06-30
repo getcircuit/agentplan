@@ -15,6 +15,7 @@ import type { Source } from './types'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 function customSource(overrides: Partial<Source> = {}): Source {
@@ -32,6 +33,7 @@ function customSource(overrides: Partial<Source> = {}): Source {
 // a glance shows what is configured and what resolved.
 test('the pane renders the declared sources and the resolved agents', async () => {
   const state = seedState()
+
   state.customAgents.sources = [customSource()]
   state.customAgents.agents = [
     seedCustomAgent({ name: 'reviewer' }),
@@ -42,6 +44,7 @@ test('the pane renders the declared sources and the resolved agents', async () =
   store.selected = {}
 
   const CustomAgentsPane = (await import('./CustomAgentsPane.svelte')).default
+
   render(CustomAgentsPane)
 
   // The declared source root shows in the Sources block.
@@ -59,6 +62,7 @@ test('the pane renders the declared sources and the resolved agents', async () =
 // status badge, and a `written` row shows the materialized file path.
 test('selecting an agent shows its per-harness target rows', async () => {
   const state = seedState()
+
   state.customAgents.agents = [
     seedCustomAgent({
       name: 'reviewer',
@@ -89,6 +93,7 @@ test('selecting an agent shows its per-harness target rows', async () => {
   store.selected = {}
 
   const CustomAgentsPane = (await import('./CustomAgentsPane.svelte')).default
+
   render(CustomAgentsPane)
 
   // Nothing selected: the educative empty placeholder is shown.
@@ -112,6 +117,7 @@ test('selecting an agent shows its per-harness target rows', async () => {
 // column, mirroring how the other panes explain an unconfigured surface.
 test('the empty state shows when nothing is configured', async () => {
   const state = seedState()
+
   state.customAgents = { sources: [], agents: [] }
   store.state = state
   store.section = 'custom-agents'

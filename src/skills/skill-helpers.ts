@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { type SourceBucket } from '../declared-config.ts'
+import type { SourceBucket } from '../declared-config.ts'
 import { expandHome, normalizedRelativePath } from '../paths.ts'
 import { escapeRegExp } from '../validation.ts'
 import {
@@ -52,6 +52,7 @@ function stripQuotes(value: string): string {
  */
 function parseSkillFile(content: string): SkillFrontmatter {
   const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
+
   if (!match) {
     return { name: null, description: null, skillsets: [], body: content }
   }
@@ -65,17 +66,21 @@ function parseSkillFile(content: string): SkillFrontmatter {
   for (let i = 0; i < frontmatterLines.length; i += 1) {
     const line = frontmatterLines[i]
     const nameMatch = line.match(/^name:\s*(.+)$/)
+
     if (nameMatch) {
       name = stripQuotes(nameMatch[1])
       continue
     }
 
     const skillsetsInlineMatch = line.match(/^skillsets:\s*\[([^\]]*)\]$/)
+
     if (skillsetsInlineMatch) {
       for (const item of skillsetsInlineMatch[1].split(',')) {
         const trimmed = stripQuotes(item.trim())
+
         if (trimmed) skillsets.push(trimmed)
       }
+
       continue
     }
 
@@ -83,17 +88,22 @@ function parseSkillFile(content: string): SkillFrontmatter {
       for (i += 1; i < frontmatterLines.length; i += 1) {
         const listLine = frontmatterLines[i]
         const itemMatch = listLine.match(/^\s*-\s*(.+)$/)
+
         if (!itemMatch) {
           i -= 1
           break
         }
+
         const trimmed = stripQuotes(itemMatch[1].trim())
+
         if (trimmed) skillsets.push(trimmed)
       }
+
       continue
     }
 
     const descriptionMatch = line.match(/^description:\s*(.*)$/)
+
     if (!descriptionMatch) {
       continue
     }
@@ -104,17 +114,22 @@ function parseSkillFile(content: string): SkillFrontmatter {
     }
 
     const descriptionLines: string[] = []
+
     for (i += 1; i < frontmatterLines.length; i += 1) {
       const nestedLine = frontmatterLines[i]
+
       if (!nestedLine.trim()) {
         continue
       }
+
       if (!/^\s+/.test(nestedLine)) {
         i -= 1
         break
       }
+
       descriptionLines.push(nestedLine.trim())
     }
+
     description = descriptionLines.join(' ').replace(/\s+/g, ' ').trim()
   }
 
@@ -134,6 +149,7 @@ function listSkillDirectories(parentDir: string): string[] {
   function visit(directory: string): void {
     if (fs.existsSync(path.join(directory, 'SKILL.md'))) {
       skillDirs.push(directory)
+
       return
     }
 
@@ -143,11 +159,13 @@ function listSkillDirectories(parentDir: string): string[] {
       if (!entry.isDirectory() || entry.name === '.git') {
         continue
       }
+
       visit(path.join(directory, entry.name))
     }
   }
 
   visit(parentDir)
+
   return skillDirs.sort((left, right) => left.localeCompare(right))
 }
 
@@ -190,11 +208,13 @@ function resolveSourcePath(
     ) {
       return [absolutePath]
     }
+
     return []
   }
 
   const segments = expandedPath.split('/')
   const globIndex = segments.findIndex((segment) => segment.includes('*'))
+
   if (globIndex === -1) {
     return []
   }
@@ -203,6 +223,7 @@ function resolveSourcePath(
     ctx.rootDir,
     segments.slice(0, globIndex).join('/') || '.',
   )
+
   const globPattern = segments[globIndex]
   const remainingSegments = segments.slice(globIndex + 1)
 
@@ -213,6 +234,7 @@ function resolveSourcePath(
   const globRegex = new RegExp(
     `^${globPattern.split('*').map(escapeRegExp).join('.*')}$`,
   )
+
   const matches: string[] = []
 
   const entries = fs.readdirSync(parentPath, { withFileTypes: true })
@@ -247,8 +269,10 @@ function resolveSourcePath(
     }
 
     const dotIndex = entry.name.indexOf('.')
+
     if (dotIndex !== -1) {
       const canonicalName = entry.name.slice(0, dotIndex)
+
       if (canonicalNames.has(canonicalName)) {
         shadowSink?.push({
           path: path.relative(ctx.rootDir, path.join(parentPath, entry.name)),
@@ -263,6 +287,7 @@ function resolveSourcePath(
       entry.name,
       ...remainingSegments,
     )
+
     if (
       fs.existsSync(candidatePath) &&
       fs.statSync(candidatePath).isDirectory() &&
@@ -303,8 +328,10 @@ function sourceOwner(
   const relative = normalizedRelativePath(
     path.relative(ctx.rootDir, resolvedDir),
   )
+
   if (exposure === 'global') {
     const [firstSegment] = relative.split('/')
+
     if (!firstSegment || firstSegment === '..' || relative.startsWith('../')) {
       return {
         exposure: 'global',
@@ -312,6 +339,7 @@ function sourceOwner(
         namespaceRoot: resolvedDir,
       }
     }
+
     if (firstSegment.startsWith('.')) {
       return {
         exposure: 'global',
@@ -319,6 +347,7 @@ function sourceOwner(
         namespaceRoot: path.join(ctx.rootDir, firstSegment),
       }
     }
+
     return {
       exposure: 'global',
       namespace: firstSegment,
@@ -327,6 +356,7 @@ function sourceOwner(
   }
 
   const [firstSegment, secondSegment] = relative.split('/')
+
   if (firstSegment && secondSegment && !firstSegment.startsWith('.')) {
     return {
       exposure: 'scoped',
@@ -352,11 +382,13 @@ function normalizeSources(value: unknown): ResolvedSources {
   // config nests families under `sources` ({ skills, customAgents, instructions }),
   // so the user's `sources` reaches here with a `skills` key that must be unwrapped.
   const asNested = value as { skills?: unknown }
+
   if (asNested.skills !== undefined) {
     return normalizeSources(asNested.skills)
   }
 
   const sources = value as SkillSources
+
   return {
     global: Array.isArray(sources.global)
       ? sources.global.filter(
@@ -374,6 +406,7 @@ function normalizeSources(value: unknown): ResolvedSources {
 /** Merges two source configs, deduplicating entries per category. */
 function mergeSources(left: ResolvedSources, right: unknown): ResolvedSources {
   const normalized = normalizeSources(right)
+
   return {
     global: [...new Set([...left.global, ...normalized.global])],
     scoped: [...new Set([...left.scoped, ...normalized.scoped])],
@@ -397,12 +430,14 @@ function sourcePreferenceAliases(sourceKeys: string[]): string[] {
   return sourceKeys.flatMap((key) => {
     const normalized = key.startsWith('./') ? key.slice(2) : key
     const separatorIndex = normalized.indexOf('/')
+
     if (separatorIndex === -1) {
       return [skillReference('root', normalized)]
     }
 
     const namespace = normalized.slice(0, separatorIndex)
     const sourcePath = normalized.slice(separatorIndex + 1)
+
     return [
       skillReference(namespace, sourcePath),
       skillReference(namespace, `./${sourcePath}`),
@@ -416,6 +451,7 @@ function sourcePreferenceKeyMatchesEntry(
   sourceKeys: string[],
 ): boolean {
   const pattern = key.slice('source:'.length)
+
   return sourceKeys.some(
     (sourceKey) =>
       skillReferenceMatchesPattern(
@@ -442,9 +478,11 @@ function preferenceKeyMatchesEntry(
   if (key.startsWith('skillset:')) {
     return skillsets.includes(key.slice('skillset:'.length))
   }
+
   if (key.startsWith('source:')) {
     return sourcePreferenceKeyMatchesEntry(key, [...sourceKeys, ...sources])
   }
+
   return [...sources, ...sourcePreferenceAliases(sourceKeys)].some((source) =>
     sourceMatchesPattern(source, key),
   )
@@ -485,11 +523,13 @@ function classifyPreferenceKey(key: string): RuleKind {
   if (key.startsWith('source:')) return 'source'
   if (key.startsWith('skillset:')) return 'skillset'
   const colon = key.indexOf(':')
+
   // A bare skill name pins the name across namespaces; a trailing `*` only makes
   // it a name glob within the same layer.
   if (colon === -1) return 'cross-cutting'
   const repoWild = key.slice(0, colon).includes('*')
   const valueWild = key.slice(colon + 1).includes('*')
+
   if (repoWild && valueWild) return 'default'
   if (repoWild) return 'cross-cutting'
   if (valueWild) return 'group'
@@ -499,9 +539,11 @@ function classifyPreferenceKey(key: string): RuleKind {
 /** The salient human token in a key: the namespace for a group, otherwise the trailing leaf. Empty for the bare default. */
 function ruleKeyLabel(key: string): string {
   const kind = classifyPreferenceKey(key)
+
   if (kind === 'default') return ''
   if (kind === 'group') return key.slice(0, key.indexOf(':'))
   const afterColon = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key
+
   return afterColon.split('/').filter(Boolean).pop() ?? afterColon
 }
 
@@ -517,6 +559,7 @@ function isMoreSpecific(candidate: string, current: string | null): boolean {
   if (!current) return true
   const candidateTier = preferenceKeySpecificity(candidate)
   const currentTier = preferenceKeySpecificity(current)
+
   if (candidateTier !== currentTier) return candidateTier > currentTier
   return sourcePatternSpecificity(candidate) > sourcePatternSpecificity(current)
 }
@@ -592,6 +635,7 @@ function mergeSkillPreferences(
   userSkills: Record<string, unknown>,
 ): Record<string, unknown> {
   const userDeclaresUniversalDefault = '*' in userSkills
+
   return userDeclaresUniversalDefault
     ? { ...userSkills }
     : { ...baseSkills, ...userSkills }
@@ -606,11 +650,13 @@ function implicitSourcePathsFromFilePreferences(
 ): string[] {
   if (!skills) return []
   const paths: string[] = []
+
   for (const value of Object.values(skills)) {
     if (typeof value === 'string' && value.startsWith('file:')) {
       paths.push(value.slice('file:'.length))
     }
   }
+
   return paths
 }
 

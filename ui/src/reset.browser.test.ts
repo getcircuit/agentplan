@@ -17,6 +17,7 @@ import { seedState } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // 8c. The global "Reset changes" control is enabled when the user has any
@@ -24,6 +25,7 @@ setupStore(store)
 // `config.reset` op.
 test('reset changes confirms then calls config.reset once', async () => {
   const state = seedState()
+
   // One user override is enough to enable the control.
   state.config.preferences = [
     { key: 'frontend:*', state: 'disabled', provenance: 'user', kind: 'group' },
@@ -31,10 +33,12 @@ test('reset changes confirms then calls config.reset once', async () => {
   store.state = state
 
   const Sidebar = (await import('./Sidebar.svelte')).default
+
   render(Sidebar)
 
   // The control is enabled and does nothing until confirmed.
   const reset = page.getByRole('button', { name: 'Reset changes' })
+
   await expect.element(reset).toBeEnabled()
   await reset.click()
   expect(applyConfigOp).not.toHaveBeenCalled()
@@ -44,6 +48,7 @@ test('reset changes confirms then calls config.reset once', async () => {
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'config.reset' }>
+
   expect(op.kind).toBe('config.reset')
 })
 
@@ -54,9 +59,11 @@ test('reset changes is disabled when there is nothing to reset', async () => {
   store.state = seedState()
 
   const Sidebar = (await import('./Sidebar.svelte')).default
+
   render(Sidebar)
 
   const reset = page.getByRole('button', { name: 'Reset changes' })
+
   await expect.element(reset).toBeDisabled()
   await reset.click({ force: true })
   expect(applyConfigOp).not.toHaveBeenCalled()

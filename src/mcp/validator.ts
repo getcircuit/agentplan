@@ -10,9 +10,8 @@ import {
   validateOptionalString,
   validateOptionalStringArray,
   validateOptionalStringRecord,
-  type ValidationIssue,
-  type ValidationResult,
 } from '../validation.ts'
+import type { ValidationIssue, ValidationResult } from '../validation.ts'
 
 // `true`/`false` toggles OAuth; an object carries the only connection details a
 // target maps (Codex). Parsed and key-checked at this boundary so consumers
@@ -63,6 +62,7 @@ const serverAllowedKeys = new Set([
   'timeoutMs',
   'url',
 ])
+
 const serverNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 // In v2 `mcp` is a bare server map: every own key is a server name and every
@@ -87,19 +87,23 @@ function validateMcpConfig(value: unknown): ValidationResult<McpConfig> {
         'mcp.servers is removed in v2: mcp is now a bare server map (move servers up one level)',
     })
   }
+
   if ('targets' in value) {
     errors.push({
       path: 'mcp.targets',
       message: 'mcp.targets is removed in v2: use the root "targets" key',
     })
   }
+
   if (errors.length > 0) {
     return fail(errors)
   }
 
   const servers: Record<string, McpServer> = {}
+
   for (const [serverName, serverValue] of Object.entries(value)) {
     const serverPath = `mcp${formatObjectKey(serverName)}`
+
     if (!serverNamePattern.test(serverName)) {
       errors.push({
         path: serverPath,
@@ -110,6 +114,7 @@ function validateMcpConfig(value: unknown): ValidationResult<McpConfig> {
     }
 
     const server = validateServer(serverValue, serverPath, errors)
+
     if (server) {
       servers[serverName] = server
     }
@@ -129,6 +134,7 @@ function validateServer(
 ): McpServer | null {
   if (!isRecord(value)) {
     errors.push({ path, message: 'must be an object' })
+
     return null
   }
 
@@ -139,6 +145,7 @@ function validateServer(
       path: `${path}.type`,
       message: 'type is inferred from command/url and must be removed',
     })
+
     return null
   }
 
@@ -160,6 +167,7 @@ function validateServer(
       message:
         'a server cannot set both command and url: command is local, url is remote',
     })
+
     return null
   }
 
@@ -168,14 +176,17 @@ function validateServer(
   if (!hasCommand && !hasUrl) {
     if (enabled === false) {
       validateNoConnectionFieldsOnDisabledStub(value, path, errors)
+
       return timeoutMs === undefined
         ? { enabled: false }
         : { enabled: false, timeoutMs }
     }
+
     errors.push({
       path,
       message: 'an enabled server needs either command (local) or url (remote)',
     })
+
     return null
   }
 
@@ -200,8 +211,10 @@ function validateLocalServer(
     `${path}.command`,
     errors,
   )
+
   const args =
     validateOptionalStringArray(value.args, `${path}.args`, errors) || []
+
   const env = validateOptionalStringRecord(value.env, `${path}.env`, errors)
   const cwd = validateOptionalString(value.cwd, `${path}.cwd`, errors)
 
@@ -238,6 +251,7 @@ function validateRemoteServer(
     `${path}.headers`,
     errors,
   )
+
   const oauth = validateOptionalOAuth(value.oauth, `${path}.oauth`, errors)
 
   if (enabled === true && !url) {
@@ -265,10 +279,13 @@ function validateEnabled(
   if (value === undefined) {
     return true
   }
+
   if (typeof value !== 'boolean') {
     errors.push({ path, message: 'must be a boolean' })
+
     return null
   }
+
   return value
 }
 
@@ -278,18 +295,22 @@ function validateOptionalUrl(
   errors: ValidationIssue[],
 ): string | undefined {
   const url = validateOptionalString(value, path, errors)
+
   if (!url) {
     return undefined
   }
 
   try {
     const parsed = new URL(url)
+
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       errors.push({ path, message: 'must use http or https' })
+
       return undefined
     }
   } catch {
     errors.push({ path, message: 'must be a valid URL' })
+
     return undefined
   }
 
@@ -304,24 +325,30 @@ function validateOptionalOAuth(
   if (value === undefined) {
     return undefined
   }
+
   if (typeof value === 'boolean') {
     return value
   }
+
   if (!isRecord(value)) {
     errors.push({ path, message: 'must be a boolean or object' })
+
     return undefined
   }
+
   rejectUnknownKeys(value, ['resource', 'scopes'], path, errors)
   const resource = validateOptionalString(
     value.resource,
     `${path}.resource`,
     errors,
   )
+
   const scopes = validateOptionalStringArray(
     value.scopes,
     `${path}.scopes`,
     errors,
   )
+
   return omitUndefined({ resource, scopes })
 }
 

@@ -8,23 +8,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import {
-  customAgentsSurfaces,
-  type AgentId,
-  type CustomAgentsSurface,
-} from '../agents/index.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
-import {
-  emptyOperations,
-  type ArtifactOperations,
-} from '../artifacts/materialize.ts'
-import {
-  type Diagnostic,
-  error as diagError,
-  warning as diagWarning,
-} from '../diagnostics.ts'
+import { customAgentsSurfaces } from '../agents/index.ts'
+import type { AgentId, CustomAgentsSurface } from '../agents/index.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import { emptyOperations } from '../artifacts/materialize.ts'
+import type { ArtifactOperations } from '../artifacts/materialize.ts'
+import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 import { hashText } from '../validation.ts'
-import { type CanonicalAgent } from './parse.ts'
+import type { CanonicalAgent } from './parse.ts'
 import { activeRestrictingFields, renderAgent } from './renderers/markdown.ts'
 import {
   checkSingleDefinition,
@@ -90,12 +82,14 @@ type CustomAgentsPlan = {
  */
 function extensionSignalPresent(surface: CustomAgentsSurface): boolean {
   const signal = surface.extensionSignal
+
   if (!signal) return true
   const override = process.env[signal.homeEnvVar]
   const home =
     override && override.trim().length > 0
       ? path.resolve(override)
       : path.join(os.homedir(), signal.defaultHomeRelative)
+
   return signal.homePaths.some((relativePath) =>
     fs.existsSync(path.join(home, relativePath)),
   )
@@ -120,12 +114,14 @@ function surfaceEnabled({
   if (!enabledTargets.has(surface.targetId)) {
     return { enabled: false, reason: `${surface.targetId} not enabled` }
   }
+
   if (!extensionSignalPresent(surface)) {
     return {
       enabled: false,
       reason: `${surface.targetId} subagent extension not detected`,
     }
   }
+
   return { enabled: true }
 }
 
@@ -168,8 +164,10 @@ function planCustomAgentArtifacts({
   // for every agent on a skipped surface, so it is captured here, not re-derived.
   const enabledSurfaceIds = new Set<string>()
   const disabledStatusBySurface = new Map<string, 'disabled' | 'not-detected'>()
+
   for (const { surface } of customAgentsSurfaces()) {
     const gate = surfaceEnabled({ surface, enabledTargets })
+
     if (gate.enabled) {
       enabledSurfaceIds.add(surface.surfaceId)
     } else {
@@ -188,6 +186,7 @@ function planCustomAgentArtifacts({
     if (!enabledSurfaceIds.has(surface.surfaceId)) {
       const status =
         disabledStatusBySurface.get(surface.surfaceId) ?? 'disabled'
+
       for (const agent of agents) {
         targetStatuses.push({
           agentName: agent.name,
@@ -196,11 +195,13 @@ function planCustomAgentArtifacts({
           status,
         })
       }
+
       continue
     }
 
     for (const agent of agents) {
       const outcome = renderAgent(agent, surface)
+
       if (outcome.kind === 'skip') {
         targetStatuses.push({
           agentName: agent.name,
@@ -231,6 +232,7 @@ function planCustomAgentArtifacts({
         restrictingFields: activeRestrictingFields(agent),
         enabledSurfaceIds,
       })
+
       if (conflicts.length > 0) {
         targetStatuses.push({
           agentName: agent.name,
@@ -255,6 +257,7 @@ function planCustomAgentArtifacts({
             ),
           )
         }
+
         continue
       }
 
@@ -270,13 +273,16 @@ function planCustomAgentArtifacts({
       // that was not emitted.
       diagnostics.push(...outcome.diagnostics)
       const id = ownedArtifactId(surface.surfaceId, agent.name)
+
       desiredIds.add(id)
       activeSurfaceIds.add(surface.surfaceId)
       const dirAgents = writesByDir.get(surface.dir) ?? new Set<string>()
+
       dirAgents.add(agent.name)
       writesByDir.set(surface.dir, dirAgents)
 
       const previous = previousArtifacts.find((entry) => entry.id === id)
+
       operations.writes.push({
         rootRelativePath: outcome.rootRelativePath,
         content: outcome.content,
@@ -314,6 +320,7 @@ function planCustomAgentArtifacts({
   // problem here is a real conformance failure (a harness would load a foreign
   // definition with the wrong identity/fields), so it is an error, not a warning.
   const conformance = checkSingleDefinition(enabledSurfaceIds, writesByDir)
+
   for (const problem of conformance) {
     diagnostics.push(
       diagError(

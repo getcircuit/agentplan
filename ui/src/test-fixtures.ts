@@ -62,6 +62,7 @@ export function seedCustomAgent(overrides: Partial<CustomAgent> = {}): CustomAge
 // to it reads as an exact user override.
 export function seedSkill(overrides: Partial<Skill> = {}): Skill {
   const source = overrides.source ?? 'demo:demo'
+
   return {
     name: 'demo',
     source,

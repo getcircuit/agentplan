@@ -17,12 +17,13 @@
 import {
   formatCodexFlatToml,
   parseCodexFlatToml,
-  type CodexFlatDocument,
 } from '../../agents/codex/toml.ts'
-import { type CustomAgentsSurface } from '../../agents/index.ts'
-import { type CanonicalAgent } from '../parse.ts'
-import { renderedPath, type RenderOutcome } from './shared.ts'
-import { type ResolvedFrontmatter } from './traits.ts'
+import type { CodexFlatDocument } from '../../agents/codex/toml.ts'
+import type { CustomAgentsSurface } from '../../agents/index.ts'
+import type { CanonicalAgent } from '../parse.ts'
+import { renderedPath } from './shared.ts'
+import type { RenderOutcome } from './shared.ts'
+import type { ResolvedFrontmatter } from './traits.ts'
 
 /**
  * Serializes an already-resolved agent as a Codex `.codex/agents/<name>.toml`
@@ -50,6 +51,7 @@ function renderCodexTomlAgent(
           `"${field.key}": the flat TOML document has no table form for it`,
       }
     }
+
     document[field.key] = field.value
   }
 
@@ -61,14 +63,16 @@ function renderCodexTomlAgent(
   const content = formatCodexFlatToml(document)
 
   const roundTrip = parseCodexFlatToml(content)
+
   if (!roundTrip.ok) {
     return {
       kind: 'skip',
-      reason:
-        `Codex TOML for agent "${agent.name}" failed to parse back: ` +
-        roundTrip.errors.join('; '),
+      reason: `Codex TOML for agent "${agent.name}" failed to parse back: ${roundTrip.errors.join(
+        '; ',
+      )}`,
     }
   }
+
   if (
     roundTrip.value.developer_instructions !== document.developer_instructions
   ) {

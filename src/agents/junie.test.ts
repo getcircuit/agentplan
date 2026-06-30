@@ -103,6 +103,7 @@ describe('Junie MCP package', () => {
         badRemote: { url: 'not-a-url' },
       },
     })
+
     expect(result.ok).toBe(false)
     if (!result.ok) {
       expect(result.errors).toContain(

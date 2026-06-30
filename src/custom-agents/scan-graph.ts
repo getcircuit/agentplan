@@ -31,9 +31,8 @@
 import {
   customAgentsSurfaces,
   surfaceCanExpressField,
-  type CustomAgentField,
-  type CustomAgentsSurface,
 } from '../agents/index.ts'
+import type { CustomAgentField, CustomAgentsSurface } from '../agents/index.ts'
 
 /**
  * One harness's read set: the surface it owns, every directory it scans for
@@ -66,20 +65,24 @@ function resolveSurfaceDir(surfaceId: string): string {
   const match = customAgentsSurfaces().find(
     ({ surface }) => surface.surfaceId === surfaceId,
   )
+
   if (!match) {
     throw new Error(
       `scan-graph: no registered customAgents surface with surfaceId "${surfaceId}"`,
     )
   }
+
   return match.surface.dir
 }
 
 function buildCrossReadDirs(): Record<string, string[]> {
   const map: Record<string, string[]> = {}
+
   for (const { surface } of customAgentsSurfaces()) {
     if (surface.crossReadsSurfaceIds.length === 0) continue
     map[surface.surfaceId] = surface.crossReadsSurfaceIds.map(resolveSurfaceDir)
   }
+
   return map
 }
 
@@ -88,6 +91,7 @@ const CROSS_READ_DIRS: Record<string, string[]> = buildCrossReadDirs()
 /** The full scan set for one surface: its own dir first, then any cross-reads. */
 function scanForSurface(surface: CustomAgentsSurface): HarnessScan {
   const crossReads = CROSS_READ_DIRS[surface.surfaceId] ?? []
+
   return {
     surfaceId: surface.surfaceId,
     scannedDirs: [surface.dir, ...crossReads],
@@ -110,12 +114,14 @@ function enabledReadersOfDir(
   enabledSurfaceIds: Set<string>,
 ): CustomAgentsSurface[] {
   const readers: CustomAgentsSurface[] = []
+
   for (const { surface } of customAgentsSurfaces()) {
     if (!enabledSurfaceIds.has(surface.surfaceId)) continue
     if (scanForSurface(surface).scannedDirs.includes(dir)) {
       readers.push(surface)
     }
   }
+
   return readers
 }
 
@@ -155,6 +161,7 @@ function readerCapabilityConflicts({
   if (restrictingFields.length === 0) return []
 
   const conflicts: ReaderConflict[] = []
+
   for (const reader of enabledReadersOfDir(surface.dir, enabledSurfaceIds)) {
     if (reader.surfaceId === surface.surfaceId) continue
     for (const field of restrictingFields) {
@@ -173,6 +180,7 @@ function readerCapabilityConflicts({
       }
     }
   }
+
   return conflicts
 }
 
@@ -226,8 +234,10 @@ function checkSingleDefinition(
 
     for (const dir of scan.scannedDirs.slice(1)) {
       const foreignAgents = writesByDir.get(dir) ?? new Set<string>()
+
       for (const agentName of foreignAgents) {
         const hasOwnCopy = ownAgents.has(agentName)
+
         if (!hasOwnCopy) {
           problems.push({
             surfaceId: scan.surfaceId,
@@ -236,6 +246,7 @@ function checkSingleDefinition(
           })
           continue
         }
+
         if (!scan.ownDirWins) {
           problems.push({
             surfaceId: scan.surfaceId,

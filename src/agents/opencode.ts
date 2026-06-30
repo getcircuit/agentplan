@@ -1,6 +1,6 @@
-import { type McpConfig, type McpOAuthConfig } from '../mcp/validator.ts'
-import { type Diagnostic } from '../diagnostics.ts'
-import { type AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
+import type { McpConfig, McpOAuthConfig } from '../mcp/validator.ts'
+import type { Diagnostic } from '../diagnostics.ts'
+import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
 import {
   fail,
   finalizeArtifactContent,
@@ -12,8 +12,8 @@ import {
   validateOptionalPositiveNumber,
   validateRequiredBoolean,
   validateStringRecord,
-  type ValidationIssue,
 } from '../validation.ts'
+import type { ValidationIssue } from '../validation.ts'
 
 type OpencodeLocalMcpEntry = {
   type: 'local'
@@ -73,11 +73,13 @@ const OPENCODE_SCHEMA_URL = 'https://opencode.ai/config.json'
 function buildOpencodeMcpArtifact(mcp: McpConfig): OpencodeMcpArtifact {
   const config = mapMcpToOpencodeConfig(mcp)
   const validation = validateOpencodeMcpOutput(config)
+
   if (!validation.ok) {
     throw new Error(
       `invalid opencode MCP output\n${formatValidationIssues(validation.errors)}`,
     )
   }
+
   return {
     config,
     content: finalizeArtifactContent(JSON.stringify(config, null, 2)),
@@ -151,15 +153,19 @@ function mapServer(server: McpConfig['servers'][string]): OpencodeMcpEntry {
       type: 'local',
       enabled: server.enabled,
     }
+
     if (server.command) {
       entry.command = [server.command, ...server.args]
     }
+
     if (server.env) {
       entry.environment = server.env
     }
+
     if (server.timeoutMs !== undefined) {
       entry.timeout = server.timeoutMs
     }
+
     return entry
   }
 
@@ -168,18 +174,23 @@ function mapServer(server: McpConfig['servers'][string]): OpencodeMcpEntry {
       type: 'remote',
       enabled: server.enabled,
     }
+
     if (server.url) {
       entry.url = server.url
     }
+
     if (server.headers) {
       entry.headers = server.headers
     }
+
     if (server.oauth !== undefined) {
       entry.oauth = server.oauth
     }
+
     if (server.timeoutMs !== undefined) {
       entry.timeout = server.timeoutMs
     }
+
     return entry
   }
 
@@ -204,6 +215,7 @@ function validateOpencodeMcpOutput(
 
   if (!isRecord(value.mcp)) {
     errors.push({ path: 'opencode.mcp', message: 'must be an object' })
+
     return fail(errors)
   }
 
@@ -220,33 +232,40 @@ function validateEntry(
   errors: OpencodeOutputValidationError[],
 ): void {
   const path = `opencode.mcp.${name}`
+
   if (!isRecord(value)) {
     errors.push({ path, message: 'must be an object' })
+
     return
   }
 
   rejectUnknownKeys(value, entryAllowedKeys, path, errors)
 
   const enabled = validateEnabled(value.enabled, `${path}.enabled`, errors)
+
   validateTimeout(value.timeout, `${path}.timeout`, errors)
 
   if (enabled === false) {
     validateDisabledEntry(value, path, errors)
+
     return
   }
 
   if (value.type === undefined) {
     validateMissingType(enabled, path, errors)
+
     return
   }
 
   if (value.type === 'local') {
     validateLocalEntry(value, enabled, path, errors)
+
     return
   }
 
   if (value.type === 'remote') {
     validateRemoteEntry(value, enabled, path, errors)
+
     return
   }
 
@@ -297,6 +316,7 @@ function validateLocalEntry(
       objectMessage: 'must be an object',
     })
   }
+
   rejectFields(
     value,
     ['headers', 'oauth', 'url'],
@@ -323,6 +343,7 @@ function validateRemoteEntry(
       objectMessage: 'must be an object',
     })
   }
+
   if (
     value.oauth !== undefined &&
     typeof value.oauth !== 'boolean' &&
@@ -333,6 +354,7 @@ function validateRemoteEntry(
       message: 'must be a boolean or object',
     })
   }
+
   rejectFields(
     value,
     ['command', 'environment'],
@@ -349,6 +371,7 @@ function validateCommand(
 ): void {
   if (!Array.isArray(value) || value.length === 0) {
     errors.push({ path, message: 'must be a non-empty string array' })
+
     return
   }
 

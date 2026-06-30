@@ -22,22 +22,27 @@ const VERSION = '9.9.9'
  */
 function makePackage(): string {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-install-src-'))
+
   tempRoots.push(base)
   const pkg = path.join(base, 'package')
+
   fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true })
   fs.writeFileSync(
     path.join(pkg, 'package.json'),
     JSON.stringify({ name: 'agentplan', version: VERSION }),
   )
   fs.writeFileSync(path.join(pkg, 'dist', 'cli.mjs'), '#!/usr/bin/env node\n')
+
   return pkg
 }
 
 function makeDirs(): { installRoot: string; binDir: string; binPath: string } {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-install-dst-'))
+
   tempRoots.push(base)
   const installRoot = path.join(base, 'root')
   const binDir = path.join(base, 'bin')
+
   return { installRoot, binDir, binPath: path.join(binDir, 'agentplan') }
 }
 
@@ -54,18 +59,22 @@ function makeDirs(): { installRoot: string; binDir: string; binPath: string } {
  */
 function launcherForcingVerify(entryPath: string): string | null {
   let lstat: fs.Stats | null = null
+
   try {
     lstat = fs.lstatSync(entryPath)
   } catch {
     lstat = null
   }
+
   // A symlinked bin entry fails to report its version (the quirk we simulate).
   if (lstat?.isSymbolicLink()) return null
   // A launcher script reports the version.
   if (lstat?.isFile()) {
     const contents = fs.readFileSync(entryPath, 'utf8')
+
     if (contents.includes('exec node')) return VERSION
   }
+
   // The staged concrete .mjs entry (regular file, not a launcher): version.
   return VERSION
 }
@@ -86,11 +95,13 @@ test('a launcher-based install records the launcher mechanism in install.json', 
   // The placed entry is a regular file launcher carrying the marker.
   expect(fs.lstatSync(binPath).isSymbolicLink()).toBe(false)
   const launcher = fs.readFileSync(binPath, 'utf8')
+
   expect(launcher).toContain('# agentplan-managed-launcher')
 
   const metadata = JSON.parse(
     fs.readFileSync(path.join(installRoot, 'install.json'), 'utf8'),
   )
+
   expect(metadata.binMechanism).toBe('launcher')
 })
 
@@ -165,6 +176,7 @@ test('a symlink-based install still records and recognizes the symlink mechanism
   const metadata = JSON.parse(
     fs.readFileSync(path.join(installRoot, 'install.json'), 'utf8'),
   )
+
   expect(metadata.binMechanism).toBe('symlink')
 
   // Reinstall is accepted (the symlink is recognized as managed).
@@ -184,6 +196,7 @@ test('a symlink-based install still records and recognizes the symlink mechanism
 test('refuses a foreign regular file at the bin path without --force', async () => {
   const pkg = makePackage()
   const { installRoot, binDir, binPath } = makeDirs()
+
   fs.mkdirSync(binDir, { recursive: true })
   // A user's own script (no managed marker) must be protected.
   fs.writeFileSync(binPath, '#!/bin/sh\necho mine\n', { mode: 0o755 })
@@ -205,6 +218,7 @@ test('refuses a foreign regular file at the bin path without --force', async () 
 test('an unmarked launcher pointing into the root is treated as foreign', async () => {
   const pkg = makePackage()
   const { installRoot, binDir, binPath } = makeDirs()
+
   fs.mkdirSync(binDir, { recursive: true })
   // A script that references the install root but lacks the managed marker is
   // NOT ours: the marker is what distinguishes a managed launcher.

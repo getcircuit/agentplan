@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -49,7 +50,9 @@ import {
 
 function generateToFs(configPath: string) {
   const result = generate({ configPath })
+
   executeGenerateResult(configPath, result)
+
   return result
 }
 
@@ -92,6 +95,7 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
   // surfaceId === agentId. The two coincide for every harness today.
   for (const { agent, surface } of mcpSurfaces()) {
     const meta = MCP_TARGETS[surface.surfaceId]
+
     expect(meta).toBeDefined()
     expect(meta?.targetId).toBe(surface.targetId)
     expect(AGENT_IDS).toContain(surface.targetId)
@@ -99,13 +103,16 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
     // today), keeping `targets.<agentId>` the coarse switch over its surfaces.
     expect(surface.targetId).toBe(agent.id)
   }
+
   expect(AGENT_MCP_TARGET_IDS.every((id) => AGENT_IDS.includes(id))).toBe(true)
 
   const targetPreferences = Object.fromEntries(
     AGENT_MCP_TARGET_IDS.map((targetId) => [targetId, 'disabled']),
   )
+
   // The flat `mcp` map is the server registry; an empty one is valid.
   const validMcp = validateMcpConfig({})
+
   expect(validMcp.ok).toBe(true)
 
   const { configPath } = createAgentplanWorkspace({
@@ -122,6 +129,7 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
   const schema = JSON.parse(
     fs.readFileSync('/workspace/agentplan.schema.json', 'utf8'),
   )
+
   // The gate spans every surface an agent owns, so the schema enumerates all
   // agent ids, not just the MCP-target subset.
   expect(Object.keys(schema.properties.targets.properties)).toEqual(AGENT_IDS)
@@ -143,6 +151,7 @@ test('every surface of a kind projects into that kind consumer view', () => {
     const bridgePaths = instructionSurfaces(agent)
       .filter((surface) => surface.path !== 'AGENTS.md')
       .map((surface) => surface.path)
+
     if (bridgePaths.length === 0) {
       if (harness) expect(harness.instructions).toEqual([])
     } else {
@@ -154,6 +163,7 @@ test('every surface of a kind projects into that kind consumer view', () => {
 
     // The skills surface, when present, becomes a single bridge row.
     const skills = skillsSurface(agent)
+
     if (skills) {
       expect(harness?.skills.map((bridge) => bridge.path)).toEqual([
         skills.path,
@@ -217,6 +227,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
     'agentplan-invariant-copilot-env-secret',
     'agentplan-invariant-copilot-header-secret',
   ]
+
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -256,6 +267,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
+
   const listResult = list({ configPath })
   const doctorResult = doctor({ configPath })
 
@@ -269,6 +281,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   const vscodeConfig = JSON.parse(
     fs.readFileSync('/workspace/.vscode/mcp.json', 'utf8'),
   )
+
   expect(Object.keys(vscodeConfig)).toEqual(['servers'])
   expect(JSON.stringify(vscodeConfig)).not.toContain('mcpServers')
 
@@ -294,6 +307,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
     const listTarget = listResult?.mcp.targets.find(
       (target) => target.surfaceId === surface.surfaceId,
     )
+
     expect(listTarget?.artifactPath).toBe(surface.artifactPath)
     expect(listTarget?.outputFamily).toBe(surface.outputFamily)
   }
@@ -325,6 +339,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
     JSON.stringify(listResult),
     JSON.stringify(doctorResult),
   ].join('\n')
+
   for (const sentinel of sentinels) {
     expect(projectedText).not.toContain(sentinel)
   }
@@ -351,6 +366,7 @@ test('no surface surfaceId contains a colon', () => {
       if (surface.kind === 'mcp' || surface.kind === 'customAgents') {
         expect(surface.surfaceId).not.toContain(':')
       }
+
       if (surface.kind === 'instruction' || surface.kind === 'skills') {
         expect(surface.surfaceId).not.toContain(':')
       }

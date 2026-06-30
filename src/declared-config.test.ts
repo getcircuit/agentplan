@@ -36,6 +36,7 @@ test('configLayer extracts customAgents sources (flat, global-only)', () => {
       customAgents: ['.agents/agents', 42, '*/.agents/agents'],
     },
   })
+
   expect(layer.customAgentSources).toEqual([
     '.agents/agents',
     '*/.agents/agents',
@@ -46,6 +47,7 @@ test('configLayer extracts the skill preference map', () => {
   const layer = configLayer({
     skills: { '*': 'enabled', 'frontend:*': 'disabled' },
   })
+
   expect(layer.skills).toEqual({ '*': 'enabled', 'frontend:*': 'disabled' })
 })
 
@@ -62,6 +64,7 @@ test('configLayer degrades to empty sections for a non-object', () => {
 
 test('loadInheritedConfig reads and merges the extends chain', () => {
   const dir = tempDir()
+
   fs.writeFileSync(
     path.join(dir, 'a.json'),
     JSON.stringify({
@@ -89,6 +92,7 @@ test('loadInheritedConfig reads and merges the extends chain', () => {
 
 test('loadInheritedConfig tolerates a missing or string extends', () => {
   const dir = tempDir()
+
   // No file on disk: empty layer, no throw.
   expect(loadInheritedConfig(dir, 'missing.json').instructions).toEqual([])
   // No extends at all: empty layer.

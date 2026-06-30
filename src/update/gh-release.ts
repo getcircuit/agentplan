@@ -31,16 +31,20 @@ function downloadGhReleaseAsset(options: {
     options.destinationDir,
     '--clobber',
   ]
+
   const result = spawnSync('gh', args, {
     encoding: 'utf8',
     stdio: ['ignore', 'ignore', 'pipe'],
   })
+
   if (result.status !== 0) {
     const message =
       (result.stderr ?? result.error?.message ?? '').trim() ||
       `gh exited with status ${result.status}`
+
     throw new Error(message)
   }
+
   return { localPath }
 }
 

@@ -25,6 +25,7 @@ afterEach(() => {
  */
 function writeLegacyPackage(relativePath: string, skillBody: string): string {
   const packageDir = path.join(rootDir, relativePath)
+
   fs.mkdirSync(packageDir, { recursive: true })
   fs.writeFileSync(path.join(packageDir, 'SKILL.md'), skillBody)
   fs.writeFileSync(
@@ -34,6 +35,7 @@ function writeLegacyPackage(relativePath: string, skillBody: string): string {
       packageSha256: managedPackageHash(packageDir),
     })}\n`,
   )
+
   return packageDir
 }
 
@@ -54,6 +56,7 @@ test('preserves a legacy package that holds a user-added file, sparing the user 
   const relativePath = '.agents/skills/workspace-meta'
   const packageDir = writeLegacyPackage(relativePath, 'generated body\n')
   const userFilePath = path.join(packageDir, 'my-notes.md')
+
   fs.writeFileSync(userFilePath, 'hand-written, do not delete\n')
 
   const removed = removeLegacySkillPackages(rootDir, [relativePath])
@@ -68,6 +71,7 @@ test('preserves a legacy package that holds a user-added file, sparing the user 
 test('leaves a directory whose marker disappeared since planning untouched', () => {
   const relativePath = '.agents/skills/workspace-meta'
   const packageDir = writeLegacyPackage(relativePath, 'generated body\n')
+
   fs.rmSync(path.join(packageDir, MANAGED_MARKER))
 
   const removed = removeLegacySkillPackages(rootDir, [relativePath])
@@ -79,6 +83,7 @@ test('leaves a directory whose marker disappeared since planning untouched', () 
 test('warns when it preserves a drifted legacy package', () => {
   const relativePath = '.agents/skills/workspace-meta'
   const packageDir = writeLegacyPackage(relativePath, 'generated body\n')
+
   fs.writeFileSync(path.join(packageDir, 'my-notes.md'), 'mine\n')
   const warn = vi.spyOn(process.stderr, 'write').mockReturnValue(true)
 

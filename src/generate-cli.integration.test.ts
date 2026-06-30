@@ -21,6 +21,7 @@ function makeTempWorkspace(): string {
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-generate-'),
   )
+
   tempRoots.push(workspaceRoot)
 
   // Detection probes HOME, so the spawned CLI must never see the developer's
@@ -41,6 +42,7 @@ function fakeHomePath(workspaceRoot: string): string {
 /** Resets the workspace fake home to contain exactly the given marker paths. */
 function setFakeHomeMarkers(workspaceRoot: string, markers: string[]): void {
   const home = fakeHomePath(workspaceRoot)
+
   realFs.rmSync(home, { force: true, recursive: true })
   realFs.mkdirSync(home, { recursive: true })
   for (const marker of markers) {
@@ -71,6 +73,7 @@ function writeWorkspaceMcpConfig(
     servers !== undefined && typeof servers === 'object'
       ? (servers as Record<string, unknown>)
       : flatServers
+
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
     `${JSON.stringify(
@@ -200,6 +203,7 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
   expect(result.stdout).not.toContain('skipped-inactive')
   const jsonRun = runGenerate(workspaceRoot, ['--json'])
   const jsonReport = JSON.parse(jsonRun.stdout)
+
   expect(jsonReport.mcpArtifacts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -224,6 +228,7 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
   const opencodeConfig = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   )
+
   expect(opencodeConfig).toEqual({
     $schema: 'https://opencode.ai/config.json',
     mcp: {
@@ -241,6 +246,7 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
       'utf8',
     ),
   )
+
   expect(mcpLockEntries(lock)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -254,8 +260,10 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
   expect(lock.mcp).toBeUndefined()
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
+
   expect(listOutput.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
     desiredTargets: ['opencode'],
@@ -277,6 +285,7 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
   )
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expect(doctorResult.stderr).not.toContain('MCP')
 
@@ -284,7 +293,9 @@ test('generate creates a fresh opencode MCP workspace journey', () => {
     realPath.join(workspaceRoot, 'opencode.json'),
     'utf8',
   )
+
   const noOpResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(noOpResult.status).toBe(0)
   // A run that changes nothing on any surface collapses to a single line and
   // suppresses every section header, including the unchanged MCP rows.
@@ -312,6 +323,7 @@ test('a no-op generate leaves the lock and schema mtimes untouched', () => {
   const schemaMtime = realFs.statSync(schemaPath).mtimeMs
 
   const noOpResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(noOpResult.status).toBe(0)
   expect(noOpResult.stdout).toContain('No changes.')
   // The second run rewrote neither file, so both mtimes are exactly preserved.
@@ -325,11 +337,13 @@ test('a no-op generate leaves the lock and schema mtimes untouched', () => {
   // the config's shape, not its server list, so it stays byte-identical here,
   // which is itself the conditional write doing its job.)
   const lockBefore = realFs.readFileSync(lockPath, 'utf8')
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     docs: { command: 'node', args: ['docs-server.js'] },
     extra: { command: 'node', args: ['extra-server.js'] },
   })
   const changedResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(changedResult.status).toBe(0)
   expect(changedResult.stdout).not.toContain('No changes.')
   expect(realFs.readFileSync(lockPath, 'utf8')).not.toBe(lockBefore)
@@ -346,14 +360,17 @@ test('lock entries exist only for owned artifacts', () => {
       'utf8',
     ),
   )
+
   // Only the owned opencode artifact gets an MCP ledger entry in the unified
   // artifacts section, carrying exactly the ownership-proof fields and nothing
   // else (id, path, kind, contentHash).
   const mcpEntries = (lock.artifacts as Array<{ id: string }>).filter((entry) =>
     entry.id.startsWith('mcp:'),
   )
+
   expect(mcpEntries).toHaveLength(1)
   const [entry] = mcpEntries
+
   expect(Object.keys(entry).sort()).toEqual([
     'contentHash',
     'id',
@@ -367,9 +384,11 @@ test('lock entries exist only for owned artifacts', () => {
     contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
   })
   const lockedTargetIds = mcpLockEntries(lock).map((target) => target.targetId)
+
   for (const unownedTargetId of ['claudeCode', 'cursor', 'junie', 'codex']) {
     expect(lockedTargetIds).not.toContain(unownedTargetId)
   }
+
   // MCP ownership lives in the unified ledger; there is no separate mcp section.
   expect(lock.mcp).toBeUndefined()
 })
@@ -381,6 +400,7 @@ test('generate dry-run JSON reports MCP artifact states without writing', () => 
 
   expect(result.status).toBe(0)
   const output = JSON.parse(result.stdout)
+
   expect(output).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
     dryRun: true,
@@ -407,6 +427,7 @@ test('generate dry-run JSON reports MCP artifact states without writing', () => 
 
 test('generate preserves user-owned Claude Code MCP artifacts', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', claudeCode: 'enabled' },
     servers: {
@@ -418,6 +439,7 @@ test('generate preserves user-owned Claude Code MCP artifacts', () => {
     null,
     2,
   )}\n`
+
   realFs.writeFileSync(
     realPath.join(workspaceRoot, '.mcp.json'),
     userMcpServers,
@@ -437,8 +459,10 @@ test('generate preserves user-owned Claude Code MCP artifacts', () => {
   ).toBe(userMcpServers)
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
+
   expect(listOutput.mcp.skippedUserOwnedArtifacts).toEqual(['claudeCode'])
   expect(listOutput.mcp.targets).toEqual(
     expect.arrayContaining([
@@ -452,6 +476,7 @@ test('generate preserves user-owned Claude Code MCP artifacts', () => {
   )
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expect(doctorResult.stderr).toContain(
     'user-owned MCP artifact preserved: .mcp.json',
@@ -468,6 +493,7 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
     null,
     2,
   )}\n`
+
   realFs.mkdirSync(realPath.join(workspaceRoot, '.cursor'))
   realFs.writeFileSync(
     realPath.join(workspaceRoot, '.cursor/mcp.json'),
@@ -475,6 +501,7 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
   )
 
   const firstRun = runGenerate(workspaceRoot, ['--json'])
+
   expect(firstRun.status).toBe(0)
   expect(JSON.parse(firstRun.stdout).mcpArtifacts).toEqual(
     expect.arrayContaining([
@@ -487,8 +514,10 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
   )
 
   const secondRun = runGenerate(workspaceRoot, ['--json'])
+
   expect(secondRun.status).toBe(0)
   const secondArtifacts = JSON.parse(secondRun.stdout).mcpArtifacts
+
   expect(secondArtifacts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -503,6 +532,7 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
     (artifact: { targetId: string; state: string }) =>
       artifact.targetId === 'cursor' && artifact.state === 'removed',
   )
+
   expect(cursorRemoved).toBe(false)
   expect(
     realFs.readFileSync(
@@ -512,11 +542,14 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
   ).toBe(userCursorConfig)
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
+
   expect(listOutput.mcp.staleManagedArtifacts).toEqual([])
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expect(doctorResult.stderr).not.toContain('stale managed MCP artifact')
 })
@@ -536,6 +569,7 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
   )
 
   const lockWithoutMcp = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
+
   // Simulate the MCP-unaware version: it rewrites the unified ledger without the
   // mcp ownership entries (and there is no separate mcp section to drop).
   lockWithoutMcp.artifacts = (
@@ -544,6 +578,7 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
   realFs.writeFileSync(lockPath, `${JSON.stringify(lockWithoutMcp, null, 2)}\n`)
 
   const readoptResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(readoptResult.status).toBe(0)
   // The artifact is re-adopted as managed without any byte change, so the run
   // is a no-op: it collapses to "No changes." instead of an unchanged row.
@@ -553,6 +588,7 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
   expect(readoptResult.stderr).not.toMatch(/[Pp]reserving existing/)
 
   const readoptedLock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
+
   // Re-adoption restores the ownership ledger entry for the unchanged artifact.
   expect(mcpLockEntries(readoptedLock)).toEqual(
     expect.arrayContaining([
@@ -569,6 +605,7 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
   // artifact instead of preserving it as user-owned.
   writeWorkspaceConfig(workspaceRoot, ['renamed-docs-server.js'])
   const updateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(updateResult.status).toBe(0)
   expect(updateResult.stdout).toMatch(/updated\s+opencode\s+opencode\.json/)
   expect(
@@ -579,6 +616,7 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
 test('generate protects lock-owned Claude Code MCP artifacts through lifecycle changes', () => {
   const workspaceRoot = makeTempWorkspace()
   const secret = 'agentplan-claude-local-secret'
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', claudeCode: 'enabled' },
     servers: {
@@ -591,6 +629,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   })
 
   const dryRunResult = runGenerate(workspaceRoot, ['--dry-run', '--json'])
+
   expect(dryRunResult.status).toBe(0)
   expect(dryRunResult.stdout).not.toContain(secret)
   expect(JSON.parse(dryRunResult.stdout).mcpArtifacts).toEqual(
@@ -607,6 +646,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   )
 
   const initialResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(initialResult.status).toBe(0)
   expect(initialResult.stdout).toMatch(/created\s+claudeCode\s+\.mcp\.json/)
   expect(initialResult.stdout + initialResult.stderr).not.toContain(secret)
@@ -621,6 +661,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   const initialTarget = mcpLockEntries(initialLock).find(
     (target) => target.targetId === 'claudeCode',
   )
+
   expect(initialMcp).toEqual({
     mcpServers: {
       docs: {
@@ -648,6 +689,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   const updatedTarget = mcpLockEntries(updatedLock).find(
     (target) => target.targetId === 'claudeCode',
   )
+
   expect(updateResult.status).toBe(0)
   expect(updateResult.stdout).toMatch(/updated\s+claudeCode\s+\.mcp\.json/)
   expect(updatedMcp.mcpServers.docs).toEqual({
@@ -657,14 +699,17 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   expect(updatedTarget?.contentHash).not.toBe(initialTarget?.contentHash)
 
   const manualContent = '{"mcpServers":{"manual":{"command":"node"}}}\n'
+
   realFs.writeFileSync(mcpPath, manualContent)
   const driftDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(driftDoctorResult.status).toBe(1)
   expect(driftDoctorResult.stderr).toContain(
     'diverged managed MCP artifact .mcp.json',
   )
 
   const driftGenerateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(driftGenerateResult.status).toBe(0)
   expect(driftGenerateResult.stdout).toMatch(
     /preserved-drifted\s+claudeCode\s+\.mcp\.json/,
@@ -673,6 +718,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
 
   realFs.unlinkSync(mcpPath)
   const recoveryResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(recoveryResult.status).toBe(0)
   expect(recoveryResult.stdout).toMatch(/created\s+claudeCode\s+\.mcp\.json/)
   expect(
@@ -689,6 +735,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
     },
   })
   const cleanupResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(cleanupResult.status).toBe(0)
   expect(cleanupResult.stdout).toMatch(/removed\s+claudeCode\s+\.mcp\.json/)
   expect(realFs.existsSync(mcpPath)).toBe(false)
@@ -700,6 +747,7 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
   const codexDir = realPath.join(workspaceRoot, '.codex')
   const codexPath = realPath.join(codexDir, 'config.toml')
   const userCodexContent = '# user-owned Codex config\n'
+
   realFs.mkdirSync(codexDir, { recursive: true })
   realFs.writeFileSync(codexPath, userCodexContent)
   writeWorkspaceMcpConfig(workspaceRoot, {
@@ -729,6 +777,7 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
   })
 
   const preservedResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(preservedResult.status).toBe(0)
   expect(preservedResult.stdout).toMatch(
     /preserved-user-owned\s+codex\s+\.codex\/config\.toml/,
@@ -736,6 +785,7 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
   expect(realFs.readFileSync(codexPath, 'utf8')).toBe(userCodexContent)
 
   const preservedListResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(preservedListResult.status).toBe(0)
   expect(JSON.parse(preservedListResult.stdout).mcp).toMatchObject({
     desiredTargets: ['codex'],
@@ -744,6 +794,7 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
   })
 
   const preservedDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(preservedDoctorResult.status).toBe(0)
   expect(preservedDoctorResult.stderr).toContain(
     'Warning: user-owned MCP artifact preserved: .codex/config.toml',
@@ -751,6 +802,7 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
 
   realFs.unlinkSync(codexPath)
   const createdResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(createdResult.status).toBe(0)
   expect(createdResult.stdout).toMatch(
     /created\s+codex\s+\.codex\/config\.toml/,
@@ -760,6 +812,7 @@ test('generate protects lock-owned Codex MCP artifacts through lifecycle changes
   )
 
   const codexContent = realFs.readFileSync(codexPath, 'utf8')
+
   expect(codexContent).toBe(`[mcp_servers."archived"]
 enabled = false
 
@@ -790,6 +843,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
       'utf8',
     ),
   )
+
   expect(mcpLockEntries(lock)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -803,6 +857,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
   expect(lock.mcp).toBeUndefined()
 
   const settledResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(settledResult.status).toBe(0)
   // Nothing changed on any surface, so the settled run collapses to one line.
   expect(settledResult.stdout).toContain('No changes.')
@@ -811,11 +866,13 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
 
   realFs.writeFileSync(codexPath, `${codexContent}# user drift\n`)
   const driftDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(driftDoctorResult.status).toBe(1)
   expect(driftDoctorResult.stderr).toContain(
     'Error: diverged managed MCP artifact .codex/config.toml',
   )
   const driftGenerateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(driftGenerateResult.status).toBe(0)
   expect(driftGenerateResult.stdout).toMatch(
     /preserved-drifted\s+codex\s+\.codex\/config\.toml/,
@@ -823,6 +880,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
 
   realFs.unlinkSync(codexPath)
   const recoveryResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(recoveryResult.status).toBe(0)
   expect(recoveryResult.stdout).toMatch(
     /created\s+codex\s+\.codex\/config\.toml/,
@@ -836,6 +894,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
     },
   })
   const cleanupResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(cleanupResult.status).toBe(0)
   expect(cleanupResult.stdout).toMatch(
     /removed\s+codex\s+\.codex\/config\.toml/,
@@ -851,6 +910,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
     },
   })
   const blockedResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(blockedResult.status).toBe(0)
   expect(blockedResult.stdout).toMatch(
     /preserved-user-owned\s+codex\s+\.codex\/config\.toml/,
@@ -861,6 +921,7 @@ X-Acme-Workspace = "\${WORKSPACE_ID}"
 test('generate reports Codex dry-run update and stale list states', () => {
   const workspaceRoot = makeTempWorkspace()
   const codexPath = realPath.join(workspaceRoot, '.codex/config.toml')
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { opencode: 'disabled', codex: 'enabled' },
     servers: {
@@ -869,6 +930,7 @@ test('generate reports Codex dry-run update and stale list states', () => {
   })
 
   const dryRunCreateResult = runGenerate(workspaceRoot, ['--dry-run', '--json'])
+
   expect(dryRunCreateResult.status).toBe(0)
   expect(JSON.parse(dryRunCreateResult.stdout).mcpArtifacts).toEqual(
     expect.arrayContaining([
@@ -887,11 +949,13 @@ test('generate reports Codex dry-run update and stale list states', () => {
   ).toBe(false)
 
   const createResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(createResult.status).toBe(0)
   expect(createResult.stdout).toMatch(/created\s+codex\s+\.codex\/config\.toml/)
   const initialContent = realFs.readFileSync(codexPath, 'utf8')
 
   const noOpResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(noOpResult.status).toBe(0)
   expect(noOpResult.stdout).toContain('No changes.')
   expect(noOpResult.stdout).not.toContain('MCP artifacts:')
@@ -905,8 +969,10 @@ test('generate reports Codex dry-run update and stale list states', () => {
   })
 
   const staleListResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(staleListResult.status).toBe(0)
   const staleList = JSON.parse(staleListResult.stdout)
+
   expect(staleList.mcp).toMatchObject({
     desiredTargets: ['codex'],
     materializedTargets: ['codex'],
@@ -925,12 +991,14 @@ test('generate reports Codex dry-run update and stale list states', () => {
   )
 
   const staleDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(staleDoctorResult.status).toBe(1)
   expect(staleDoctorResult.stderr).toContain(
     'Error: stale managed MCP artifact .codex/config.toml',
   )
 
   const dryRunUpdateResult = runGenerate(workspaceRoot, ['--dry-run', '--json'])
+
   expect(dryRunUpdateResult.status).toBe(0)
   expect(JSON.parse(dryRunUpdateResult.stdout).mcpArtifacts).toEqual(
     expect.arrayContaining([
@@ -946,6 +1014,7 @@ test('generate reports Codex dry-run update and stale list states', () => {
   expect(realFs.readFileSync(codexPath, 'utf8')).toBe(initialContent)
 
   const updateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(updateResult.status).toBe(0)
   expect(updateResult.stdout).toMatch(/updated\s+codex\s+\.codex\/config\.toml/)
   expect(realFs.readFileSync(codexPath, 'utf8')).toContain(
@@ -1003,6 +1072,7 @@ describe.each(mcpServersLifecycleCases)(
         null,
         2,
       )}\n`
+
       realFs.mkdirSync(artifactDir, { recursive: true })
       realFs.writeFileSync(fullPath, userContent)
       writeWorkspaceMcpConfig(workspaceRoot, {
@@ -1026,6 +1096,7 @@ describe.each(mcpServersLifecycleCases)(
       })
 
       const preservedResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(preservedResult.status).toBe(0)
       expect(preservedResult.stdout).toMatch(
         mcpLifecycleLine('preserved-user-owned', label, artifactPath),
@@ -1035,12 +1106,14 @@ describe.each(mcpServersLifecycleCases)(
       const preservedList = JSON.parse(
         runAgentplan(workspaceRoot, ['list', '--json']).stdout,
       )
+
       expect(preservedList.mcp).toMatchObject({
         desiredTargets: [label],
         materializedTargets: [],
         skippedUserOwnedArtifacts: [label],
       })
       const preservedDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
       expect(preservedDoctorResult.status).toBe(0)
       expect(preservedDoctorResult.stderr).toContain(
         `Warning: user-owned MCP artifact preserved: ${artifactPath}`,
@@ -1048,6 +1121,7 @@ describe.each(mcpServersLifecycleCases)(
 
       realFs.unlinkSync(fullPath)
       const createdResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(createdResult.status).toBe(0)
       expect(createdResult.stdout).toMatch(
         mcpLifecycleLine('created', label, artifactPath),
@@ -1056,6 +1130,7 @@ describe.each(mcpServersLifecycleCases)(
         realFs.existsSync(realPath.join(workspaceRoot, 'opencode.json')),
       ).toBe(false)
       const createdContent = realFs.readFileSync(fullPath, 'utf8')
+
       expect(JSON.parse(createdContent)).toEqual({
         mcpServers: {
           docs: {
@@ -1078,6 +1153,7 @@ describe.each(mcpServersLifecycleCases)(
           'utf8',
         ),
       )
+
       expect(mcpLockEntries(createdLock)).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -1091,6 +1167,7 @@ describe.each(mcpServersLifecycleCases)(
       expect(createdLock.mcp).toBeUndefined()
 
       const settledResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(settledResult.status).toBe(0)
       // Nothing changed on any surface, so the settled run collapses to one
       // line instead of showing the artifact as an unchanged row.
@@ -1110,34 +1187,41 @@ describe.each(mcpServersLifecycleCases)(
       const staleList = JSON.parse(
         runAgentplan(workspaceRoot, ['list', '--json']).stdout,
       )
+
       expect(staleList.mcp).toMatchObject({
         desiredTargets: [label],
         materializedTargets: [label],
         staleManagedArtifacts: [label],
       })
       const staleDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
       expect(staleDoctorResult.status).toBe(1)
       expect(staleDoctorResult.stderr).toContain(
         `Error: stale managed MCP artifact ${artifactPath}`,
       )
       const updateResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(updateResult.status).toBe(0)
       expect(updateResult.stdout).toMatch(
         mcpLifecycleLine('updated', label, artifactPath),
       )
       const updatedContent = realFs.readFileSync(fullPath, 'utf8')
+
       expect(JSON.parse(updatedContent).mcpServers.docs.args).toEqual([
         'new-docs-server.js',
       ])
 
       const manualContent = `${updatedContent}{"drift":true}\n`
+
       realFs.writeFileSync(fullPath, manualContent)
       const driftDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
       expect(driftDoctorResult.status).toBe(1)
       expect(driftDoctorResult.stderr).toContain(
         `Error: diverged managed MCP artifact ${artifactPath}`,
       )
       const driftGenerateResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(driftGenerateResult.status).toBe(0)
       expect(driftGenerateResult.stdout).toMatch(
         mcpLifecycleLine('preserved-drifted', label, artifactPath),
@@ -1146,6 +1230,7 @@ describe.each(mcpServersLifecycleCases)(
 
       realFs.unlinkSync(fullPath)
       const recoveryResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(recoveryResult.status).toBe(0)
       expect(recoveryResult.stdout).toMatch(
         mcpLifecycleLine('created', label, artifactPath),
@@ -1164,6 +1249,7 @@ describe.each(mcpServersLifecycleCases)(
         },
       })
       const cleanupResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(cleanupResult.status).toBe(0)
       expect(cleanupResult.stdout).toMatch(
         mcpLifecycleLine('removed', label, artifactPath),
@@ -1185,11 +1271,13 @@ describe.each(mcpServersLifecycleCases)(
         },
       })
       const oauthResult = runGenerate(workspaceRoot, ['--text'])
+
       expect(oauthResult.status).toBe(0)
       expect(oauthResult.stdout).toMatch(
         mcpLifecycleLine('created', label, artifactPath),
       )
       const oauthContent = realFs.readFileSync(fullPath, 'utf8')
+
       expect(JSON.parse(oauthContent)).toEqual({
         mcpServers: { auth: { url: 'https://mcp.example.com/auth' } },
       })
@@ -1201,12 +1289,14 @@ describe.each(mcpServersLifecycleCases)(
 
 test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceNoMcpConfig(workspaceRoot)
 
   const dryRunResult = runGenerate(workspaceRoot, ['--dry-run', '--json'])
 
   expect(dryRunResult.status).toBe(0)
   const dryRunOutput = JSON.parse(dryRunResult.stdout)
+
   expect(dryRunOutput).toMatchObject({ dryRun: true, noOp: true })
   expect(dryRunOutput.mcpArtifacts).toEqual(
     expect.arrayContaining([
@@ -1241,6 +1331,7 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
   ).toBe(false)
 
   const generateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(generateResult.status).toBe(0)
   // The first generate of a no-MCP workspace still creates AGENTS.md, so it is
   // not a no-op: the report names the AGENTS.md change and shows no MCP rows.
@@ -1267,15 +1358,19 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
     realPath.join(workspaceRoot, 'AGENTS.md'),
     'utf8',
   )
+
   const generatedLock = realFs.readFileSync(
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
     'utf8',
   )
+
   const lock = JSON.parse(generatedLock)
+
   // Skipped targets get no ledger entry; their state is recomputed live.
   expect(mcpLockEntries(lock)).toEqual([])
 
   const repeatResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(repeatResult.status).toBe(0)
   expect(repeatResult.stdout).toContain('No changes.')
   expect(
@@ -1285,12 +1380,15 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
     'utf8',
   )
+
   const settledLockJson = JSON.parse(settledLock)
+
   // The repeat run still records no ownership for skipped targets, so no
   // phantom missing artifact is ever reported.
   expect(mcpLockEntries(settledLockJson)).toEqual([])
 
   const secondRepeatResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(secondRepeatResult.status).toBe(0)
   expect(secondRepeatResult.stdout).toContain('No changes.')
   expect(
@@ -1317,6 +1415,7 @@ test('generate says when MCP artifacts are already unchanged', () => {
 
 test('generate lists harness surface and skill bridge changes under their sections', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceHarnessConfig(workspaceRoot, {
     claudeCode: 'enabled',
     opencode: 'disabled',
@@ -1344,6 +1443,7 @@ test('generate lists harness surface and skill bridge changes under their sectio
   // A second run changes nothing on any surface and collapses to one line: the
   // already-correct copy and link report 'unchanged' and produce no text rows.
   const settledResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(settledResult.status).toBe(0)
   expect(settledResult.stdout).toContain('No changes.')
   expect(settledResult.stdout).not.toContain('Harness surfaces:')
@@ -1352,6 +1452,7 @@ test('generate lists harness surface and skill bridge changes under their sectio
   // outcomes. The harness planner adopts byte-identical content at plan time,
   // so a settled run emits no harness operations at all.
   const settledJson = JSON.parse(runGenerate(workspaceRoot, ['--json']).stdout)
+
   expect(settledJson.noOp).toBe(true)
   expect(settledJson.agents).toBe('unchanged')
   expect(settledJson.harnessArtifacts).toEqual([])
@@ -1361,6 +1462,7 @@ test('generate lists harness surface and skill bridge changes under their sectio
 test('generate preserves user-owned opencode.json across CLI surfaces', () => {
   const workspaceRoot = makeTempWorkspace()
   const userOpencode = '{"theme":"user"}\n'
+
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'opencode.json'),
     userOpencode,
@@ -1381,8 +1483,10 @@ test('generate preserves user-owned opencode.json across CLI surfaces', () => {
   expect(JSON.parse(userOpencode)).toEqual({ theme: 'user' })
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
+
   expect(listOutput.mcp.skippedUserOwnedArtifacts).toEqual(['opencode'])
   expect(listOutput.mcp.targets).toEqual(
     expect.arrayContaining([
@@ -1396,6 +1500,7 @@ test('generate preserves user-owned opencode.json across CLI surfaces', () => {
   )
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expect(doctorResult.stderr).toContain(
     'user-owned MCP artifact preserved: opencode.json',
@@ -1416,6 +1521,7 @@ test('generate protects lock-owned opencode.json through update drift and recove
       'utf8',
     ),
   )
+
   const initialHash = mcpLockEntries(initialLock).find(
     (target) => target.targetId === 'opencode',
   )?.contentHash
@@ -1425,12 +1531,14 @@ test('generate protects lock-owned opencode.json through update drift and recove
   const updatedOpencode = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   )
+
   const updatedLock = JSON.parse(
     realFs.readFileSync(
       realPath.join(workspaceRoot, 'agentplan.lock.json'),
       'utf8',
     ),
   )
+
   const updatedTarget = mcpLockEntries(updatedLock).find(
     (target) => target.targetId === 'opencode',
   )
@@ -1444,18 +1552,21 @@ test('generate protects lock-owned opencode.json through update drift and recove
   expect(updatedTarget?.contentHash).not.toBe(initialHash)
 
   const manualContent = '{"theme":"manual"}\n'
+
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'opencode.json'),
     manualContent,
   )
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(1)
   expect(doctorResult.stderr).toContain(
     'diverged managed MCP artifact opencode.json',
   )
 
   const driftGenerateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(driftGenerateResult.status).toBe(0)
   expect(driftGenerateResult.stdout).toMatch(
     /preserved-drifted\s+opencode\s+opencode\.json/,
@@ -1470,6 +1581,7 @@ test('generate protects lock-owned opencode.json through update drift and recove
       'utf8',
     ),
   )
+
   // Drift-preserved targets get no ledger entry; ownership is dropped so the
   // drifted file is never reclaimed silently.
   expect(
@@ -1497,6 +1609,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   const defaultEnabledOpencode = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   )
+
   expect(defaultEnabledOpencode.mcp.docs.enabled).toBe(true)
 
   writeWorkspaceMcpConfig(workspaceRoot, {
@@ -1531,8 +1644,10 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   ).toEqual({ mcpServers: {} })
 
   const disabledListResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(disabledListResult.status).toBe(0)
   const disabledList = JSON.parse(disabledListResult.stdout)
+
   expect(disabledList.mcp.servers).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -1556,6 +1671,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   )
 
   const disabledDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(disabledDoctorResult.status).toBe(0)
   expect(disabledDoctorResult.stderr).not.toContain('claudeCode')
 
@@ -1573,6 +1689,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   const reenabledOpencode = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   )
+
   const reenabledListResult = runAgentplan(workspaceRoot, ['list', '--json'])
   const reenabledList = JSON.parse(reenabledListResult.stdout)
 
@@ -1597,6 +1714,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
 
 test('MCP artifact lock list and verify state stay consistent across surfaces', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { claudeCode: 'enabled' },
     servers: {
@@ -1633,8 +1751,10 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   expect(lock.mcp).toBeUndefined()
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
+
   expect(listOutput.mcp.materializedTargets).toEqual(['opencode', 'claudeCode'])
   expect(listOutput.mcp.servers).toEqual(
     expect.arrayContaining([
@@ -1653,16 +1773,19 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
     ]),
   )
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expect(doctorResult.stderr).not.toContain('claudeCode')
 
   const repeatResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(repeatResult.status).toBe(0)
   // The settled run changes nothing, so it collapses to a single line.
   expect(repeatResult.stdout).toContain('No changes.')
   expect(repeatResult.stdout).not.toContain('MCP artifacts:')
   expect(realFs.readFileSync(opencodePath, 'utf8')).toBe(opencodeText)
   const settledLockText = realFs.readFileSync(lockPath, 'utf8')
+
   // Unchanged targets stay in the ledger with their ownership proof.
   expect(mcpLockEntries(JSON.parse(settledLockText))).toEqual(
     expect.arrayContaining([
@@ -1674,6 +1797,7 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
     ]),
   )
   const secondRepeatResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(secondRepeatResult.status).toBe(0)
   expect(realFs.readFileSync(opencodePath, 'utf8')).toBe(opencodeText)
   expect(realFs.readFileSync(lockPath, 'utf8')).toBe(settledLockText)
@@ -1683,6 +1807,7 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
     null,
     2,
   )}\n`
+
   realFs.writeFileSync(
     realPath.join(workspaceRoot, '.mcp.json'),
     userMcpServersContent,
@@ -1694,6 +1819,7 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
     },
   })
   const removalResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(removalResult.status).toBe(0)
   expect(removalResult.stdout).toMatch(/removed\s+opencode\s+opencode\.json/)
   expect(realFs.existsSync(opencodePath)).toBe(false)
@@ -1704,6 +1830,7 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
 
 test('generate materializes multiple MCP targets without schema leakage', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     targets: { claudeCode: 'enabled', junie: 'enabled' },
     servers: {
@@ -1712,8 +1839,10 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   })
 
   const generateResult = runGenerate(workspaceRoot, ['--json'])
+
   expect(generateResult.status).toBe(0)
   const generateOutput = JSON.parse(generateResult.stdout)
+
   expect(generateOutput.mcpArtifacts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -1737,6 +1866,7 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   const opencodeConfig = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   )
+
   expect(opencodeConfig).toMatchObject({
     $schema: 'https://opencode.ai/config.json',
     mcp: {
@@ -1761,6 +1891,7 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
       'utf8',
     ),
   )
+
   expect(junieConfig).toEqual({
     mcpServers: {
       docs: { command: 'node', args: ['docs-server.js'] },
@@ -1770,8 +1901,10 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   expect(junieConfig).not.toHaveProperty('mcp')
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
+
   expect(listOutput.mcp.targets).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -1790,12 +1923,14 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   )
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expect(doctorResult.stderr).not.toContain('unsupported MCP target')
 })
 
 test('generate materializes representative local MCP server shapes', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       bunDev: {
@@ -1832,6 +1967,7 @@ test('generate materializes representative local MCP server shapes', () => {
   const opencodeConfig = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   )
+
   const lockText = realFs.readFileSync(
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
     'utf8',
@@ -1875,6 +2011,7 @@ test('generate materializes representative local MCP server shapes', () => {
 
 test('generate materializes representative remote MCP server shapes', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       oauthObject: {
@@ -1903,6 +2040,7 @@ test('generate materializes representative remote MCP server shapes', () => {
   const opencodeConfig = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, 'opencode.json'), 'utf8'),
   )
+
   const lockText = realFs.readFileSync(
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
     'utf8',
@@ -1968,10 +2106,12 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
   })
 
   const dryRunResult = runGenerate(workspaceRoot, ['--dry-run', '--json'])
+
   expect(dryRunResult.status).toBe(0)
   expectNoSentinels(dryRunResult.stdout + dryRunResult.stderr, sentinels)
 
   const generateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(generateResult.status).toBe(0)
   expectNoSentinels(generateResult.stdout + generateResult.stderr, sentinels)
 
@@ -1979,6 +2119,7 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
     realPath.join(workspaceRoot, 'opencode.json'),
     'utf8',
   )
+
   expect(opencodeText).toContain('agentplan-env-secret-value')
   expect(opencodeText).toContain('agentplan-header-secret-value')
   expect(opencodeText).not.toContain('agentplan-disabled-secret-value')
@@ -1987,17 +2128,21 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
     'utf8',
   )
+
   expectNoSentinels(lockText, sentinels)
 
   const listJsonResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listJsonResult.status).toBe(0)
   expectNoSentinels(listJsonResult.stdout + listJsonResult.stderr, sentinels)
 
   const listTextResult = runAgentplan(workspaceRoot, ['list', '--text'])
+
   expect(listTextResult.status).toBe(0)
   expectNoSentinels(listTextResult.stdout + listTextResult.stderr, sentinels)
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expectNoSentinels(doctorResult.stdout + doctorResult.stderr, sentinels)
 
@@ -2020,6 +2165,7 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
     },
   })
   const invalidResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(invalidResult.status).toBe(1)
   expect(invalidResult.stderr).toContain(
     'mcp.badEnvSecret.env.API_TOKEN: must be a string',
@@ -2035,6 +2181,7 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
 
 test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       docs: {
@@ -2048,6 +2195,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   })
 
   const initialResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(initialResult.status).toBe(0)
   expect(initialResult.stdout).toMatch(/created\s+opencode\s+opencode\.json/)
 
@@ -2072,8 +2220,10 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   expect(opencodeAfterServerRemoval.mcp.search).toBeUndefined()
 
   const listAfterServerRemoval = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listAfterServerRemoval.status).toBe(0)
   const serverRemovalList = JSON.parse(listAfterServerRemoval.stdout)
+
   expect(serverRemovalList.mcp.materializedTargets).toEqual(['opencode'])
   expect(serverRemovalList.mcp.staleManagedArtifacts).toEqual([])
   expect(serverRemovalList.mcp.servers).toEqual([
@@ -2094,6 +2244,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
     },
   })
   const disabledTargetResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(disabledTargetResult.status).toBe(0)
   expect(disabledTargetResult.stdout).toMatch(
     /removed\s+opencode\s+opencode\.json/,
@@ -2103,8 +2254,10 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   )
 
   const listAfterTargetRemoval = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listAfterTargetRemoval.status).toBe(0)
   const targetRemovalList = JSON.parse(listAfterTargetRemoval.stdout)
+
   expect(targetRemovalList.mcp.materializedTargets).toEqual([])
   expect(targetRemovalList.mcp.staleManagedArtifacts).toEqual([])
   expect(targetRemovalList.mcp.targets).toEqual(
@@ -2121,11 +2274,13 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   )
 
   const verifyAfterTargetRemoval = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(verifyAfterTargetRemoval.status).toBe(0)
   expect(verifyAfterTargetRemoval.stderr).not.toContain('MCP')
 
   writeWorkspaceMcpConfig(workspaceRoot, { servers: {} })
   const noMcpResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(noMcpResult.status).toBe(0)
   expect(noMcpResult.stdout).toContain('No changes.')
   expect(realFs.existsSync(realPath.join(workspaceRoot, 'opencode.json'))).toBe(
@@ -2141,13 +2296,16 @@ test('generate never deletes lock-listed artifacts outside the workspace root', 
   const parentRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-escape-'),
   )
+
   tempRoots.push(parentRoot)
   const workspaceRoot = realPath.join(parentRoot, 'workspace')
+
   realFs.mkdirSync(workspaceRoot)
   writeWorkspaceConfig(workspaceRoot, ['docs-server.js'])
 
   const victimPath = realPath.join(parentRoot, 'victim.json')
   const victimContent = '{"precious":true}\n'
+
   realFs.writeFileSync(victimPath, victimContent)
   const victimHash = crypto
     .createHash('sha256')
@@ -2185,6 +2343,7 @@ test('generate never deletes lock-listed artifacts outside the workspace root', 
   )
 
   const result = runGenerate(workspaceRoot, ['--text'])
+
   expect(result.status).toBe(0)
   expect(realFs.existsSync(victimPath)).toBe(true)
   expect(realFs.readFileSync(victimPath, 'utf8')).toBe(victimContent)
@@ -2192,9 +2351,11 @@ test('generate never deletes lock-listed artifacts outside the workspace root', 
 
 test('generate preserves blocked MCP artifact paths without claiming ownership', () => {
   const workspaceRoot = makeTempWorkspace()
+
   realFs.mkdirSync(realPath.join(workspaceRoot, 'opencode.json'))
 
   const generateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(generateResult.status).toBe(0)
   expect(generateResult.stdout).toMatch(
     /preserved-user-owned\s+opencode\s+opencode\.json/,
@@ -2214,14 +2375,17 @@ test('generate preserves blocked MCP artifact paths without claiming ownership',
       'utf8',
     ),
   )
+
   // Preserved user-owned paths get no ledger entry, so no ownership is claimed.
   expect(mcpLockEntries(lock).map((target) => target.targetId)).not.toContain(
     'opencode',
   )
 
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
+
   expect(listOutput.mcp.targets).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -2234,6 +2398,7 @@ test('generate preserves blocked MCP artifact paths without claiming ownership',
   )
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
   expect(doctorResult.stderr).toContain(
     'user-owned MCP artifact preserved: opencode.json',
@@ -2243,6 +2408,7 @@ test('generate preserves blocked MCP artifact paths without claiming ownership',
 
 test('generate reports path-aware MCP validation errors without partial writes', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceMcpConfig(workspaceRoot, {
     servers: {
       'bad/name': {
@@ -2274,7 +2440,7 @@ test('generate reports path-aware MCP validation errors without partial writes',
   })
 
   const result = runGenerate(workspaceRoot, ['--text'])
-  const stderr = result.stderr
+  const { stderr } = result
 
   expect(result.status).toBe(1)
   expect(stderr).toContain(
@@ -2346,12 +2512,14 @@ function writeCustomAgent(
   frontmatter: string,
 ): void {
   const full = realPath.join(workspaceRoot, '.agents/agents', `${name}.md`)
+
   realFs.mkdirSync(realPath.dirname(full), { recursive: true })
   realFs.writeFileSync(full, `---\n${frontmatter}\n---\nBody for ${name}.\n`)
 }
 
 test('LIVE: an unknown frontmatter field FAILS generate (nonzero, nothing written)', () => {
   const workspaceRoot = makeTempWorkspace()
+
   // claudeCode enabled via explicit gate so the agent has a real target.
   writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
   writeCustomAgent(
@@ -2375,6 +2543,7 @@ test('LIVE: an unknown frontmatter field FAILS generate (nonzero, nothing writte
 
 test('LIVE: one valid and one invalid agent abort the whole run with zero writes', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
   // A perfectly valid agent sits beside a broken one in the same run. The broken
   // one carries an unknown frontmatter field, so the run must abort BEFORE apply:
@@ -2410,6 +2579,7 @@ test('LIVE: one valid and one invalid agent abort the whole run with zero writes
 
 test('LIVE: a non-portable namespaced field (model) FAILS generate with custom-agent-unknown-field', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
   // `model` carries a harness-specific token and is no longer canonical, so it is
   // rejected as an unknown field (clean break), aborting the run before apply.
@@ -2432,6 +2602,7 @@ test('LIVE: a non-portable namespaced field (model) FAILS generate with custom-a
 
 test('LIVE: a readonly agent skips a harness that cannot express it while cursor materializes', () => {
   const workspaceRoot = makeTempWorkspace()
+
   // Cursor installed AND enabled; cursor is the only harness documenting readonly.
   // claudeCode cannot express it, so the readonly:true agent is skipped for
   // claudeCode (capability warning) and rendered for cursor. No reader conflict
@@ -2456,12 +2627,14 @@ test('LIVE: a readonly agent skips a harness that cannot express it while cursor
   ).toBe(false)
   // cursor documents readonly, so its own file carries the restriction.
   const cursorFile = realPath.join(workspaceRoot, '.cursor/agents/scout.md')
+
   expect(realFs.existsSync(cursorFile)).toBe(true)
   expect(realFs.readFileSync(cursorFile, 'utf8')).toContain('readonly: true')
 })
 
 test('LIVE: a clean agent generates per-harness files and the second run is a no-op', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceCustomAgentsConfig(workspaceRoot, {
     claudeCode: 'enabled',
     gemini: 'enabled',
@@ -2469,6 +2642,7 @@ test('LIVE: a clean agent generates per-harness files and the second run is a no
   writeCustomAgent(workspaceRoot, 'scout', 'name: scout\ndescription: recon')
 
   const first = runGenerate(workspaceRoot, ['--text'])
+
   expect(first.status).toBe(0)
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/agents/scout.md')),
@@ -2478,6 +2652,7 @@ test('LIVE: a clean agent generates per-harness files and the second run is a no
   ).toBe(true)
 
   const second = runGenerate(workspaceRoot, ['--text'])
+
   expect(second.status).toBe(0)
   expect(second.stdout).toContain('No changes.')
 })
@@ -2517,6 +2692,7 @@ function writeWorkspaceAllSurfacesConfig(workspaceRoot: string): void {
   )
   // A real skill package so the skills bridge has something to link.
   const skillDir = realPath.join(workspaceRoot, '.agents/skills/recon-skill')
+
   realFs.mkdirSync(skillDir, { recursive: true })
   realFs.writeFileSync(
     realPath.join(skillDir, 'SKILL.md'),
@@ -2531,9 +2707,11 @@ test('LIVE: MCP, skills bridge, instruction bridge, and custom agents generate i
   // the second generate and exits doctor 0, so no surface churns or drifts when
   // they coexist.
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceAllSurfacesConfig(workspaceRoot)
 
   const first = runGenerate(workspaceRoot, ['--text'])
+
   expect(first.status).toBe(0)
 
   // Every surface materialized its artifact.
@@ -2557,11 +2735,13 @@ test('LIVE: MCP, skills bridge, instruction bridge, and custom agents generate i
 
   // Second run is a clean no-op across all four surfaces at once.
   const second = runGenerate(workspaceRoot, ['--text'])
+
   expect(second.status).toBe(0)
   expect(second.stdout).toContain('No changes.')
 
   // doctor is clean with every surface present and in sync.
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorResult.status).toBe(0)
 })
 
@@ -2572,9 +2752,11 @@ test('LIVE: a secret in a custom agent never leaks into lock, list, or doctor', 
   // list/doctor projections (which carry only ownership proof and drift state).
   const secret = 'agentplan-custom-agent-frontmatter-secret'
   const workspaceRoot = makeTempWorkspace()
+
   writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
   // The secret lives in the agent body (a legitimate part of the rendered file).
   const full = realPath.join(workspaceRoot, '.agents/agents', 'scout.md')
+
   realFs.mkdirSync(realPath.dirname(full), { recursive: true })
   realFs.writeFileSync(
     full,
@@ -2582,6 +2764,7 @@ test('LIVE: a secret in a custom agent never leaks into lock, list, or doctor', 
   )
 
   const generateResult = runGenerate(workspaceRoot, ['--text'])
+
   expect(generateResult.status).toBe(0)
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/agents/scout.md')),
@@ -2593,13 +2776,16 @@ test('LIVE: a secret in a custom agent never leaks into lock, list, or doctor', 
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
     'utf8',
   )
+
   expect(lock).not.toContain(secret)
 
   // Nor in the list or doctor projections.
   const listResult = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(listResult.status).toBe(0)
   expectNoSentinels(`${listResult.stdout}${listResult.stderr}`, [secret])
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
   expectNoSentinels(`${doctorResult.stdout}${doctorResult.stderr}`, [secret])
 })

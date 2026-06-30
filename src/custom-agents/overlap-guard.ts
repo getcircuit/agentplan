@@ -10,10 +10,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { customAgentsSurfaces } from '../agents/index.ts'
-import { type Diagnostic, error as diagError } from '../diagnostics.ts'
+import { error as diagError } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 import { expandHome } from '../paths.ts'
 import { resolveSourcePath } from '../skills/skill-helpers.ts'
-import { type CustomAgentSources } from './sources.ts'
+import type { CustomAgentSources } from './sources.ts'
 
 /** How a source and an output directory overlap, for the diagnostic detail. */
 type OverlapRelation =
@@ -42,18 +43,23 @@ type CandidateDir = {
 function physicalPath(absolute: string): string {
   let existing = absolute
   const tail: string[] = []
+
   while (!fs.existsSync(existing)) {
     const parent = path.dirname(existing)
+
     if (parent === existing) return absolute // reached the root; nothing exists
     tail.unshift(path.basename(existing))
     existing = parent
   }
+
   let real: string
+
   try {
     real = fs.realpathSync(existing)
   } catch {
     real = existing
   }
+
   return tail.length > 0 ? path.join(real, ...tail) : real
 }
 
@@ -71,6 +77,7 @@ function candidateDir(absolute: string): CandidateDir {
  */
 function overlapKey(absolute: string): string {
   const normalized = absolute.split(path.sep).join('/').replace(/\/+$/, '')
+
   return normalized.toLowerCase()
 }
 
@@ -86,10 +93,14 @@ function relationBetween(
   outputKey: string,
 ): OverlapRelation | null {
   if (sourceKey === outputKey) return 'source and output are the same directory'
-  if (contains(sourceKey, outputKey))
+  if (contains(sourceKey, outputKey)) {
     return 'source contains the output directory'
-  if (contains(outputKey, sourceKey))
+  }
+
+  if (contains(outputKey, sourceKey)) {
     return 'output contains the source directory'
+  }
+
   return null
 }
 
@@ -105,12 +116,15 @@ function pairRelation(
 ): OverlapRelation | null {
   const sourceKeys = [overlapKey(source.lexical), overlapKey(source.physical)]
   const outputKeys = [overlapKey(output.lexical), overlapKey(output.physical)]
+
   for (const sourceKey of sourceKeys) {
     for (const outputKey of outputKeys) {
       const relation = relationBetween(sourceKey, outputKey)
+
       if (relation) return relation
     }
   }
+
   return null
 }
 
@@ -127,19 +141,24 @@ function sourceCandidates(
 ): Array<{ pattern: string; dir: CandidateDir }> {
   const patterns = sources ?? []
   const candidates: Array<{ pattern: string; dir: CandidateDir }> = []
+
   for (const pattern of patterns) {
     const expanded = expandHome(pattern)
+
     if (expanded.includes('*')) {
       for (const dir of resolveSourcePath({ rootDir }, pattern)) {
         candidates.push({ pattern, dir: candidateDir(dir) })
       }
+
       continue
     }
+
     candidates.push({
       pattern,
       dir: candidateDir(path.resolve(rootDir, expanded)),
     })
   }
+
   return candidates
 }
 
@@ -176,12 +195,14 @@ function detectSourceOutputOverlaps({
   for (const source of sources_) {
     for (const output of outputs) {
       const relation = pairRelation(source.dir, output)
+
       if (!relation) continue
       const sourceLabel = source.dir.lexical
       const outputLabel = output.lexical
       const dedupeKey = `${overlapKey(sourceLabel)}\0${overlapKey(
         outputLabel,
       )}\0${relation}`
+
       if (seen.has(dedupeKey)) continue
       seen.add(dedupeKey)
       diagnostics.push(
@@ -199,6 +220,7 @@ function detectSourceOutputOverlaps({
       )
     }
   }
+
   return diagnostics
 }
 

@@ -6,7 +6,7 @@ import {
   projectMcpListArtifactState,
   projectMcpDoctorState,
 } from './state-projection.ts'
-import { type McpTargetPlan } from './targets.ts'
+import type { McpTargetPlan } from './targets.ts'
 
 function target(
   overrides: Partial<McpTargetPlan> & Pick<McpTargetPlan, 'reason' | 'status'>,
@@ -128,6 +128,7 @@ test('hashless missing cleanup records remain inactive but hashed ones are missi
     status: 'skip',
     reason: 'locked-artifact-missing',
   })
+
   const hashed = target({
     previousContentHash: 'abc123',
     status: 'skip',

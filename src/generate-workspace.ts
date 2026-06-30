@@ -1,34 +1,33 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import {
-  generate,
-  UserFacingError,
-  type GenerateResult,
-  type UserConfig,
-  type UserConfigSnapshot,
+import { generate, UserFacingError } from './generate.ts'
+import type {
+  GenerateResult,
+  UserConfig,
+  UserConfigSnapshot,
 } from './generate.ts'
 import { validateUserConfigShape } from './config-shape.ts'
 import {
   generateSkills,
   UserFacingError as SkillUserFacingError,
-  type GenerateResult as SkillGenerateResult,
-  type SkillGeneratorOptions,
 } from './skills/index.ts'
-import {
-  generateCustomAgents,
-  type CustomAgentsResult,
-} from './custom-agents/index.ts'
+import type {
+  GenerateResult as SkillGenerateResult,
+  SkillGeneratorOptions,
+} from './skills/index.ts'
+import { generateCustomAgents } from './custom-agents/index.ts'
+import type { CustomAgentsResult } from './custom-agents/index.ts'
 import {
   applyGenerateOutputs,
   applySkillOutputs,
   readLockOwnedArtifacts,
   readLockSkills,
-  type ApplyResult,
-  type SkillOutputs,
 } from './apply.ts'
+import type { ApplyResult, SkillOutputs } from './apply.ts'
 import { parseJsonc } from './validation.ts'
-import { hasErrors, type Diagnostic } from './diagnostics.ts'
+import { hasErrors } from './diagnostics.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 
 /** One file Generate touched, for the UI's result summary. */
@@ -53,6 +52,7 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
     applied.skillOutcomes,
     applied.customAgentOutcomes,
   ]
+
   for (const outcomes of outcomeGroups) {
     for (const outcome of outcomes) {
       if (outcome.result === 'applied') {
@@ -63,9 +63,11 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
       }
     }
   }
+
   if (applied.agentsOutcome === 'updated') {
     changes.push({ path: 'AGENTS.md', verb: 'written' })
   }
+
   return changes
 }
 
@@ -95,13 +97,16 @@ function readUserConfigForSurfaces(resolvedPath: string): UserConfig | null {
   if (!fs.existsSync(resolvedPath)) return null
   const config = parseJsonc<UserConfig>(fs.readFileSync(resolvedPath, 'utf8'))
   const shapeDiagnostics: Diagnostic[] = []
+
   validateUserConfigShape(config, shapeDiagnostics)
   if (shapeDiagnostics.length > 0) {
     const summary = shapeDiagnostics.map((d) => d.summary).join('\n')
+
     throw new UserFacingError(
       `invalid agentplan config in ${resolvedPath}\n${summary}`,
     )
   }
+
   return config
 }
 
@@ -119,9 +124,11 @@ function buildSurfaceInputs(
   const resolved = path.resolve(configPath)
   const config =
     overrides?.config ?? readUserConfigForSurfaces(resolved) ?? undefined
+
   if (!config) return null
   const rootDir = path.dirname(resolved)
   const previousArtifacts = readLockOwnedArtifacts(resolved)
+
   return {
     rootDir,
     skillOptions: {
@@ -151,6 +158,7 @@ function buildSkillOutputs(
 ): SkillGenerateResult | null {
   const inputs =
     typeof source === 'string' ? buildSurfaceInputs(source, overrides) : source
+
   if (!inputs) return null
   return generateSkills(inputs.skillOptions)
 }
@@ -180,6 +188,7 @@ function formatCustomAgentErrors(diagnostics: Diagnostic[]): string {
   const lines = diagnostics
     .filter((d) => d.severity === 'error')
     .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
+
   return ['custom-agent generation failed', ...lines].join('\n')
 }
 
@@ -278,6 +287,7 @@ function generateWorkspace({
   // files; buildSurfaceInputs still reads those per call.
   let userConfig: UserConfig | null
   let surfaceInputs: SurfaceInputs | null
+
   try {
     userConfig = readUserConfigForSurfaces(resolved)
     surfaceInputs = userConfig
@@ -287,13 +297,16 @@ function generateWorkspace({
     if (error instanceof UserFacingError) {
       return { ok: false, error: error.message, diagnostics: [] }
     }
+
     throw error
   }
+
   const snapshot: UserConfigSnapshot = userConfig
     ? { exists: true, config: userConfig }
     : { exists: false }
 
   let result: GenerateResult
+
   try {
     result = generate({
       configPath: resolved,
@@ -304,10 +317,12 @@ function generateWorkspace({
     if (error instanceof UserFacingError) {
       return { ok: false, error: error.message, diagnostics: [] }
     }
+
     throw error
   }
 
   let skillResult: SkillGenerateResult | null
+
   try {
     skillResult = buildSkillOutputs(surfaceInputs ?? resolved, { dryRun })
   } catch (error) {
@@ -317,8 +332,10 @@ function generateWorkspace({
     if (error instanceof SkillUserFacingError) {
       return { ok: false, error: error.message, diagnostics: [] }
     }
+
     throw error
   }
+
   const customAgentsResult = surfaceInputs
     ? buildCustomAgentsResult(surfaceInputs, result)
     : null
@@ -359,6 +376,7 @@ function generateWorkspace({
       changes: [],
       notices,
     }
+
     return { ok: true, report, changes: [], notices }
   }
 
@@ -374,6 +392,7 @@ function generateWorkspace({
         }
       : null,
   })
+
   // The managed `.gitignore` reconcile happens inside apply (the owned paths are
   // settled only there), so its fail-closed warning is known only afterward.
   // Merge it into the same diagnostics list every other surface fed, so the CLI
@@ -381,6 +400,7 @@ function generateWorkspace({
   const appliedDiagnostics = applied.gitignoreDiagnostic
     ? [...diagnostics, applied.gitignoreDiagnostic]
     : diagnostics
+
   const changes = collectChanges(applied)
   const report: GenerateReportData = {
     result,
@@ -390,6 +410,7 @@ function generateWorkspace({
     changes,
     notices,
   }
+
   return { ok: true, report, changes, notices }
 }
 
@@ -406,8 +427,10 @@ function generateSkillsWorkspace({
   configPath: string
 }): { ok: true } | { ok: false; error: string } {
   const resolved = path.resolve(configPath)
+
   try {
     const skillOutputs = buildSkillOutputs(resolved)
+
     if (skillOutputs) applySkillOutputs(resolved, skillOutputs)
     // applySkillOutputs writes in place without reporting per-file outcomes;
     // config-edit mutations do not surface a change summary. The skills-only
@@ -423,6 +446,7 @@ function generateSkillsWorkspace({
     ) {
       return { ok: false, error: error.message }
     }
+
     throw error
   }
 }

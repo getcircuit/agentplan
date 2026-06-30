@@ -26,6 +26,7 @@ function makeStandaloneWorkspace(): string {
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-portable-'),
   )
+
   tempRoots.push(workspaceRoot)
 
   // A fresh project that has never heard of Acme: just its own config that
@@ -51,6 +52,7 @@ function makeStandaloneWorkspace(): string {
     realPath.join(workspaceRoot, 'AGENTS.base.md'),
     '# Project guide\n\nBe excellent to each other.\n',
   )
+
   return workspaceRoot
 }
 
@@ -81,6 +83,7 @@ test('generate runs from a non-Acme directory with the neutral default base', ()
 
   // The neutral default's instruction glob produced a real AGENTS.md.
   const agentsPath = realPath.join(workspaceRoot, 'AGENTS.md')
+
   expect(realFs.existsSync(agentsPath)).toBe(true)
   expect(realFs.readFileSync(agentsPath, 'utf8')).toContain(
     'Be excellent to each other.',
@@ -88,6 +91,7 @@ test('generate runs from a non-Acme directory with the neutral default base', ()
 
   // A second run is a clean no-op, proving idempotent output in a foreign tree.
   const second = runAgentplan(workspaceRoot, ['generate', '--text'])
+
   expect(second.status).toBe(0)
   expect(second.stdout).toContain('No changes.')
 })
@@ -101,6 +105,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-bootstrap-'),
   )
+
   tempRoots.push(workspaceRoot)
 
   realFs.copyFileSync(
@@ -141,6 +146,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
   // source: no config (default or user) declares a customAgents source, so this
   // also proves the built-in source is read on a portable, non-Acme tree.
   const agentDir = realPath.join(workspaceRoot, '.agentplan/agents')
+
   realFs.mkdirSync(agentDir, { recursive: true })
   realFs.writeFileSync(
     realPath.join(agentDir, 'scout.md'),
@@ -148,6 +154,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
   )
 
   const fakeHome = realPath.join(workspaceRoot, '.fake-home')
+
   function run(args: string[]) {
     return childProcess.spawnSync(process.execPath, [cliPath, ...args], {
       cwd: workspaceRoot,
@@ -157,6 +164,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
   }
 
   const first = run(['generate', '--text'])
+
   expect(first.status).toBe(0)
   expect(first.stdout).toContain('Generate complete.')
   // No part of the standalone run leaks the Acme workspace assumption.
@@ -167,6 +175,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
   const claudeMcp = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, '.mcp.json'), 'utf8'),
   )
+
   expect(claudeMcp.mcpServers.docs).toEqual({
     command: 'node',
     args: ['scripts/mcp/docs.js'],
@@ -177,6 +186,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
       'utf8',
     ),
   )
+
   expect(Object.keys(vscodeMcp)).toEqual(['servers'])
   expect(vscodeMcp.servers.docs).toEqual({
     type: 'stdio',
@@ -197,10 +207,12 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
 
   // A second run changes nothing on any surface (MCP + custom agents + AGENTS).
   const second = run(['generate', '--text'])
+
   expect(second.status).toBe(0)
   expect(second.stdout).toContain('No changes.')
 
   // doctor exits 0: the standalone tree is internally consistent end to end.
   const doctorResult = run(['doctor'])
+
   expect(doctorResult.status).toBe(0)
 })

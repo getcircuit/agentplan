@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -190,7 +191,9 @@ function generateExample(userConfig: Record<string, unknown>) {
   })
 
   const result = generate({ configPath })
+
   executeGenerateResult(configPath, result)
+
   return { configPath, result }
 }
 
@@ -312,6 +315,7 @@ test('documented multi-target MCP example materializes supported targets', () =>
   )
 
   const verification = doctor({ configPath })
+
   expect(
     verification.diagnostics.filter((d) => d.severity === 'error'),
   ).toEqual([])

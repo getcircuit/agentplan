@@ -1,4 +1,4 @@
-import { type AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/index.ts'
 
 // The one shared per-agent gate preference. Surface-neutral: a root `targets`
 // entry sets this for instructions, skills, MCP, and custom agents alike, so it
@@ -34,12 +34,15 @@ function resolveAgentGate(
   detected: boolean,
 ): AgentGate {
   const explicit = targets[agentId]
+
   if (explicit) {
     return { value: explicit, source: 'explicit' }
   }
+
   if (detected) {
     return { value: 'enabled', source: 'detected' }
   }
+
   return { value: 'disabled', source: 'default' }
 }
 

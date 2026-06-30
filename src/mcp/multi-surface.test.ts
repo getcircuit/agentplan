@@ -4,8 +4,9 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
-import { materializeMcpArtifacts, type McpArtifact } from './materialize.ts'
-import { type McpMaterializationPlan, type McpTargetPlan } from './targets.ts'
+import { materializeMcpArtifacts } from './materialize.ts'
+import type { McpArtifact } from './materialize.ts'
+import type { McpMaterializationPlan, McpTargetPlan } from './targets.ts'
 
 // Synthetic coverage for one agent owning TWO mcp surfaces of the same kind.
 // No real harness owns multiple mcp surfaces today, so this proves the

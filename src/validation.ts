@@ -1,10 +1,7 @@
 import crypto from 'node:crypto'
 
-import {
-  parse,
-  printParseErrorCode,
-  type ParseError,
-} from './vendor/jsonc-parser.mjs'
+import { parse, printParseErrorCode } from './vendor/jsonc-parser.mjs'
+import type { ParseError } from './vendor/jsonc-parser.mjs'
 
 type ValidationIssue = {
   path: string
@@ -20,12 +17,15 @@ type ValidationIssue = {
 function parseJsonc<T>(text: string): T {
   const errors: ParseError[] = []
   const value = parse(text, errors, { allowTrailingComma: true })
+
   if (errors.length > 0) {
     const { error, offset } = errors[0]
+
     throw new SyntaxError(
       `Invalid JSONC at offset ${offset}: ${printParseErrorCode(error)}`,
     )
   }
+
   return value
 }
 
@@ -56,6 +56,7 @@ function validateStringRecordForOutput(
   errors: string[],
 ): void {
   const issues: ValidationIssue[] = []
+
   validateStringRecord(value, path, issues, {
     objectMessage: 'must be an object',
   })
@@ -87,6 +88,7 @@ function rejectUnknownKeys(
 ): void {
   const allowed =
     allowedKeys instanceof Set ? allowedKeys : new Set(allowedKeys)
+
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
       errors.push({ path: joinPath(path, key), message: 'is not supported' })
@@ -116,10 +118,13 @@ function validateOptionalString(
   if (value === undefined) {
     return undefined
   }
+
   if (typeof value !== 'string' || value.trim() === '') {
     errors.push({ path, message: 'must be a non-empty string' })
+
     return undefined
   }
+
   return value
 }
 
@@ -131,19 +136,25 @@ function validateOptionalStringArray(
   if (value === undefined) {
     return undefined
   }
+
   if (!Array.isArray(value)) {
     errors.push({ path, message: 'must be an array of strings' })
+
     return undefined
   }
 
   const result: string[] = []
+
   value.forEach((item, index) => {
     if (typeof item !== 'string') {
       errors.push({ path: `${path}[${index}]`, message: 'must be a string' })
+
       return
     }
+
     result.push(item)
   })
+
   return result
 }
 
@@ -158,17 +169,21 @@ function validateStringRecord(
       path,
       message: options.objectMessage || 'must be an object with string values',
     })
+
     return undefined
   }
 
   const result: Record<string, string> = {}
+
   for (const [key, item] of Object.entries(value)) {
     if (typeof item !== 'string') {
       errors.push({ path: joinPath(path, key), message: 'must be a string' })
       continue
     }
+
     result[key] = item
   }
+
   return result
 }
 
@@ -181,6 +196,7 @@ function validateOptionalStringRecord(
   if (value === undefined) {
     return undefined
   }
+
   return validateStringRecord(value, path, errors, options)
 }
 
@@ -192,10 +208,13 @@ function validateOptionalPositiveNumber(
   if (value === undefined) {
     return undefined
   }
+
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     errors.push({ path, message: 'must be a positive number' })
+
     return undefined
   }
+
   return value
 }
 
@@ -207,7 +226,9 @@ function validateRequiredBoolean(
   if (typeof value === 'boolean') {
     return value
   }
+
   errors.push({ path, message: 'must be a boolean' })
+
   return null
 }
 
@@ -219,10 +240,13 @@ function validateEnumValue<T extends string>(
   message: string,
 ): T | undefined {
   const allowed = values instanceof Set ? values : new Set(values)
+
   if (typeof value !== 'string' || !allowed.has(value as T)) {
     errors.push({ path, message })
+
     return undefined
   }
+
   return value as T
 }
 
@@ -236,6 +260,7 @@ function ok<T>(value?: T): { ok: true; errors: [] } | ValidationResult<T> {
   if (arguments.length === 0) {
     return { ok: true, errors: [] }
   }
+
   return { ok: true, value: value as T, errors: [] }
 }
 
@@ -251,6 +276,7 @@ function fail<T = void>(errors: ValidationIssue[]): ValidationResult<T> {
  */
 function finalizeArtifactContent(content: string): string {
   const body = content.replace(/\n+$/, '')
+
   return body.length > 0 ? `${body}\n` : ''
 }
 

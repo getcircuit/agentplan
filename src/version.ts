@@ -23,12 +23,14 @@ export function readPackageVersion(): string {
 
   while (true) {
     const candidate = path.join(dir, 'package.json')
+
     if (fs.existsSync(candidate)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as {
           name?: unknown
           version?: unknown
         }
+
         if (parsed.name === 'agentplan' && typeof parsed.version === 'string') {
           return parsed.version
         }
@@ -36,10 +38,13 @@ export function readPackageVersion(): string {
         // Not agentplan's package.json, or unreadable; keep walking up.
       }
     }
+
     const parent = path.dirname(dir)
+
     if (parent === dir) {
       throw new Error('could not resolve agentplan package version')
     }
+
     dir = parent
   }
 }

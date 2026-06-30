@@ -12,7 +12,7 @@
 // output validator. The family registry in output-families.ts wires this
 // validator in for verify.
 
-import { type McpConfig } from '../mcp/validator.ts'
+import type { McpConfig } from '../mcp/validator.ts'
 import {
   finalizeArtifactContent,
   formatValidationIssues,
@@ -68,6 +68,7 @@ function buildVscodeServersArtifact(mcp: McpConfig): VscodeServersArtifact {
   }
 
   const result = validateVscodeServersOutput(config)
+
   if (!result.ok) {
     throw new Error(
       `invalid vscodeServers MCP output\n${formatValidationIssues(
@@ -100,10 +101,13 @@ function mapVscodeServersEntry(
     if (!server.url) {
       throw new Error('enabled remote MCP servers require a URL')
     }
+
     const entry: VscodeServersHttpEntry = { type: 'http', url: server.url }
+
     if (server.headers) {
       entry.headers = server.headers
     }
+
     return entry
   }
 
@@ -115,12 +119,15 @@ function mapVscodeServersEntry(
     type: 'stdio',
     command: server.command,
   }
+
   if (server.args.length > 0) {
     entry.args = server.args
   }
+
   if (server.env) {
     entry.env = server.env
   }
+
   return entry
 }
 
@@ -143,6 +150,7 @@ function validateVscodeServersOutput(
 
   for (const [name, server] of Object.entries(value.servers)) {
     const serverPath = `servers.${name}`
+
     if (!isRecord(server)) {
       errors.push(`${serverPath} must be an object`)
       continue
@@ -154,6 +162,7 @@ function validateVscodeServersOutput(
       if (typeof server.command !== 'string' || server.command.length === 0) {
         errors.push(`${serverPath}.command must be a non-empty string`)
       }
+
       if (server.args !== undefined) {
         if (!Array.isArray(server.args)) {
           errors.push(`${serverPath}.args must be an array`)
@@ -165,9 +174,11 @@ function validateVscodeServersOutput(
           }
         }
       }
+
       if (server.env !== undefined) {
         validateStringRecordForOutput(server.env, `${serverPath}.env`, errors)
       }
+
       continue
     }
 
@@ -175,6 +186,7 @@ function validateVscodeServersOutput(
       if (typeof server.url !== 'string' || !/^https?:\/\//.test(server.url)) {
         errors.push(`${serverPath}.url must be an http(s) URL`)
       }
+
       if (server.headers !== undefined) {
         validateStringRecordForOutput(
           server.headers,
@@ -182,6 +194,7 @@ function validateVscodeServersOutput(
           errors,
         )
       }
+
       continue
     }
 

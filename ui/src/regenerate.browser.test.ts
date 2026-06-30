@@ -15,6 +15,7 @@ import { seedState } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // Seeds a state whose skills plan is out of sync because the config was edited
@@ -23,6 +24,7 @@ setupStore(store)
 // projected issue, so the seed carries the already-projected issue here.
 function staleState() {
   const state = seedState()
+
   state.plan.skills!.status = 'out-of-sync'
   state.issues = [
     {
@@ -35,6 +37,7 @@ function staleState() {
       action: 'regenerate',
     },
   ]
+
   return state
 }
 
@@ -47,6 +50,7 @@ test('the external-staleness problem reads as an actionable warning, not a red e
   // The store demotes it: one issue, severity warning, reworded message, action.
   expect(store.issues).toHaveLength(1)
   const issue = store.issues[0]
+
   expect(issue.severity).toBe('warning')
   expect(issue.action).toBe('regenerate')
   expect(issue.message).toBe('Config was edited outside the dashboard. Regenerate to resync.')
@@ -54,6 +58,7 @@ test('the external-staleness problem reads as an actionable warning, not a red e
   expect(issue.message).not.toContain('changed after')
 
   const Header = (await import('./Header.svelte')).default
+
   render(Header)
 
   // Open the tray and confirm the reworded copy renders, not the raw problem.
@@ -70,6 +75,7 @@ test('clicking Regenerate calls the regenerate api and closes the tray', async (
   store.trayOpen = false
 
   const Header = (await import('./Header.svelte')).default
+
   render(Header)
 
   await page.getByRole('button', { name: '1 issue' }).click()
@@ -95,6 +101,7 @@ test('a capability-skip warning from regenerate shows as a notice toast', async 
   })
 
   const App = (await import('./App.svelte')).default
+
   render(App)
 
   await store.regenerate()

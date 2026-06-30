@@ -1,9 +1,5 @@
-import {
-  modify,
-  applyEdits,
-  parse,
-  type JSONPath,
-} from './vendor/jsonc-parser.mjs'
+import { modify, applyEdits, parse } from './vendor/jsonc-parser.mjs'
+import type { JSONPath } from './vendor/jsonc-parser.mjs'
 import { skillPreferenceKeyPatternSource } from './user-config-contract.ts'
 import { AGENTS } from './agents/index.ts'
 import { isRecord } from './validation.ts'
@@ -81,10 +77,12 @@ const AGENT_IDS = new Set<string>(AGENTS.map((agent) => agent.id))
 /** Reads the array currently at a config path, or an empty array if it is missing. */
 function arrayAt(configText: string, path: readonly string[]): unknown[] {
   let node: unknown = parse(configText)
+
   for (const key of path) {
     if (!isRecord(node)) return []
     node = node[key]
   }
+
   return Array.isArray(node) ? node : []
 }
 
@@ -100,6 +98,7 @@ function planArrayAdd(
   value: string,
 ): EditPlan {
   const items = arrayAt(configText, arrayPath)
+
   if (items.includes(value)) return one({ path: arrayPath, value: items })
   return one({
     path: [...arrayPath, items.length],
@@ -115,6 +114,7 @@ function planArrayRemove(
   value: string,
 ): EditPlan {
   const index = arrayAt(configText, arrayPath).indexOf(value)
+
   if (index === -1) return { error: `Not found: ${value}` }
   return one({ path: [...arrayPath, index], value: undefined })
 }
@@ -137,6 +137,7 @@ function planMcpEdit(name: string, changes: McpServerEdit): EditPlan {
 
   for (const bag of ['env', 'headers'] as const) {
     const record = changes[bag]
+
     if (!record) continue
     for (const [key, value] of Object.entries(record)) {
       if (key.trim() === '') return { error: `Empty ${bag} key` }
@@ -154,27 +155,32 @@ function planEdit(op: ConfigOp, configText: string): EditPlan {
       if (!skillKeyPattern.test(op.key)) {
         return { error: `Invalid skill key: ${op.key}` }
       }
+
       return one({ path: ['skills', op.key], value: op.state })
     case 'skill.unset':
       if (!skillKeyPattern.test(op.key)) {
         return { error: `Invalid skill key: ${op.key}` }
       }
+
       // jsonc-parser removes a property when the value is undefined.
       return one({ path: ['skills', op.key], value: undefined })
     case 'skillset.set':
       if (!skillsetNamePattern.test(op.name)) {
         return { error: `Invalid skillset name: ${op.name}` }
       }
+
       return one({ path: ['skills', `skillset:${op.name}`], value: op.state })
     case 'target.set':
       if (!AGENT_IDS.has(op.agentId)) {
         return { error: `Unknown agent: ${op.agentId}` }
       }
+
       return one({ path: ['targets', op.agentId], value: op.state })
     case 'target.unset':
       if (!AGENT_IDS.has(op.agentId)) {
         return { error: `Unknown agent: ${op.agentId}` }
       }
+
       // Removing the key reverts the gate to inherit (default detection).
       return one({ path: ['targets', op.agentId], value: undefined })
     case 'source.skill.add':
@@ -203,21 +209,25 @@ function planEdit(op: ConfigOp, configText: string): EditPlan {
       if (!mcpNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
+
       return one({ path: ['mcp', op.name], value: op.server })
     case 'mcp.edit':
       if (!mcpNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
+
       return planMcpEdit(op.name, op.changes)
     case 'mcp.remove':
       if (!mcpNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
+
       return one({ path: ['mcp', op.name], value: undefined })
     case 'mcp.enable':
       if (!mcpNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
+
       return one({ path: ['mcp', op.name, 'enabled'], value: op.enabled })
     case 'config.reset':
       // Drop each override section; `extends`, `$schema`, and comments survive.
@@ -246,22 +256,27 @@ function detectFormatting(text: string) {
  */
 function editConfig(configText: string, op: ConfigOp): ConfigEditResult {
   const plan = planEdit(op, configText)
+
   if ('error' in plan) {
     return { ok: false, error: plan.error }
   }
 
   const formattingOptions = detectFormatting(configText)
+
   try {
     // Apply edits in sequence: each modify reads the text the previous one
     // produced, so multi-field patches (mcp.edit) compose correctly.
     let text = configText
+
     for (const edit of plan.edits) {
       const edits = modify(text, edit.path, edit.value, {
         formattingOptions,
         isArrayInsertion: edit.isArrayInsertion,
       })
+
       text = applyEdits(text, edits)
     }
+
     return { ok: true, text, changed: text !== configText }
   } catch (error) {
     return {

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 
-import { type CustomAgentRow } from './custom-agents/list-custom-agents.ts'
-import { type Diagnostic } from './diagnostics.ts'
+import type { CustomAgentRow } from './custom-agents/list-custom-agents.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { projectIssues } from './issues.ts'
 
 function agent(
@@ -156,6 +156,7 @@ test('a notice-severity mcp diagnostic is dropped; an error one is flattened wit
       fix: { kind: 'run', command: 'make generate' },
     },
   ]
+
   const issues = projectIssues({
     skillProblems: [],
     mcp: {
@@ -218,6 +219,7 @@ test('a reader-conflict is a custom-agents error, a capability skip a warning, o
 
   const conflict = issues.find((issue) => issue.severity === 'error')
   const skip = issues.find((issue) => issue.severity === 'warning')
+
   expect(issues).toHaveLength(2)
   expect(conflict).toMatchObject({
     section: 'custom-agents',

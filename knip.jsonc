@@ -1,0 +1,42 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "entry": ["scripts/**/*.{ts,mjs}", "test/**/*.test.ts"],
+  "project": [
+    "src/**/*.ts",
+    "scripts/**/*.{ts,mjs}",
+    "test/**/*.ts",
+    "ui/**/*.ts",
+    "*.config.ts",
+  ],
+  // Vendor entry shims are consumed by scripts/vendor.mjs through a dynamic
+  // LIBS array; knip cannot trace the indirection.
+  "ignore": ["src/vendor/_entries/**"],
+  // .svelte files import many ui/src/* helpers; oxlint and knip cannot parse
+  // them, so anything they pull in would falsely appear unused.
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": [
+    // Vendored via scripts/vendor.mjs (LIBS array — dynamic string knip cannot
+    // trace); the npm dep is kept solely so re-vendoring is reproducible.
+    "jsonc-parser",
+    // Pulled by @vitest/browser for browser-mode tests.
+    "playwright",
+    // Pre-commit runner referenced via the husky hook script.
+    "nano-staged",
+    "oxlint-plugin-eslint",
+    "eslint-plugin-import-x",
+    "eslint-plugin-react",
+    "@typescript-eslint/eslint-plugin",
+    "eslint-plugin-jsdoc",
+    "eslint-plugin-n",
+    "eslint-plugin-depend",
+    "@example-org/eslint-plugin",
+  ],
+  "ignoreBinaries": ["osascript", "gh"],
+  "rules": {
+    "exports": "off",
+    "types": "off",
+    "nsExports": "off",
+    "nsTypes": "off",
+    "duplicates": "off",
+  },
+}

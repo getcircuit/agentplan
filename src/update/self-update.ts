@@ -4,27 +4,26 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { resolveAgentplanInstallRoot } from '../install/app-paths.ts'
-import { installSelf, type BinMechanism } from '../install/install-self.ts'
-import {
-  resolveInstallLocation,
-  type ResolvedInstallLocation,
-} from '../install/locate-install.ts'
+import { installSelf } from '../install/install-self.ts'
+import type { BinMechanism } from '../install/install-self.ts'
+import { resolveInstallLocation } from '../install/locate-install.ts'
+import type { ResolvedInstallLocation } from '../install/locate-install.ts'
 import { parseReleaseManifestJson } from '../install/release-manifest.ts'
 import { downloadGhReleaseAsset } from './gh-release.ts'
 import { assertSafeTarEntries } from './tar-safety.ts'
 import {
-  type AgentplanRelease,
   compareReleaseVersions,
   DEFAULT_RELEASE_REPO,
   readAgentplanRelease,
   releaseManifestName,
   releaseTarballName,
 } from './release.ts'
+import type { AgentplanRelease } from './release.ts'
 
 /** User-facing update failure with a stable code and actionable recommendation. */
 class UpdateError extends Error {
-  readonly code: string
-  readonly recommendation: string
+  public readonly code: string
+  public readonly recommendation: string
 
   constructor(code: string, message: string, recommendation: string) {
     super(message)
@@ -112,6 +111,7 @@ type SelfUpdateOptions = {
 
 function releaseLookupError(error: unknown): UpdateError {
   const message = error instanceof Error ? error.message : String(error)
+
   if (message.startsWith('invalid agentplan version:')) {
     return new UpdateError(
       'invalid_update_target',
@@ -129,6 +129,7 @@ function releaseLookupError(error: unknown): UpdateError {
 
 function parseSha256File(contents: string): string | null {
   const match = contents.match(/\b[a-fA-F0-9]{64}\b/)
+
   return match?.[0]?.toLowerCase() ?? null
 }
 
@@ -168,10 +169,12 @@ function verifyTarball(args: {
   }
 
   let manifest
+
   try {
     manifest = parseReleaseManifestJson(fs.readFileSync(manifestPath, 'utf8'))
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
+
     throw new UpdateError(
       'invalid_manifest',
       `Release manifest could not be parsed: ${detail}`,
@@ -181,6 +184,7 @@ function verifyTarball(args: {
 
   const manifestSha = manifest.cli?.sha256
   const manifestAsset = manifest.cli?.asset
+
   if (!manifestSha) {
     throw new UpdateError(
       'invalid_manifest',
@@ -188,6 +192,7 @@ function verifyTarball(args: {
       'The package was not installed. Inspect the release assets on GitHub.',
     )
   }
+
   if (manifestAsset !== assetName) {
     throw new UpdateError(
       'manifest_asset_mismatch',
@@ -197,6 +202,7 @@ function verifyTarball(args: {
   }
 
   const sidecarSha = parseSha256File(fs.readFileSync(checksumPath, 'utf8'))
+
   if (!sidecarSha) {
     throw new UpdateError(
       'invalid_checksum_file',
@@ -214,6 +220,7 @@ function verifyTarball(args: {
       'The package was not installed. The release is inconsistent; do not install it.',
     )
   }
+
   if (sidecarSha !== actual) {
     throw new UpdateError(
       'checksum_mismatch',
@@ -230,6 +237,7 @@ async function runSelfUpdate(
   const repo = options.repo ?? DEFAULT_RELEASE_REPO
   const log = options.log ?? console.log
   let release: AgentplanRelease
+
   log('Checking for the latest release...')
   try {
     release = (
@@ -241,7 +249,7 @@ async function runSelfUpdate(
   }
 
   const assetName = releaseTarballName(release.version)
-  const currentVersion = options.currentVersion
+  const { currentVersion } = options
   const versionComparison = compareReleaseVersions(
     currentVersion,
     release.version,
@@ -273,7 +281,7 @@ async function runSelfUpdate(
   }
 
   log(
-    `Updating agentplan${currentVersion ? ' v' + currentVersion : ''} to v${release.version}...`,
+    `Updating agentplan${currentVersion ? ` v${currentVersion}` : ''} to v${release.version}...`,
   )
 
   // Resolve where to install. An update reinstalls in place, so it must target
@@ -288,6 +296,7 @@ async function runSelfUpdate(
         defaultInstallRoot: resolveAgentplanInstallRoot(),
       }))
   )()
+
   if (!location.fromManaged) {
     log(
       'Notice: the running agentplan is not from a managed self-hosted install. ' +
@@ -310,6 +319,7 @@ async function runSelfUpdate(
       assetName,
       destinationDir: tempDir,
     })
+
     const { localPath: checksumPath } = downloadAsset({
       repo,
       tag: release.tagName,
@@ -319,6 +329,7 @@ async function runSelfUpdate(
 
     const manifestName = releaseManifestName(release.version)
     let manifestPath: string | undefined
+
     try {
       const manifest = downloadAsset({
         repo,
@@ -326,6 +337,7 @@ async function runSelfUpdate(
         assetName: manifestName,
         destinationDir: tempDir,
       })
+
       manifestPath = manifest.localPath
     } catch {
       // A missing manifest is fatal (verifyTarball rejects it below). Leave it
@@ -345,10 +357,12 @@ async function runSelfUpdate(
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8',
     })
+
     const verboseListing = spawnSync('tar', ['-tvf', tarballPath], {
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8',
     })
+
     if (listing.status !== 0 || verboseListing.status !== 0) {
       throw new UpdateError(
         'extract_failed',
@@ -357,6 +371,7 @@ async function runSelfUpdate(
           'The downloaded archive may be corrupt. Delete it and retry later.',
       )
     }
+
     assertSafeTarEntries(
       listing.stdout.split('\n'),
       verboseListing.stdout.split('\n'),
@@ -372,11 +387,13 @@ async function runSelfUpdate(
     // dir, matching install.sh and the install-self contract.
     log('Extracting...')
     const pkgRoot = path.join(tempDir, 'pkg')
+
     fs.mkdirSync(pkgRoot, { recursive: true })
     const extract = spawnSync('tar', ['-xzf', tarballPath, '-C', pkgRoot], {
       stdio: ['ignore', 'ignore', 'pipe'],
       encoding: 'utf8',
     })
+
     if (extract.status !== 0) {
       throw new UpdateError(
         'extract_failed',
@@ -385,6 +402,7 @@ async function runSelfUpdate(
           'The downloaded archive may be corrupt. Delete it and retry later.',
       )
     }
+
     const from = path.join(pkgRoot, 'package')
 
     // Install through the self-hosted installer, threading the resolved location

@@ -13,8 +13,8 @@ import {
   buildOpencodeMcpArtifact,
   collectOpencodeMcpDiagnostics,
 } from './opencode.ts'
-import { type McpConfig } from '../mcp/validator.ts'
-import { type AgentMcpDiagnosticCollector } from './mcp-diagnostics.ts'
+import type { McpConfig } from '../mcp/validator.ts'
+import type { AgentMcpDiagnosticCollector } from './mcp-diagnostics.ts'
 
 type AgentId =
   | 'opencode'
@@ -250,7 +250,7 @@ type PrimarySupport =
  * '\'' sequence (close quote, escaped quote, reopen quote).
  */
 function shellQuoteAgentName(agentName: string): string {
-  if (/^[A-Za-z0-9_.\/-]+$/.test(agentName)) return agentName
+  if (/^[A-Za-z0-9_./-]+$/.test(agentName)) return agentName
   return `'${agentName.replaceAll("'", "'\\''")}'`
 }
 
@@ -264,6 +264,7 @@ function primaryInvocationCommand(
       'primaryInvocationCommand requires an invocation descriptor',
     )
   }
+
   // Quote before substitution: wrapping only the name value keeps both command
   // shapes correct (`--agent <name>` and `--agent=<name>`).
   return primarySupport.command.replaceAll(
@@ -388,8 +389,10 @@ type Surface =
 
 type Agent = {
   id: AgentId
-  /** Human-facing harness name. The `id` is the stable key; this is what the
-   *  UI and CLI show, so `claudeCode` reads as "Claude Code". */
+  /**
+   * Human-facing harness name. The `id` is the stable key; this is what the
+   *  UI and CLI show, so `claudeCode` reads as "Claude Code".
+   */
   label: string
   detection: AgentDetection | null
   /**
@@ -797,9 +800,11 @@ const AGENTS: Agent[] = [
   },
 ]
 
-/** Every registered agent id. The root `targets` gate spans all surfaces an
+/**
+ * Every registered agent id. The root `targets` gate spans all surfaces an
  *  agent owns, so gate validation and the schema enum key off this, not the
- *  MCP-only subset. */
+ *  MCP-only subset.
+ */
 const AGENT_IDS = AGENTS.map((agent) => agent.id)
 
 const AGENT_ID_SET: ReadonlySet<string> = new Set<string>(AGENT_IDS)
@@ -819,6 +824,7 @@ function isAgentId(value: string): value is AgentId {
  */
 function mcpSurfaces(): Array<{ agent: Agent; surface: McpSurface }> {
   const rows: Array<{ agent: Agent; surface: McpSurface }> = []
+
   for (const agent of AGENTS) {
     for (const surface of agent.surfaces) {
       if (surface.kind === 'mcp') {
@@ -826,6 +832,7 @@ function mcpSurfaces(): Array<{ agent: Agent; surface: McpSurface }> {
       }
     }
   }
+
   return rows
 }
 
@@ -858,6 +865,7 @@ function customAgentsSurfaces(): Array<{
   surface: CustomAgentsSurface
 }> {
   const rows: Array<{ agent: Agent; surface: CustomAgentsSurface }> = []
+
   for (const agent of AGENTS) {
     for (const surface of agent.surfaces) {
       if (surface.kind === 'customAgents') {
@@ -865,6 +873,7 @@ function customAgentsSurfaces(): Array<{
       }
     }
   }
+
   return rows
 }
 
@@ -882,17 +891,21 @@ const AGENT_MCP_TARGET_IDS = mcpSurfaces().map(
   ({ surface }) => surface.targetId,
 )
 
-/** Every mcp surface id, in registry order. The identity each materializing
- *  surface keys by; equals the targetId for every harness today. */
+/**
+ * Every mcp surface id, in registry order. The identity each materializing
+ *  surface keys by; equals the targetId for every harness today.
+ */
 const AGENT_MCP_SURFACE_IDS = mcpSurfaces().map(
   ({ surface }) => surface.surfaceId,
 )
 
 function getAgent(id: AgentId): Agent {
   const agent = AGENTS.find((candidate) => candidate.id === id)
+
   if (!agent) {
     throw new Error(`unknown Agentplan agent: ${id}`)
   }
+
   return agent
 }
 
@@ -938,6 +951,7 @@ function agentNeedsBridge(agent: Agent): boolean {
  */
 function reservedInstructionBasenames(): string[] {
   const basenames = new Set<string>()
+
   for (const agent of AGENTS) {
     for (const surface of instructionSurfaces(agent)) {
       if (surface.ambient) {
@@ -945,6 +959,7 @@ function reservedInstructionBasenames(): string[] {
       }
     }
   }
+
   return [...basenames].sort()
 }
 

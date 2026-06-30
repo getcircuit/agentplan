@@ -4,17 +4,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { normalizedRelativePath } from '../paths.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
-import {
-  type Diagnostic,
-  warning as diagWarning,
-  notice as diagNotice,
-} from '../diagnostics.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import { warning as diagWarning, notice as diagNotice } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 import {
   emptySkillRuntimePlan,
   planSkillRuntimeArtifacts,
-  type PreviousSkillRuntimeIdentity,
-  type SkillRuntimePlan,
+} from './runtime-artifacts.ts'
+import type {
+  PreviousSkillRuntimeIdentity,
+  SkillRuntimePlan,
 } from './runtime-artifacts.ts'
 import {
   bestPolicyMatch,
@@ -30,12 +29,14 @@ import {
   sourceKey,
   sourceOwner,
   wildcardMatches,
-  type ResolvedSources,
-  type ShadowSkip,
-  type SkillContext,
-  type SkillFrontmatter,
-  type SkillSources,
-  type SourceExposure,
+} from './skill-helpers.ts'
+import type {
+  ResolvedSources,
+  ShadowSkip,
+  SkillContext,
+  SkillFrontmatter,
+  SkillSources,
+  SourceExposure,
 } from './skill-helpers.ts'
 import {
   shortSkillReference,
@@ -206,6 +207,7 @@ function appendFilePreferenceSelectorWarnings(
   if (!skills) return
 
   const filePreferenceNames = new Set<string>()
+
   for (const [key, value] of Object.entries(skills)) {
     if (isFilePreference(value)) {
       filePreferenceNames.add(key)
@@ -218,11 +220,13 @@ function appendFilePreferenceSelectorWarnings(
     }
 
     const colonIndex = key.indexOf(':')
+
     if (colonIndex === -1) {
       continue
     }
 
     const skillNamePart = key.slice(colonIndex + 1)
+
     if (filePreferenceNames.has(skillNamePart)) {
       diagnostics.push(
         diagWarning(
@@ -315,6 +319,7 @@ function sourcePriority(entry: DiscoveredSkill): number {
   if (entry.exposure === 'global') {
     return 0
   }
+
   return 1
 }
 
@@ -352,6 +357,7 @@ function discoverSourceSkills({
     for (const sourceRootPath of sourcePaths) {
       shadowSink.length = 0
       const resolvedDirs = resolveSourcePath(ctx, sourceRootPath, shadowSink)
+
       for (const shadow of shadowSink) {
         if (seenShadowPaths.has(shadow.path)) continue
         seenShadowPaths.add(shadow.path)
@@ -363,6 +369,7 @@ function discoverSourceSkills({
           ),
         )
       }
+
       if (resolvedDirs.length === 0) {
         continue
       }
@@ -381,7 +388,9 @@ function discoverSourceSkills({
             ),
             sourcePath,
           })
+
           const source = sourceKey(skill.namespace, skill.relativePath)
+
           if (discoveredSources.has(source)) {
             continue
           }
@@ -426,6 +435,7 @@ function resolveSkillEntries({
 }): SkillEntry[] {
   return discovered.flatMap((entry) => {
     const reservedFiles = reservedInstructionFilesInPackage(entry.sourcePath)
+
     if (reservedFiles.length > 0) {
       diagnostics.push(
         ...reservedInstructionFileDiagnostics({
@@ -441,12 +451,15 @@ function resolveSkillEntries({
     const parsed = parseSkillFile(
       fs.readFileSync(path.join(entry.sourcePath, 'SKILL.md'), 'utf8'),
     )
+
     const source = sourceKey(entry.namespace, entry.relativePath)
     const issues = generationSkillIssues(parsed)
+
     if (issues.length > 0) {
       const skillMdPath = normalizedRelativePath(
         path.relative(ctx.rootDir, path.join(entry.sourcePath, 'SKILL.md')),
       )
+
       diagnostics.push(
         diagWarning(
           'skill-invalid-frontmatter',
@@ -463,6 +476,7 @@ function resolveSkillEntries({
           },
         ),
       )
+
       return []
     }
 
@@ -489,17 +503,21 @@ function resolveSkillEntries({
 /** Returns source SKILL.md issues that make a package unsafe to generate. */
 function generationSkillIssues(parsed: SkillFrontmatter): string[] {
   const issues = []
+
   if (!parsed.name) {
     issues.push('missing frontmatter name')
   } else if (!skillNamePattern.test(parsed.name)) {
     issues.push('frontmatter name is not a valid skill name')
   }
+
   if (!parsed.description) {
     issues.push('missing frontmatter description')
   }
+
   if (!parsed.body.trim()) {
     issues.push('missing body instructions')
   }
+
   return issues
 }
 
@@ -512,9 +530,11 @@ function findPathPreference(
   policy: WorkspacePolicy,
 ): string | null {
   const preferences = policy.skills
+
   if (!preferences) return null
 
   const directValue = preferences[publicName]
+
   if (isFilePreference(directValue)) {
     return pathFromFilePreference(directValue)
   }
@@ -545,7 +565,8 @@ function nestedSourceMatches(
 ): boolean {
   const entryPath = normalizedEntrySourcePathForRoot(ctx, entry)
   const normalizedPath = normalizedPreferencePath(ctx, preferencePath)
-  return entryPath.startsWith(normalizedPath + '/')
+
+  return entryPath.startsWith(`${normalizedPath}/`)
 }
 
 /** Builds actionable error messages for ambiguous or missing file: preference targets. */
@@ -616,9 +637,11 @@ function validatePathPreferences(
     const sameNameCandidates = entries.filter(
       (candidate) => candidate.publicName === publicName,
     )
+
     const exactMatches = sameNameCandidates.filter((candidate) =>
       entryMatchesSourcePath(ctx, candidate, preferredPath),
     )
+
     const nestedMatches = sameNameCandidates.filter(
       (candidate) =>
         !entryMatchesSourcePath(ctx, candidate, preferredPath) &&
@@ -675,6 +698,7 @@ function filterUniqueSkillNames({
           existingEntry,
           preferredSourcePath,
         )
+
         const currentMatchesSource = entryMatchesSourcePath(
           ctx,
           entry,
@@ -683,6 +707,7 @@ function filterUniqueSkillNames({
 
         if (!existingMatchesSource && currentMatchesSource) {
           const idx = uniqueEntries.indexOf(existingEntry)
+
           uniqueEntries[idx] = entry
           sourceByName.set(entry.publicName, currentSource)
           entryByName.set(entry.publicName, entry)
@@ -696,6 +721,7 @@ function filterUniqueSkillNames({
       // If the existing entry is disabled and the new one is enabled, replace it.
       if (!existingEnabled && currentEnabled) {
         const idx = uniqueEntries.indexOf(existingEntry)
+
         uniqueEntries[idx] = entry
         sourceByName.set(entry.publicName, currentSource)
         entryByName.set(entry.publicName, entry)
@@ -720,6 +746,7 @@ function filterUniqueSkillNames({
           ),
         )
       }
+
       continue
     }
 
@@ -742,6 +769,7 @@ function entryMatchesSourcePath(
   sourcePath: string,
 ): boolean {
   const normalizedSourcePath = normalizedPreferencePath(ctx, sourcePath)
+
   return normalizedEntrySourcePathForRoot(ctx, entry) === normalizedSourcePath
 }
 
@@ -754,6 +782,7 @@ function isEntryEnabled(entry: SkillEntry, policy: WorkspacePolicy): boolean {
     entry.skillsets,
     entrySourceKeys(entry),
   )
+
   return policyMatch ? preferenceValueToBoolean(policyMatch.enabled) : false
 }
 
@@ -803,6 +832,7 @@ function validateSkillPreferences(
 
     if (isFilePreference(value)) {
       const preferredPath = pathFromFilePreference(value)
+
       if (!preferredPath.trim()) {
         throw new UserFacingError(
           `Invalid file preference for ${key}: \`file:<path>\` must include a non-empty path`,
@@ -891,11 +921,13 @@ function expectedPreviousProxySkillFile({
   }
 
   const sourceSkillPath = path.join(ctx.rootDir, skill.sourcePath, 'SKILL.md')
+
   if (!fs.existsSync(sourceSkillPath)) {
     return undefined
   }
 
   const parsed = parseSkillFile(fs.readFileSync(sourceSkillPath, 'utf8'))
+
   if (typeof parsed.description !== 'string') {
     return undefined
   }
@@ -914,12 +946,14 @@ function previousManagedRuntimeEntries(
   previousLockSkills: GeneratorOptions['previousLockSkills'],
 ): PreviousRuntimeEntry[] {
   const entries: PreviousRuntimeEntry[] = []
+
   for (const skill of previousLockSkills || []) {
     if (skill.enabled && typeof skill.name === 'string') {
       if (skill.materialization === 'linked') {
         if (typeof skill.sourcePath !== 'string') {
           continue
         }
+
         entries.push({
           identity: {
             kind: 'link',
@@ -938,6 +972,7 @@ function previousManagedRuntimeEntries(
         ) {
           continue
         }
+
         entries.push({
           identity: {
             kind: 'proxy',
@@ -952,6 +987,7 @@ function previousManagedRuntimeEntries(
       }
     }
   }
+
   return entries
 }
 
@@ -974,6 +1010,7 @@ function desiredRuntimeEntry(
   const proxySourcePath = normalizedRelativePath(
     path.relative(ctx.rootDir, entry.sourcePath),
   )
+
   return {
     materialization: 'proxied',
     runtimeName,
@@ -1005,6 +1042,7 @@ function wildcardSuggestions(entries: SkillEntry[]): string[] {
     suggestions.add(`${entry.namespace}:*`)
     const namespaces =
       namespacesBySkillName.get(entry.sourceSkillName) || new Set<string>()
+
     namespaces.add(entry.namespace)
     namespacesBySkillName.set(entry.sourceSkillName, namespaces)
 
@@ -1094,6 +1132,7 @@ function userSchemaSkillProperties(
     )
 
     const preferenceKey = entryPreferenceKey(entry)
+
     properties[preferenceKey] = userPreferenceSchemaProperty(
       `${entry.description} Source: ${entrySourceKey(entry)}. Public name: ${entry.publicName}.`,
     )
@@ -1132,6 +1171,7 @@ function extractBaseSkillSources(
 
   // Merged shape: sources.skills.{ global, scoped }
   const sourcesAsRecord = base.sources as Record<string, unknown>
+
   if (
     'skills' in sourcesAsRecord &&
     sourcesAsRecord.skills &&
@@ -1169,6 +1209,7 @@ function resolvePolicy(
   for (const extendsPath of extendsPaths) {
     const absolutePath = path.resolve(ctx.rootDir, extendsPath)
     const base = readJson<WorkspacePolicy>(absolutePath, null)
+
     if (!base) continue
 
     mergedSources = mergeSources(mergedSources, extractBaseSkillSources(base))
@@ -1192,6 +1233,7 @@ function resolvePolicy(
   // Inject package paths from file preferences as implicit
   // global sources so the skill is discovered without a separate sources entry.
   const implicitPaths = implicitSourcePathsFromFilePreferences(mergedSkills)
+
   if (implicitPaths.length > 0) {
     mergedSources = mergeSources(mergedSources, { global: implicitPaths })
   }
@@ -1212,6 +1254,7 @@ function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
       'skills',
     ),
   }
+
   return allSourcePaths(resolvePolicy(ctx, options).sources)
 }
 
@@ -1231,6 +1274,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
       'skills',
     ),
   }
+
   const diagnostics: Diagnostic[] = []
 
   validateSkillPreferences(options.skills)
@@ -1240,8 +1284,10 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     ctx,
     options.previousLockSkills,
   )
+
   const discovered = discoverSkills({ ctx, policy, diagnostics })
   const sourceEntries = resolveSkillEntries({ ctx, discovered, diagnostics })
+
   validatePathPreferences(ctx, sourceEntries, policy)
   const entries = filterUniqueSkillNames({
     ctx,
@@ -1292,6 +1338,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     entries,
     concreteProperties,
   )
+
   const schema: SkillSchemaData = {
     skillsProperty: buildSkillsSchemaProperty(
       wildcardProperties,

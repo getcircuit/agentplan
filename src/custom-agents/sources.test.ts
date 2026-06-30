@@ -16,12 +16,14 @@ function writeAgent(
   body = 'Body.',
 ): void {
   const full = path.join(root, rel)
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, `---\n${frontmatter}\n---\n${body}\n`)
 }
 
 test('resolves agents from a configured global dir, sorted by name', () => {
   const root = tempRoot()
+
   writeAgent(root, '.agents/agents/zed.md', 'name: zed\ndescription: z')
   writeAgent(root, '.agents/agents/alpha.md', 'name: alpha\ndescription: a')
 
@@ -29,6 +31,7 @@ test('resolves agents from a configured global dir, sorted by name', () => {
     rootDir: root,
     sources: ['.agents/agents'],
   })
+
   expect(result.diagnostics).toEqual([])
   expect(result.agents.map((a) => a.name)).toEqual(['alpha', 'zed'])
 })
@@ -39,6 +42,7 @@ test('a duplicate canonical name across files is an error', () => {
   // the canonical identity collides across files. A single global glob source
   // fans out across both repo dirs.
   const root = tempRoot()
+
   writeAgent(
     root,
     'frontend/.agents/agents/dup.md',
@@ -50,6 +54,7 @@ test('a duplicate canonical name across files is an error', () => {
     rootDir: root,
     sources: ['*/.agents/agents'],
   })
+
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'custom-agent-duplicate-name',
   )
@@ -59,12 +64,14 @@ test('a duplicate canonical name across files is an error', () => {
 
 test('an agent file named like an ambient instruction file is rejected', () => {
   const root = tempRoot()
+
   writeAgent(root, '.agents/agents/CLAUDE.md', 'name: x\ndescription: d')
 
   const result = resolveCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
   })
+
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'custom-agent-reserved-file',
   )
@@ -73,6 +80,7 @@ test('an agent file named like an ambient instruction file is rejected', () => {
 
 test('a malformed agent file yields a parse diagnostic and is skipped', () => {
   const root = tempRoot()
+
   writeAgent(root, '.agents/agents/good.md', 'name: good\ndescription: d')
   fs.writeFileSync(
     path.join(root, '.agents/agents/bad.md'),
@@ -83,6 +91,7 @@ test('a malformed agent file yields a parse diagnostic and is skipped', () => {
     rootDir: root,
     sources: ['.agents/agents'],
   })
+
   expect(result.agents.map((a) => a.name)).toEqual(['good'])
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'custom-agent-invalid-frontmatter',
@@ -91,6 +100,7 @@ test('a malformed agent file yields a parse diagnostic and is skipped', () => {
 
 test('a global glob source resolves agents from each matched repo', () => {
   const root = tempRoot()
+
   writeAgent(root, 'frontend/.agents/agents/a.md', 'name: a\ndescription: d')
   writeAgent(root, 'domain/.agents/agents/b.md', 'name: b\ndescription: d')
 
@@ -98,11 +108,13 @@ test('a global glob source resolves agents from each matched repo', () => {
     rootDir: root,
     sources: ['*/.agents/agents'],
   })
+
   expect(result.agents.map((a) => a.name).sort()).toEqual(['a', 'b'])
 })
 
 test('no source configured resolves to no agents', () => {
   const root = tempRoot()
   const result = resolveCustomAgents({ rootDir: root, sources: undefined })
+
   expect(result.agents).toEqual([])
 })

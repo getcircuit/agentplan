@@ -21,7 +21,9 @@ export function scrollToOnPending(isPending: boolean, clear: () => void): Attach
     node.scrollIntoView({ behavior: 'smooth', block: 'center' })
     node.classList.add('flash')
     const timer = setTimeout(() => node.classList.remove('flash'), 1200)
+
     clear()
+
     return () => clearTimeout(timer)
   }
 }
@@ -35,6 +37,7 @@ export function scrollToOnPending(isPending: boolean, clear: () => void): Attach
 export function popoverDismiss(onClose: () => void): Attachment<HTMLElement> {
   return (node) => {
     const previouslyFocused = document.activeElement
+
     node.focus()
 
     const onKeydown = (event: KeyboardEvent) => {
@@ -43,6 +46,7 @@ export function popoverDismiss(onClose: () => void): Attachment<HTMLElement> {
         onClose()
       }
     }
+
     window.addEventListener('keydown', onKeydown)
 
     return () => {

@@ -6,43 +6,43 @@ import {
   isAgentInstalled,
   planHarnessArtifacts,
   resolveHarnesses,
-  type HarnessResolution,
 } from './harnesses.ts'
-import { AGENTS, AGENT_IDS, mcpSurfaces, type AgentId } from './agents/index.ts'
-import { type ConfigLayer, loadInheritedConfig } from './declared-config.ts'
-import { type Diagnostic, warning as diagWarning } from './diagnostics.ts'
+import type { HarnessResolution } from './harnesses.ts'
+import { AGENTS, AGENT_IDS, mcpSurfaces } from './agents/index.ts'
+import type { AgentId } from './agents/index.ts'
+import { loadInheritedConfig } from './declared-config.ts'
+import type { ConfigLayer } from './declared-config.ts'
+import { warning as diagWarning } from './diagnostics.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
-import { resolveAgentGate, type TargetPreference } from './gate.ts'
+import { resolveAgentGate } from './gate.ts'
+import type { TargetPreference } from './gate.ts'
 import { resolveRootTargets } from './gate-config.ts'
-import {
-  type McpArtifact,
-  planToArtifactOperations,
-} from './mcp/materialize.ts'
+import { planToArtifactOperations } from './mcp/materialize.ts'
+import type { McpArtifact } from './mcp/materialize.ts'
 import {
   MCP_TARGETS,
   buildMcpMaterializationPlan,
   mcpLedgerId,
   readUnifiedMcpOwnership,
   splitMcpOwnership,
-  type McpArtifactStatus,
-  type McpExistingArtifact,
-  type McpMaterializationPlan,
-  type McpPlannedArtifact,
 } from './mcp/targets.ts'
-import {
-  isContainedRelativePath,
-  type ArtifactLedgerRecord,
-  type OwnedArtifact,
-} from './artifacts/ledger.ts'
-import { type SurfacePlan } from './artifacts/surface-plan.ts'
-import { type McpConfig } from './mcp/validator.ts'
+import type {
+  McpArtifactStatus,
+  McpExistingArtifact,
+  McpMaterializationPlan,
+  McpPlannedArtifact,
+} from './mcp/targets.ts'
+import { isContainedRelativePath } from './artifacts/ledger.ts'
+import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
+import type { SurfacePlan } from './artifacts/surface-plan.ts'
+import type { McpConfig } from './mcp/validator.ts'
 import { siblingGeneratedPath } from './paths.ts'
-import { type Lock, type ResolvedInstructionSource } from './lock.ts'
+import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import { escapeRegExp, hashText, isRecord, parseJsonc } from './validation.ts'
 import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,
-  userConfigSchemaPath,
 } from './user-config-contract.ts'
 import { validateUserConfigShape } from './config-shape.ts'
 
@@ -213,6 +213,7 @@ function resolveContextPath(ctx: GeneratorContext, filePath: string): string {
 
 function readJsonc<T>(ctx: GeneratorContext, filePath: string): T | null {
   const absolutePath = resolveContextPath(ctx, filePath)
+
   if (!fs.existsSync(absolutePath)) return null
   return parseJsonc<T>(fs.readFileSync(absolutePath, 'utf8'))
 }
@@ -229,6 +230,7 @@ function resolveExistingUserConfig(
   if (snapshot !== undefined) {
     return snapshot.exists ? snapshot.config : null
   }
+
   return readJsonc<UserConfig>(ctx, ctx.userConfigPath)
 }
 
@@ -236,14 +238,17 @@ function resolveExistingUserConfig(
 
 function loadUserConfig(ctx: GeneratorContext): UserConfig {
   const config = readJsonc<UserConfig>(ctx, ctx.userConfigPath)
+
   if (!config) {
     return { sources: { instructions: [] } }
   }
 
   const shapeDiagnostics: Diagnostic[] = []
+
   validateUserConfigShape(config, shapeDiagnostics)
   if (shapeDiagnostics.length > 0) {
     const summary = shapeDiagnostics.map((d) => d.summary).join('\n')
+
     throw new UserFacingError(
       `invalid agentplan config in ${ctx.userConfigPath}\n${summary}`,
     )
@@ -256,12 +261,14 @@ function loadUserConfig(ctx: GeneratorContext): UserConfig {
 function mergeStringArrays(base: string[], user: string[]): string[] {
   const result: string[] = []
   const seen = new Set<string>()
+
   for (const item of [...base, ...user]) {
     if (!seen.has(item)) {
       seen.add(item)
       result.push(item)
     }
   }
+
   return result
 }
 
@@ -282,6 +289,7 @@ function resolveConfig(
     inherited.targets,
     userConfig.targets,
   )
+
   if (!targetsResult.ok) {
     throw configResolutionError(
       ctx,
@@ -291,7 +299,9 @@ function resolveConfig(
       'targets',
     )
   }
+
   const mcpResult = resolveMcpConfig(inherited.mcp, userConfig.mcp)
+
   if (!mcpResult.ok) {
     throw configResolutionError(
       ctx,
@@ -321,21 +331,24 @@ function configResolutionError(
   ctx: GeneratorContext,
   userConfig: UserConfig,
   source: 'base' | 'merged',
-  errors: { path: string; message: string }[],
+  errors: Array<{ path: string; message: string }>,
   label: string,
 ): UserFacingError {
   const details = errors
     .map((error) => `${error.path}: ${error.message}`)
     .join('\n')
+
   // When several bases are extended the first one is the blame target for a
   // base-level failure; a single string base resolves to itself.
   const baseRelative = Array.isArray(userConfig.extends)
     ? userConfig.extends[0]
     : userConfig.extends
+
   const sourcePath =
     source === 'base' && baseRelative
       ? resolveContextPath(ctx, baseRelative)
       : ctx.userConfigPath
+
   return new UserFacingError(`invalid ${label} in ${sourcePath}\n${details}`)
 }
 
@@ -367,11 +380,13 @@ function buildPackageCapabilityPlan(
  */
 function detectInstalledTargets(): Set<AgentId> {
   const detected = new Set<AgentId>()
+
   for (const agent of AGENTS) {
     if (isAgentInstalled(agent.detection)) {
       detected.add(agent.id)
     }
   }
+
   return detected
 }
 
@@ -389,12 +404,15 @@ function resolveSourcePattern(
   if (!pattern.includes('*')) {
     // Literal path — resolve directly.
     const absolutePath = path.resolve(ctx.rootDir, pattern)
+
     if (!fs.existsSync(absolutePath)) {
       return []
     }
+
     if (!fs.statSync(absolutePath).isFile()) {
       return []
     }
+
     return [{ path: pattern }]
   }
 
@@ -417,6 +435,7 @@ function resolveSourcePattern(
     if (!entry.isFile() || !globRegex.test(entry.name)) continue
     const relativePath =
       patternDir === '.' ? entry.name : `${patternDir}/${entry.name}`
+
     matches.push({ path: relativePath, matchedBy: pattern })
   }
 
@@ -430,6 +449,7 @@ function patternMatchesPath(pattern: string, filePath: string): boolean {
 
   const patternDir = path.dirname(pattern)
   const fileDir = path.dirname(filePath)
+
   if (patternDir !== fileDir) {
     return false
   }
@@ -438,6 +458,7 @@ function patternMatchesPath(pattern: string, filePath: string): boolean {
   const globRegex = new RegExp(
     `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
   )
+
   return globRegex.test(path.basename(filePath))
 }
 
@@ -462,8 +483,10 @@ function resolveAllSources(
 
   for (const pattern of patterns) {
     const resolved = resolveSourcePattern(ctx, pattern)
+
     if (resolved.length === 0 && !pattern.includes('*')) {
       const absolutePath = path.resolve(ctx.rootDir, pattern)
+
       if (!fs.existsSync(absolutePath)) {
         missingLiteralPatterns.push(pattern)
         continue
@@ -481,6 +504,7 @@ function resolveAllSources(
       (otherPattern) =>
         otherPattern.includes('*') && patternMatchesPath(otherPattern, pattern),
     )
+
     if (!coveredByGlob || !isOptionalAgentsOverlay(pattern)) {
       diagnostics.push(
         diagWarning('source-file-not-found', 'Source file not found', {
@@ -499,6 +523,7 @@ function resolveAllSources(
   }
 
   const result: Array<{ path: string; matchedBy?: string }> = []
+
   for (const entry of resolvedEntries) {
     if (!seen.has(entry.path)) {
       seen.add(entry.path)
@@ -526,9 +551,11 @@ function checkInstructionSourcesProduceContent(
   const sourcesWithContent = resolvedSources.filter((source) =>
     sourceHasContent(sourceContents, source.path),
   )
+
   if (sourcesWithContent.length > 0) return null
 
   let detail: string
+
   if (configuredPatterns.length === 0) {
     detail =
       'No instruction patterns are configured. Add files under sources.instructions in agentplan.jsonc, or set "extends" to a base config that does.'
@@ -539,6 +566,7 @@ function checkInstructionSourcesProduceContent(
       .map((source) => source.path)
       .join(', ')}`
   }
+
   return diagWarning(
     'no-instruction-sources',
     'AGENTS.md will be empty; agents in this repo will have no instructions',
@@ -577,15 +605,18 @@ function loadSourceContents(
   resolvedSources: Array<{ path: string; matchedBy?: string }>,
 ): SourceContentMap {
   const contents: SourceContentMap = new Map()
+
   for (const source of resolvedSources) {
     if (contents.has(source.path)) continue
     const absolutePath = path.resolve(ctx.rootDir, source.path)
+
     try {
       contents.set(source.path, fs.readFileSync(absolutePath, 'utf8').trimEnd())
     } catch {
       contents.set(source.path, null)
     }
   }
+
   return contents
 }
 
@@ -595,6 +626,7 @@ function sourceHasContent(
   sourcePath: string,
 ): boolean {
   const content = contents.get(sourcePath)
+
   return content !== null && content !== undefined && content !== ''
 }
 
@@ -619,7 +651,7 @@ function assembleContent(
     parts.push(sourceContents.get(source.path) ?? '')
   }
 
-  return parts.join('\n') + '\n'
+  return `${parts.join('\n')}\n`
 }
 
 // Lock
@@ -648,9 +680,11 @@ function buildLock(
           path: source.path,
           origin: source.origin,
         }
+
         if (source.matchedBy) {
           entry.matchedBy = source.matchedBy
         }
+
         return entry
       }),
     },
@@ -677,6 +711,7 @@ function buildMcpLedger(mcpPlan: McpMaterializationPlan): OwnedArtifact[] {
     if (!target.contentHash || !isLockOwnedTargetStatus(target.status)) {
       return []
     }
+
     return [
       {
         id: mcpLedgerId(target.surfaceId),
@@ -698,6 +733,7 @@ function buildMcpArtifacts(
   { detectedTargets }: { detectedTargets: Set<AgentId> },
 ): McpArtifactBuildResult {
   const hasServers = Object.keys(mcp.servers).length > 0
+
   if (!hasServers) {
     return { artifacts: [], degradedTargets: new Set(), diagnostics: [] }
   }
@@ -715,6 +751,7 @@ function buildMcpArtifacts(
       targets,
       detectedTargets.has(targetId),
     )
+
     if (preference.value !== 'enabled') continue
 
     // A surface whose adapter cannot represent a declared server (e.g. an output
@@ -722,6 +759,7 @@ function buildMcpArtifacts(
     // builder.
     try {
       const artifact = surface.buildArtifact(mcp)
+
       artifacts.push({
         surfaceId,
         rootRelativePath: surface.artifactPath,
@@ -743,6 +781,7 @@ function buildMcpArtifacts(
       // still materialize and the run succeeds.
       degradedTargets.add(surfaceId)
       const trimmedDetail = detail.replace(/\.$/, '')
+
       diagnostics.push(
         diagWarning(
           'mcp-target-degraded',
@@ -784,6 +823,7 @@ function desiredMcpArtifacts(
  */
 function readLockDocument(ctx: GeneratorContext): unknown {
   const lockPath = siblingGeneratedPath(ctx.userConfigPath, 'lock.json')
+
   if (!fs.existsSync(lockPath)) return null
   try {
     return JSON.parse(fs.readFileSync(lockPath, 'utf8')) as unknown
@@ -802,6 +842,7 @@ function readPreviousOwnedArtifacts(lock: unknown): OwnedArtifact[] {
   if (!isRecord(lock) || !Array.isArray(lock.artifacts)) return []
 
   const entries: OwnedArtifact[] = []
+
   for (const entry of lock.artifacts) {
     if (!isRecord(entry)) continue
     if (typeof entry.id !== 'string') continue
@@ -816,6 +857,7 @@ function readPreviousOwnedArtifacts(lock: unknown): OwnedArtifact[] {
       })
       continue
     }
+
     if (entry.kind === 'symlink' && typeof entry.linkTarget === 'string') {
       entries.push({
         id: entry.id,
@@ -825,6 +867,7 @@ function readPreviousOwnedArtifacts(lock: unknown): OwnedArtifact[] {
       })
     }
   }
+
   return entries
 }
 
@@ -855,17 +898,21 @@ function readExistingMcpArtifacts(
     ...Object.values(MCP_TARGETS).map((target) => target.rootRelativePath),
     ...previousTargets.map((target) => target.artifactPath),
   ])
+
   const artifacts: Record<string, McpExistingArtifact> = {}
 
   for (const artifactPath of artifactPaths) {
     const absolutePath = path.join(ctx.rootDir, artifactPath)
+
     if (isArtifactPathBlocked(ctx.rootDir, artifactPath)) {
       artifacts[artifactPath] = {}
       continue
     }
+
     if (!fs.existsSync(absolutePath)) continue
     try {
       const stats = fs.statSync(absolutePath)
+
       artifacts[artifactPath] = stats.isFile()
         ? { contentHash: hashText(fs.readFileSync(absolutePath, 'utf8')) }
         : {}
@@ -886,6 +933,7 @@ function isArtifactPathBlocked(rootDir: string, artifactPath: string): boolean {
     if (!fs.existsSync(currentPath)) {
       return false
     }
+
     try {
       if (!fs.statSync(currentPath).isDirectory()) {
         return true
@@ -926,6 +974,7 @@ function addMcpPlanDiagnostics(
         ),
       )
     }
+
     if (target.reason === 'content-drifted') {
       diagnostics.push(
         diagWarning(
@@ -966,6 +1015,7 @@ function collectAgentMcpDiagnostics(
     'update',
     'unchanged',
   ])
+
   const enabledTargets = new Map(
     plan.targets
       .filter(
@@ -977,9 +1027,11 @@ function collectAgentMcpDiagnostics(
   )
 
   const diagnostics: Diagnostic[] = []
+
   for (const { surface } of mcpSurfaces()) {
     if (!surface.collectDiagnostics) continue
     const target = enabledTargets.get(surface.surfaceId)
+
     if (!target) continue
 
     const emittedServerNames = new Set(
@@ -987,12 +1039,14 @@ function collectAgentMcpDiagnostics(
         .filter((plan) => plan.status === 'emit' && plan.enabled)
         .map((plan) => plan.serverName),
     )
+
     const servers = Object.entries(mcp.servers)
       .filter(([name]) => emittedServerNames.has(name))
       .map(([name, server]) => ({ name, server }))
 
     diagnostics.push(...surface.collectDiagnostics({ servers }))
   }
+
   return diagnostics
 }
 
@@ -1195,7 +1249,7 @@ function defaultUserConfigTemplate(): string {
 function classifySources(
   resolvedSources: Array<{ path: string; matchedBy?: string }>,
   baseSources: string[],
-  userSources: string[],
+  _userSources: string[],
 ): Array<{ path: string; matchedBy?: string; origin: 'base' | 'user' }> {
   const basePatternSet = new Set(baseSources)
 
@@ -1203,6 +1257,7 @@ function classifySources(
     // If the source was matched by a glob, check if that glob came from base.
     const pattern = source.matchedBy || source.path
     const origin = basePatternSet.has(pattern) ? 'base' : 'user'
+
     return { ...source, origin }
   })
 }
@@ -1218,6 +1273,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     rootDir: path.dirname(path.resolve(options.configPath)),
     userConfigPath: path.resolve(options.configPath),
   }
+
   const diagnostics: Diagnostic[] = []
   const defaultConfigContent = defaultUserConfigTemplate()
   // When generateWorkspace already read + validated the file, reuse that single
@@ -1226,6 +1282,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     ctx,
     options.userConfigSnapshot,
   )
+
   const configCreated = !existingConfig
   const userConfig =
     existingConfig ?? parseJsonc<UserConfig>(defaultConfigContent)
@@ -1234,9 +1291,11 @@ function generate(options: GeneratorOptions): GenerateResult {
   // done here needs validating, so the check lives in resolveExistingUserConfig.
   if (existingConfig !== null && options.userConfigSnapshot === undefined) {
     const shapeDiagnostics: Diagnostic[] = []
+
     validateUserConfigShape(existingConfig, shapeDiagnostics)
     if (shapeDiagnostics.length > 0) {
       const summary = shapeDiagnostics.map((d) => d.summary).join('\n')
+
       throw new UserFacingError(
         `invalid agentplan config in ${ctx.userConfigPath}\n${summary}`,
       )
@@ -1253,6 +1312,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolved.instructionSources,
     diagnostics,
   )
+
   // One read per source feeds both the empty-content check and assembly.
   const sourceContents = loadSourceContents(ctx, resolvedSources)
   const emptyInstructionsDiagnostic = checkInstructionSourcesProduceContent(
@@ -1260,9 +1320,11 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolvedSources,
     sourceContents,
   )
+
   if (emptyInstructionsDiagnostic) {
     diagnostics.push(emptyInstructionsDiagnostic)
   }
+
   const classifiedSources = classifySources(
     resolvedSources,
     baseInstructions,
@@ -1271,18 +1333,21 @@ function generate(options: GeneratorOptions): GenerateResult {
 
   const detectedTargets = options.detectedTargets ?? detectInstalledTargets()
   const packagePlan = buildPackageCapabilityPlan(resolved, detectedTargets)
-  const harnesses = packagePlan.harnesses
-  const mcpArtifacts = packagePlan.mcpArtifacts
+  const { harnesses } = packagePlan
+  const { mcpArtifacts } = packagePlan
+
   diagnostics.push(...packagePlan.mcpDiagnostics)
   // One read of the lock document feeds both the MCP-target reader and the
   // harness-artifact reader below.
   const previousLock = readLockDocument(ctx)
   const { current: previousMcpTargets, orphaned: orphanedMcpArtifacts } =
     readPreviousMcpTargets(previousLock)
+
   const existingMcpArtifacts = readExistingMcpArtifacts(ctx, [
     ...previousMcpTargets,
     ...orphanedMcpArtifacts,
   ])
+
   const mcpPlan = buildMcpMaterializationPlan(resolved.mcp, resolved.targets, {
     desiredArtifacts: desiredMcpArtifacts(mcpArtifacts),
     existingArtifacts: existingMcpArtifacts,
@@ -1291,6 +1356,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     detectedTargets: packagePlan.detectedTargets,
     degradedTargets: packagePlan.degradedTargets,
   })
+
   addMcpPlanDiagnostics(mcpPlan, diagnostics)
   diagnostics.push(...collectAgentMcpDiagnostics(mcpPlan, resolved.mcp))
   const agentsContent = assembleContent(resolvedSources, sourceContents)
@@ -1301,6 +1367,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     harnesses,
     previousArtifacts: previousOwnedArtifacts,
   })
+
   diagnostics.push(...harnessPlan.diagnostics)
   // The MCP ownership ledger, derived once from the plan and shared by the
   // surface plan (reporting) and the lock write (authority), so the two never
@@ -1326,18 +1393,21 @@ function generate(options: GeneratorOptions): GenerateResult {
       diagnostics: [],
     },
   ]
+
   const lock = buildLock(
     classifiedSources,
     harnesses,
     harnessPlan.ledger,
     mcpLedger,
   )
+
   const schema = buildUserSchema()
   const disabledTargets = new Set(
     Object.entries(resolved.targets)
       .filter(([, preference]) => preference === 'disabled')
       .map(([id]) => id),
   )
+
   // The shared gate, resolved per agent id: explicit-enabled wins over
   // detection, explicit-disabled loses, otherwise detection decides. The
   // custom-agents surface gates on this exact set so detection and explicit
@@ -1352,6 +1422,7 @@ function generate(options: GeneratorOptions): GenerateResult {
         ).value === 'enabled',
     ),
   )
+
   // The managed `.gitignore` block is on by default; only an explicit `false`
   // disables it (and then apply strips any block a prior run left). Read once
   // here from the single config snapshot so the writer never re-reads config.
@@ -1408,6 +1479,7 @@ function expectedContent(configPath: string): {
     rootDir: path.dirname(path.resolve(configPath)),
     userConfigPath: path.resolve(configPath),
   }
+
   const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
   const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends)
@@ -1417,15 +1489,18 @@ function expectedContent(configPath: string): {
     resolved.instructionSources,
     diagnostics,
   )
+
   const sourceContents = loadSourceContents(ctx, resolvedSources)
   const emptyInstructionsDiagnostic = checkInstructionSourcesProduceContent(
     resolved.instructionSources,
     resolvedSources,
     sourceContents,
   )
+
   if (emptyInstructionsDiagnostic) {
     diagnostics.push(emptyInstructionsDiagnostic)
   }
+
   return {
     content: assembleContent(resolvedSources, sourceContents),
     diagnostics,
@@ -1434,6 +1509,7 @@ function expectedContent(configPath: string): {
 
 function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
   const result = generate({ ...options, dryRun: true })
+
   return {
     configPath: path.resolve(options.configPath),
     mcp: result.mcp,

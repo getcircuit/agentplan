@@ -17,6 +17,7 @@ function isSemverString(value: string): boolean {
 /** Parse a supported semver string into numeric major/minor/patch parts. */
 function parseSemver(value: string): ParsedSemver | null {
   const match = value.match(SEMVER_RE)
+
   if (!match) return null
   return {
     major: match[1],
@@ -35,6 +36,7 @@ function compareNumericIdentifier(a: string, b: string): number {
 function comparePrereleaseIdentifier(a: string, b: string): number {
   const aNumeric = /^\d+$/.test(a)
   const bNumeric = /^\d+$/.test(b)
+
   if (aNumeric && bNumeric) return compareNumericIdentifier(a, b)
   if (aNumeric) return -1
   if (bNumeric) return 1
@@ -46,10 +48,12 @@ function comparePrereleaseIdentifier(a: string, b: string): number {
 function compareSemver(a: string, b: string): number | null {
   const parsedA = parseSemver(a)
   const parsedB = parseSemver(b)
+
   if (!parsedA || !parsedB) return null
 
   for (const key of ['major', 'minor', 'patch'] as const) {
     const diff = compareNumericIdentifier(parsedA[key], parsedB[key])
+
     if (diff !== 0) return diff
   }
 
@@ -59,12 +63,15 @@ function compareSemver(a: string, b: string): number | null {
   }
 
   const length = Math.max(parsedA.prerelease.length, parsedB.prerelease.length)
+
   for (let index = 0; index < length; index++) {
     const aPart = parsedA.prerelease[index]
     const bPart = parsedB.prerelease[index]
+
     if (aPart == null) return -1
     if (bPart == null) return 1
     const diff = comparePrereleaseIdentifier(aPart, bPart)
+
     if (diff !== 0) return diff
   }
 

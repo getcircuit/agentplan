@@ -21,6 +21,7 @@ type ShellKind = 'zsh' | 'bash' | 'fish' | 'nu' | 'posix'
 function detectShellKind(shellPath: string | undefined): ShellKind {
   if (!shellPath) return 'posix'
   const base = shellPath.split('/').pop() ?? ''
+
   if (base.includes('zsh')) return 'zsh'
   if (base.includes('bash')) return 'bash'
   if (base.includes('fish')) return 'fish'
@@ -55,7 +56,7 @@ function pathInstruction(
   opts?: { shell?: string; env?: NodeJS.ProcessEnv },
 ): PathInstruction {
   const env = opts?.env ?? process.env
-  const shellPath = opts?.shell ?? env['SHELL']
+  const shellPath = opts?.shell ?? env.SHELL
   const kind = detectShellKind(shellPath)
 
   switch (kind) {
@@ -66,9 +67,10 @@ function pathInstruction(
       }
 
     case 'zsh': {
-      const zdotdir = env['ZDOTDIR']
+      const zdotdir = env.ZDOTDIR
       const rcFile =
         zdotdir && zdotdir.length > 0 ? `${zdotdir}/.zshrc` : `~/.zshrc`
+
       return {
         session: `export PATH="${binDir}:$PATH"`,
         persistent: `Add \`export PATH="${binDir}:$PATH"\` to ${rcFile}`,

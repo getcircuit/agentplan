@@ -4,6 +4,7 @@ import { validateMcpConfig } from './validator.ts'
 
 function expectValid(value: unknown) {
   const result = validateMcpConfig(value)
+
   expect(result).toMatchObject({ ok: true })
   if (!result.ok) {
     throw new Error(
@@ -12,15 +13,18 @@ function expectValid(value: unknown) {
         .join('\n'),
     )
   }
+
   return result.value
 }
 
 function expectInvalid(value: unknown) {
   const result = validateMcpConfig(value)
+
   expect(result).toMatchObject({ ok: false })
   if (result.ok) {
     throw new Error('expected MCP config to be invalid')
   }
+
   return result.errors
 }
 

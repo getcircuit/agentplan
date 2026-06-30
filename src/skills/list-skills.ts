@@ -4,11 +4,8 @@ import path from 'node:path'
 
 import { parseJsonc } from '../validation.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
-import {
-  MANAGED_MARKER,
-  type ManagedRuntimeMarker,
-  managedPackageHash,
-} from '../managed-packages.ts'
+import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
+import type { ManagedRuntimeMarker } from '../managed-packages.ts'
 import { parseSkillFile, runtimeDirectoryName } from './skill-helpers.ts'
 import {
   generatedProxyShapeMatches,
@@ -84,11 +81,13 @@ function expectedGeneratedProxySkillFile({
   }
 
   const sourceSkillPath = path.join(repoRoot, skill.sourcePath, 'SKILL.md')
+
   if (!fs.existsSync(sourceSkillPath)) {
     return null
   }
 
   const parsed = parseSkillFile(fs.readFileSync(sourceSkillPath, 'utf8'))
+
   if (typeof parsed.description !== 'string') {
     return null
   }
@@ -111,11 +110,13 @@ function exactGeneratedProxyExists({
   skill: LockSkill
 }): boolean {
   const skillPath = path.join(entryPath, 'SKILL.md')
+
   if (!fs.existsSync(skillPath)) {
     return false
   }
 
   const expectedSkillFile = expectedGeneratedProxySkillFile({ repoRoot, skill })
+
   return (
     typeof expectedSkillFile === 'string' &&
     fs.readFileSync(skillPath, 'utf8') === expectedSkillFile
@@ -130,11 +131,13 @@ function generatedProxyShapeMatchesAny({
   skills: LockSkill[]
 }): boolean {
   const skillPath = path.join(entryPath, 'SKILL.md')
+
   if (!fs.existsSync(skillPath)) {
     return false
   }
 
   const content = fs.readFileSync(skillPath, 'utf8')
+
   return skills.some((skill) => {
     if (typeof skill.name !== 'string' || typeof skill.source !== 'string') {
       return false
@@ -153,6 +156,7 @@ function symlinkPointsTo(entryPath: string, expectedTarget: string): boolean {
     if (!fs.lstatSync(entryPath).isSymbolicLink()) {
       return false
     }
+
     return (
       path.resolve(path.dirname(entryPath), fs.readlinkSync(entryPath)) ===
       expectedTarget
@@ -176,6 +180,7 @@ function legacyMarkerIsHealthy(
     const marker = JSON.parse(
       fs.readFileSync(path.join(entryPath, MANAGED_MARKER), 'utf8'),
     ) as ManagedRuntimeMarker
+
     return (
       marker.schemaVersion === 1 &&
       marker.packageSha256 === managedPackageHash(packagePath)
@@ -200,6 +205,7 @@ function runtimeEntryIsHealthy({
     typeof skill.sourcePath === 'string'
   ) {
     const sourcePath = path.join(repoRoot, skill.sourcePath)
+
     return (
       symlinkPointsTo(entryPath, sourcePath) ||
       legacyMarkerIsHealthy(entryPath, sourcePath)
@@ -282,6 +288,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
   const repoRoot = path.dirname(path.resolve(configPath))
   const lockFile = siblingGeneratedPath(configPath, 'lock.json')
   const runtimeDir = path.join(repoRoot, '.agents/skills')
+
   for (const dependencyPath of configDependencyPaths(configPath)) {
     if (
       fs.existsSync(dependencyPath) &&
@@ -296,10 +303,12 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
 
   for (const skill of skills) {
     const runtime = runtimeDirectoryName(String(skill.name))
+
     if (skill.enabled) expectedRuntimeNames.add(runtime)
 
     const runtimeLink = `.agents/skills/${runtime}`
     const runtimeLinkPath = path.join(runtimeDir, runtime)
+
     if (typeof skill.sourcePath === 'string') {
       lockSourceTargets.add(path.join(repoRoot, skill.sourcePath))
     }
@@ -349,6 +358,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
           return null
         }
       })()
+
       if (
         (isManagedRuntimeEntry(entryPath) ||
           generatedProxyShapeMatchesAny({ entryPath, skills }) ||
@@ -368,6 +378,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
 
 function readGlobalSkills(): string[] {
   const globalSkillsDir = path.join(os.homedir(), '.agents/skills')
+
   if (!fs.existsSync(globalSkillsDir)) {
     return []
   }
@@ -390,6 +401,7 @@ function readUnmanagedRuntimeSkills(
       .filter((skill) => skill.enabled)
       .map((skill) => runtimeDirectoryName(String(skill.name))),
   )
+
   const lockSourceTargets = new Set(
     skills
       .map((skill) =>
@@ -399,6 +411,7 @@ function readUnmanagedRuntimeSkills(
       )
       .filter((sourcePath): sourcePath is string => Boolean(sourcePath)),
   )
+
   if (!fs.existsSync(runtimeDir)) {
     return []
   }
@@ -410,6 +423,7 @@ function readUnmanagedRuntimeSkills(
       if (expectedRuntimeNames.has(entry.name)) return false
 
       const entryPath = path.join(runtimeDir, entry.name)
+
       if (
         isManagedRuntimeEntry(entryPath) ||
         generatedProxyShapeMatchesAny({ entryPath, skills })
@@ -423,6 +437,7 @@ function readUnmanagedRuntimeSkills(
           path.dirname(entryPath),
           fs.readlinkSync(entryPath),
         )
+
         return !lockSourceTargets.has(target)
       } catch {
         return true
@@ -445,12 +460,14 @@ function listSkills({
   }
 
   const lock = preloadedLock ?? readLockFile(lockFile)
+
   if (!lock) {
     return null
   }
 
   let skills = lock.skills || []
   const allSkills = skills
+
   if (filter === 'enabled') skills = skills.filter((skill) => skill.enabled)
   if (filter === 'disabled') skills = skills.filter((skill) => !skill.enabled)
 

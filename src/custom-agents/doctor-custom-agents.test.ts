@@ -3,8 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import { type AgentId } from '../agents/index.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
+import type { AgentId } from '../agents/index.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { hasErrors } from '../diagnostics.ts'
 import { doctorCustomAgents } from './doctor-custom-agents.ts'
 
@@ -18,12 +18,15 @@ afterEach(() => {
 
 function tempRoot(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ca-doc-'))
+
   tempDirs.push(dir)
+
   return dir
 }
 
 function writeAgent(root: string, name: string): void {
   const full = path.join(root, '.agents/agents', `${name}.md`)
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, `---\nname: ${name}\ndescription: d\n---\nBody.\n`)
 }
@@ -39,6 +42,7 @@ test('rejects a non-array sources.customAgents', () => {
     previousArtifacts: [],
     rawCustomAgentsSource: 'not-an-array',
   })
+
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'config-shape-sources-custom-agents',
   )
@@ -56,6 +60,7 @@ test('rejects the removed object sources.customAgents shape', () => {
     previousArtifacts: [],
     rawCustomAgentsSource: { global: ['.agents/agents'] },
   })
+
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'config-shape-sources-custom-agents',
   )
@@ -63,6 +68,7 @@ test('rejects the removed object sources.customAgents shape', () => {
 
 test('flags a desired agent file not yet in the lock as needing generate', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout')
   const result = doctorCustomAgents({
     rootDir: root,
@@ -71,9 +77,11 @@ test('flags a desired agent file not yet in the lock as needing generate', () =>
     previousArtifacts: [],
     rawCustomAgentsSource: ['.agents/agents'],
   })
+
   const drift = result.diagnostics.find(
     (d) => d.code === 'custom-agent-target-skipped',
   )
+
   expect(drift?.summary).toContain('not yet generated')
 })
 
@@ -85,6 +93,7 @@ test('flags a stale lock entry whose source no longer resolves', () => {
     kind: 'file',
     contentHash: 'abc',
   }
+
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
@@ -92,11 +101,13 @@ test('flags a stale lock entry whose source no longer resolves', () => {
     previousArtifacts: [stale],
     rawCustomAgentsSource: ['.agents/agents'],
   })
+
   const stalediag = result.diagnostics.find(
     (d) =>
       d.code === 'custom-agent-target-skipped' &&
       d.summary.includes('stale custom agent ownership'),
   )
+
   expect(stalediag).toBeDefined()
 })
 
@@ -111,14 +122,17 @@ test('reports the source-output overlap diagnostic', () => {
     previousArtifacts: [],
     rawCustomAgentsSource: ['.claude/agents'],
   })
+
   const overlap = result.diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
   )
+
   expect(overlap?.severity).toBe('error')
 })
 
 test('a synced surface (lock matches desired) reports no drift', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout')
   const locked: OwnedArtifact = {
     id: 'custom-agent:claudeCode:scout',
@@ -126,6 +140,7 @@ test('a synced surface (lock matches desired) reports no drift', () => {
     kind: 'file',
     contentHash: 'whatever',
   }
+
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
@@ -133,6 +148,7 @@ test('a synced surface (lock matches desired) reports no drift', () => {
     previousArtifacts: [locked],
     rawCustomAgentsSource: ['.agents/agents'],
   })
+
   expect(
     result.diagnostics.filter((d) => d.code === 'custom-agent-target-skipped'),
   ).toEqual([])
@@ -145,6 +161,7 @@ test('an agent declaring surface: primary surfaces the afford notice and doctor 
   // diagnostic is the notice, which is informational and never an error.
   const root = tempRoot()
   const full = path.join(root, '.agents/agents', 'scout.md')
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(
     full,
@@ -156,6 +173,7 @@ test('an agent declaring surface: primary surfaces the afford notice and doctor 
     kind: 'file',
     contentHash: 'whatever',
   }
+
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
@@ -167,6 +185,7 @@ test('an agent declaring surface: primary surfaces the afford notice and doctor 
   const afford = result.diagnostics.find(
     (d) => d.code === 'custom-agent-surface-afford',
   )
+
   expect(afford?.severity).toBe('notice')
   expect(afford?.summary).toContain('claude --agent scout')
   // The notice is informational: doctor reports no error and exits 0.

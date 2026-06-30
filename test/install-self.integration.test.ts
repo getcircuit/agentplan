@@ -29,16 +29,19 @@ let extractedPackage = ''
 let packDir = ''
 
 beforeAll(() => {
-  // Run the real build script: tsdown bundle + ui-dist copy. The installed
-  // runtime entry can only be the compiled dist/cli.mjs (Node cannot type-strip
-  // .ts under node_modules), so the dist is the unit under test.
-  const built = childProcess.spawnSync('npm', ['run', 'build'], {
+  // Run the real build script: vite ui build + tsdown bundle + ui-dist copy.
+  // The installed runtime entry can only be the compiled dist/cli.mjs (Node
+  // cannot type-strip .ts under node_modules), so the dist is the unit under
+  // test.
+  const built = childProcess.spawnSync('yarn', ['build'], {
     cwd: repoRoot,
     encoding: 'utf8',
+    shell: true,
   })
+
   expect(
     built.status,
-    `npm run build failed:\n${built.stdout}\n${built.stderr}`,
+    `yarn build failed:\n${built.stdout}\n${built.stderr}`,
   ).toBe(0)
 
   // Pack the npm tarball as a release would, then extract it. --ignore-scripts
@@ -49,17 +52,21 @@ beforeAll(() => {
     ['pack', '--ignore-scripts', '--pack-destination', packDir],
     { cwd: repoRoot, encoding: 'utf8' },
   )
+
   expect(packed.status, `npm pack failed:\n${packed.stderr}`).toBe(0)
   const tarball = packed.stdout.trim().split(/\r?\n/).pop() ?? ''
+
   expect(tarball).toMatch(/\.tgz$/)
 
   const extractDir = path.join(packDir, 'extracted')
+
   fs.mkdirSync(extractDir, { recursive: true })
   const extracted = childProcess.spawnSync(
     'tar',
     ['-xzf', path.join(packDir, tarball), '-C', extractDir],
     { encoding: 'utf8' },
   )
+
   expect(extracted.status, `tar extract failed:\n${extracted.stderr}`).toBe(0)
 
   // The npm tarball lays its contents under a top-level package/ directory.
@@ -109,10 +116,13 @@ function runInstalledBin(
 
 function freshInstallDirs() {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-install-'))
+
   tempRoots.push(base)
   const installRoot = path.join(base, 'root')
   const binDir = path.join(base, 'bin')
+
   fs.mkdirSync(binDir, { recursive: true })
+
   return { base, installRoot, binDir }
 }
 
@@ -128,6 +138,7 @@ test('install-self installs the packed CLI and the installed bin runs --help and
     '--bin-dir',
     binDir,
   ])
+
   expect(install.status, `${install.stdout}\n${install.stderr}`).toBe(0)
   expect(install.stdout).toContain('installed')
 
@@ -137,8 +148,10 @@ test('install-self installs the packed CLI and the installed bin runs --help and
 
   // The bin entry resolves to the installed pkg's compiled dist/cli.mjs.
   const binPath = path.join(binDir, 'agentplan')
+
   expect(fs.existsSync(binPath)).toBe(true)
   const resolved = fs.realpathSync(binPath)
+
   expect(resolved).toBe(
     fs.realpathSync(path.join(installRoot, 'pkg', 'dist', 'cli.mjs')),
   )
@@ -147,11 +160,13 @@ test('install-self installs the packed CLI and the installed bin runs --help and
   const metadata = JSON.parse(
     fs.readFileSync(path.join(installRoot, 'install.json'), 'utf8'),
   ) as { binPath?: string; version?: string }
+
   expect(metadata.binPath).toBe(binPath)
   expect(typeof metadata.version).toBe('string')
 
   // The installed bin runs --help.
   const help = runInstalledBin(binPath, ['--help'])
+
   expect(help.status, `${help.stdout}\n${help.stderr}`).toBe(0)
   expect(help.stdout).toContain('Usage: agentplan <command> [options]')
 
@@ -159,6 +174,7 @@ test('install-self installs the packed CLI and the installed bin runs --help and
   // that extends the shipped default. This is the proof the published artifact
   // is runnable, not just resolvable.
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-install-ws-'))
+
   tempRoots.push(ws)
   fs.copyFileSync(defaultBasePath, path.join(ws, 'agentplan.default.json'))
   fs.writeFileSync(
@@ -182,9 +198,11 @@ test('install-self installs the packed CLI and the installed bin runs --help and
     cwd: ws,
     home: path.join(ws, '.fake-home'),
   })
+
   expect(generate.status, `${generate.stdout}\n${generate.stderr}`).toBe(0)
   expect(generate.stdout).toContain('Generate complete.')
   const agentsPath = path.join(ws, 'AGENTS.md')
+
   expect(fs.existsSync(agentsPath)).toBe(true)
   expect(fs.readFileSync(agentsPath, 'utf8')).toContain(
     'Be excellent to each other.',
@@ -204,6 +222,7 @@ test('a second install-self atomically replaces the install and the bin still ru
     '--bin-dir',
     binDir,
   ])
+
   expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0)
 
   // Reinstall over the existing install. The publish swaps pkg atomically and
@@ -217,10 +236,12 @@ test('a second install-self atomically replaces the install and the bin still ru
     '--bin-dir',
     binDir,
   ])
+
   expect(second.status, `${second.stdout}\n${second.stderr}`).toBe(0)
 
   expect(fs.existsSync(path.join(installRoot, 'pkg'))).toBe(true)
   const version = runInstalledBin(binPath, ['--version'])
+
   expect(version.status).toBe(0)
   expect(version.stdout.trim().length).toBeGreaterThan(0)
 })
@@ -238,26 +259,32 @@ test('uninstall removes the install and bin entry but leaves a user workspace un
     '--bin-dir',
     binDir,
   ])
+
   expect(install.status, `${install.stdout}\n${install.stderr}`).toBe(0)
 
   // Stand up a user workspace with a config and a generated artifact next to it.
   // Uninstall must not touch either.
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-uninstall-ws-'))
+
   tempRoots.push(ws)
   const userConfig = path.join(ws, 'agentplan.jsonc')
+
   fs.writeFileSync(userConfig, '{ "targets": {} }\n')
   const userArtifact = path.join(ws, 'AGENTS.md')
+
   fs.writeFileSync(userArtifact, '# mine\n')
 
   const uninstall = runBuiltCli(
     ['uninstall', '--install-root', installRoot, '--json'],
     {},
   )
+
   expect(uninstall.status, `${uninstall.stdout}\n${uninstall.stderr}`).toBe(0)
   const result = JSON.parse(uninstall.stdout) as {
     removed: boolean
     binRemoved: boolean
   }
+
   expect(result.removed).toBe(true)
   expect(result.binRemoved).toBe(true)
 
@@ -272,6 +299,7 @@ test('uninstall removes the install and bin entry but leaves a user workspace un
 
   // Uninstalling again is a clean no-op.
   const again = runBuiltCli(['uninstall', '--install-root', installRoot])
+
   expect(again.status).toBe(0)
   expect(again.stdout).toContain('not installed')
 })

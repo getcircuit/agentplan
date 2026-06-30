@@ -1,5 +1,7 @@
-import { validateMcpConfig, type McpConfig } from './validator.ts'
-import { isRecord, type ValidationIssue } from '../validation.ts'
+import { validateMcpConfig } from './validator.ts'
+import type { McpConfig } from './validator.ts'
+import { isRecord } from '../validation.ts'
+import type { ValidationIssue } from '../validation.ts'
 
 /**
  * Like ValidationResult, but failures name which config file produced them so
@@ -17,6 +19,7 @@ function resolveMcpConfig(
   userValue: unknown,
 ): McpConfigResolution {
   const baseResult = validateMcpConfig(baseValue)
+
   if (!baseResult.ok) {
     return { ...baseResult, source: 'base' }
   }
@@ -24,6 +27,7 @@ function resolveMcpConfig(
   const mergedResult = validateMcpConfig(
     mergeRawMcpConfig(baseValue, userValue),
   )
+
   if (!mergedResult.ok) {
     return {
       ok: false,
@@ -35,6 +39,7 @@ function resolveMcpConfig(
       source: 'merged',
     }
   }
+
   return mergedResult
 }
 
@@ -54,9 +59,11 @@ function withPartialOverrideHints(
 
   return errors.map((error) => {
     const match = /^mcp\.([^.]+)/.exec(error.path)
+
     if (!match) return error
     const name = match[1]
     const userServer = userValue[name]
+
     if (
       baseValue[name] === undefined ||
       !isRecord(userServer) ||
@@ -64,6 +71,7 @@ function withPartialOverrideHints(
     ) {
       return error
     }
+
     return {
       ...error,
       message: `${error.message} (a server override replaces the whole base entry; restate the full server, or use { "enabled": true } alone to re-enable it)`,
@@ -79,19 +87,24 @@ function mergeRawServers(baseValue: unknown, userValue: unknown): unknown {
   if (userValue === undefined) {
     return baseValue
   }
+
   if (!isRecord(baseValue) || !isRecord(userValue)) {
     return userValue
   }
 
   const merged: Record<string, unknown> = { ...baseValue }
+
   for (const [serverName, userServer] of Object.entries(userValue)) {
     const baseServer = baseValue[serverName]
+
     if (isEnabledOnlyServer(userServer) && baseServer !== undefined) {
       merged[serverName] = { ...baseServer, enabled: true }
       continue
     }
+
     merged[serverName] = userServer
   }
+
   return merged
 }
 

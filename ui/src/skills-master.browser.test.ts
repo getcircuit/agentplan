@@ -19,6 +19,7 @@ import { seedState, seedSkill } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // 7. A namespace master control writes a wildcard rule (`<ns>:*`), not per-skill
@@ -29,6 +30,7 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
@@ -43,15 +45,18 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // Both children are on, so the namespace master reads "on"; clicking it
   // disables the whole namespace via the single `shared:*` rule.
   const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
+
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
+
   expect(op.kind).toBe('skill.set')
   expect(op.key).toBe('shared:*')
   expect(op.state).toBe('disabled')
@@ -63,6 +68,7 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
 // exception annotation rather than turning the master ambiguous.
 test('the namespace master reflects the group rule and annotates exceptions', async () => {
   const state = seedState()
+
   // The whole namespace is disabled by a group rule, but one skill is re-enabled.
   state.config.preferences = [
     { key: 'shared:*', state: 'disabled', provenance: 'user', kind: 'group' },
@@ -81,10 +87,12 @@ test('the namespace master reflects the group rule and annotates exceptions', as
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // The master reads the rule (disabled -> off), never stuck on mixed.
   const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
+
   await expect.element(master).toHaveAttribute('aria-checked', 'false')
 
   // The one re-enabled member diverges from the disabled rule, so the group
@@ -117,6 +125,7 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
   // set, `pr` is still held off by its more-specific cross-cutting rule.
   applyConfigOp.mockImplementation(async () => {
     const next = seedState()
+
     next.config.preferences = [
       {
         key: 'web-packages:*',
@@ -126,10 +135,12 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
       },
     ]
     next.config.skills = members
+
     return { state: next, warnings: [] }
   })
 
   const state = seedState()
+
   // No `web-packages:*` rule is set yet: the group has no rule of its own.
   state.config.preferences = []
   state.config.skills = members
@@ -137,15 +148,18 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // The master is clickable and writes a single enable rule against `<ns>:*`,
   // proving it is not stuck: clicking from the no-rule state enables the group.
   const master = page.getByRole('checkbox', { name: 'Toggle namespace web-packages' })
+
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
+
   expect(op.kind).toBe('skill.set')
   expect(op.key).toBe('web-packages:*')
   expect(op.state).toBe('enabled')
@@ -165,6 +179,7 @@ test('a mixed master with an enabling ambient commits to disabled, never a no-op
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   // `* enabled` makes the children genuinely on; `beta` is held off (e.g. by a
   // more-specific rule), so the namespace reads "mixed" with no `frontend:*` rule.
   state.config.preferences = [
@@ -181,9 +196,11 @@ test('a mixed master with an enabling ambient commits to disabled, never a no-op
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   const master = page.getByRole('checkbox', { name: 'Toggle namespace frontend' })
+
   // No group rule with disagreeing children renders the master as mixed: the
   // Checkbox carries aria-checked="mixed", distinct from a plain on/off.
   await expect.element(master).toHaveAttribute('aria-checked', 'mixed')
@@ -193,6 +210,7 @@ test('a mixed master with an enabling ambient commits to disabled, never a no-op
   // silent unset that left the old master stuck.
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
+
   expect(op.kind).toBe('skill.set')
   expect(op.key).toBe('frontend:*')
   expect(op.state).toBe('disabled')
@@ -206,6 +224,7 @@ test('toggling a group back to its ambient default unsets the rule', async () =>
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
     { key: 'frontend:*', state: 'disabled', provenance: 'user', kind: 'group' },
@@ -221,14 +240,17 @@ test('toggling a group back to its ambient default unsets the rule', async () =>
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   const master = page.getByRole('checkbox', { name: 'Toggle namespace frontend' })
+
   await master.click()
 
   // Enabling restates the ambient `* enabled`, so the minimal op removes the rule.
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.unset' }>
+
   expect(op.kind).toBe('skill.unset')
   expect(op.key).toBe('frontend:*')
 })
@@ -241,6 +263,7 @@ test('master toggle writes a rule that overrides an inherited base default', asy
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   // The base disables this namespace; the global default would otherwise enable.
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
@@ -262,15 +285,18 @@ test('master toggle writes a rule that overrides an inherited base default', asy
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // The inherited `shared:* disabled` makes the master read "off"; clicking it
   // targets `enabled`, which overrides the base default, so a rule is written.
   const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
+
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
+
   expect(op.kind).toBe('skill.set')
   expect(op.key).toBe('shared:*')
   expect(op.state).toBe('enabled')
@@ -284,6 +310,7 @@ test('master toggle writes a disable rule when the ambient default is enabled', 
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
@@ -298,13 +325,16 @@ test('master toggle writes a disable rule when the ambient default is enabled', 
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   const master = page.getByRole('checkbox', { name: 'Toggle namespace frontend' })
+
   await master.click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
+
   expect(op.kind).toBe('skill.set')
   expect(op.key).toBe('frontend:*')
   expect(op.state).toBe('disabled')

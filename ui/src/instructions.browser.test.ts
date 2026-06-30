@@ -19,6 +19,7 @@ import { seedState } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // 4. Every declared instruction pattern is shown, including ones that resolve to
@@ -63,6 +64,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
       },
     },
   ]
+
   state.config.sources.instructions = instructions
   store.state = state
   store.section = 'instructions'
@@ -88,6 +90,7 @@ test('instructions flag declared-but-unmatched patterns', async () => {
   // Every pattern is a selectable row (a single role="button" item); none nests
   // a second control, so the count of selectable rows equals the pattern count.
   const rows = container.querySelectorAll('[role="button"][aria-label^="Select pattern"]')
+
   expect(rows.length).toBe(3)
 })
 
@@ -100,6 +103,7 @@ test('Browse on instructions fills the pattern with the picked file', async () =
   pickPath.mockResolvedValue('../shared/AGENTS.md')
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
+
   render(InstructionsPane)
 
   await page.getByRole('button', { name: 'Browse' }).click()
@@ -114,6 +118,7 @@ test('Browse on instructions fills the pattern with the picked file', async () =
 // opens its content detail.
 test('selecting a pattern opens its content detail; empty placeholder otherwise', async () => {
   const state = seedState()
+
   state.config.sources.instructions = [
     {
       path: 'AGENTS.role.md',
@@ -133,6 +138,7 @@ test('selecting a pattern opens its content detail; empty placeholder otherwise'
   store.selected = {}
 
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
+
   render(InstructionsPane)
 
   // Nothing selected: the educative empty placeholder is shown and the content
@@ -151,6 +157,7 @@ test('selecting a pattern opens its content detail; empty placeholder otherwise'
 // rendered as a quiet `covered` badge, never as a red error.
 test('a covered glob renders as covered, not as an error', async () => {
   const state = seedState()
+
   state.config.sources.instructions = [
     {
       path: 'docs/*.md',
@@ -185,6 +192,7 @@ test('a covered glob renders as covered, not as an error', async () => {
 // read-only content that file contributes to AGENTS.md.
 test('selecting a literal pattern reads its content', async () => {
   const state = seedState()
+
   state.config.sources.instructions = [
     {
       path: 'AGENTS.role.md',
@@ -214,6 +222,7 @@ test('selecting a literal pattern reads its content', async () => {
   // The file's content is rendered read-only below its path header.
   await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
   const body = container.querySelector('.file-content') as HTMLElement
+
   expect(body).not.toBeNull()
 })
 
@@ -222,6 +231,7 @@ test('selecting a literal pattern reads its content', async () => {
 // covers it. Only the header's pattern Copy remains.
 test('a literal does not repeat its Copy button in the detail', async () => {
   const state = seedState()
+
   state.config.sources.instructions = [
     {
       path: 'AGENTS.role.md',
@@ -249,6 +259,7 @@ test('a literal does not repeat its Copy button in the detail', async () => {
   // Exactly one Copy (the header's pattern Copy). The file row adds none, because
   // the file IS the pattern; a second Copy of the same path would be redundant.
   const copies = [...container.querySelectorAll('button.copy')]
+
   expect(copies.length).toBe(1)
   expect(copies[0].getAttribute('aria-label')).toMatch(/^Copy pattern/)
 })
@@ -257,6 +268,7 @@ test('a literal does not repeat its Copy button in the detail', async () => {
 // string, so each matched file keeps its own Copy (those are not redundant).
 test('a glob keeps a Copy on each matched file in the detail', async () => {
   const state = seedState()
+
   state.config.sources.instructions = [
     {
       path: 'docs/*.md',
@@ -284,6 +296,7 @@ test('a glob keeps a Copy on each matched file in the detail', async () => {
   // The header's pattern Copy (the glob) plus one Copy per matched file: three
   // total, all distinct values, so none is redundant.
   const copies = [...container.querySelectorAll('button.copy')]
+
   expect(copies.length).toBe(3)
 })
 
@@ -292,6 +305,7 @@ test('a glob keeps a Copy on each matched file in the detail', async () => {
 // them all (the glob contributes none of its own).
 test('a covered glob detail shows its matched files as covered', async () => {
   const state = seedState()
+
   state.config.sources.instructions = [
     {
       path: 'AGENTS.*.md',
@@ -321,5 +335,6 @@ test('a covered glob detail shows its matched files as covered', async () => {
   await expect.element(page.getByText(/AGENTS\.role\.md$/)).toBeInTheDocument()
   await expect.element(page.getByText(/AGENTS\.user\.md$/)).toBeInTheDocument()
   const coveredFiles = container.querySelectorAll('.file.covered')
+
   expect(coveredFiles.length).toBe(2)
 })

@@ -1,8 +1,6 @@
-import {
-  buildVscodeServersArtifact,
-  type VscodeServersArtifact,
-} from './vscode-servers.ts'
-import { type McpConfig } from '../mcp/validator.ts'
+import { buildVscodeServersArtifact } from './vscode-servers.ts'
+import type { VscodeServersArtifact } from './vscode-servers.ts'
+import type { McpConfig } from '../mcp/validator.ts'
 
 // GitHub Copilot's only project-scoped, file-backed MCP surface is the VS Code
 // config `.vscode/mcp.json`, whose root key is `servers` (not `mcpServers`)

@@ -22,10 +22,12 @@ afterEach(() => {
 
 function tempWorkspace(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-gen-'))
+
   tempDirs.push(dir)
   // A fake home so detection never sees the developer's real machine; the
   // explicit `targets` gate drives which harnesses are enabled below.
   fs.mkdirSync(path.join(dir, '.fake-home'), { recursive: true })
+
   return dir
 }
 
@@ -34,6 +36,7 @@ function writeConfig(
   targets: Record<string, 'enabled' | 'disabled'>,
 ): string {
   const configPath = path.join(workspaceRoot, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -45,6 +48,7 @@ function writeConfig(
       skills: {},
     }),
   )
+
   return configPath
 }
 
@@ -54,12 +58,14 @@ function writeAgent(
   frontmatter: string,
 ): void {
   const full = path.join(workspaceRoot, '.agents/agents', `${name}.md`)
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, `---\n${frontmatter}\n---\nBody for ${name}.\n`)
 }
 
 function writeSkill(workspaceRoot: string, relativeDir: string, name: string) {
   const skillFile = path.join(workspaceRoot, relativeDir, 'SKILL.md')
+
   fs.mkdirSync(path.dirname(skillFile), { recursive: true })
   fs.writeFileSync(
     skillFile,
@@ -73,6 +79,7 @@ test('a missing config flows through the single snapshot and creates the default
   // still trigger default-config creation, not error or skip it.
   const root = tempWorkspace()
   const configPath = path.join(root, 'agentplan.jsonc')
+
   expect(fs.existsSync(configPath)).toBe(false)
 
   const result = generateWorkspace({ configPath })
@@ -86,6 +93,7 @@ test('a missing config flows through the single snapshot and creates the default
 test('the UI generate path surfaces a custom-agent error and applies nothing', () => {
   const root = tempWorkspace()
   const configPath = writeConfig(root, { claudeCode: 'enabled' })
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon\nbogusField: x')
 
   const result = generateWorkspace({ configPath })
@@ -101,6 +109,7 @@ test('the UI generate path surfaces a custom-agent error and applies nothing', (
 test('the UI generate path applies a clean custom agent', () => {
   const root = tempWorkspace()
   const configPath = writeConfig(root, { claudeCode: 'enabled' })
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   const result = generateWorkspace({ configPath })
@@ -117,6 +126,7 @@ test('the skills fast path reports a skills error instead of throwing', () => {
   // error escapes as an unhandled throw and config-edit 500s after writing.
   const root = tempWorkspace()
   const configPath = path.join(root, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({ skills: { 'a:b': 'file:somewhere' } }),
@@ -138,6 +148,7 @@ test('the UI generate path surfaces a capability-skip warning as a notice', () =
   // diagnostics, so this warning was invisible in the UI.
   const root = tempWorkspace()
   const configPath = writeConfig(root, { codex: 'enabled' })
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon\nreadonly: true')
 
   const result = generateWorkspace({ configPath })
@@ -164,6 +175,7 @@ test('the lock never claims a skill artifact the run did not materialize', () =>
   // created.
   const root = tempWorkspace()
   const configPath = path.join(root, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -180,10 +192,13 @@ test('the lock never claims a skill artifact the run did not materialize', () =>
   const lock: unknown = JSON.parse(
     fs.readFileSync(path.join(root, 'agentplan.lock.json'), 'utf8'),
   )
+
   if (typeof lock !== 'object' || lock === null || !('artifacts' in lock)) {
     throw new Error('lock has no artifacts section')
   }
-  const artifacts = (lock as { artifacts: unknown }).artifacts
+
+  const { artifacts } = lock as { artifacts: unknown }
+
   if (!Array.isArray(artifacts)) throw new Error('artifacts is not an array')
 
   const skillEntries = artifacts.filter(
@@ -201,6 +216,7 @@ test('the lock never claims a skill artifact the run did not materialize', () =>
   expect(skillEntries.length).toBeGreaterThan(0)
   for (const entry of skillEntries) {
     const onDisk = path.join(root, entry.path)
+
     expect(fs.lstatSync(onDisk).isSymbolicLink() || fs.existsSync(onDisk)).toBe(
       true,
     )
@@ -213,6 +229,7 @@ test('generateSkillsWorkspace returns ok:false for a malformed config instead of
   // must catch that and return { ok: false }, not propagate the throw.
   const root = tempWorkspace()
   const configPath = path.join(root, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -240,6 +257,7 @@ test('if the skills runtime apply throws, the lock is not written', () => {
   // applyGenerateOutputs touches .agents.
   const root = tempWorkspace()
   const configPath = path.join(root, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -268,12 +286,15 @@ test('generate writes the managed .gitignore block covering its outputs', () => 
   // committed. claudeCode + a custom agent gives us CLAUDE.md and .claude/agents.
   const root = tempWorkspace()
   const configPath = writeConfig(root, { claudeCode: 'enabled' })
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   const result = generateWorkspace({ configPath })
+
   expect(result.ok).toBe(true)
 
   const block = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')
+
   expect(block).toContain('# BEGIN agentplan')
   // The always-written trio and a root bridge are all ignored, ROOT-ANCHORED
   // with a leading slash so they match only at the repo root, never at depth.
@@ -288,6 +309,7 @@ test('generate writes the managed .gitignore block covering its outputs', () => 
   // A second generate keeps the block byte-stable (the writeIfChanged no-op).
   const first = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')
   const second = generateWorkspace({ configPath })
+
   expect(second.ok).toBe(true)
   expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toBe(first)
 })
@@ -301,19 +323,23 @@ test('the managed block uses rootDir-relative paths regardless of process.cwd()'
   // path is measured from rootDir.
   const root = tempWorkspace()
   const configPath = writeConfig(root, { claudeCode: 'enabled' })
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   const elsewhere = tempWorkspace()
   const originalCwd = process.cwd()
+
   try {
     process.chdir(elsewhere)
     const result = generateWorkspace({ configPath })
+
     expect(result.ok).toBe(true)
   } finally {
     process.chdir(originalCwd)
   }
 
   const block = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')
+
   // The line is the root-anchored root-relative name, with no cwd-derived prefix.
   expect(block).toContain('\n/AGENTS.md\n')
   expect(block).not.toMatch(/\.\.[/\\].*AGENTS\.md/)
@@ -329,6 +355,7 @@ test('generate surfaces a warning and leaves a malformed .gitignore untouched', 
   // warning, not a hard error that breaks generate).
   const root = tempWorkspace()
   const configPath = writeConfig(root, { claudeCode: 'enabled' })
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   const gitignorePath = path.join(root, '.gitignore')
@@ -343,6 +370,7 @@ test('generate surfaces a warning and leaves a malformed .gitignore untouched', 
     '*.log',
     '',
   ].join('\n')
+
   fs.writeFileSync(gitignorePath, malformed)
 
   const result = generateWorkspace({ configPath })
@@ -357,6 +385,7 @@ test('generate surfaces a warning and leaves a malformed .gitignore untouched', 
   const malformedWarning = result.report.diagnostics.find(
     (d) => d.code === 'gitignore-block-malformed',
   )
+
   expect(malformedWarning).toBeDefined()
   expect(malformedWarning?.severity).toBe('warning')
 })
@@ -364,11 +393,13 @@ test('generate surfaces a warning and leaves a malformed .gitignore untouched', 
 test('gitignore:false strips an existing managed block and writes none', () => {
   const root = tempWorkspace()
   const configPath = writeConfig(root, { claudeCode: 'enabled' })
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   // First run with the default (on) writes the block.
   expect(generateWorkspace({ configPath }).ok).toBe(true)
   const gitignorePath = path.join(root, '.gitignore')
+
   // Add a user line so we can prove it survives the strip.
   fs.writeFileSync(
     gitignorePath,
@@ -391,9 +422,11 @@ test('gitignore:false strips an existing managed block and writes none', () => {
   )
 
   const result = generateWorkspace({ configPath })
+
   expect(result.ok).toBe(true)
 
   const after = fs.readFileSync(gitignorePath, 'utf8')
+
   expect(after).not.toContain('# BEGIN agentplan')
   expect(after).not.toContain('CLAUDE.md')
   expect(after).toContain('node_modules/')

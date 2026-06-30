@@ -6,7 +6,8 @@
 
 import path from 'node:path'
 
-import { type Diagnostic, error as diagError } from '../diagnostics.ts'
+import { error as diagError } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 
 /**
  * The typed canonical manifest for one agent, resolved once from a source file
@@ -94,6 +95,7 @@ function stripQuotes(value: string): string {
 function filenameStem(sourcePath: string): string {
   const base = path.basename(sourcePath)
   const withoutMd = base.endsWith('.md') ? base.slice(0, -'.md'.length) : base
+
   return withoutMd.endsWith('.agent')
     ? withoutMd.slice(0, -'.agent'.length)
     : withoutMd
@@ -106,6 +108,7 @@ function parseInlineList(raw: string): string[] {
     trimmed.startsWith('[') && trimmed.endsWith(']')
       ? trimmed.slice(1, -1)
       : trimmed
+
   return inner
     .split(',')
     .map((item) => stripQuotes(item.trim()))
@@ -126,6 +129,7 @@ function splitFrontmatter(
   content: string,
 ): { raw: RawFrontmatter; body: string } | null {
   const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
+
   if (!match) return null
 
   const lines = match[1].split('\n')
@@ -134,9 +138,11 @@ function splitFrontmatter(
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]
+
     if (!line.trim() || line.trimStart().startsWith('#')) continue
 
     const keyMatch = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/)
+
     if (!keyMatch) continue
     const key = keyMatch[1]
     const value = keyMatch[2]
@@ -145,17 +151,22 @@ function splitFrontmatter(
       // A block list: subsequent indented `- item` lines belong to this key.
       const items: string[] = []
       let j = i + 1
+
       for (; j < lines.length; j += 1) {
         const itemMatch = lines[j].match(/^\s*-\s*(.+)$/)
+
         if (!itemMatch) break
         const item = stripQuotes(itemMatch[1].trim())
+
         if (item) items.push(item)
       }
+
       if (j > i + 1) {
         lists.set(key, items)
         i = j - 1
         continue
       }
+
       scalars.set(key, '')
       continue
     }
@@ -164,6 +175,7 @@ function splitFrontmatter(
       lists.set(key, parseInlineList(value))
       continue
     }
+
     scalars.set(key, stripQuotes(value))
   }
 
@@ -256,6 +268,7 @@ function parseCanonicalAgent(
       ),
     )
   }
+
   if (!description) {
     diagnostics.push(
       diagError(
@@ -265,6 +278,7 @@ function parseCanonicalAgent(
       ),
     )
   }
+
   if (body.trim().length === 0) {
     diagnostics.push(
       diagError(
@@ -282,6 +296,7 @@ function parseCanonicalAgent(
   // no mismatch is tolerated). Only checked once a `name` is present.
   if (name) {
     const stem = filenameStem(sourcePath)
+
     if (stem !== name) {
       diagnostics.push(
         diagError(
@@ -303,6 +318,7 @@ function parseCanonicalAgent(
   // must be a hard error: silently leaving it unset would emit an unrestricted
   // agent the author believed was restricted. Only exact true/false are valid.
   const readonlyRaw = raw.scalars.get('readonly')?.trim()
+
   if (
     readonlyRaw !== undefined &&
     readonlyRaw !== 'true' &&
@@ -328,6 +344,7 @@ function parseCanonicalAgent(
   // than ignored so a typo cannot silently fall back to the default surfacing the
   // author did not intend. Omitted leaves it undefined (treated as `delegate`).
   const surfaceRaw = raw.scalars.get('surface')?.trim()
+
   if (
     surfaceRaw !== undefined &&
     surfaceRaw !== 'delegate' &&
@@ -358,6 +375,7 @@ function parseCanonicalAgent(
     body,
     sourcePath,
   }
+
   if (readonlyRaw === 'true') agent.readonly = true
   if (readonlyRaw === 'false') agent.readonly = false
   if (surfaceRaw === 'delegate') agent.surface = 'delegate'

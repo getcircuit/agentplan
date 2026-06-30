@@ -20,20 +20,24 @@ import path from 'node:path'
  */
 function isWritableDir(dir: string): boolean {
   let stat: fs.Stats
+
   try {
     stat = fs.statSync(dir)
   } catch {
     return false
   }
+
   if (!stat.isDirectory()) return false
 
   const probe = path.join(
     dir,
     `.agentplan-write-probe-${process.pid}-${Math.floor(Math.random() * 1e9)}`,
   )
+
   try {
     fs.writeFileSync(probe, '0')
     fs.unlinkSync(probe)
+
     return true
   } catch {
     try {
@@ -42,6 +46,7 @@ function isWritableDir(dir: string): boolean {
     } catch {
       // ponytail: nothing to clean up; the probe never landed.
     }
+
     return false
   }
 }
@@ -61,17 +66,20 @@ function isWritableDir(dir: string): boolean {
  */
 function isExecutableDir(dir: string): boolean {
   let stat: fs.Stats
+
   try {
     stat = fs.statSync(dir)
   } catch {
     return false
   }
+
   if (!stat.isDirectory()) return false
 
   const probe = path.join(
     dir,
     `.agentplan-exec-probe-${process.pid}-${Math.floor(Math.random() * 1e9)}`,
   )
+
   try {
     fs.writeFileSync(probe, '#!/bin/sh\necho ok\n', { mode: 0o755 })
     fs.chmodSync(probe, 0o755)
@@ -79,6 +87,7 @@ function isExecutableDir(dir: string): boolean {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     })
+
     return result.status === 0 && (result.stdout ?? '').trim() === 'ok'
   } catch {
     return false
@@ -115,6 +124,7 @@ function canonicalizePath(target: string): string {
 function isOnPath(dir: string, pathEnv?: string): boolean {
   const raw = pathEnv ?? process.env.PATH ?? ''
   const target = canonicalizePath(dir)
+
   return raw
     .split(path.delimiter)
     .filter((entry) => entry.length > 0)
@@ -157,7 +167,7 @@ type SelectBinDirOptions = {
  */
 function selectBinDir(opts: SelectBinDirOptions = {}): SelectedBinDir {
   const home = opts.home ?? process.env.HOME ?? ''
-  const pathEnv = opts.pathEnv
+  const { pathEnv } = opts
 
   const candidates = [path.join(home, '.local', 'bin'), path.join(home, 'bin')]
 
@@ -171,6 +181,7 @@ function selectBinDir(opts: SelectBinDirOptions = {}): SelectedBinDir {
   // the installer prints PATH guidance in that case.
   const fallback = path.join(home, '.local', 'bin')
   const existed = fs.existsSync(fallback)
+
   fs.mkdirSync(fallback, { recursive: true })
   if (!isWritableDir(fallback)) {
     throw new Error(
@@ -178,6 +189,7 @@ function selectBinDir(opts: SelectBinDirOptions = {}): SelectedBinDir {
         `Fix its permissions, or pass --bin-dir <writable-dir>.`,
     )
   }
+
   return {
     dir: fallback,
     created: !existed,

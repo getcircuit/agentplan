@@ -45,6 +45,7 @@ export function buildApiMock() {
 // store wires to the stubbed api module. Call once at module scope in each file.
 export async function importStore() {
   const { store } = await import('./store.svelte')
+
   return store
 }
 

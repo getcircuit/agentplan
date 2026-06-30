@@ -18,6 +18,7 @@ import { seedState, seedSkill } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // 5. Inherited skill roots are surfaced with an existence flag and a lock; the
@@ -25,6 +26,7 @@ setupStore(store)
 // user root, never an inherited one.
 test('skill sources surface inherited roots with an existence flag', async () => {
   const state = seedState()
+
   state.config.sources.skills = [
     { path: 'base-skills', provenance: 'inherited', exposure: 'global', matched: [] },
     { path: 'my-skills', provenance: 'user', exposure: 'global', matched: ['my-skills'] },
@@ -65,6 +67,7 @@ test('skill sources surface inherited roots with an existence flag', async () =>
 // is visible.
 test('selecting a source root opens a detail listing the skills it loads', async () => {
   const state = seedState()
+
   state.config.sources.skills = [
     {
       path: '*/.agents/skills',
@@ -98,6 +101,7 @@ test('selecting a source root opens a detail listing the skills it loads', async
     const names = [...container.querySelectorAll('.source-skill')].map((li) =>
       li.textContent?.trim(),
     )
+
     expect(names).toEqual(['domain-pr', 'frontend-pr'])
   })
 })
@@ -107,6 +111,7 @@ test('selecting a source root opens a detail listing the skills it loads', async
 // list row into the detail.
 test('the source detail Remove calls source.skill.remove for a user root', async () => {
   const state = seedState()
+
   state.config.sources.skills = [
     { path: 'my-skills', provenance: 'user', exposure: 'scoped', matched: ['my-skills'] },
   ]
@@ -116,6 +121,7 @@ test('the source detail Remove calls source.skill.remove for a user root', async
   const remove = vi.spyOn(store, 'removeSkillSource')
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   await page.getByRole('button', { name: 'Select source my-skills' }).click()
@@ -129,6 +135,7 @@ test('the source detail Remove calls source.skill.remove for a user root', async
 // pending repos), distinct from a literal root that is genuinely not found.
 test('a glob skill root that matches nothing reads as a warning', async () => {
   const state = seedState()
+
   state.config.sources.skills = [
     { path: '*/.agents/skills', provenance: 'inherited', exposure: 'scoped', isGlob: true, matched: [] },
   ]
@@ -136,6 +143,7 @@ test('a glob skill root that matches nothing reads as a warning', async () => {
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   await expect.element(page.getByText('matches nothing')).toBeInTheDocument()
@@ -144,6 +152,7 @@ test('a glob skill root that matches nothing reads as a warning', async () => {
 // A root's exposure is tagged inline on its list row.
 test('a root is tagged inline with its exposure', async () => {
   const state = seedState()
+
   state.config.sources.skills = [
     { path: 'my-skills', provenance: 'user', exposure: 'global', matched: ['my-skills'] },
     { path: 'team-skills', provenance: 'user', exposure: 'scoped', matched: ['team-skills'] },
@@ -158,6 +167,7 @@ test('a root is tagged inline with its exposure', async () => {
   const tags = [...container.querySelectorAll('.source-row .tag')].map((tag) =>
     tag.textContent?.trim(),
   )
+
   expect(tags).toEqual(['global', 'scoped'])
 })
 
@@ -168,6 +178,7 @@ test('the add form carries one help line explaining global vs scoped', async () 
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // The help line is in the add form, which opens in the detail panel.
@@ -181,11 +192,13 @@ test('the add form carries one help line explaining global vs scoped', async () 
 // block never renders an empty table.
 test('the sources block reads a muted line when no roots are declared', async () => {
   const state = seedState()
+
   state.config.sources.skills = []
   store.state = state
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   await expect.element(page.getByText('No skill roots declared yet.')).toBeInTheDocument()
@@ -200,6 +213,7 @@ test('Browse fills the source path with the picked folder', async () => {
   pickPath.mockResolvedValue('../skills')
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // Browse now lives in the add form, which opens in the detail panel.
@@ -217,6 +231,7 @@ test('cancelling Browse leaves the source path empty', async () => {
   pickPath.mockResolvedValue(null)
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // Browse now lives in the add form, which opens in the detail panel.
@@ -233,6 +248,7 @@ test('cancelling Browse leaves the source path empty', async () => {
 // rendered positions across rows of deliberately different widths.
 test('the sources list aligns its columns across rows of differing widths', async () => {
   const state = seedState()
+
   state.config.sources.skills = [
     { path: 'x', provenance: 'inherited', exposure: 'global', matched: ['x'], isGlob: false },
     {
@@ -261,13 +277,16 @@ test('the sources list aligns its columns across rows of differing widths', asyn
 
   const spread = (els: Element[], edge: (r: DOMRect) => number) => {
     const xs = els.map((el) => edge(el.getBoundingClientRect()))
+
     return Math.max(...xs) - Math.min(...xs)
   }
+
   // Scope to the list rows so the detail's own .tag (if a row is selected) cannot
   // leak in; the detail is unselected here, but scoping keeps the intent clear.
   const tags = [...container.querySelectorAll('.source-row .tag')]
   const paths = [...container.querySelectorAll('.source-row .path')]
   const counts = [...container.querySelectorAll('.source-row .count')]
+
   expect(tags.length).toBe(3)
 
   // Paths on one left rail, tags on one left rail, counts on one left rail: a
@@ -295,9 +314,11 @@ test('the add-root controls share one height across input, buttons, and select',
 
   const form = container.querySelector('.add-root') as HTMLElement
   const controls = [...form.querySelectorAll('input, select, button')]
+
   // input + Browse + select + Add + Cancel.
   expect(controls.length).toBe(5)
 
   const heights = controls.map((el) => el.getBoundingClientRect().height)
+
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(0.5)
 })

@@ -1,12 +1,10 @@
 import path from 'node:path'
 import fs from 'node:fs'
 
-import { type SkillGeneratorOptions } from '../../src/skills/generate-skills.ts'
+import type { SkillGeneratorOptions } from '../../src/skills/generate-skills.ts'
 import { materializeArtifacts } from '../../src/artifacts/materialize.ts'
-import {
-  removeLegacySkillPackages,
-  type SkillRuntimePlan,
-} from '../../src/skills/runtime-artifacts.ts'
+import { removeLegacySkillPackages } from '../../src/skills/runtime-artifacts.ts'
+import type { SkillRuntimePlan } from '../../src/skills/runtime-artifacts.ts'
 
 type GenerateResult = {
   runtime: SkillRuntimePlan
@@ -46,6 +44,7 @@ function writeSkill({
   root: string
 }): void {
   const skillFile = path.posix.join(root, relativePath, 'SKILL.md')
+
   fs.mkdirSync(path.posix.dirname(skillFile), { recursive: true })
   fs.writeFileSync(
     skillFile,
@@ -105,6 +104,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
     },
     skills: {},
   }
+
   const configPolicy = options.policy || defaultPolicy
   const repos = options.repos || [
     { name: 'workspace', github: 'example-org/workspace' },

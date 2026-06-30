@@ -17,6 +17,7 @@ function managedPackageFiles(directory: string): string[] {
     }
 
     const entryPath = path.join(directory, entry.name)
+
     if (entry.isDirectory()) {
       files.push(...managedPackageFiles(entryPath))
       continue
@@ -38,6 +39,7 @@ function managedPackageHash(packageDir: string): string {
     const relativePath = normalizedRelativePath(
       path.relative(packageDir, filePath),
     )
+
     hash.update(relativePath)
     hash.update('\0')
     hash.update(fs.readFileSync(filePath))

@@ -1,4 +1,5 @@
-import { type Diagnostic, error as diagError } from './diagnostics.ts'
+import { error as diagError } from './diagnostics.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { userConfigAllowedKeys } from './user-config-contract.ts'
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -45,8 +46,10 @@ function validateUserConfigShape(
     diagnostics.push(
       diagError('config-shape-root', 'agentplan config must contain an object'),
     )
+
     return
   }
+
   checkShapeBody(config, diagnostics)
 }
 
@@ -59,6 +62,7 @@ function validateUserConfig(config: unknown, diagnostics: Diagnostic[]): void {
     diagnostics.push(
       diagError('config-shape-root', 'agentplan config must contain an object'),
     )
+
     return
   }
 
@@ -117,6 +121,7 @@ function checkShapeBody(
           }
         }
       }
+
       if (config.sources.skills !== undefined) {
         if (!isPlainObject(config.sources.skills)) {
           diagnostics.push(
@@ -128,6 +133,7 @@ function checkShapeBody(
         } else {
           for (const key of ['global', 'scoped'] as const) {
             const leaf = (config.sources.skills as Record<string, unknown>)[key]
+
             if (leaf !== undefined) {
               if (!Array.isArray(leaf)) {
                 diagnostics.push(
@@ -152,6 +158,7 @@ function checkShapeBody(
           }
         }
       }
+
       if (config.sources.customAgents !== undefined) {
         if (!Array.isArray(config.sources.customAgents)) {
           diagnostics.push(

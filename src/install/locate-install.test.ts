@@ -21,15 +21,18 @@ function makeInstall(metadata: Record<string, unknown>): {
   modulePath: string
 } {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-locate-'))
+
   tempRoots.push(base)
   const installRoot = path.join(base, 'install')
   const modulePath = path.join(installRoot, 'pkg', 'dist', 'cli.mjs')
+
   fs.mkdirSync(path.dirname(modulePath), { recursive: true })
   fs.writeFileSync(modulePath, '#!/usr/bin/env node\n')
   fs.writeFileSync(
     path.join(installRoot, 'install.json'),
     `${JSON.stringify(metadata, null, 2)}\n`,
   )
+
   return { installRoot, modulePath }
 }
 
@@ -42,6 +45,7 @@ test('finds the managed install that owns the running module', () => {
   })
 
   const record = findManagedInstall(modulePath)
+
   expect(record).not.toBeNull()
   expect(record?.installRoot).toBe(installRoot)
   expect(record?.binDir).toBe('/some/bin')
@@ -69,8 +73,10 @@ test('resolveInstallLocation returns the recorded location for a managed origin'
 test('resolveInstallLocation falls back to the default root for a non-managed origin', () => {
   // A running module that is not under any install root's pkg/ dir.
   const stray = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-stray-'))
+
   tempRoots.push(stray)
   const modulePath = path.join(stray, 'dist', 'cli.mjs')
+
   fs.mkdirSync(path.dirname(modulePath), { recursive: true })
   fs.writeFileSync(modulePath, '')
 
@@ -88,8 +94,10 @@ test('ignores an install.json that does not own the running module', () => {
   // install.json exists at a root, but the module lives OUTSIDE that root's pkg.
   const { installRoot } = makeInstall({ version: '1.0.0' })
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-else-'))
+
   tempRoots.push(elsewhere)
   const modulePath = path.join(elsewhere, 'pkg', 'dist', 'cli.mjs')
+
   fs.mkdirSync(path.dirname(modulePath), { recursive: true })
   fs.writeFileSync(modulePath, '')
 
@@ -100,9 +108,11 @@ test('ignores an install.json that does not own the running module', () => {
 
 test('tolerates a malformed install.json (returns non-managed)', () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-bad-'))
+
   tempRoots.push(base)
   const installRoot = path.join(base, 'install')
   const modulePath = path.join(installRoot, 'pkg', 'dist', 'cli.mjs')
+
   fs.mkdirSync(path.dirname(modulePath), { recursive: true })
   fs.writeFileSync(modulePath, '')
   fs.writeFileSync(path.join(installRoot, 'install.json'), '{ not json')

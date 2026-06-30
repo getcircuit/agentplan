@@ -30,6 +30,7 @@ afterEach(() => {
  */
 function generatedWorkspace(): { configPath: string; root: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-clean-'))
+
   tempDirs.push(root)
   // A fake home so detection never reads the developer's real machine.
   fs.mkdirSync(path.join(root, '.fake-home'), { recursive: true })
@@ -37,6 +38,7 @@ function generatedWorkspace(): { configPath: string; root: string } {
   fs.writeFileSync(path.join(root, 'AGENTS.base.md'), '# Base\nHello.\n')
 
   const skillDir = path.join(root, 'skills/demo-skill')
+
   fs.mkdirSync(skillDir, { recursive: true })
   fs.writeFileSync(
     path.join(skillDir, 'SKILL.md'),
@@ -50,6 +52,7 @@ function generatedWorkspace(): { configPath: string; root: string } {
   )
 
   const configPath = path.join(root, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({
@@ -65,9 +68,11 @@ function generatedWorkspace(): { configPath: string; root: string } {
   )
 
   const result = generateWorkspace({ configPath })
+
   if (!result.ok) {
     throw new Error('fixture generate failed')
   }
+
   return { configPath, root }
 }
 
@@ -82,6 +87,7 @@ function ownedAbsolutePaths(configPath: string, root: string): string[] {
 function pathPresent(absolutePath: string): boolean {
   try {
     fs.lstatSync(absolutePath)
+
     return true
   } catch {
     return false
@@ -91,6 +97,7 @@ function pathPresent(absolutePath: string): boolean {
 test('clean removes every owned artifact, AGENTS.md, lock, and schema', () => {
   const { configPath, root } = generatedWorkspace()
   const ownedBefore = ownedAbsolutePaths(configPath, root)
+
   expect(ownedBefore.length).toBeGreaterThan(0)
   const configBytesBefore = fs.readFileSync(configPath, 'utf8')
 
@@ -103,6 +110,7 @@ test('clean removes every owned artifact, AGENTS.md, lock, and schema', () => {
   for (const ownedPath of ownedBefore) {
     expect(pathPresent(ownedPath)).toBe(false)
   }
+
   // AGENTS.md matched the generated content, so it was removed.
   expect(result.agents.state).toBe('removed')
   expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(false)
@@ -119,6 +127,7 @@ test('clean preserves a drifted artifact and retains the lock', () => {
   // Drift one owned FILE artifact: CLAUDE.md is an instruction copy the lock
   // owns by content hash, so editing it breaks the proof.
   const driftedPath = path.join(root, 'CLAUDE.md')
+
   expect(fs.existsSync(driftedPath)).toBe(true)
   fs.appendFileSync(driftedPath, '\nUser edit that breaks the hash.\n')
   const driftedBytes = fs.readFileSync(driftedPath, 'utf8')
@@ -132,6 +141,7 @@ test('clean preserves a drifted artifact and retains the lock', () => {
   const claudeReport = result.artifacts.find(
     (report) => report.path === 'CLAUDE.md',
   )
+
   expect(claudeReport?.state).toBe('preserved')
   expect(fs.readFileSync(driftedPath, 'utf8')).toBe(driftedBytes)
 
@@ -143,6 +153,7 @@ test('clean preserves a drifted artifact and retains the lock', () => {
   if (result.meta.state === 'retained') {
     expect(result.meta.preservedCount).toBeGreaterThanOrEqual(1)
   }
+
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
   expect(fs.existsSync(path.join(root, 'agentplan.schema.json'))).toBe(true)
 })
@@ -150,6 +161,7 @@ test('clean preserves a drifted artifact and retains the lock', () => {
 test('clean preserves a hand-edited AGENTS.md and retains the lock', () => {
   const { configPath, root } = generatedWorkspace()
   const agentsPath = path.join(root, 'AGENTS.md')
+
   expect(fs.existsSync(agentsPath)).toBe(true)
   fs.appendFileSync(agentsPath, '\nHand-edited tail.\n')
 
@@ -163,6 +175,7 @@ test('clean preserves a hand-edited AGENTS.md and retains the lock', () => {
   if (result.agents.state === 'preserved') {
     expect(result.agents.reason).toBe('drifted')
   }
+
   expect(fs.existsSync(agentsPath)).toBe(true)
 
   // The lock is retained because AGENTS.md was preserved.
@@ -185,6 +198,7 @@ test('clean --dry-run writes nothing but reports the would-remove plan', () => {
   for (const ownedPath of ownedBefore) {
     expect(pathPresent(ownedPath)).toBe(true)
   }
+
   expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true)
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
   expect(fs.existsSync(path.join(root, 'agentplan.schema.json'))).toBe(true)
@@ -195,6 +209,7 @@ test('clean --dry-run writes nothing but reports the would-remove plan', () => {
   const removable = result.artifacts.filter(
     (report) => report.state === 'removed',
   )
+
   expect(removable.length).toBe(ownedBefore.length)
   expect(result.agents.state).toBe('removed')
   expect(result.meta.state).toBe('deleted')
@@ -206,6 +221,7 @@ test('clean --dry-run reports a drifted artifact as preserved without touching i
   // on disk changes.
   const { configPath, root } = generatedWorkspace()
   const driftedPath = path.join(root, 'CLAUDE.md')
+
   fs.appendFileSync(driftedPath, '\nUser edit.\n')
 
   const result = cleanWorkspace({ configPath, dryRun: true })
@@ -215,6 +231,7 @@ test('clean --dry-run reports a drifted artifact as preserved without touching i
   const claudeReport = result.artifacts.find(
     (report) => report.path === 'CLAUDE.md',
   )
+
   expect(claudeReport?.state).toBe('preserved')
   expect(result.meta.state).toBe('retained')
   // Still on disk, lock still present: a dry run changed nothing.
@@ -224,8 +241,10 @@ test('clean --dry-run reports a drifted artifact as preserved without touching i
 
 test('clean reports nothing-to-clean when no lock exists', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-clean-empty-'))
+
   tempDirs.push(root)
   const configPath = path.join(root, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({ sources: { instructions: [] } }),
@@ -244,10 +263,12 @@ test('clean fails closed on a corrupt lock: removes nothing, never orphans', () 
   // every artifact stays on disk: orphaned forever.
   const { configPath, root } = generatedWorkspace()
   const ownedBefore = ownedAbsolutePaths(configPath, root)
+
   expect(ownedBefore.length).toBeGreaterThan(0)
 
   // Corrupt the lock with invalid JSON.
   const lockPath = path.join(root, 'agentplan.lock.json')
+
   fs.writeFileSync(lockPath, '{ this is not valid json ]')
 
   const result = cleanWorkspace({ configPath })
@@ -260,6 +281,7 @@ test('clean fails closed on a corrupt lock: removes nothing, never orphans', () 
   for (const ownedPath of ownedBefore) {
     expect(pathPresent(ownedPath)).toBe(true)
   }
+
   // AGENTS.md is untouched too.
   expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true)
 })
@@ -270,6 +292,7 @@ test('clean fails closed when the lock has no artifacts array', () => {
   const { configPath, root } = generatedWorkspace()
   const ownedBefore = ownedAbsolutePaths(configPath, root)
   const lockPath = path.join(root, 'agentplan.lock.json')
+
   fs.writeFileSync(lockPath, JSON.stringify({ version: 1, skills: [] }))
 
   const result = cleanWorkspace({ configPath })
@@ -289,6 +312,7 @@ test('clean retains the lock when some lock entries cannot be accounted for', ()
   const { configPath, root } = generatedWorkspace()
   const lockPath = path.join(root, 'agentplan.lock.json')
   const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
   // Append a proof-less file entry: a real-looking path with no contentHash, so
   // parseOwnedArtifacts drops it as carrying no authority.
   lock.artifacts.push({ id: 'mcp:ghost', path: 'ghost.json', kind: 'file' })
@@ -303,6 +327,7 @@ test('clean retains the lock when some lock entries cannot be accounted for', ()
   if (result.meta.state === 'retained') {
     expect(result.meta.unaccountedCount).toBeGreaterThanOrEqual(1)
   }
+
   expect(fs.existsSync(lockPath)).toBe(true)
   expect(fs.existsSync(path.join(root, 'agentplan.schema.json'))).toBe(true)
 })
@@ -314,12 +339,14 @@ test('clean preserves a managed file replaced by a symlink, even at matching byt
   // content hash.
   const { configPath, root } = generatedWorkspace()
   const claudePath = path.join(root, 'CLAUDE.md')
+
   expect(fs.existsSync(claudePath)).toBe(true)
   const managedBytes = fs.readFileSync(claudePath, 'utf8')
 
   // Replace the file with a symlink whose target holds the identical bytes, so
   // a proof that followed the link would (wrongly) match the recorded hash.
   const sidecar = path.join(root, 'claude-target.md')
+
   fs.writeFileSync(sidecar, managedBytes)
   fs.rmSync(claudePath)
   fs.symlinkSync('claude-target.md', claudePath)
@@ -333,6 +360,7 @@ test('clean preserves a managed file replaced by a symlink, even at matching byt
   const claudeReport = result.artifacts.find(
     (report) => report.path === 'CLAUDE.md',
   )
+
   expect(claudeReport?.state).toBe('preserved')
   // The symlink is still a symlink on disk: not unlinked, not clobbered.
   expect(fs.lstatSync(claudePath).isSymbolicLink()).toBe(true)
@@ -349,6 +377,7 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
   // After clean, both files are gone, the skill's now-empty package dir is
   // pruned, but the shared .vscode dir is left standing.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-clean-prune-'))
+
   tempDirs.push(root)
 
   const mcpContent = '{ "servers": {} }\n'
@@ -360,6 +389,7 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
   fs.writeFileSync(path.join(root, '.agents/skills/pkg/SKILL.md'), skillContent)
 
   const configPath = path.join(root, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     JSON.stringify({ sources: { instructions: [] } }),
@@ -383,6 +413,7 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
       },
     ],
   }
+
   fs.writeFileSync(
     path.join(root, 'agentplan.lock.json'),
     `${JSON.stringify(lock, null, 2)}\n`,
@@ -417,6 +448,7 @@ test('clean strips the managed .gitignore block and preserves user lines', () =>
   // generate wrote the managed block. Prepend a user line so we can prove it
   // survives the strip.
   const generated = fs.readFileSync(gitignorePath, 'utf8')
+
   expect(generated).toContain('# BEGIN agentplan')
   fs.writeFileSync(gitignorePath, `node_modules/\n\n${generated}`)
 
@@ -427,6 +459,7 @@ test('clean strips the managed .gitignore block and preserves user lines', () =>
   expect(result.gitignore.state).toBe('stripped')
 
   const after = fs.readFileSync(gitignorePath, 'utf8')
+
   expect(after).not.toContain('# BEGIN agentplan')
   expect(after).toContain('node_modules/')
 })
@@ -435,6 +468,7 @@ test('clean --dry-run reports a would-strip .gitignore but writes nothing', () =
   const { configPath, root } = generatedWorkspace()
   const gitignorePath = path.join(root, '.gitignore')
   const before = fs.readFileSync(gitignorePath, 'utf8')
+
   expect(before).toContain('# BEGIN agentplan')
 
   const result = cleanWorkspace({ configPath, dryRun: true })
@@ -454,12 +488,14 @@ test('clean reports a malformed .gitignore as malformed and leaves it untouched'
   const { configPath, root } = generatedWorkspace()
   const gitignorePath = path.join(root, '.gitignore')
   const generated = fs.readFileSync(gitignorePath, 'utf8')
+
   expect(generated).toContain('# BEGIN agentplan')
   // Inject a stray duplicate BEGIN above the real block with a user line caught
   // between them: a buggy strip would delete it.
-  const corrupted =
-    '# BEGIN agentplan (managed - do not edit)\nkeep-this-user-line\n' +
+  const corrupted = `# BEGIN agentplan (managed - do not edit)\nkeep-this-user-line\n${
     generated
+  }`
+
   fs.writeFileSync(gitignorePath, corrupted)
 
   const result = cleanWorkspace({ configPath })

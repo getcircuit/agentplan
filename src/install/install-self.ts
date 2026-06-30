@@ -97,15 +97,19 @@ function randomToken(): string {
 function readPackageVersion(packageDir: string): string {
   const pkgPath = path.join(packageDir, 'package.json')
   let raw: string
+
   try {
     raw = fs.readFileSync(pkgPath, 'utf8')
   } catch {
     throw new Error(`could not read package.json at ${pkgPath}`)
   }
+
   const parsed = JSON.parse(raw) as { version?: unknown }
+
   if (typeof parsed.version !== 'string' || parsed.version.length === 0) {
     throw new Error(`package.json at ${pkgPath} is missing a version`)
   }
+
   return parsed.version
 }
 
@@ -127,6 +131,7 @@ function readPackageVersion(packageDir: string): string {
 function publishStaged(installRoot: string, staging: string): string {
   const pkgDir = path.join(installRoot, 'pkg')
   let old: string | null = null
+
   if (fs.existsSync(pkgDir)) {
     old = path.join(installRoot, `.old-${randomToken()}`)
     fs.renameSync(pkgDir, old)
@@ -150,6 +155,7 @@ function writeInstallMetadata(
 ): void {
   const metadataPath = path.join(installRoot, 'install.json')
   const tmpPath = path.join(installRoot, `install.json.tmp-${randomToken()}`)
+
   fs.writeFileSync(tmpPath, `${JSON.stringify(metadata, null, 2)}\n`, 'utf8')
   fs.renameSync(tmpPath, metadataPath)
 }
@@ -175,6 +181,7 @@ function defaultVerifyEntry(entryPath: string): string | null {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
       })
+
   if (result.status !== 0 || !result.stdout) return null
   return result.stdout.trim().split(/\r?\n/)[0] ?? null
 }
@@ -186,6 +193,7 @@ function defaultVerifyEntry(entryPath: string): string | null {
  */
 function placeSymlink(binPath: string, target: string): void {
   const tmp = `${binPath}.tmp-${randomToken()}`
+
   try {
     fs.symlinkSync(target, tmp)
     fs.renameSync(tmp, binPath)
@@ -198,6 +206,7 @@ function placeSymlink(binPath: string, target: string): void {
 /** Atomically write an executable launcher script at `binPath`. */
 function placeLauncher(binPath: string, cliEntry: string): void {
   const tmp = `${binPath}.tmp-${randomToken()}`
+
   try {
     fs.writeFileSync(tmp, launcherScript(cliEntry), { mode: 0o755 })
     fs.chmodSync(tmp, 0o755)
@@ -229,11 +238,13 @@ function assertBinPathReplaceable(
   // Nothing at the path is also safe to create. isManagedBinEntry returns false
   // for a missing path, so distinguish the two with an existence probe.
   let exists = true
+
   try {
     fs.lstatSync(binPath)
   } catch {
     exists = false
   }
+
   if (!exists) return
 
   if (force) return
@@ -276,15 +287,18 @@ async function installSelf(
   let commit: string | undefined
   let manifestSha256: string | undefined
   let cliAsset: string | undefined
+
   if (opts.manifestPath) {
     const manifest = parseReleaseManifestJson(
       fs.readFileSync(opts.manifestPath, 'utf8'),
     )
+
     if (manifest.version !== version) {
       throw new Error(
         `manifest version ${manifest.version} does not match package version ${version}`,
       )
     }
+
     tag = manifest.tag
     commit = manifest.commit
     cliAsset = manifest.cli?.asset
@@ -299,6 +313,7 @@ async function installSelf(
   // replaceable, BEFORE any filesystem mutation of the install root. A failure
   // here leaves the prior install fully intact.
   const binDir = path.resolve(opts.binDir ?? selectBinDir().dir)
+
   fs.mkdirSync(binDir, { recursive: true })
   if (!isWritableDir(binDir)) {
     throw new Error(
@@ -306,6 +321,7 @@ async function installSelf(
         `Pass --bin-dir <writable-dir>, or fix its permissions.`,
     )
   }
+
   // A bin dir can be writable yet refuse execution (a `noexec` mount). The
   // write-probe above would pass, but the symlink/launcher we place would fail
   // only AFTER publish. Probe execution now so that failure lands before any
@@ -317,13 +333,16 @@ async function installSelf(
         `Pass --bin-dir <dir-that-allows-exec>, or remount without noexec.`,
     )
   }
+
   const binPath = path.join(binDir, 'agentplan')
+
   assertBinPathReplaceable(binPath, installRoot, opts.force ?? false)
 
   fs.mkdirSync(installRoot, { recursive: true })
 
   // Step 2: stage the package into a sibling dir within the install root.
   const staging = path.join(installRoot, `.staging-${randomToken()}`)
+
   fs.cpSync(from, staging, { recursive: true })
 
   // Step 3: verify the STAGED concrete entry runs and prints the package
@@ -332,6 +351,7 @@ async function installSelf(
   try {
     const stagedEntry = path.join(staging, CLI_ENTRY_REL)
     const stagedVersion = verifyEntry(stagedEntry)
+
     if (stagedVersion !== version) {
       throw new Error(
         `staged package at ${staging} did not report version ${version} ` +
@@ -365,6 +385,7 @@ async function installSelf(
     binMechanism: 'symlink',
     installedAt: new Date().toISOString(),
   }
+
   writeInstallMetadata(installRoot, metadata)
 
   // Step 5: wire the bin entry. Prefer a symlink to the CLI entry. agentplan
@@ -373,8 +394,10 @@ async function installSelf(
   // fall back to a launcher script that invokes Node against the absolute entry
   // path, and rewrite install.json so its recorded mechanism matches.
   let binMechanism: BinMechanism = 'symlink'
+
   placeSymlink(binPath, cliEntry)
   let verified = verifyEntry(binPath)
+
   if (verified !== version) {
     placeLauncher(binPath, cliEntry)
     binMechanism = 'launcher'
@@ -429,6 +452,7 @@ function printGuidance(args: {
 
   if (!onPath) {
     const instruction = pathInstruction(binDir)
+
     log('')
     log(`${binDir} is not on your PATH.`)
     log(`  This session:       ${instruction.session}`)

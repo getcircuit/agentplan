@@ -2,8 +2,8 @@
 // to the adapters so they can import it without creating a cycle through
 // `index.ts`, which itself imports each adapter's `collectDiagnostics`.
 
-import { type Diagnostic } from '../diagnostics.ts'
-import { type McpServer } from '../mcp/validator.ts'
+import type { Diagnostic } from '../diagnostics.ts'
+import type { McpServer } from '../mcp/validator.ts'
 
 /**
  * Per-target input. Each adapter sees only the servers it will actually emit

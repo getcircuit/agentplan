@@ -20,15 +20,18 @@ function makeTempWorkspace(): string {
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-list-'),
   )
+
   tempRoots.push(workspaceRoot)
   // Detection probes HOME, so the spawned CLI must never see the developer's
   // real home. The fake home carries only the opencode marker, keeping the
   // historical "opencode default-enabled" expectations stable.
   const fakeHome = realPath.join(workspaceRoot, '.fake-home')
+
   realFs.mkdirSync(realPath.join(fakeHome, '.config/opencode'), {
     recursive: true,
   })
   writeConfig(workspaceRoot, ['docs.js'])
+
   return workspaceRoot
 }
 
@@ -89,6 +92,7 @@ function runAgentplan(workspaceRoot: string, args: string[]) {
 
 test('list collapses a healthy workspace to summary lines with no inactive rows', () => {
   const workspaceRoot = makeTempWorkspace()
+
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
   const result = runAgentplan(workspaceRoot, ['list', '--text'])
@@ -115,6 +119,7 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
 
 test('list and doctor distinguish mixed MCP states in CLI output', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeMcpConfig(
     workspaceRoot,
     {
@@ -133,6 +138,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
   const textList = runAgentplan(workspaceRoot, ['list', '--text'])
+
   expect(textList.status).toBe(0)
   // Two managed targets in sync, the rest collapsed; no per-target rows.
   expect(textList.stdout).toMatch(/2 targets managed, in sync/)
@@ -146,8 +152,10 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   expect(textList.stdout).toMatch(/docs -> opencode/)
 
   const jsonList = runAgentplan(workspaceRoot, ['list', '--json'])
+
   expect(jsonList.status).toBe(0)
   const output = JSON.parse(jsonList.stdout)
+
   expect(output.mcp.desiredTargets).toEqual(['opencode', 'claudeCode'])
   expect(output.mcp.materializedTargets).toEqual(['opencode', 'claudeCode'])
   expect(output.mcp.targets).toEqual(
@@ -172,6 +180,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   )
 
   const doctorWarning = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorWarning.status).toBe(0)
   expect(doctorWarning.stderr).not.toContain('claudeCode')
 
@@ -180,6 +189,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
     '{ broken',
   )
   const doctorFailure = runAgentplan(workspaceRoot, ['doctor'])
+
   expect(doctorFailure.status).toBe(1)
   expect(doctorFailure.stderr).toContain(
     'Error: diverged managed MCP artifact opencode.json',
@@ -192,6 +202,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
 
 test('list JSON exposes MCP artifact status collections', () => {
   const workspaceRoot = makeTempWorkspace()
+
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
   writeConfig(workspaceRoot, ['changed.js'])
 
@@ -199,6 +210,7 @@ test('list JSON exposes MCP artifact status collections', () => {
 
   expect(result.status).toBe(0)
   const output = JSON.parse(result.stdout)
+
   expect(output.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
     desiredTargets: ['opencode'],
@@ -222,12 +234,14 @@ test('list JSON exposes MCP artifact status collections', () => {
 
 test('list JSON carries a lean skills summary without the full per-skill array', () => {
   const workspaceRoot = makeTempWorkspace()
+
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
   const result = runAgentplan(workspaceRoot, ['list', '--json'])
 
   expect(result.status).toBe(0)
   const output = JSON.parse(result.stdout)
+
   // The summary carries counts, status, and problem reasons only.
   expect(output.skills).toMatchObject({
     enabled: expect.any(Number),
@@ -242,6 +256,7 @@ test('list JSON carries a lean skills summary without the full per-skill array',
 
 test('list text surfaces a drifted MCP target as a row with a fix hint', () => {
   const workspaceRoot = makeTempWorkspace()
+
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
   // Editing the generated artifact after generate leaves it managed-drifted:
   // Agentplan will not silently overwrite a changed managed file.
@@ -261,6 +276,7 @@ test('list text surfaces a drifted MCP target as a row with a fix hint', () => {
 
 test('list skills summary truncates standalone names and scoped repos', () => {
   const workspaceRoot = makeTempWorkspace()
+
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
   // Overwrite the lock's skill inventory with a crafted set: more than three
@@ -278,6 +294,7 @@ test('list skills summary truncates standalone names and scoped repos', () => {
       materialization: 'linked',
     }),
   )
+
   const scoped = [
     ['android-client', 4],
     ['ios-client', 3],
@@ -292,6 +309,7 @@ test('list skills summary truncates standalone names and scoped repos', () => {
       materialization: 'proxied',
     })),
   )
+
   lock.skills = [
     ...standalone,
     ...scoped,
@@ -319,11 +337,13 @@ test('list skills summary truncates standalone names and scoped repos', () => {
 
 test('list degrades to a dim note when the skills inventory cannot be read', () => {
   const workspaceRoot = makeTempWorkspace()
+
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
   // The instruction lock exists, but the skills runtime directory is replaced
   // by a regular file, so the skills inventory read throws. The list must keep
   // rendering everything it knows and only the skills summary degrades.
   const runtimeDir = realPath.join(workspaceRoot, '.agents/skills')
+
   realFs.rmSync(runtimeDir, { force: true, recursive: true })
   realFs.mkdirSync(realPath.dirname(runtimeDir), { recursive: true })
   realFs.writeFileSync(runtimeDir, 'not a directory')

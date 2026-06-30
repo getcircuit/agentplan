@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -65,6 +66,7 @@ test('standalone skills symlink source package entries and folder-scoped skills 
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -91,6 +93,7 @@ test('standalone skills symlink source package entries and folder-scoped skills 
 
   const standalonePackage = '/workspace/.agents/skills/workspace-meta'
   const standalonePath = `${standalonePackage}/SKILL.md`
+
   expect(fs.existsSync(standalonePath)).toBe(true)
   expect(fs.readlinkSync(standalonePackage)).toBe('../../skills/workspace-meta')
   expect(fs.readFileSync(standalonePath, 'utf8')).toContain(
@@ -109,6 +112,7 @@ test('standalone skills symlink source package entries and folder-scoped skills 
 
   const proxyPath =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
+
   expect(fs.existsSync(proxyPath)).toBe(true)
   expect(fs.lstatSync(proxyPath).isSymbolicLink()).toBe(false)
   expect(fs.readFileSync(proxyPath, 'utf8')).not.toContain(
@@ -130,6 +134,7 @@ test('proxy frontmatter quotes descriptions that contain YAML-sensitive characte
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -159,6 +164,7 @@ test('standalone legacy managed packages migrate to directory symlinks on genera
       skills: { '*': 'enabled' },
     },
   })
+
   writeSkill({
     name: 'workspace-meta',
     relativePath: 'skills/workspace-meta',
@@ -166,6 +172,7 @@ test('standalone legacy managed packages migrate to directory symlinks on genera
     options: { body: 'Migrated source body.' },
   })
   const runtimeDir = '/workspace/.agents/skills/workspace-meta'
+
   fs.mkdirSync(runtimeDir, { recursive: true })
   fs.symlinkSync(
     '../../../skills/workspace-meta/SKILL.md',
@@ -200,6 +207,7 @@ test('generated proxies are refreshed without package-local markers', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -211,11 +219,14 @@ test('generated proxies are refreshed without package-local markers', () => {
   const generatedProxy = generateSkills(options).runtime.operations.writes.find(
     (write) => write.rootRelativePath.endsWith('SKILL.md'),
   )
+
   if (!generatedProxy) {
     throw new Error('expected proxy write operation')
   }
+
   const runtimeSkill =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
+
   fs.mkdirSync(path.posix.dirname(runtimeSkill), { recursive: true })
   fs.writeFileSync(runtimeSkill, generatedProxy.content)
 
@@ -236,6 +247,7 @@ test('exact generated proxies are preserved on repeated generate', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -246,11 +258,14 @@ test('exact generated proxies are preserved on repeated generate', () => {
   })
 
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   const runtimeSkill =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
+
   const oldTimestamp = new Date('2001-01-01T00:00:00.000Z')
+
   fs.utimesSync(runtimeSkill, oldTimestamp, oldTimestamp)
 
   executePlans(
@@ -270,6 +285,7 @@ test('stale generated proxies are refreshed when source metadata changes', () =>
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -280,6 +296,7 @@ test('stale generated proxies are refreshed when source metadata changes', () =>
     options: { description: 'Old description.' },
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   writeSkill({
@@ -292,10 +309,12 @@ test('stale generated proxies are refreshed when source metadata changes', () =>
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   const runtimeSkill =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
+
   expect(fs.readFileSync(runtimeSkill, 'utf8')).toContain('New description.')
   expect(fs.readFileSync(runtimeSkill, 'utf8')).not.toContain(
     'Old description.',
@@ -309,12 +328,14 @@ test('user-owned conflicting runtime packages are preserved', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   writeSkill({
     name: 'workspace-meta',
     relativePath: 'skills/workspace-meta',
     root: repoRoot,
   })
   const runtimeSkill = '/workspace/.agents/skills/workspace-meta/SKILL.md'
+
   fs.mkdirSync(path.posix.dirname(runtimeSkill), { recursive: true })
   fs.writeFileSync(
     runtimeSkill,
@@ -345,6 +366,7 @@ test('user-owned scoped-looking runtime packages are preserved', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -355,6 +377,7 @@ test('user-owned scoped-looking runtime packages are preserved', () => {
   })
   const runtimeSkill =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
+
   fs.mkdirSync(path.posix.dirname(runtimeSkill), { recursive: true })
   fs.writeFileSync(
     runtimeSkill,
@@ -377,6 +400,7 @@ test('user-owned scoped-looking runtime packages are preserved', () => {
 
 test('generated schema includes concrete skill and wildcard autocomplete', () => {
   const { options, repoRoot } = createSkillWorkspace()
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -387,9 +411,11 @@ test('generated schema includes concrete skill and wildcard autocomplete', () =>
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   const schema = result.schema as UserSkillsSchema
+
   expectUserPreferenceSchemaProperty(schema.skillsProperty.properties['*'])
   expectUserPreferenceSchemaProperty(
     schema.skillsProperty.properties['frontend:*'],
@@ -421,6 +447,7 @@ test('generated schema suggests cross-repo skill wildcard only when useful', () 
       { name: 'web-packages', github: 'example-org/web-packages' },
     ],
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
   writeSkill({
@@ -440,9 +467,11 @@ test('generated schema suggests cross-repo skill wildcard only when useful', () 
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   const schema = result.schema as UserSkillsSchema
+
   expectUserPreferenceSchemaProperty(
     schema.skillsProperty.properties['*:shared'],
   )
@@ -451,6 +480,7 @@ test('generated schema suggests cross-repo skill wildcard only when useful', () 
 
 test('generated schema includes skillset keys from skill frontmatter', () => {
   const { options, repoRoot } = createSkillWorkspace()
+
   writeSkill({
     name: 'acme-coding',
     relativePath: 'skills/acme-coding',
@@ -470,9 +500,11 @@ test('generated schema includes skillset keys from skill frontmatter', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   const schema = result.schema as UserSkillsSchema
+
   expectUserPreferenceSchemaProperty(
     schema.skillsProperty.properties['skillset:product-web'],
   )
@@ -488,6 +520,7 @@ test('disabled skills stay in the lock but are not materialized', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*:*': 'disabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -498,6 +531,7 @@ test('disabled skills stay in the lock but are not materialized', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(result.lock).toMatchObject([
@@ -519,6 +553,7 @@ test('renamed source skills replace stale generated proxy surfaces', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -528,6 +563,7 @@ test('renamed source skills replace stale generated proxy surfaces', () => {
     root: repoRoot,
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync(path.posix.join(repoRoot, 'frontend/.agents/skills/old-name'), {
@@ -544,6 +580,7 @@ test('renamed source skills replace stale generated proxy surfaces', () => {
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   expect(result.lock).toMatchObject([
@@ -566,6 +603,7 @@ test('same-name scoped skills retarget stale generated proxies', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -576,6 +614,7 @@ test('same-name scoped skills retarget stale generated proxies', () => {
     options: { body: 'Old scoped package.' },
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync(
@@ -595,10 +634,12 @@ test('same-name scoped skills retarget stale generated proxies', () => {
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   const runtimeSkill =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
+
   expect(fs.readFileSync(runtimeSkill, 'utf8')).toContain(
     'frontend/.agents/skills/customer-facing-v2/SKILL.md',
   )
@@ -614,6 +655,7 @@ test('same-name standalone skills retarget stale managed symlinks', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   writeSkill({
     name: 'workspace-meta',
     relativePath: 'skills-a/workspace-meta',
@@ -621,6 +663,7 @@ test('same-name standalone skills retarget stale managed symlinks', () => {
     options: { body: 'Old package body.' },
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync(path.posix.join(repoRoot, 'skills-a/workspace-meta'), {
@@ -637,9 +680,11 @@ test('same-name standalone skills retarget stale managed symlinks', () => {
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   const runtimeDir = '/workspace/.agents/skills/workspace-meta'
+
   expect(fs.readlinkSync(runtimeDir)).toBe('../../skills-b/workspace-meta')
   expect(
     fs.readFileSync(path.posix.join(runtimeDir, 'SKILL.md'), 'utf8'),
@@ -653,6 +698,7 @@ test('same-name managed links can become generated proxies', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -663,6 +709,7 @@ test('same-name managed links can become generated proxies', () => {
     options: { body: 'Standalone package.' },
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync(path.posix.join(repoRoot, 'skills/frontend-customer-facing'), {
@@ -679,9 +726,11 @@ test('same-name managed links can become generated proxies', () => {
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   const runtimeDir = '/workspace/.agents/skills/frontend-customer-facing'
+
   expect(fs.lstatSync(runtimeDir).isDirectory()).toBe(true)
   expect(
     fs.readFileSync(path.posix.join(runtimeDir, 'SKILL.md'), 'utf8'),
@@ -695,6 +744,7 @@ test('same-name generated proxies can become managed links', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -705,6 +755,7 @@ test('same-name generated proxies can become managed links', () => {
     options: { body: 'Scoped package.' },
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync(
@@ -724,9 +775,11 @@ test('same-name generated proxies can become managed links', () => {
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   const runtimeDir = '/workspace/.agents/skills/frontend-customer-facing'
+
   expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(true)
   expect(fs.readlinkSync(runtimeDir)).toBe(
     '../../skills/frontend-customer-facing',
@@ -743,6 +796,7 @@ test('previously managed runtime names preserve user-owned replacement packages'
       skills: { '*': 'enabled' },
     },
   })
+
   writeSkill({
     name: 'workspace-meta',
     relativePath: 'skills/workspace-meta',
@@ -750,9 +804,11 @@ test('previously managed runtime names preserve user-owned replacement packages'
     options: { body: 'Managed package body.' },
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   const runtimeDir = '/workspace/.agents/skills/workspace-meta'
+
   fs.unlinkSync(runtimeDir)
   fs.mkdirSync(runtimeDir, { recursive: true })
   fs.writeFileSync(
@@ -771,6 +827,7 @@ test('previously managed runtime names preserve user-owned replacement packages'
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   expect(fs.lstatSync(runtimeDir).isDirectory()).toBe(true)
@@ -781,6 +838,7 @@ test('previously managed runtime names preserve user-owned replacement packages'
 
 test('deleted source skills are removed from lock and generated runtime links', () => {
   const { options, repoRoot } = createSkillWorkspace()
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -790,6 +848,7 @@ test('deleted source skills are removed from lock and generated runtime links', 
     root: repoRoot,
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync(path.posix.join(repoRoot, 'frontend/.agents/skills/temporary'), {
@@ -801,6 +860,7 @@ test('deleted source skills are removed from lock and generated runtime links', 
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   expect(result.lock).toEqual([])
@@ -815,6 +875,7 @@ test('user-owned concrete preferences are preserved after a source skill is remo
       'frontend:temporary': 'enabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -824,6 +885,7 @@ test('user-owned concrete preferences are preserved after a source skill is remo
     root: repoRoot,
   })
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync(path.posix.join(repoRoot, 'frontend/.agents/skills/temporary'), {
@@ -835,6 +897,7 @@ test('user-owned concrete preferences are preserved after a source skill is remo
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(result)
 
   expect(result.lock).toEqual([])

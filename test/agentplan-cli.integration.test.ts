@@ -32,6 +32,7 @@ function makeMinimalWorkspace(options?: {
   sourceFiles?: Record<string, string>
 }): string {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-'))
+
   tempRoots.push(tempRoot)
 
   fs.mkdirSync(path.join(tempRoot, '.acme-workspace'), { recursive: true })
@@ -40,6 +41,7 @@ function makeMinimalWorkspace(options?: {
     sources: { global: [], scoped: [] },
     skills: { '*': 'enabled' },
   }
+
   fs.writeFileSync(
     path.join(tempRoot, '.acme-workspace/agentplan.base.json'),
     JSON.stringify(baseConfig, null, 2),
@@ -52,6 +54,7 @@ function makeMinimalWorkspace(options?: {
     skills: {},
     targets: {},
   }
+
   fs.writeFileSync(
     path.join(tempRoot, 'agentplan.jsonc'),
     JSON.stringify(agentplanConfig, null, 2),
@@ -68,6 +71,7 @@ function makeMinimalWorkspace(options?: {
     options?.sourceFiles || {},
   )) {
     const fullPath = path.join(tempRoot, filePath)
+
     fs.mkdirSync(path.dirname(fullPath), { recursive: true })
     fs.writeFileSync(fullPath, content)
   }
@@ -135,12 +139,14 @@ describe('top-level commands', () => {
     )
 
     const agents = fs.readFileSync(path.join(tempRoot, 'AGENTS.md'), 'utf8')
+
     expect(agents).toContain('# Base')
     expect(agents).toContain('# User')
 
     const lock = JSON.parse(
       fs.readFileSync(path.join(tempRoot, 'agentplan.lock.json'), 'utf8'),
     )
+
     expect(lock.schemaVersion).toBe(1)
     expect(lock.instructions).toBeDefined()
     expect(lock.harnesses).toBeDefined()
@@ -193,12 +199,14 @@ describe('top-level commands', () => {
       ['generate', '--config', path.join(tempRoot, 'agentplan.jsonc')],
       tempRoot,
     )
+
     expect(genResult.status).toBe(0)
 
     const doctorResult = runAgentplanCli(
       ['doctor', '--config', path.join(tempRoot, 'agentplan.jsonc')],
       tempRoot,
     )
+
     expect(doctorResult.status).toBe(0)
   })
 
@@ -230,6 +238,7 @@ describe('top-level commands', () => {
 
     expect(result.status).toBe(0)
     const agents = fs.readFileSync(path.join(tempRoot, 'AGENTS.md'), 'utf8')
+
     expect(agents).toContain('# Base')
     expect(agents).toContain('# Role')
     expect(agents).toContain('# User Preferences')
@@ -256,6 +265,7 @@ describe('top-level commands', () => {
         targets: {},
       },
     })
+
     // No AGENTS.*.md files exist at all — only AGENTS.user.md from makeMinimalWorkspace
     // Remove it to test the zero-match case
     fs.unlinkSync(path.join(tempRoot, 'AGENTS.user.md'))
@@ -267,6 +277,7 @@ describe('top-level commands', () => {
 
     expect(result.status).toBe(0)
     const agents = fs.readFileSync(path.join(tempRoot, 'AGENTS.md'), 'utf8')
+
     expect(agents).toContain('# Base')
     expect(agents).not.toContain('# User')
   })
@@ -304,9 +315,11 @@ describe('top-level commands', () => {
     const agents = fs.readFileSync(path.join(tempRoot, 'AGENTS.md'), 'utf8')
     // AGENTS.user.md should appear only once despite matching both glob and literal
     const userMatches = agents.match(/<!-- Source: AGENTS\.user\.md -->/g)
+
     expect(userMatches).toHaveLength(1)
     // AGENTS.role.md should also appear exactly once
     const roleMatches = agents.match(/<!-- Source: AGENTS\.role\.md -->/g)
+
     expect(roleMatches).toHaveLength(1)
   })
 
@@ -394,6 +407,7 @@ describe('top-level commands', () => {
 
     expect(result.status).toBe(0)
     const output = JSON.parse(result.stdout)
+
     expect(output.sources).toBeDefined()
     expect(output.harnesses).toBeDefined()
   })
@@ -464,6 +478,7 @@ describe('agentplan skills subcommands', () => {
     const lock = JSON.parse(
       fs.readFileSync(path.join(tempRoot, 'agentplan.lock.json'), 'utf8'),
     )
+
     expect(lock.skills).toBeDefined()
     expect(Array.isArray(lock.skills)).toBe(true)
   })
@@ -508,6 +523,7 @@ describe('agentplan skills subcommands', () => {
         targets: {},
       },
     })
+
     fs.mkdirSync(path.join(tempRoot, 'test-skills'), { recursive: true })
 
     const result = runAgentplanCli(
@@ -523,6 +539,7 @@ describe('agentplan skills subcommands', () => {
 
     expect(result.status).toBe(0)
     const output = JSON.parse(result.stdout)
+
     expect(output.sources).toBeDefined()
     expect(Array.isArray(output.sources)).toBe(true)
   })
@@ -534,6 +551,7 @@ describe('agentplan skills subcommands', () => {
       '--enabled',
       '--disabled',
     ])
+
     expect(conflictingFilters.status).toBe(1)
     expect(conflictingFilters.stderr).toContain(
       'Use only one of --enabled or --disabled',
@@ -547,6 +565,7 @@ describe('agentplan skills subcommands', () => {
       '--json',
       '--text',
     ])
+
     expect(conflictingFormats.status).toBe(1)
     expect(conflictingFormats.stderr).toContain(
       'Use only one of --json or --text',
@@ -555,8 +574,10 @@ describe('agentplan skills subcommands', () => {
 
   test('skills list finds config by walking up from cwd', () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-root-'))
+
     tempRoots.push(tempRoot)
     const nestedDir = path.join(tempRoot, 'frontend/packages/example')
+
     fs.mkdirSync(path.join(tempRoot, '.acme-workspace'), { recursive: true })
     fs.mkdirSync(nestedDir, { recursive: true })
     fs.writeFileSync(
@@ -574,6 +595,7 @@ describe('agentplan skills subcommands', () => {
 
   test('skills enable writes preference to config', () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-skills-'))
+
     tempRoots.push(tempRoot)
     fs.writeFileSync(
       path.join(tempRoot, 'agentplan.jsonc'),
@@ -584,6 +606,7 @@ describe('agentplan skills subcommands', () => {
       ['skills', 'enable', 'frontend:pr'],
       tempRoot,
     )
+
     expect(enableResult.status).toBe(0)
     expect(
       fs.readFileSync(path.join(tempRoot, 'agentplan.jsonc'), 'utf8'),
@@ -592,6 +615,7 @@ describe('agentplan skills subcommands', () => {
 
   test('skills disable writes preference to config', () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-skills-'))
+
     tempRoots.push(tempRoot)
     fs.writeFileSync(
       path.join(tempRoot, 'agentplan.jsonc'),
@@ -602,6 +626,7 @@ describe('agentplan skills subcommands', () => {
       ['skills', 'disable', 'frontend:pr'],
       tempRoot,
     )
+
     expect(result.status).toBe(0)
     expect(
       fs.readFileSync(path.join(tempRoot, 'agentplan.jsonc'), 'utf8'),
@@ -617,6 +642,7 @@ describe('agentplan skills subcommands', () => {
 
   test('skills generate fails with missing config', () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-'))
+
     tempRoots.push(tempRoot)
 
     const result = runAgentplanCli(

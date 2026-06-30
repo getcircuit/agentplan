@@ -16,14 +16,17 @@ type Specificity = {
 /** Reads enabled/disabled skill preferences from config text via the JSONC parser. */
 function readPreferences(configText: string): UserPreference[] {
   const config = parse(configText)
+
   if (!isRecord(config) || !isRecord(config.skills)) return []
 
   const preferences: UserPreference[] = []
+
   for (const [key, value] of Object.entries(config.skills)) {
     if (value === 'enabled' || value === 'disabled') {
       preferences.push({ key, state: value })
     }
   }
+
   return preferences
 }
 
@@ -31,12 +34,14 @@ function segmentsOverlap(left: string, right: string): boolean {
   if (left === '*' || right === '*') {
     return true
   }
+
   if (!left.includes('*') && !right.includes('*')) {
     return left === right
   }
 
   const leftPrefix = left.split('*')[0]
   const rightPrefix = right.split('*')[0]
+
   return (
     leftPrefix.startsWith(rightPrefix) || rightPrefix.startsWith(leftPrefix)
   )
@@ -48,17 +53,27 @@ function preferenceMatches(targetKey: string, candidateKey: string): boolean {
     candidateKey === targetKey ||
     candidateKey === '*' ||
     candidateKey === '*:*'
-  )
+  ) {
     return true
-  if (candidateKey.startsWith('skillset:') || targetKey.startsWith('skillset:'))
+  }
+
+  if (
+    candidateKey.startsWith('skillset:') ||
+    targetKey.startsWith('skillset:')
+  ) {
     return candidateKey === targetKey
+  }
 
   const [candidateRepo, candidateSkill] = candidateKey.split(':')
   const [targetRepo, targetSkill] = targetKey.split(':')
-  if (!candidateRepo || !candidateSkill || !targetRepo || !targetSkill)
+
+  if (!candidateRepo || !candidateSkill || !targetRepo || !targetSkill) {
     return false
+  }
+
   const repoMatches = segmentsOverlap(candidateRepo, targetRepo)
   const skillMatches = segmentsOverlap(candidateSkill, targetSkill)
+
   return repoMatches && skillMatches
 }
 
@@ -66,9 +81,11 @@ function preferenceSpecificity(key: string): Specificity {
   if (key === '*' || key === '*:*') {
     return { tier: 0, literalLength: 0 }
   }
+
   if (key.startsWith('skillset:')) {
     return { tier: 2, literalLength: key.replaceAll('*', '').length }
   }
+
   return {
     tier: key.includes('*') ? 1 : 3,
     literalLength: key.replaceAll('*', '').length,
@@ -78,20 +95,25 @@ function preferenceSpecificity(key: string): Specificity {
 function compareSpecificity(left: string, right: string): number {
   const leftSpecificity = preferenceSpecificity(left)
   const rightSpecificity = preferenceSpecificity(right)
+
   if (leftSpecificity.tier !== rightSpecificity.tier) {
     return leftSpecificity.tier - rightSpecificity.tier
   }
+
   return leftSpecificity.literalLength - rightSpecificity.literalLength
 }
 
 function conflictWarningDetail(key: string, conflict: UserPreference): string {
   const comparison = compareSpecificity(key, conflict.key)
+
   if (comparison > 0) {
     return `${conflict.key}: ${conflict.state} (less specific; ${key} wins)`
   }
+
   if (comparison < 0) {
     return `${conflict.key}: ${conflict.state} (more specific; it still wins)`
   }
+
   return `${conflict.key}: ${conflict.state} (same specificity; first-declared wins)`
 }
 
@@ -116,6 +138,7 @@ function skillPreferenceConflicts({
       preference.state !== state &&
       preferenceMatches(key, preference.key),
   )
+
   if (conflicts.length === 0) return []
 
   return [

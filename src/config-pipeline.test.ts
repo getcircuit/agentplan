@@ -8,7 +8,9 @@ import { applyConfigEdit } from './config-pipeline.ts'
 function tempConfig(contents: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-pipe-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   fs.writeFileSync(configPath, contents)
+
   return configPath
 }
 
@@ -79,6 +81,7 @@ test('a missing config is reported, not thrown', () => {
     configPath: path.join(dir, 'agentplan.jsonc'),
     op: { kind: 'skill.set', key: '*', state: 'disabled' },
   })
+
   expect(result).toMatchObject({ ok: false, status: 400 })
 })
 

@@ -18,9 +18,8 @@ import {
   runtimeDirectoryName,
   sourceKey,
   sourceOwner,
-  type SkillContext,
-  type SourceExposure,
 } from './skill-helpers.ts'
+import type { SkillContext, SourceExposure } from './skill-helpers.ts'
 import {
   concreteSkillSourcePattern,
   parseSkillReference,
@@ -32,11 +31,8 @@ import {
   userConfigAllowedKeys,
 } from '../user-config-contract.ts'
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
-import {
-  type Diagnostic,
-  error as diagError,
-  warning as diagWarning,
-} from '../diagnostics.ts'
+import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 import {
   reservedInstructionFileDiagnostics,
   reservedInstructionFilesInPackage,
@@ -137,6 +133,7 @@ const concreteSourcePattern = concreteSkillSourcePattern
 const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
 const defaultSkillPreferencePattern =
   /^(\*|\*:\*|skillset:[a-z0-9-]+|source:[^\s]+|[^\s:]+:[^\s:]+|[a-z0-9][a-z0-9-]*(\*)?)$/
+
 const userSkillPreferencePattern = new RegExp(skillPreferenceKeyPatternSource)
 
 function isUserPreferenceSchemaProperty(value: unknown): boolean {
@@ -152,6 +149,7 @@ function isUserPreferenceSchemaProperty(value: unknown): boolean {
         item.enum.includes('enabled') &&
         item.enum.includes('disabled'),
     )
+
     const fileBranch = value.oneOf.find(
       (item: unknown) =>
         isPlainObject(item) &&
@@ -203,6 +201,7 @@ function readOptionalJsonc<T>({
         `missing ${label}: ${relativePath(ctx, filePath)}`,
       ),
     )
+
     return null
   }
 
@@ -210,12 +209,14 @@ function readOptionalJsonc<T>({
     return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+
     diagnostics.push(
       diagError(
         'skills-config-malformed-jsonc',
         `invalid JSONC in ${relativePath(ctx, filePath)}: ${message}`,
       ),
     )
+
     return null
   }
 }
@@ -238,6 +239,7 @@ function readOptionalJson<T>({
         `missing ${label}: ${relativePath(ctx, filePath)}`,
       ),
     )
+
     return null
   }
 
@@ -245,12 +247,14 @@ function readOptionalJson<T>({
     return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+
     diagnostics.push(
       diagError(
         'skills-config-malformed-json',
         `invalid JSON in ${relativePath(ctx, filePath)}: ${message}`,
       ),
     )
+
     return null
   }
 }
@@ -259,6 +263,7 @@ function parseSourceKey(
   value: string,
 ): { namespace: string; relativePath: string } | null {
   const reference = parseSkillReference(value)
+
   if (!reference) {
     return null
   }
@@ -283,6 +288,7 @@ function preferenceKeyForSource(source: SkillSource): string {
   const parsed = parseSkillFile(
     fs.readFileSync(path.join(source.skillDir, 'SKILL.md'), 'utf8'),
   )
+
   return preferenceKeyForSkill({
     namespace: source.namespace,
     skillName: parsed.name || path.basename(source.skillDir),
@@ -293,6 +299,7 @@ function preferenceKeysForSource(source: SkillSource): string[] {
   const parsed = parseSkillFile(
     fs.readFileSync(path.join(source.skillDir, 'SKILL.md'), 'utf8'),
   )
+
   return skillReferenceAliases({
     relativePath: parseSourceKey(source.source)?.relativePath || source.source,
     repoName: source.namespace,
@@ -318,6 +325,7 @@ function skillSource({
   const parsed = parseSkillFile(
     fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'),
   )
+
   return {
     exposure,
     name: parsed.name || path.basename(skillDir),
@@ -413,6 +421,7 @@ function validatePolicy({
     diagnostics.push(
       diagError('skills-policy-shape-root', `${label} must contain an object`),
     )
+
     return
   }
 
@@ -453,10 +462,12 @@ function validateSourcesObject({
   if (value === undefined) {
     return
   }
+
   if (!isPlainObject(value)) {
     diagnostics.push(
       diagError('skills-policy-sources-shape', `${label} must be an object`),
     )
+
     return
   }
 
@@ -483,6 +494,7 @@ function validateSourcesObject({
       label: `${label}.skills`,
       value: value.skills,
     })
+
     return
   }
 
@@ -525,6 +537,7 @@ function validateStringArray({
   if (value === undefined) {
     return
   }
+
   if (!Array.isArray(value)) {
     diagnostics.push(
       diagError(
@@ -532,10 +545,12 @@ function validateStringArray({
         `${label} must be an array`,
       ),
     )
+
     return
   }
 
   const seen = new Set()
+
   for (const [index, item] of value.entries()) {
     if (typeof item !== 'string' || !pattern.test(item)) {
       diagnostics.push(
@@ -546,6 +561,7 @@ function validateStringArray({
       )
       continue
     }
+
     if (seen.has(item)) {
       diagnostics.push(
         diagError(
@@ -554,6 +570,7 @@ function validateStringArray({
         ),
       )
     }
+
     seen.add(item)
   }
 }
@@ -567,6 +584,7 @@ function extractFilePreferences(
     isPlainObject(userSkills) && isPlainObject(userSkills.skills)
       ? userSkills.skills
       : null
+
   if (skills) {
     for (const [key, value] of Object.entries(skills)) {
       if (typeof value === 'string' && value.startsWith('file:')) {
@@ -574,6 +592,7 @@ function extractFilePreferences(
       }
     }
   }
+
   return result
 }
 
@@ -604,16 +623,20 @@ function validateSkillPreferenceObject({
         ),
       )
     }
+
     return
   }
+
   if (!isPlainObject(value)) {
     diagnostics.push(
       diagError('skills-policy-preference-shape', `${label} must be an object`),
     )
+
     return
   }
 
   const parts: string[] = []
+
   if (allowedValues.includes('boolean')) parts.push('boolean')
   if (allowedValues.includes('state')) parts.push('"enabled"', '"disabled"')
   if (allowedValues.includes('file')) parts.push('"file:<path>"')
@@ -631,6 +654,7 @@ function validateSkillPreferenceObject({
         ),
       )
     }
+
     const isValid =
       (allowedValues.includes('boolean') && typeof enabled === 'boolean') ||
       (allowedValues.includes('state') &&
@@ -638,6 +662,7 @@ function validateSkillPreferenceObject({
       (allowedValues.includes('file') &&
         typeof enabled === 'string' &&
         enabled.startsWith('file:'))
+
     if (!isValid) {
       diagnostics.push(
         diagError(
@@ -654,6 +679,7 @@ function validateSkillPreferenceObject({
       enabled.startsWith('file:')
     ) {
       const filePath = enabled.slice('file:'.length)
+
       if (!filePath.trim()) {
         diagnostics.push(
           diagError(
@@ -669,6 +695,7 @@ function validateSkillPreferenceObject({
           ),
         )
       }
+
       if (key.includes(':') || key.includes('*')) {
         diagnostics.push(
           diagError(
@@ -697,6 +724,7 @@ function validateUserSkills({
     diagnostics.push(
       diagError('skills-policy-user-shape', `${label} must contain an object`),
     )
+
     return
   }
 
@@ -749,6 +777,7 @@ function resolvePolicy({
       : Array.isArray(extendsValue)
         ? extendsValue
         : [extendsValue]
+
   const merged: WorkspacePolicy = {}
 
   for (const extendsPath of extendsPaths) {
@@ -783,6 +812,7 @@ function resolvePolicy({
   const userSkillsObj = isPlainObject(userSkills?.skills)
     ? userSkills.skills
     : {}
+
   const userDeclaresUniversalDefault = '*' in userSkillsObj
 
   const mergedSkills = userDeclaresUniversalDefault
@@ -797,6 +827,7 @@ function resolvePolicy({
 
   // Inject package paths from file: preferences as implicit global sources.
   const implicitPaths = implicitSourcePathsFromFilePreferences(mergedSkills)
+
   if (implicitPaths.length > 0) {
     mergedSources = mergeSources(mergedSources, { global: implicitPaths })
   }
@@ -820,8 +851,10 @@ function validateBasicSchema({
     diagnostics.push(
       diagError('skills-schema-shape-root', `${label} must contain an object`),
     )
+
     return
   }
+
   if (value.$schema !== 'https://json-schema.org/draft/2020-12/schema') {
     diagnostics.push(
       diagError(
@@ -830,6 +863,7 @@ function validateBasicSchema({
       ),
     )
   }
+
   if (value.type !== 'object') {
     diagnostics.push(
       diagError(
@@ -866,6 +900,7 @@ function discoverSources({
   for (const { exposure, sourcePaths } of sourceGroups) {
     for (const sourcePath of sourcePaths) {
       const resolvedDirs = resolveSourcePath(ctx, sourcePath)
+
       for (const resolvedDir of resolvedDirs) {
         const owner = sourceOwner(ctx, resolvedDir, exposure)
 
@@ -873,10 +908,13 @@ function discoverSources({
           const relativeSkillPath = normalizedRelativePath(
             path.relative(owner.namespaceRoot, skillDir),
           )
+
           const key = sourceKey(owner.namespace, relativeSkillPath)
+
           if (sources.has(key)) {
             continue
           }
+
           sources.set(
             key,
             skillSource({
@@ -930,8 +968,10 @@ function validateUserSchemaAgainstLock({
     kind: 'run' as const,
     command: 'agentplan skills generate',
   }
+
   const schema = userSchema as UserSkillSchema
   const skillsSchema = schema.properties?.skills
+
   if (!isPlainObject(skillsSchema)) {
     diagnostics.push(
       diagWarning(
@@ -940,10 +980,12 @@ function validateUserSchemaAgainstLock({
         { fix: schemaFix },
       ),
     )
+
     return
   }
 
   const preferenceSchema = skillsSchema as SkillPreferencePropertiesSchema
+
   if (
     preferenceSchema.propertyNames?.pattern !== skillPreferenceKeyPatternSource
   ) {
@@ -957,6 +999,7 @@ function validateUserSchemaAgainstLock({
   }
 
   const properties = preferenceSchema.properties || {}
+
   if (!isPlainObject(properties)) {
     diagnostics.push(
       diagWarning(
@@ -965,6 +1008,7 @@ function validateUserSchemaAgainstLock({
         { fix: schemaFix },
       ),
     )
+
     return
   }
 
@@ -972,10 +1016,12 @@ function validateUserSchemaAgainstLock({
     if (!isPlainObject(skill) || typeof skill.name !== 'string') {
       continue
     }
+
     // Skills pinned by file: preferences use the skill name itself as the
     // preference key and their source won't appear in discovered sources.
     if (filePreferences.has(skill.name)) {
       const property = properties[skill.name]
+
       if (!isUserPreferenceSchemaProperty(property)) {
         diagnostics.push(
           diagWarning(
@@ -985,15 +1031,20 @@ function validateUserSchemaAgainstLock({
           ),
         )
       }
+
       continue
     }
+
     const sourceKeyText =
       typeof skill.source === 'string' ? skill.source : undefined
+
     const source = sourceKeyText ? sources.get(sourceKeyText) : undefined
     const preferenceKey = source ? preferenceKeyForSource(source) : null
     const property = preferenceKey ? properties[preferenceKey] : undefined
+
     if (!isUserPreferenceSchemaProperty(property)) {
       const label = preferenceKey || sourceKeyText
+
       diagnostics.push(
         diagWarning(
           'skills-schema-missing-preference-autocomplete',
@@ -1005,11 +1056,14 @@ function validateUserSchemaAgainstLock({
   }
 
   const expectedWildcards = new Set(['*'])
+
   for (const skill of lock.skills) {
     if (!isPlainObject(skill) || typeof skill.source !== 'string') {
       continue
     }
+
     const parsed = parseSourceKey(skill.source)
+
     if (parsed?.namespace) {
       expectedWildcards.add(`${parsed.namespace}:*`)
     }
@@ -1017,6 +1071,7 @@ function validateUserSchemaAgainstLock({
 
   for (const wildcard of expectedWildcards) {
     const property = properties[wildcard]
+
     if (!isUserPreferenceSchemaProperty(property)) {
       diagnostics.push(
         diagWarning(
@@ -1043,6 +1098,7 @@ function validateSourceSkill({
   source: SkillSource
 }): SkillSource & { name: string } {
   const reservedFiles = reservedInstructionFilesInPackage(source.skillDir)
+
   if (reservedFiles.length > 0) {
     diagnostics.push(
       ...reservedInstructionFileDiagnostics({
@@ -1074,6 +1130,7 @@ function validateSourceSkill({
     instruction:
       'fix the SKILL.md frontmatter then rerun agentplan skills generate',
   }
+
   if (!parsed.name) {
     diagnostics.push(
       diagWarning(
@@ -1144,10 +1201,12 @@ function validateLockEntry({
   userSkills: Record<string, unknown> | null
 }): string | null {
   const label = `${lockLabel(ctx)} skills[${index}]`
+
   if (!isPlainObject(skill)) {
     diagnostics.push(
       diagError('skills-lock-entry-shape', `${label} must be an object`),
     )
+
     return null
   }
 
@@ -1206,6 +1265,7 @@ function validateLockEntryName({
         `${label}.name must be a skill name`,
       ),
     )
+
     return
   }
 
@@ -1217,6 +1277,7 @@ function validateLockEntryName({
       ),
     )
   }
+
   seen.names.add(skill.name)
 
   if (seen.previousName && skill.name.localeCompare(seen.previousName) < 0) {
@@ -1227,6 +1288,7 @@ function validateLockEntryName({
       ),
     )
   }
+
   seen.previousName = skill.name
 }
 
@@ -1254,6 +1316,7 @@ function validateLockEntrySource({
         `${label}.source must be a concrete namespace:path string`,
       ),
     )
+
     return
   }
 
@@ -1265,6 +1328,7 @@ function validateLockEntrySource({
       ),
     )
   }
+
   seen.sources.add(skill.source)
 }
 
@@ -1286,6 +1350,7 @@ function validateLockEntryFields({
       ),
     )
   }
+
   if (skill.matchedBy !== undefined && typeof skill.matchedBy !== 'string') {
     diagnostics.push(
       diagError(
@@ -1294,6 +1359,7 @@ function validateLockEntryFields({
       ),
     )
   }
+
   if (skill.sourcePath !== undefined && typeof skill.sourcePath !== 'string') {
     diagnostics.push(
       diagError(
@@ -1302,6 +1368,7 @@ function validateLockEntryFields({
       ),
     )
   }
+
   if (
     skill.materialization !== undefined &&
     skill.materialization !== 'linked' &&
@@ -1314,6 +1381,7 @@ function validateLockEntryFields({
       ),
     )
   }
+
   if (skill.note !== undefined && typeof skill.note !== 'string') {
     diagnostics.push(
       diagError('skills-lock-note-shape', `${label}.note must be a string`),
@@ -1346,6 +1414,7 @@ function validateLockEntryDecision({
   }
 
   const source = sources.get(skill.source)
+
   if (!source) {
     return
   }
@@ -1353,6 +1422,7 @@ function validateLockEntryDecision({
   const expectedMaterialization = runtimeMaterializationForExposure(
     source.exposure,
   )
+
   if (skill.materialization !== expectedMaterialization) {
     diagnostics.push(
       diagError(
@@ -1364,7 +1434,7 @@ function validateLockEntryDecision({
 
   const preferenceKeys = preferenceKeysForSource(source)
   const sourceKeys = sourceKeysForSource(source)
-  const skillsets = source.skillsets
+  const { skillsets } = source
   const expectedDecision = expectedLockDecision({
     policy,
     preferenceKeys,
@@ -1373,6 +1443,7 @@ function validateLockEntryDecision({
     skillsets,
     userSkills,
   })
+
   if (skill.enabled !== expectedDecision.enabled) {
     diagnostics.push(
       diagError(
@@ -1381,6 +1452,7 @@ function validateLockEntryDecision({
       ),
     )
   }
+
   if (
     source &&
     expectedDecision.matchedBy &&
@@ -1393,6 +1465,7 @@ function validateLockEntryDecision({
       ),
     )
   }
+
   if (source && !expectedDecision.matchedBy && skill.matchedBy !== undefined) {
     diagnostics.push(
       diagError(
@@ -1420,6 +1493,7 @@ function validateLockCoversSources({
   for (const [sourceKeyValue, source] of sources.entries()) {
     const expected = validateSourceSkill({ ctx, diagnostics, source })
     const locked = lockBySource.get(sourceKeyValue)
+
     if (!locked) {
       // A file: preference intentionally replaces the discovered source in the
       // lock, so its absence is expected rather than a drift warning.
@@ -1432,6 +1506,7 @@ function validateLockCoversSources({
       )
       continue
     }
+
     if (locked.name !== expected.name) {
       diagnostics.push(
         diagWarning(
@@ -1445,8 +1520,10 @@ function validateLockCoversSources({
   for (const [sourceKeyValue, locked] of lockBySource.entries()) {
     if (!sources.has(sourceKeyValue)) {
       // Lock entries from file: preferences won't appear in discovered sources.
-      if (typeof locked.name === 'string' && filePreferences.has(locked.name))
+      if (typeof locked.name === 'string' && filePreferences.has(locked.name)) {
         continue
+      }
+
       diagnostics.push(
         diagWarning(
           'skills-lock-source-unknown',
@@ -1486,6 +1563,7 @@ function validateLock({
         `${lockLabel(ctx)} must contain an object`,
       ),
     )
+
     return new Map()
   }
 
@@ -1501,6 +1579,7 @@ function validateLock({
     'mcp',
     'skills',
   ]
+
   for (const key of Object.keys(lock)) {
     if (!lockAllowedKeys.includes(key)) {
       diagnostics.push(
@@ -1519,8 +1598,10 @@ function validateLock({
         `${lockLabel(ctx)} schemaVersion is not 1; it was likely written by a different agentplan version, rerun agentplan generate`,
       ),
     )
+
     return new Map()
   }
+
   if (!Array.isArray(lock.skills)) {
     diagnostics.push(
       diagError(
@@ -1528,6 +1609,7 @@ function validateLock({
         `${lockLabel(ctx)} skills must be an array`,
       ),
     )
+
     return new Map()
   }
 
@@ -1549,9 +1631,11 @@ function validateLock({
       sources,
       userSkills,
     })
+
     if (!source) {
       continue
     }
+
     lockBySource.set(source, skill)
   }
 
@@ -1596,10 +1680,13 @@ function validateManagedRuntimeSkills({
     if (!skill.enabled || typeof skill.name !== 'string') continue
     const source =
       typeof skill.source === 'string' ? sources.get(skill.source) : undefined
+
     if (!source) {
       continue
     }
+
     const runtimeName = runtimeDirectoryName(skill.name)
+
     if (!ownedIds.has(`skill:${runtimeName}`)) {
       // Pre-ledger runtimes (or a lock rewritten by an older version) lack
       // ownership records; the next generate adopts and records them.
@@ -1618,11 +1705,13 @@ function validateManagedRuntimeSkills({
     if (source.exposure !== 'global') {
       const runtimeDir = path.join(ctx.rootDir, '.agents/skills', runtimeName)
       let entries: string[]
+
       try {
         entries = fs.readdirSync(runtimeDir)
       } catch {
         continue
       }
+
       for (const entry of entries) {
         if (entry !== 'SKILL.md') {
           diagnostics.push(
@@ -1662,6 +1751,7 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
           filePath: ctx.paths.userSkills,
           label: `root ${configLabel(ctx)}`,
         })
+
   const userSchema =
     options.preloadedSchema !== undefined
       ? options.preloadedSchema
@@ -1671,6 +1761,7 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
           filePath: ctx.paths.userSchema,
           label: `generated root ${schemaLabel(ctx)}`,
         })
+
   const lock =
     options.preloadedLock !== undefined
       ? options.preloadedLock
@@ -1688,6 +1779,7 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
       value: userSchema,
     })
   }
+
   if (userSkills) {
     validateUserSkills({
       ctx,
@@ -1700,6 +1792,7 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
   const policy = userSkills
     ? resolvePolicy({ ctx, diagnostics, userSkills })
     : null
+
   const sources = policy
     ? discoverSources({ ctx, policy })
     : new Map<string, SkillSource>()

@@ -1,10 +1,11 @@
-// Copies the prebuilt Svelte dashboard bundle into the compiled dist tree.
+// Copies the freshly built Svelte dashboard bundle into the compiled dist tree.
 //
 // The compiled CLI resolves the dashboard as `ui-dist` next to its own
 // `import.meta.url` (see src/ui.ts DEFAULT_UI_DIST). After tsdown compiles
-// cli.ts to dist/cli.mjs, that sibling is dist/ui-dist, so the committed
-// src/ui-dist bundle must be mirrored there for `agentplan ui` to serve post
-// compile. Run by the `build` npm script after tsdown.
+// cli.ts to dist/cli.mjs, that sibling is dist/ui-dist, so vite's
+// src/ui-dist output must be mirrored there for `agentplan ui` to serve post
+// compile. The `build` script chains `build:ui && tsdown && this`, so the
+// vite output is always present when this runs.
 //
 // Cross-platform via fs.cpSync (a Node built-in), so no shell tool and no new
 // dependency. Idempotent: the destination is removed first so a rebuild never
@@ -19,7 +20,7 @@ const destination = path.join(repoRoot, 'dist', 'ui-dist')
 
 if (!fs.existsSync(source)) {
   console.error(
-    `copy-ui-dist: missing ${source}. Run \`npm run build:ui\` to build the dashboard first.`,
+    `copy-ui-dist: missing ${source}. Run \`yarn build:ui\` to build the dashboard first, or use \`yarn build\` which runs the full pipeline.`,
   )
   process.exit(1)
 }

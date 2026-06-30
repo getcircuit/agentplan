@@ -2,9 +2,9 @@
 // TOML) uses. Kept separate so a format renderer never imports its sibling, and
 // so the file-path rule (identity + suffix) lives in one place.
 
-import { type CustomAgentsSurface } from '../../agents/index.ts'
-import { type Diagnostic } from '../../diagnostics.ts'
-import { type CanonicalAgent } from '../parse.ts'
+import type { CustomAgentsSurface } from '../../agents/index.ts'
+import type { Diagnostic } from '../../diagnostics.ts'
+import type { CanonicalAgent } from '../parse.ts'
 
 /**
  * The file one render produces, or a skip explaining why the agent was withheld.

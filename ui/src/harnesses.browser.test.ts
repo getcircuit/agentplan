@@ -19,6 +19,7 @@ import { seedState } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // 6. Harness rows render the human label, never the raw agent id.
@@ -32,6 +33,7 @@ test('harness rows show the pretty label, not the raw agent id', async () => {
     provenance: 'user',
     effectiveEnabled: true,
   }
+
   state.config.targets = [target]
   store.state = state
   store.section = 'harnesses'
@@ -49,6 +51,7 @@ test('harness rows show the pretty label, not the raw agent id', async () => {
 // `target.set` op without opening the harness detail.
 test('toggling a row Switch toggles the gate without selecting the row', async () => {
   const state = seedState()
+
   state.config.targets = [
     {
       agentId: 'claudeCode',
@@ -63,6 +66,7 @@ test('toggling a row Switch toggles the gate without selecting the row', async (
   store.section = 'harnesses'
 
   const HarnessesPane = (await import('./HarnessesPane.svelte')).default
+
   render(HarnessesPane)
 
   // The Switch is its own button inside the row; clicking it toggles the gate.
@@ -70,6 +74,7 @@ test('toggling a row Switch toggles the gate without selecting the row', async (
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'target.set' }>
+
   expect(op.kind).toBe('target.set')
   expect(op.agentId).toBe('claudeCode')
   expect(op.state).toBe('disabled')
@@ -87,6 +92,7 @@ test('toggling a row Switch toggles the gate without selecting the row', async (
 // harness receives.
 test('selecting a harness opens its detail and the empty placeholder shows when nothing is selected', async () => {
   const state = seedState()
+
   state.config.targets = [
     {
       agentId: 'claudeCode',
@@ -101,6 +107,7 @@ test('selecting a harness opens its detail and the empty placeholder shows when 
   store.section = 'harnesses'
 
   const HarnessesPane = (await import('./HarnessesPane.svelte')).default
+
   render(HarnessesPane)
 
   // Nothing selected yet: the educative placeholder names what the right column
@@ -121,6 +128,7 @@ test('reset-to-default on an overridden harness calls target.unset', async () =>
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   state.config.targets = [
     {
       agentId: 'claudeCode',
@@ -136,12 +144,14 @@ test('reset-to-default on an overridden harness calls target.unset', async () =>
   store.selected = { harnesses: 'claudeCode' }
 
   const HarnessesPane = (await import('./HarnessesPane.svelte')).default
+
   render(HarnessesPane)
 
   await page.getByRole('button', { name: 'Reset to default' }).click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'target.unset' }>
+
   expect(op.kind).toBe('target.unset')
   expect(op.agentId).toBe('claudeCode')
 })

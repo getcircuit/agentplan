@@ -10,8 +10,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import { type AgentId, customAgentsSurfaces } from '../agents/index.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
+import { customAgentsSurfaces } from '../agents/index.ts'
+import type { AgentId } from '../agents/index.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
 import { hashText } from '../validation.ts'
 import { generateCustomAgents } from './generate.ts'
@@ -27,7 +28,9 @@ afterEach(() => {
 
 function tempRoot(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ca-overlap-'))
+
   tempDirs.push(dir)
+
   return dir
 }
 
@@ -43,6 +46,7 @@ test('source exactly a harness output dir is an overlap error', () => {
     rootDir: root,
     sources: ['.claude/agents'],
   })
+
   expect(diagnostics).toHaveLength(1)
   expect(diagnostics[0].code).toBe('custom-agent-source-output-overlap')
   expect(diagnostics[0].severity).toBe('error')
@@ -55,9 +59,11 @@ test('source parent dir that contains a harness output dir is an error', () => {
     rootDir: root,
     sources: ['.claude'],
   })
+
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
   )
+
   expect(overlap).toBeDefined()
   expect(overlap?.detail).toContain('source contains the output directory')
 })
@@ -68,15 +74,18 @@ test('source nested under a harness output dir is an error', () => {
     rootDir: root,
     sources: ['.claude/agents/mine'],
   })
+
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
   )
+
   expect(overlap).toBeDefined()
   expect(overlap?.detail).toContain('output contains the source directory')
 })
 
 test('the default .agents/agents source does not overlap any output', () => {
   const root = tempRoot()
+
   expect(overlapCodes(root, ['.agents/agents'])).toEqual([])
 })
 
@@ -85,15 +94,18 @@ test('a global glob validates each concrete match: a colliding match errors', ()
   // `.github/*` resolves `.github/agents`, which is the Copilot harness output
   // dir, so that concrete match is flagged as an overlap.
   const root = tempRoot()
+
   fs.mkdirSync(path.join(root, '.github/agents'), { recursive: true })
 
   const diagnostics = detectSourceOutputOverlaps({
     rootDir: root,
     sources: ['.github/*'],
   })
+
   const overlaps = diagnostics.filter(
     (d) => d.code === 'custom-agent-source-output-overlap',
   )
+
   expect(overlaps).toHaveLength(1)
   expect(overlaps[0].source).toContain('.github/agents')
 })
@@ -103,6 +115,7 @@ test('a symlinked ancestor pointing at an output dir is caught via realpath', ()
   // to `.claude/agents`, a harness output dir. The lexical path alone would not
   // catch it; the physical (realpath) comparison must.
   const root = tempRoot()
+
   fs.mkdirSync(path.join(root, '.claude/agents'), { recursive: true })
   fs.symlinkSync(path.join(root, '.claude'), path.join(root, 'linked'))
 
@@ -110,9 +123,11 @@ test('a symlinked ancestor pointing at an output dir is caught via realpath', ()
     rootDir: root,
     sources: ['linked/agents'],
   })
+
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
   )
+
   expect(overlap).toBeDefined()
 })
 
@@ -122,9 +137,11 @@ test('a case-variant of an output dir overlaps under case-insensitive compare', 
     rootDir: root,
     sources: ['.Claude/Agents'],
   })
+
   const overlap = diagnostics.find(
     (d) => d.code === 'custom-agent-source-output-overlap',
   )
+
   expect(overlap).toBeDefined()
 })
 
@@ -133,6 +150,7 @@ test('every registered output dir is covered by the registry surface list', () =
   // registered custom-agent output dir, not just the harnesses enabled today.
   const root = tempRoot()
   const outputs = customAgentsSurfaces().map(({ surface }) => surface.dir)
+
   expect(outputs.length).toBeGreaterThan(0)
   for (const output of outputs) {
     expect(output).not.toBe('.agents/agents')
@@ -152,9 +170,11 @@ test('a guarded generate writes nothing and removes nothing even with a prior lo
   // unguarded planner would want to remove.
   const userAgentRel = '.claude/agents/keeper.md'
   const userAgentAbs = path.join(root, userAgentRel)
+
   fs.mkdirSync(path.dirname(userAgentAbs), { recursive: true })
   const userContent =
     '---\nname: keeper\ndescription: mine\n---\nHand written.\n'
+
   fs.writeFileSync(userAgentAbs, userContent)
 
   const staleLock: OwnedArtifact[] = [
@@ -189,6 +209,7 @@ test('a guarded generate writes nothing and removes nothing even with a prior lo
     operations: result.operations,
     rootDir: root,
   })
+
   expect(outcomes).toEqual([])
   expect(fs.readFileSync(userAgentAbs, 'utf8')).toBe(userContent)
 })

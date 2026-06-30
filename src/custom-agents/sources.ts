@@ -11,10 +11,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { reservedInstructionBasenames } from '../agents/index.ts'
-import { type Diagnostic, error as diagError } from '../diagnostics.ts'
+import { error as diagError } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 import { normalizedRelativePath } from '../paths.ts'
 import { resolveSourcePath } from '../skills/skill-helpers.ts'
-import { parseCanonicalAgent, type CanonicalAgent } from './parse.ts'
+import { parseCanonicalAgent } from './parse.ts'
+import type { CanonicalAgent } from './parse.ts'
 
 /**
  * The implicit, always-on built-in custom-agent source. Tool-owned and read
@@ -43,11 +45,13 @@ function isAgentFile(name: string): boolean {
 /** Lists the agent definition files directly inside one resolved source dir. */
 function listAgentFiles(dir: string): string[] {
   let entries: fs.Dirent[]
+
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
   } catch {
     return []
   }
+
   return entries
     .filter((entry) => entry.isFile() && isAgentFile(entry.name))
     .map((entry) => path.join(dir, entry.name))
@@ -79,6 +83,7 @@ function resolveCustomAgents({
 
   const patterns = sources ?? []
   const resolvedDirs: string[] = []
+
   for (const pattern of patterns) {
     for (const dir of resolveSourcePath({ rootDir }, pattern)) {
       if (!resolvedDirs.includes(dir)) resolvedDirs.push(dir)
@@ -90,10 +95,12 @@ function resolveCustomAgents({
       const relativePath = normalizedRelativePath(
         path.relative(rootDir, filePath),
       )
+
       if (seenPaths.has(relativePath)) continue
       seenPaths.add(relativePath)
 
       const basename = path.basename(filePath)
+
       if (reserved.has(basename.toLowerCase())) {
         diagnostics.push(
           diagError(
@@ -114,12 +121,14 @@ function resolveCustomAgents({
         fs.readFileSync(filePath, 'utf8'),
         relativePath,
       )
+
       if (!result.ok) {
         diagnostics.push(...result.diagnostics)
         continue
       }
 
       const existing = byName.get(result.agent.name)
+
       if (existing) {
         diagnostics.push(
           diagError(
@@ -133,12 +142,14 @@ function resolveCustomAgents({
         )
         continue
       }
+
       byName.set(result.agent.name, result.agent)
       agents.push(result.agent)
     }
   }
 
   agents.sort((left, right) => left.name.localeCompare(right.name))
+
   return { agents, diagnostics }
 }
 

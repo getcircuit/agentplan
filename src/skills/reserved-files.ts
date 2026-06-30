@@ -2,11 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { reservedInstructionBasenames } from '../agents/index.ts'
-import {
-  type Diagnostic,
-  type DiagnosticCode,
-  warning as diagWarning,
-} from '../diagnostics.ts'
+import { warning as diagWarning } from '../diagnostics.ts'
+import type { Diagnostic, DiagnosticCode } from '../diagnostics.ts'
 
 /**
  * Filenames that AGENTS-convention harnesses auto-load as always-applied
@@ -52,6 +49,7 @@ function reservedInstructionFileDiagnostics({
 }): Diagnostic[] {
   return reservedFiles.map((fileName) => {
     const filePath = path.posix.join(packagePath, fileName)
+
     return diagWarning(code, `Skill package ships ${fileName}: ${filePath}`, {
       source: filePath,
       detail:

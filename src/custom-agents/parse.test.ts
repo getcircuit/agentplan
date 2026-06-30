@@ -11,6 +11,7 @@ test('parses a minimal agent with required name, description, and body', () => {
     agentFile('name: scout\ndescription: Fast recon', 'You are scout.'),
     '.agents/agents/scout.md',
   )
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.agent.name).toBe('scout')
@@ -24,6 +25,7 @@ test('parses the portable optional field readonly with the correct type', () => 
     agentFile('name: rev\ndescription: Reviewer\nreadonly: true', 'Body.'),
     'rev.md',
   )
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.agent.readonly).toBe(true)
@@ -39,6 +41,7 @@ test('rejects an invalid readonly value instead of silently dropping the restric
       agentFile(`name: rev\ndescription: Reviewer\nreadonly: ${bad}`, 'Body.'),
       'rev.md',
     )
+
     expect(result.ok, `readonly: ${bad}`).toBe(false)
     if (result.ok) continue
     expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -53,6 +56,7 @@ test('parses surface: delegate and surface: primary as the typed surfacing inten
       agentFile(`name: rev\ndescription: Reviewer\nsurface: ${value}`, 'Body.'),
       'rev.md',
     )
+
     expect(result.ok, `surface: ${value}`).toBe(true)
     if (!result.ok) continue
     expect(result.agent.surface).toBe(value)
@@ -64,6 +68,7 @@ test('omitting surface leaves it undefined (treated as delegate downstream)', ()
     agentFile('name: rev\ndescription: Reviewer', 'Body.'),
     'rev.md',
   )
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.agent.surface).toBeUndefined()
@@ -85,6 +90,7 @@ test('rejects an invalid surface value instead of silently defaulting the surfac
       agentFile(`name: rev\ndescription: Reviewer\nsurface: ${bad}`, 'Body.'),
       'rev.md',
     )
+
     expect(result.ok, `surface: ${bad}`).toBe(false)
     if (result.ok) continue
     expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -102,6 +108,7 @@ test('rejects a list-valued readonly instead of silently treating it as unset', 
     agentFile('name: rev\ndescription: Reviewer\nreadonly:\n  - true', 'Body.'),
     'rev.md',
   )
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -119,6 +126,7 @@ test('rejects a list-valued surface instead of silently downgrading the surfacin
     ),
     'rev.md',
   )
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -128,6 +136,7 @@ test('rejects a list-valued surface instead of silently downgrading the surfacin
 
 test('rejects a file with no frontmatter', () => {
   const result = parseCanonicalAgent('just a body', 'x.md')
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.diagnostics[0].code).toBe('custom-agent-invalid-frontmatter')
@@ -138,6 +147,7 @@ test('rejects a missing name', () => {
     agentFile('description: d', 'Body.'),
     'x.md',
   )
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -147,6 +157,7 @@ test('rejects a missing name', () => {
 
 test('rejects a missing description', () => {
   const result = parseCanonicalAgent(agentFile('name: x', 'Body.'), 'x.md')
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -159,6 +170,7 @@ test('rejects an empty body', () => {
     agentFile('name: x\ndescription: d', '   '),
     'x.md',
   )
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.diagnostics.map((d) => d.code)).toContain(
@@ -174,11 +186,13 @@ test('rejects an unknown frontmatter field rather than dropping it', () => {
     agentFile('name: x\ndescription: d\ndisallowedTools: [Bash]', 'Body.'),
     'x.md',
   )
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   const unknown = result.diagnostics.find(
     (d) => d.code === 'custom-agent-unknown-field',
   )
+
   expect(unknown?.summary).toContain('disallowedTools')
 })
 
@@ -193,16 +207,19 @@ for (const field of [
   'mcpServers: [github]',
 ]) {
   const key = field.split(':')[0]
+
   test(`rejects the non-portable namespaced field "${key}" with custom-agent-unknown-field`, () => {
     const result = parseCanonicalAgent(
       agentFile(`name: x\ndescription: d\n${field}`, 'Body.'),
       'x.md',
     )
+
     expect(result.ok).toBe(false)
     if (result.ok) return
     const unknown = result.diagnostics.find(
       (d) => d.code === 'custom-agent-unknown-field',
     )
+
     expect(unknown?.summary).toContain(key)
   })
 }
@@ -212,8 +229,8 @@ test('accepts the portable core (name, description, readonly) without an unknown
     agentFile('name: x\ndescription: d\nreadonly: false', 'Body.'),
     'x.md',
   )
+
   expect(result.ok).toBe(true)
-  if (!result.ok) return
 })
 
 test('parses readonly: false as an explicit restriction value', () => {
@@ -221,6 +238,7 @@ test('parses readonly: false as an explicit restriction value', () => {
     agentFile('name: x\ndescription: d\nreadonly: false', 'Body.'),
     'x.md',
   )
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.agent.readonly).toBe(false)
@@ -233,11 +251,13 @@ test('rejects a frontmatter name that does not match the filename stem', () => {
     agentFile('name: foo\ndescription: d', 'Body.'),
     '.agents/agents/bar.md',
   )
+
   expect(result.ok).toBe(false)
   if (result.ok) return
   const mismatch = result.diagnostics.find(
     (d) => d.code === 'custom-agent-name-filename-mismatch',
   )
+
   expect(mismatch?.summary).toContain('foo')
   expect(mismatch?.summary).toContain('bar')
 })
@@ -247,6 +267,7 @@ test('accepts a frontmatter name that equals the filename stem', () => {
     agentFile('name: scout\ndescription: d', 'Body.'),
     '.agents/agents/scout.md',
   )
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.agent.name).toBe('scout')
@@ -257,5 +278,6 @@ test('strips a trailing .agent so a Copilot-style file.agent.md matches its name
     agentFile('name: scout\ndescription: d', 'Body.'),
     '.github/agents/scout.agent.md',
   )
+
   expect(result.ok).toBe(true)
 })

@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -35,6 +36,7 @@ test('user wildcard opt-out keeps concrete entries out and disables materializat
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*:*': 'enabled', 'frontend:*': 'disabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -45,6 +47,7 @@ test('user wildcard opt-out keeps concrete entries out and disables materializat
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(options.skills).toEqual({
@@ -78,6 +81,7 @@ test('exact user preference beats matching wildcard preference', () => {
       'frontend:primary': 'enabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -93,6 +97,7 @@ test('exact user preference beats matching wildcard preference', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -108,6 +113,7 @@ test('exact repo-scoped user preference can disable a default-enabled generated 
       'frontend:vercel-react-best-practices': 'disabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -118,6 +124,7 @@ test('exact repo-scoped user preference can disable a default-enabled generated 
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(result.lock).toEqual([
     expect.objectContaining({
@@ -141,6 +148,7 @@ test('namespaceless user preference matches a public skill name', () => {
       'acme-linear': 'enabled',
     },
   })
+
   writeSkill({
     name: 'acme-linear',
     relativePath: 'skills/acme-linear',
@@ -153,6 +161,7 @@ test('namespaceless user preference matches a public skill name', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [
@@ -174,6 +183,7 @@ test('longer user wildcard beats broader wildcard preference', () => {
       'frontend:internal-*': 'disabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -189,6 +199,7 @@ test('longer user wildcard beats broader wildcard preference', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -206,6 +217,7 @@ test('workspace skills apply when no user preference matches', () => {
     },
     userSkills: {},
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -221,6 +233,7 @@ test('workspace skills apply when no user preference matches', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   // User has no overrides — policy skills come from the base config via extends.
@@ -238,6 +251,7 @@ test('covered skills are not added as concrete user preferences', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*:*': 'enabled', 'frontend:*': 'disabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -269,6 +283,7 @@ test('user preference wildcards can match either repo or skill name', () => {
       'web-packages:*-potato': 'disabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
   writeSkill({
@@ -288,6 +303,7 @@ test('user preference wildcards can match either repo or skill name', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -311,6 +327,7 @@ test('user preferences can match source paths with or without leading dot slash'
       'web-packages:.agents/skills/internal-*': 'disabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
   writeSkill({
@@ -330,6 +347,7 @@ test('user preferences can match source paths with or without leading dot slash'
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -347,6 +365,7 @@ test('skillset keys in skills enable matching skills', () => {
       skills: { '*': 'disabled', 'skillset:product-web': 'enabled' },
     },
   })
+
   writeSkill({
     name: 'acme-coding',
     relativePath: 'skills/acme-coding',
@@ -360,6 +379,7 @@ test('skillset keys in skills enable matching skills', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -392,6 +412,7 @@ test('extends resolves policy from pointed base file', () => {
     root: repoRoot,
   })
   const result = generateSkills(options)
+
   executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
     ['acme-coding', true],
@@ -432,6 +453,7 @@ test('extends array merges multiple base configs left-to-right', () => {
     root: repoRoot,
   })
   const result = generateSkills(options)
+
   executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
     ['acme-coding', true],
@@ -447,6 +469,7 @@ test('user skillset preference overrides base skills', () => {
     },
     userSkills: { 'skillset:product-web': 'disabled' },
   })
+
   writeSkill({
     name: 'acme-coding',
     relativePath: 'skills/acme-coding',
@@ -455,6 +478,7 @@ test('user skillset preference overrides base skills', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -468,6 +492,7 @@ test('exact skill key beats skillset key in user preferences', () => {
       'skills:acme-coding': 'enabled',
     },
   })
+
   writeSkill({
     name: 'acme-coding',
     relativePath: 'skills/acme-coding',
@@ -482,6 +507,7 @@ test('exact skill key beats skillset key in user preferences', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -495,6 +521,7 @@ test('skillset key beats repo:* wildcard in user preferences', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { 'skills:*': 'disabled', 'skillset:product-web': 'enabled' },
   })
+
   writeSkill({
     name: 'acme-coding',
     relativePath: 'skills/acme-coding',
@@ -508,6 +535,7 @@ test('skillset key beats repo:* wildcard in user preferences', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -525,6 +553,7 @@ test('skillset key in skills enables matching skills', () => {
     },
     userSkills: {},
   })
+
   writeSkill({
     name: 'acme-coding',
     relativePath: 'skills/acme-coding',
@@ -538,6 +567,7 @@ test('skillset key in skills enables matching skills', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
@@ -557,6 +587,7 @@ test('source preference can disable scoped sources while keeping global sources 
       },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'knowledge'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   writeSkill({
@@ -571,6 +602,7 @@ test('source preference can disable scoped sources while keeping global sources 
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [
@@ -594,6 +626,7 @@ test('namespace path preference can target one folder source', () => {
       },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
   writeSkill({
@@ -608,6 +641,7 @@ test('namespace path preference can target one folder source', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [
@@ -630,6 +664,7 @@ test('source prefix remains a compatibility alias for source preferences', () =>
       },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   writeSkill({
     name: 'web-helper',
@@ -638,6 +673,7 @@ test('source prefix remains a compatibility alias for source preferences', () =>
   })
 
   const result = generateSkills(options)
+
   expect(
     result.lock.map((skill: SkillLockEntry) => [
       skill.name,

@@ -21,15 +21,18 @@ const defaultBasePath = path.join(repoRoot, 'agentplan.default.json')
 const tempRoots: string[] = []
 
 beforeAll(() => {
-  // Run the real build script: tsdown bundle + ui-dist copy. A fresh dist proves
-  // the build produces a runnable artifact from scratch on every CI run.
-  const built = childProcess.spawnSync('npm', ['run', 'build'], {
+  // Run the real build script: vite ui build + tsdown bundle + ui-dist copy.
+  // A fresh dist proves the build produces a runnable artifact from scratch on
+  // every CI run.
+  const built = childProcess.spawnSync('yarn', ['build'], {
     cwd: repoRoot,
     encoding: 'utf8',
+    shell: true,
   })
+
   expect(
     built.status,
-    `npm run build failed:\n${built.stdout}\n${built.stderr}`,
+    `yarn build failed:\n${built.stdout}\n${built.stderr}`,
   ).toBe(0)
 }, 120000)
 
@@ -56,12 +59,14 @@ test('the build produces a self-contained dist/cli.mjs and a dist/ui-dist bundle
   // The shebang must survive compilation so the artifact stays directly
   // executable as a CLI.
   const firstLine = fs.readFileSync(builtCli, 'utf8').split('\n', 1)[0]
+
   expect(firstLine).toBe('#!/usr/bin/env node')
 
   // The vendored jsonc-parser is the sole runtime dependency and must be inlined,
   // never left as an external `jsonc-parser` import that a consumer's node_modules
   // would have to satisfy.
   const bundle = fs.readFileSync(builtCli, 'utf8')
+
   expect(bundle).not.toMatch(/from\s+['"]jsonc-parser['"]/)
   expect(bundle).not.toMatch(/require\(\s*['"]jsonc-parser['"]\s*\)/)
 })
@@ -70,6 +75,7 @@ test('the built CLI boots from a directory with no node_modules', () => {
   // A bare temp dir with no node_modules and no relation to this repo: the proof
   // that the bundle carries everything it needs at runtime.
   const bareDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-dist-help-'))
+
   tempRoots.push(bareDir)
 
   const result = runBuiltCli(['--help'], bareDir)
@@ -91,6 +97,7 @@ test('the built CLI generates in a fresh workspace that extends the shipped defa
   const workspaceRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'agentplan-dist-generate-'),
   )
+
   tempRoots.push(workspaceRoot)
 
   fs.copyFileSync(
@@ -121,6 +128,7 @@ test('the built CLI generates in a fresh workspace that extends the shipped defa
 
   // The default's instruction glob produced a real AGENTS.md from the source.
   const agentsPath = path.join(workspaceRoot, 'AGENTS.md')
+
   expect(fs.existsSync(agentsPath)).toBe(true)
   expect(fs.readFileSync(agentsPath, 'utf8')).toContain(
     'Be excellent to each other.',
@@ -128,6 +136,7 @@ test('the built CLI generates in a fresh workspace that extends the shipped defa
 
   // A second run is a clean no-op, proving the built CLI is idempotent.
   const second = runBuiltCli(['generate', '--text'], workspaceRoot)
+
   expect(second.status).toBe(0)
   expect(second.stdout).toContain('No changes.')
 })

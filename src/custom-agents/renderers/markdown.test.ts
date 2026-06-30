@@ -1,13 +1,14 @@
 import { expect, test } from 'vitest'
 
 import { customAgentsSurfaces } from '../../agents/index.ts'
-import { type CanonicalAgent } from '../parse.ts'
+import type { CanonicalAgent } from '../parse.ts'
 import { renderAgent } from './markdown.ts'
 
 function surface(surfaceId: string) {
   const found = customAgentsSurfaces().find(
     ({ surface }) => surface.surfaceId === surfaceId,
   )
+
   if (!found) throw new Error(`no surface ${surfaceId}`)
   return found.surface
 }
@@ -21,6 +22,7 @@ const baseAgent: CanonicalAgent = {
 
 test('claudeCode golden: frontmatter name, .md path, portable core only', () => {
   const out = renderAgent(baseAgent, surface('claudeCode'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.rootRelativePath).toBe('.claude/agents/route-reviewer.md')
@@ -48,6 +50,7 @@ test('no renderer emits the removed namespaced fields under any path', () => {
     'pi',
   ]) {
     const out = renderAgent(baseAgent, surface(surfaceId))
+
     expect(out.kind).toBe('file')
     if (out.kind !== 'file') continue
     expect(out.content).not.toContain('model:')
@@ -58,6 +61,7 @@ test('no renderer emits the removed namespaced fields under any path', () => {
 
 test('opencode golden: identity from filename, no name key, default mode subagent', () => {
   const out = renderAgent(baseAgent, surface('opencode'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.rootRelativePath).toBe('.opencode/agents/route-reviewer.md')
@@ -71,6 +75,7 @@ test('opencode surface: primary renders mode: all', () => {
     { ...baseAgent, surface: 'primary' },
     surface('opencode'),
   )
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).toContain('mode: all')
@@ -82,6 +87,7 @@ test('opencode surface: delegate renders mode: subagent', () => {
     { ...baseAgent, surface: 'delegate' },
     surface('opencode'),
   )
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).toContain('mode: subagent')
@@ -96,6 +102,7 @@ test('opencode omitting surface renders byte-identical to surface: delegate (mod
     { ...baseAgent, surface: 'delegate' },
     surface('opencode'),
   )
+
   expect(omitted.kind).toBe('file')
   expect(delegate.kind).toBe('file')
   if (omitted.kind !== 'file' || delegate.kind !== 'file') return
@@ -118,6 +125,7 @@ test('a non-opencode harness writes no surface or mode field for any surfacing i
         { ...baseAgent, surface: intent },
         surface(surfaceId),
       )
+
       expect(out.kind, `${surfaceId} surface: ${intent}`).toBe('file')
       if (out.kind !== 'file') continue
       expect(out.content).not.toContain('surface:')
@@ -135,6 +143,7 @@ test('renderAgent carries the surface afford notice on the written file (claudeC
       { ...baseAgent, surface: 'primary' },
       surface(surfaceId),
     )
+
     expect(out.kind, surfaceId).toBe('file')
     if (out.kind !== 'file') continue
     expect(out.content).not.toContain('surface:')
@@ -142,6 +151,7 @@ test('renderAgent carries the surface afford notice on the written file (claudeC
     const afford = out.diagnostics.filter(
       (d) => d.code === 'custom-agent-surface-afford',
     )
+
     expect(afford, surfaceId).toHaveLength(1)
   }
 })
@@ -152,6 +162,7 @@ test('renderAgent carries the surface drop notice on the written file (delegate-
       { ...baseAgent, surface: 'primary' },
       surface(surfaceId),
     )
+
     expect(out.kind, surfaceId).toBe('file')
     if (out.kind !== 'file') continue
     expect(out.content).not.toContain('surface:')
@@ -159,6 +170,7 @@ test('renderAgent carries the surface drop notice on the written file (delegate-
     const dropped = out.diagnostics.filter(
       (d) => d.code === 'custom-agent-surface-dropped',
     )
+
     expect(dropped, surfaceId).toHaveLength(1)
   }
 })
@@ -178,6 +190,7 @@ test('renderAgent attaches no surface notice for delegate or omitted surface', (
         { ...baseAgent, surface: intent },
         surface(surfaceId),
       )
+
       expect(out.kind, `${surfaceId} ${intent}`).toBe('file')
       if (out.kind !== 'file') continue
       const surfaceNotices = out.diagnostics.filter(
@@ -185,6 +198,7 @@ test('renderAgent attaches no surface notice for delegate or omitted surface', (
           d.code === 'custom-agent-surface-afford' ||
           d.code === 'custom-agent-surface-dropped',
       )
+
       expect(surfaceNotices, `${surfaceId} ${intent}`).toEqual([])
     }
   }
@@ -192,6 +206,7 @@ test('renderAgent attaches no surface notice for delegate or omitted surface', (
 
 test('cursor golden: emits readonly (the one portable restriction)', () => {
   const out = renderAgent({ ...baseAgent, readonly: true }, surface('cursor'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.rootRelativePath).toBe('.cursor/agents/route-reviewer.md')
@@ -200,6 +215,7 @@ test('cursor golden: emits readonly (the one portable restriction)', () => {
 
 test('junie golden: portable core only, no name-key omission', () => {
   const out = renderAgent(baseAgent, surface('junie'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.rootRelativePath).toBe('.junie/agents/route-reviewer.md')
@@ -209,6 +225,7 @@ test('junie golden: portable core only, no name-key omission', () => {
 
 test('copilot golden: .agent.md suffix, portable core only', () => {
   const out = renderAgent(baseAgent, surface('copilot'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.rootRelativePath).toBe('.github/agents/route-reviewer.agent.md')
@@ -217,6 +234,7 @@ test('copilot golden: .agent.md suffix, portable core only', () => {
 
 test('gemini golden: frontmatter name and description', () => {
   const out = renderAgent(baseAgent, surface('gemini'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.rootRelativePath).toBe('.gemini/agents/route-reviewer.md')
@@ -225,6 +243,7 @@ test('gemini golden: frontmatter name and description', () => {
 
 test('pi golden: identity from filename, no name key', () => {
   const out = renderAgent(baseAgent, surface('pi'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.rootRelativePath).toBe('.pi/agents/route-reviewer.md')
@@ -233,6 +252,7 @@ test('pi golden: identity from filename, no name key', () => {
 
 test('cursor readonly is allowlisted, so a readonly-only agent renders, not skips', () => {
   const out = renderAgent({ ...baseAgent, readonly: false }, surface('cursor'))
+
   expect(out.kind).toBe('file')
 })
 
@@ -245,6 +265,7 @@ test('readonly: false is NOT restricting, so it renders even where readonly is n
     { ...baseAgent, readonly: false },
     surface('claudeCode'),
   )
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).not.toContain('readonly')
@@ -257,6 +278,7 @@ test('readonly: true IS restricting, so a surface without readonly skips it (fix
     { ...baseAgent, readonly: true },
     surface('claudeCode'),
   )
+
   expect(out.kind).toBe('skip')
   if (out.kind !== 'skip') return
   expect(out.reason).toContain('readonly')
@@ -271,6 +293,7 @@ test('readonly: true IS restricting on non-cursor harnesses without an alternati
       { ...baseAgent, readonly: true },
       surface(surfaceId),
     )
+
     expect(out.kind).toBe('skip')
     if (out.kind !== 'skip') continue
     expect(out.reason).toContain('readonly')
@@ -282,6 +305,7 @@ test('opencode readonly: true renders a permission map instead of skipping', () 
   // { permission: { edit: 'deny', bash: 'deny' } }. A readonly:true agent must
   // render (not skip) and emit that fragment as a nested YAML map.
   const out = renderAgent({ ...baseAgent, readonly: true }, surface('opencode'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).toContain('permission:')
@@ -297,6 +321,7 @@ test('opencode readonly: false emits no permission block', () => {
     { ...baseAgent, readonly: false },
     surface('opencode'),
   )
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).not.toContain('permission:')
@@ -306,6 +331,7 @@ test('opencode readonly: false emits no permission block', () => {
 test('opencode without readonly emits no permission block', () => {
   // readonly undefined: same as false, no restriction active.
   const out = renderAgent(baseAgent, surface('opencode'))
+
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).not.toContain('permission:')

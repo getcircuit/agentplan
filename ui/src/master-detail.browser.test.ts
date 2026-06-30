@@ -74,6 +74,7 @@ test('the Back button renders when onBack is given and calls it on click', async
   })
 
   const back = container.querySelector('.back') as HTMLButtonElement
+
   expect(back).not.toBeNull()
   expect(back.textContent).toContain('Back to list')
   back.click()
@@ -104,6 +105,7 @@ test('the resize separator nudges the detail width with arrow keys and persists 
   })
 
   const sep = container.querySelector('[role="separator"]') as HTMLElement
+
   expect(sep).not.toBeNull()
   const before = Number(sep.getAttribute('aria-valuenow'))
 
@@ -112,6 +114,7 @@ test('the resize separator nudges the detail width with arrow keys and persists 
   await tick()
 
   const after = Number(sep.getAttribute('aria-valuenow'))
+
   expect(after).toBe(before + 1)
   expect(localStorage.getItem('agentplan:detail-width')).toBe(String(after))
 })

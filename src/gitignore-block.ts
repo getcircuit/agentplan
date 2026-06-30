@@ -72,11 +72,13 @@ function collapseOwnedPath(ownedPath: string, agentDirs: string[]): string {
   if (isUnderDir(ownedPath, SKILLS_RUNTIME_ROOT)) {
     return `${SKILLS_COLLAPSED_DIR}/`
   }
+
   for (const dir of agentDirs) {
     if (isUnderDir(ownedPath, dir)) {
       return `${dir}/`
     }
   }
+
   return ownedPath
 }
 
@@ -106,9 +108,11 @@ function rootAnchor(pattern: string): string {
 function computeManagedGitignoreEntries(ownedPaths: string[]): string[] {
   const agentDirs = customAgentDirs()
   const collapsed = new Set<string>()
+
   for (const ownedPath of ownedPaths) {
     collapsed.add(rootAnchor(collapseOwnedPath(ownedPath, agentDirs)))
   }
+
   return [...collapsed].sort()
 }
 
@@ -167,9 +171,11 @@ function scanManagedBlock(content: string): GitignoreBlockScan {
   // (which would lose the original terminators).
   const lineStartOffsets: number[] = []
   let offset = 0
+
   for (let index = 0; index < lines.length; index += 1) {
     lineStartOffsets.push(offset)
     const line = lines[index]
+
     if (isMarkerLine(line, BEGIN_MARKER)) {
       beginCount += 1
       if (beginLineIndex === -1) beginLineIndex = index
@@ -177,6 +183,7 @@ function scanManagedBlock(content: string): GitignoreBlockScan {
       endCount += 1
       if (endLineIndex === -1) endLineIndex = index
     }
+
     // Advance past this line's content plus the `\n` that split consumed (every
     // line except the last had a `\n` after it in the original string).
     offset += line.length + 1
@@ -185,6 +192,7 @@ function scanManagedBlock(content: string): GitignoreBlockScan {
   if (beginCount === 0 && endCount === 0) {
     return { state: 'absent' }
   }
+
   // Exactly one of each, in order, and nothing else: the only writable shape.
   const wellFormed =
     beginCount === 1 &&
@@ -192,6 +200,7 @@ function scanManagedBlock(content: string): GitignoreBlockScan {
     beginLineIndex !== -1 &&
     endLineIndex !== -1 &&
     beginLineIndex < endLineIndex
+
   if (!wellFormed) {
     return { state: 'malformed' }
   }
@@ -215,6 +224,7 @@ function scanManagedBlock(content: string): GitignoreBlockScan {
   const isLastLine = endLineIndex === lines.length - 1
   const terminatorLength = isLastLine ? 0 : 1
   const suffix = content.slice(endStart + endLineLength + terminatorLength)
+
   return { state: 'present', prefix, suffix }
 }
 
@@ -228,8 +238,10 @@ function scanManagedBlock(content: string): GitignoreBlockScan {
 function spliceBlockIn(prefix: string, block: string, suffix: string): string {
   const head =
     prefix.length > 0 && !prefix.endsWith('\n') ? `${prefix}\n` : prefix
+
   const tail =
     suffix.length > 0 && !suffix.startsWith('\n') ? `\n${suffix}` : suffix
+
   return `${head}${block}${tail}`
 }
 
@@ -245,6 +257,7 @@ function spliceBlockIn(prefix: string, block: string, suffix: string): string {
 function appendBlock(existing: string, block: string): string {
   if (existing.length === 0) return block
   const terminated = existing.endsWith('\n') ? existing : `${existing}\n`
+
   return `${terminated}\n${block}`
 }
 
@@ -262,6 +275,7 @@ function spliceBlockOut(prefix: string, suffix: string): string {
   if (prefix.length === 0) {
     return suffix.replace(/^\n/, '')
   }
+
   return `${prefix}${suffix}`
 }
 
@@ -283,6 +297,7 @@ function matchTrailingNewline(result: string, original: string): string {
   // in that content's bytes, which were preserved verbatim.
   if (result.endsWith('\n')) return result
   const originalEndedWithNewline = original === '' || original.endsWith('\n')
+
   return originalEndedWithNewline ? `${result}\n` : result
 }
 
@@ -328,11 +343,14 @@ function reconcileManagedGitignore(
   if (entries.length === 0) {
     return stripManagedGitignore(rootDir)
   }
+
   const current = readGitignore(rootDir) ?? ''
   const scan = scanManagedBlock(current)
+
   if (scan.state === 'malformed') {
     return 'malformed'
   }
+
   const block = renderBlock(entries)
   const spliced =
     scan.state === 'present'
@@ -341,8 +359,11 @@ function reconcileManagedGitignore(
         spliceBlockIn(scan.prefix, block, scan.suffix)
       : // Absent: append the block after the existing content.
         appendBlock(current, block)
+
   const next = matchTrailingNewline(spliced, current)
+
   writeIfChanged(gitignorePath(rootDir), next)
+
   return 'reconciled'
 }
 
@@ -356,16 +377,22 @@ function reconcileManagedGitignore(
  */
 function stripManagedGitignore(rootDir: string): GitignoreWriteResult {
   const current = readGitignore(rootDir)
+
   if (current === null) return 'unchanged'
   const scan = scanManagedBlock(current)
+
   if (scan.state === 'malformed') {
     return 'malformed'
   }
+
   if (scan.state === 'absent') {
     return 'unchanged'
   }
+
   const next = spliceBlockOut(scan.prefix, scan.suffix)
+
   writeIfChanged(gitignorePath(rootDir), next)
+
   return 'stripped'
 }
 
@@ -378,6 +405,7 @@ function stripManagedGitignore(rootDir: string): GitignoreWriteResult {
  */
 function scanGitignoreBlock(rootDir: string): GitignoreBlockScan['state'] {
   const current = readGitignore(rootDir)
+
   if (current === null) return 'absent'
   return scanManagedBlock(current).state
 }

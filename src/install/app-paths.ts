@@ -37,6 +37,7 @@ function resolveAgentplanInstallRoot(): string {
   if (process.env.AGENTPLAN_INSTALL_ROOT) {
     return process.env.AGENTPLAN_INSTALL_ROOT
   }
+
   return path.join(resolveAgentplanDataRoot(), 'install')
 }
 

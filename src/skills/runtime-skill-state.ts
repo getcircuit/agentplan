@@ -42,6 +42,7 @@ function generatedProxyShapeMatches({
   expectedSourcePath?: string
 }): boolean {
   const parsed = parseSkillFile(content)
+
   if (parsed.name !== expectedName || typeof parsed.description !== 'string') {
     return false
   }
@@ -55,10 +56,12 @@ function generatedProxyShapeMatches({
   }
 
   const body = parsed.body.trimStart()
+
   if (expectedSourcePath) {
     const expectedBodyPattern = new RegExp(
       `^Scoped skill\\. Read \`${escapeRegExp(generatedProxyPointer(expectedSourcePath))}\` and continue from there\\.$`,
     )
+
     return expectedBodyPattern.test(body)
   }
 
@@ -78,6 +81,7 @@ function generatedProxySourcePathMatches({
   const expectedBodyPattern = new RegExp(
     `^Scoped skill\\. Read \`${escapeRegExp(generatedProxyPointer(expectedSourcePath))}\` and continue from there\\.$`,
   )
+
   return expectedBodyPattern.test(parsed.body.trimStart())
 }
 

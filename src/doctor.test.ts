@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -41,6 +42,7 @@ function runVerify(configPath: string) {
   const messages = result.diagnostics.map((d) =>
     [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
   )
+
   return { status, messages, diagnostics: result.diagnostics }
 }
 
@@ -60,6 +62,7 @@ test('doctor passes after a clean generate', () => {
   generateToFs(configPath)
 
   const { status } = runVerify(configPath)
+
   expect(status).toBe(0)
 })
 
@@ -97,12 +100,15 @@ test('array extends passes doctor and resolves inherited config from both bases'
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
+
   const paths = lock.instructions.sources.map((s: { path: string }) => s.path)
+
   expect(paths).toEqual(['a.md', 'b.md', 'user.md'])
 
   // The array shape is valid and the per-target gate from base b resolves, so
   // doctor reports no errors.
   const { status, messages } = runVerify(configPath)
+
   expect(messages.join('\n')).not.toContain('must be a string')
   expect(status).toBe(0)
 })
@@ -120,6 +126,7 @@ test('doctor surfaces no-instruction-sources when AGENTS.md would be empty', () 
   const warning = diagnostics.find(
     (diagnostic) => diagnostic.code === 'no-instruction-sources',
   )
+
   expect(warning?.severity).toBe('warning')
   expect(warning?.summary).toContain('AGENTS.md will be empty')
 })
@@ -138,6 +145,7 @@ test('doctor surfaces no-instruction-sources when configured patterns match noth
   const warning = diagnostics.find(
     (diagnostic) => diagnostic.code === 'no-instruction-sources',
   )
+
   expect(warning?.severity).toBe('warning')
   expect(warning?.detail).toContain('matched no files')
 })
@@ -157,6 +165,7 @@ test('doctor surfaces no-instruction-sources when matched sources are whitespace
   const warning = diagnostics.find(
     (diagnostic) => diagnostic.code === 'no-instruction-sources',
   )
+
   expect(warning?.severity).toBe('warning')
   expect(warning?.detail).toContain('whitespace-only')
 })
@@ -176,6 +185,7 @@ test('doctor stays silent on no-instruction-sources when at least one matched so
   generateToFs(configPath)
 
   const { diagnostics } = runVerify(configPath)
+
   expect(
     diagnostics.find((d) => d.code === 'no-instruction-sources'),
   ).toBeUndefined()
@@ -188,6 +198,7 @@ test('doctor fails when AGENTS.md is missing', () => {
   fs.unlinkSync('/workspace/AGENTS.md')
 
   const { status } = runVerify(configPath)
+
   expect(status).toBe(1)
 })
 
@@ -206,6 +217,7 @@ test('doctor fails when config has unknown keys', () => {
   generateToFs(configPath)
 
   const { status, messages } = runVerify(configPath)
+
   expect(status).toBe(1)
   expect(messages.join('\n')).toContain('unknown key')
 })
@@ -225,6 +237,7 @@ test('doctor accepts the forward-compat mcp config key', () => {
   generateToFs(configPath)
 
   const { status, messages } = runVerify(configPath)
+
   expect(status).toBe(0)
   expect(messages.join('\n')).not.toContain('unknown key')
 })
@@ -246,6 +259,7 @@ test('doctor rejects the v1 root harnesses key as unknown', () => {
   generateToFs(configPath)
 
   const { status, messages } = runVerify(configPath)
+
   expect(status).toBe(1)
   expect(messages.join('\n')).toContain('unknown key: harnesses')
 })
@@ -257,6 +271,7 @@ test('doctor warns when lock is missing', () => {
   fs.unlinkSync('/workspace/agentplan.lock.json')
 
   const { messages } = runVerify(configPath)
+
   expect(messages.join('\n')).toContain('lock')
 })
 
@@ -267,6 +282,7 @@ test('doctor fails when AGENTS.md has wrong header', () => {
   fs.writeFileSync('/workspace/AGENTS.md', '# Not generated\nCustom content')
 
   const { status, messages } = runVerify(configPath)
+
   expect(status).toBe(1)
   expect(messages.join('\n')).toContain('not a generated file')
 })
@@ -298,6 +314,7 @@ test('doctor reports missing managed MCP artifacts', () => {
       },
     },
   })
+
   generateToFs(configPath)
   fs.unlinkSync('/workspace/opencode.json')
 
@@ -318,6 +335,7 @@ test('doctor reports diverged managed MCP artifacts', () => {
       },
     },
   })
+
   generateToFs(configPath)
   writeText({
     filePath: '/workspace/opencode.json',
@@ -334,6 +352,7 @@ test('doctor reports diverged managed MCP artifacts', () => {
 
 test('doctor warns for preserved user-owned MCP artifacts without suggesting overwrite', () => {
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
   writeText({
     filePath: '/workspace/opencode.json',
@@ -366,6 +385,7 @@ test('doctor reports stale managed MCP artifacts after config changes', () => {
       },
     },
   })
+
   generateToFs(configPath)
   writeJson({
     filePath: configPath,
@@ -394,6 +414,7 @@ test('doctor reports stale managed MCP artifacts after MCP removal', () => {
       },
     },
   })
+
   generateToFs(configPath)
   writeJson({
     filePath: configPath,
@@ -421,6 +442,7 @@ test('doctor passes for a managed junie MCP artifact', () => {
       },
     },
   })
+
   generateToFs(configPath)
 
   const { status, messages } = runVerify(configPath)
@@ -439,6 +461,7 @@ test('doctor reports malformed managed opencode artifacts', () => {
       },
     },
   })
+
   generateToFs(configPath)
   writeText({ filePath: '/workspace/opencode.json', text: '{ not json' })
 
@@ -460,10 +483,12 @@ test('doctor reports malformed managed Codex TOML artifacts', () => {
       },
     },
   })
+
   generateToFs(configPath)
   const malformedContent = `[mcp_servers."docs"]
 args = [1]
 `
+
   writeText({
     filePath: '/workspace/.codex/config.toml',
     text: malformedContent,
@@ -490,8 +515,10 @@ test('doctor preserves truncated managed opencode artifacts', () => {
       },
     },
   })
+
   generateToFs(configPath)
   const truncatedContent = '{ "mcp": '
+
   writeText({ filePath: '/workspace/opencode.json', text: truncatedContent })
 
   const { status, messages } = runVerify(configPath)
@@ -514,14 +541,17 @@ test('doctor reports unreadable managed opencode artifacts without changing them
       },
     },
   })
+
   generateToFs(configPath)
   const originalContent = fs.readFileSync('/workspace/opencode.json', 'utf8')
+
   fs.chmodSync('/workspace/opencode.json', 0o000)
 
   const { status, messages } = runVerify(configPath)
 
   fs.chmodSync('/workspace/opencode.json', 0o644)
   const text = messages.join('\n')
+
   expect(status).toBe(1)
   expect(text).toContain('diverged managed MCP artifact opencode.json')
   expect(text).toContain('malformed managed MCP artifact opencode.json')
@@ -533,6 +563,7 @@ test('doctor reports unreadable managed opencode artifacts without changing them
 
 test('doctor does not judge the content of user-owned opencode artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
   const userContent = `${JSON.stringify(
     {
@@ -542,6 +573,7 @@ test('doctor does not judge the content of user-owned opencode artifacts', () =>
     null,
     2,
   )}\n`
+
   writeText({ filePath: '/workspace/opencode.json', text: userContent })
   writeJson({
     filePath: configPath,
@@ -568,11 +600,13 @@ test('doctor does not judge the content of user-owned opencode artifacts', () =>
 
 test('doctor does not judge the content of user-owned Codex TOML artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
   const userContent = `[mcp_servers."docs"]
 enabled = false
 url = "https://mcp.example.com"
 `
+
   fs.mkdirSync('/workspace/.codex', { recursive: true })
   writeText({
     filePath: '/workspace/.codex/config.toml',
@@ -608,10 +642,12 @@ url = "https://mcp.example.com"
 
 test('doctor ignores hashless stale MCP lock entries for missing artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
+
   lock.mcp = {
     targets: [
       {
@@ -635,6 +671,7 @@ test('doctor ignores hashless stale MCP lock entries for missing artifacts', () 
 
 test('doctor does not judge the content of user-owned mcpServers artifacts', () => {
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
   writeText({
     filePath: '/workspace/.mcp.json',
@@ -663,6 +700,7 @@ test('doctor does not judge the content of user-owned mcpServers artifacts', () 
 
 test('doctor accepts valid user-owned local mcpServers command shapes', () => {
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
   writeText({
     filePath: '/workspace/.mcp.json',
@@ -711,6 +749,7 @@ test('doctor accepts valid user-owned local mcpServers command shapes', () => {
 
 test('doctor accepts valid user-owned remote mcpServers URL and header shapes', () => {
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
   writeText({
     filePath: '/workspace/.mcp.json',
@@ -759,6 +798,7 @@ test('doctor reports owned artifacts from every surface through one ledger', () 
       targets: { claudeCode: 'enabled' },
     },
   })
+
   generateToFs(configPath)
 
   // A removed bridge symlink and an edited instruction copy are different
@@ -793,6 +833,7 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
       mcp: { docs: { command: 'node' } },
     },
   })
+
   generateToFs(configPath)
 
   // Read the generated opencode.json and its lock entry.
@@ -808,6 +849,7 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
   const mcpEntry = (
     lock.artifacts as Array<{ id: string; contentHash?: string }>
   ).find((entry) => entry.id === 'mcp:opencode')
+
   const recordedHash = mcpEntry?.contentHash
   const relocatedLock = {
     ...lock,
@@ -824,6 +866,7 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
       ],
     },
   }
+
   writeJson({ filePath: '/workspace/agentplan.lock.json', data: relocatedLock })
 
   // Put the stale file at the old path with matching content.
@@ -834,6 +877,7 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
   // Doctor must warn (not error) about the stale orphaned artifact.
   expect(status).toBe(0)
   const finding = diags.find((d) => d.code === 'mcp-stale-orphaned-artifact')
+
   expect(finding).toBeDefined()
   expect(finding?.severity).toBe('warning')
   expect(finding?.source).toBe('old-opencode.json')
@@ -846,11 +890,13 @@ test('doctor warns (not errors) on a foreign lock schemaVersion, treating it as 
   // state shared across branch switches. Warn and point at regenerate, exit 0,
   // matching the documented round-trip-green policy.
   const { configPath } = createAgentplanWorkspace()
+
   generateToFs(configPath)
 
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
+
   writeJson({
     filePath: '/workspace/agentplan.lock.json',
     data: { ...lock, schemaVersion: 2 },
@@ -860,6 +906,7 @@ test('doctor warns (not errors) on a foreign lock schemaVersion, treating it as 
 
   expect(status).toBe(0)
   const finding = diags.find((d) => d.code === 'lock-schema-version')
+
   expect(finding?.severity).toBe('warning')
   expect(finding?.fix).toEqual({ kind: 'run', command: 'agentplan generate' })
 })
@@ -871,14 +918,17 @@ test('doctor does not report an orphaned MCP artifact whose file is missing', ()
       mcp: { docs: { command: 'node' } },
     },
   })
+
   generateToFs(configPath)
 
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
+
   const mcpEntry = (
     lock.artifacts as Array<{ id: string; contentHash?: string }>
   ).find((entry) => entry.id === 'mcp:opencode')
+
   const relocatedLock = {
     ...lock,
     artifacts: (lock.artifacts as Array<{ id: string }>).filter(
@@ -894,6 +944,7 @@ test('doctor does not report an orphaned MCP artifact whose file is missing', ()
       ],
     },
   }
+
   writeJson({ filePath: '/workspace/agentplan.lock.json', data: relocatedLock })
 
   // The old file does NOT exist on disk; nothing to report.
@@ -912,14 +963,17 @@ test('doctor does not report an orphaned MCP artifact whose content has drifted'
       mcp: { docs: { command: 'node' } },
     },
   })
+
   generateToFs(configPath)
 
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
+
   const mcpEntry = (
     lock.artifacts as Array<{ id: string; contentHash?: string }>
   ).find((entry) => entry.id === 'mcp:opencode')
+
   const relocatedLock = {
     ...lock,
     artifacts: (lock.artifacts as Array<{ id: string }>).filter(
@@ -935,6 +989,7 @@ test('doctor does not report an orphaned MCP artifact whose content has drifted'
       ],
     },
   }
+
   writeJson({ filePath: '/workspace/agentplan.lock.json', data: relocatedLock })
 
   // File exists at the old path but its content differs from the recorded hash;
@@ -961,6 +1016,7 @@ test('doctor reports stale instruction copies when the config moved on', () => {
     },
     sourceFiles: { 'doc.md': '# One' },
   })
+
   generateToFs(configPath)
 
   // The source changes after generation: the copy on disk still matches the

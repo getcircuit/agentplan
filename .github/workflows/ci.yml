@@ -4,29 +4,53 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gate:
+    name: Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+
+      - uses: example-org/monorepo/actions/setup-node@main
         with:
-          node-version-file: .node-version
-      - run: npm ci
-      - name: typecheck
-        run: npx tsc -p tsconfig.json --pretty false
-      - name: format
-        run: npx oxfmt --check
-      - name: test
-        run: npx vitest run
-      - name: cli boots
+          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
+
+      - name: Format check
+        run: yarn format:check
+
+      - name: Lint
+        run: yarn lint
+
+      - name: Knip
+        run: yarn knip
+
+      - name: Typecheck
+        run: yarn typecheck
+
+      - name: Tests
+        run: yarn test
+
+      - name: CLI boots
         run: node cli.ts --help
-      - name: build dist
-        run: npm run build
-      - name: built cli boots
+
+      - name: Build dist
+        run: yarn build
+
+      - name: Built CLI boots
         run: node dist/cli.mjs --help
-      - name: built cli generates
+
+      - name: Built CLI generates
         run: |
           work="$(mktemp -d)"
           cp agentplan.default.json "$work/agentplan.default.json"

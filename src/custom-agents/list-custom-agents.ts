@@ -4,14 +4,14 @@
 // decides each (agent, surface) cell's fate, and this module surfaces that
 // verdict directly so neither the CLI nor the UI re-derives it.
 
-import { agentLabel, type AgentId } from '../agents/index.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
-import { resolveCustomAgents, type CustomAgentSources } from './sources.ts'
+import { agentLabel } from '../agents/index.ts'
+import type { AgentId } from '../agents/index.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import { resolveCustomAgents } from './sources.ts'
+import type { CustomAgentSources } from './sources.ts'
 import { mergeCustomAgentSources } from './generate.ts'
-import {
-  planCustomAgentArtifacts,
-  type CustomAgentTargetStatus,
-} from './runtime-artifacts.ts'
+import { planCustomAgentArtifacts } from './runtime-artifacts.ts'
+import type { CustomAgentTargetStatus } from './runtime-artifacts.ts'
 
 /** One harness's fate for one agent, for the dashboard's per-agent detail. */
 type CustomAgentHarnessRow = {
@@ -77,6 +77,7 @@ function listCustomAgents({
       const secondColon = entry.id.indexOf(':', firstColon + 1)
       const surfaceId = entry.id.slice(firstColon + 1, secondColon)
       const agentName = entry.id.slice(secondColon + 1)
+
       return [`${surfaceId}:${agentName}`, entry.path]
     }),
   )
@@ -85,8 +86,10 @@ function listCustomAgents({
   // harness rows. The planner reports every (agent, surface) pair it considered,
   // so this is a faithful regroup, not a re-derivation.
   const harnessRowsByAgent = new Map<string, CustomAgentHarnessRow[]>()
+
   for (const report of plan.targetStatuses) {
     const rows = harnessRowsByAgent.get(report.agentName) ?? []
+
     rows.push({
       surfaceId: report.surfaceId,
       label: agentLabel(report.targetId),

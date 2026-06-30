@@ -4,7 +4,7 @@
 // (mcp-servers.ts, opencode.ts, codex/); this module only dispatches.
 
 import { validateCodexMcpTomlContent } from './codex/index.ts'
-import { type AgentMcpOutputFamily } from './index.ts'
+import type { AgentMcpOutputFamily } from './index.ts'
 import { validateMcpServersOutput } from './mcp-servers.ts'
 import { validateOpencodeMcpOutput } from './opencode.ts'
 import { validateVscodeServersOutput } from './vscode-servers.ts'
@@ -49,12 +49,15 @@ function validateMcpOutputFamilyContent(
   content: string,
 ): string[] {
   const adapter = MCP_OUTPUT_FAMILIES[outputFamily]
+
   if (adapter.validateContent) {
     const result = adapter.validateContent(content)
+
     return result.ok ? [] : result.errors
   }
 
   let parsed: unknown
+
   try {
     parsed = JSON.parse(content)
   } catch (error) {
@@ -69,11 +72,13 @@ function validateMcpOutputFamilyArtifact(
   value: unknown,
 ): string[] {
   const adapter = MCP_OUTPUT_FAMILIES[outputFamily]
+
   if (!adapter.validateArtifact) {
     return []
   }
 
   const result = adapter.validateArtifact(value)
+
   return result.ok ? [] : result.errors
 }
 
@@ -81,6 +86,7 @@ function validateOpencodeOutputFamilyArtifact(
   value: unknown,
 ): McpOutputFamilyValidationResult {
   const result = validateOpencodeMcpOutput(value)
+
   return result.ok
     ? { ok: true, errors: [] }
     : {

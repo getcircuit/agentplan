@@ -21,6 +21,7 @@ test('skips a byte-identical write and leaves the mtime untouched', () => {
   // same bytes must not churn the file's mtime. The mtime is the instrument.
   const filePath = path.join(rootDir, 'agentplan.lock.json')
   const content = '{"schemaVersion":1}\n'
+
   fs.writeFileSync(filePath, content)
   const originalMtime = fs.statSync(filePath).mtimeMs
 
@@ -32,6 +33,7 @@ test('skips a byte-identical write and leaves the mtime untouched', () => {
 
 test('writes when the content differs', () => {
   const filePath = path.join(rootDir, 'agentplan.schema.json')
+
   fs.writeFileSync(filePath, '{"old":true}\n')
 
   writeIfChanged(filePath, '{"new":true}\n')
@@ -57,5 +59,6 @@ test('leaves no temp file behind after a real write', () => {
   const leftovers = fs
     .readdirSync(rootDir)
     .filter((name) => name.startsWith('agentplan.lock.json.tmp-'))
+
   expect(leftovers).toEqual([])
 })

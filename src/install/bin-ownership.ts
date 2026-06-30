@@ -41,6 +41,7 @@ function isUnderRoot(candidate: string, root: string): boolean {
  */
 function isManagedBinEntry(binPath: string, installRoot: string): boolean {
   let lstat: fs.Stats
+
   try {
     lstat = fs.lstatSync(binPath)
   } catch {
@@ -51,11 +52,13 @@ function isManagedBinEntry(binPath: string, installRoot: string): boolean {
 
   if (lstat.isSymbolicLink()) {
     let real: string | null
+
     try {
       real = fs.realpathSync(binPath)
     } catch {
       real = null
     }
+
     return real != null && isUnderRoot(real, rootReal)
   }
 
@@ -67,16 +70,19 @@ function isManagedBinEntry(binPath: string, installRoot: string): boolean {
   // body built from either the realpath'd root or the lexical root.
   if (lstat.isFile()) {
     let contents: string
+
     try {
       contents = fs.readFileSync(binPath, 'utf8')
     } catch {
       return false
     }
+
     const rootLexical = path.resolve(installRoot)
     const expectedBodies = new Set([
       launcherScript(cliEntryForInstallRoot(rootReal)),
       launcherScript(cliEntryForInstallRoot(rootLexical)),
     ])
+
     return expectedBodies.has(contents)
   }
 

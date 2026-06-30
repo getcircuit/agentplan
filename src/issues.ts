@@ -1,6 +1,6 @@
-import { type CustomAgentRow } from './custom-agents/list-custom-agents.ts'
-import { type Diagnostic } from './diagnostics.ts'
-import { type SkillProblem } from './skills/index.ts'
+import type { CustomAgentRow } from './custom-agents/list-custom-agents.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import type { SkillProblem } from './skills/index.ts'
 
 /**
  * The dashboard section an issue routes to. Mirrors the UI's `SectionId` minus
@@ -60,6 +60,7 @@ function serverForArtifact(
   const match = servers.find((server) =>
     server.materializedTargets.some((target) => artifact.includes(target)),
   )
+
   return match?.name ?? null
 }
 
@@ -68,12 +69,15 @@ function diagnosticMessage(diagnostic: Diagnostic): string {
   if (diagnostic.fix?.kind === 'run') {
     return `${diagnostic.summary} Fix: ${diagnostic.fix.command}`
   }
+
   if (diagnostic.fix?.kind === 'edit') {
     return `${diagnostic.summary} Edit ${diagnostic.fix.path}: ${diagnostic.fix.instruction}`
   }
+
   if (diagnostic.fix?.kind === 'note') {
     return `${diagnostic.summary} ${diagnostic.fix.text}`
   }
+
   return diagnostic.summary
 }
 
@@ -87,6 +91,7 @@ function skillIssues(problems: SkillProblem[]): ProjectedIssue[] {
     // showing its message verbatim. Keying off the code, not the prose, means
     // rewording a message never silently reclassifies the issue.
     const isExternalStaleness = problem.code === 'external-staleness'
+
     return {
       id: `skill-problem-${index}`,
       section: 'skills',
@@ -107,8 +112,10 @@ function mcpIssues(
   servers: Array<{ name: string; materializedTargets: string[] }>,
 ): ProjectedIssue[] {
   const out: ProjectedIssue[] = []
+
   for (const artifact of mcp.divergedManagedArtifacts) {
     const server = serverForArtifact(artifact, servers)
+
     out.push({
       id: `mcp-diverged-${artifact}`,
       section: 'mcp',
@@ -118,6 +125,7 @@ function mcpIssues(
       anchorKey: server,
     })
   }
+
   for (const artifact of mcp.staleManagedArtifacts) {
     out.push({
       id: `mcp-stale-${artifact}`,
@@ -128,6 +136,7 @@ function mcpIssues(
       anchorKey: null,
     })
   }
+
   for (const [index, diagnostic] of mcp.diagnostics.entries()) {
     if (diagnostic.severity === 'notice') continue
     out.push({
@@ -141,12 +150,14 @@ function mcpIssues(
         : null,
     })
   }
+
   return out
 }
 
 /** Custom-agent issues: a reader-conflict is a hard error, a capability skip a warning; other verdicts are normal. */
 function customAgentIssues(agents: CustomAgentRow[]): ProjectedIssue[] {
   const out: ProjectedIssue[] = []
+
   for (const agent of agents) {
     for (const harness of agent.harnesses) {
       if (
@@ -155,7 +166,9 @@ function customAgentIssues(agents: CustomAgentRow[]): ProjectedIssue[] {
       ) {
         continue
       }
+
       const isConflict = harness.status === 'reader-conflict'
+
       out.push({
         id: `custom-agent-${harness.status}-${agent.name}-${harness.surfaceId}`,
         section: 'custom-agents',
@@ -168,6 +181,7 @@ function customAgentIssues(agents: CustomAgentRow[]): ProjectedIssue[] {
       })
     }
   }
+
   return out
 }
 

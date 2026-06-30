@@ -16,6 +16,7 @@ import { seedState } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // 1. Optimistic toggle: the visual on/off state flips before the mutation
@@ -26,6 +27,7 @@ test('toggle flips instantly while the mutation is still pending', async () => {
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   state.config.targets = [
     {
       agentId: 'claudeCode',
@@ -40,9 +42,11 @@ test('toggle flips instantly while the mutation is still pending', async () => {
   store.section = 'harnesses'
 
   const HarnessesPane = (await import('./HarnessesPane.svelte')).default
+
   render(HarnessesPane)
 
   const toggle = page.getByRole('switch', { name: 'Toggle harness Claude Code' })
+
   await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
 
   await toggle.click()
@@ -57,6 +61,7 @@ test('App working column is not dimmed while a mutation is in flight', async () 
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   state.config.targets = [
     {
       agentId: 'claudeCode',
@@ -74,13 +79,16 @@ test('App working column is not dimmed while a mutation is in flight', async () 
   const { container } = render(App)
 
   const toggle = page.getByRole('switch', { name: 'Toggle harness Claude Code' })
+
   await toggle.click()
   expect(store.busy).toBe(true)
 
   // The old `.app.busy .body { opacity }` dim is gone. The body region must
   // render at full opacity even though the app is busy.
   const body = container.querySelector('.body') as HTMLElement
+
   expect(body).not.toBeNull()
-  const opacity = getComputedStyle(body).opacity
+  const {opacity} = getComputedStyle(body)
+
   expect(Number(opacity)).toBe(1)
 })

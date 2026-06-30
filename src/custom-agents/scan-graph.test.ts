@@ -1,9 +1,7 @@
 import { expect, test } from 'vitest'
 
-import {
-  customAgentsSurfaces,
-  type CustomAgentsSurface,
-} from '../agents/index.ts'
+import { customAgentsSurfaces } from '../agents/index.ts'
+import type { CustomAgentsSurface } from '../agents/index.ts'
 import {
   CROSS_READ_DIRS,
   checkSingleDefinition,
@@ -17,6 +15,7 @@ function surface(surfaceId: string) {
   const found = customAgentsSurfaces().find(
     ({ surface }) => surface.surfaceId === surfaceId,
   )
+
   if (!found) throw new Error(`no surface ${surfaceId}`)
   return found.surface
 }
@@ -53,12 +52,14 @@ function syntheticOwner(dir: string): CustomAgentsSurface {
 test('every harness scan lists its own native dir first', () => {
   for (const scan of scanGraph()) {
     const own = surface(scan.surfaceId).dir
+
     expect(scan.scannedDirs[0]).toBe(own)
   }
 })
 
 test('cursor cross-reads .claude/agents and .codex/agents with own-dir precedence', () => {
   const scan = scanForSurface(surface('cursor'))
+
   expect(scan.scannedDirs).toEqual([
     '.cursor/agents',
     '.claude/agents',
@@ -85,6 +86,7 @@ test('CROSS_READ_DIRS identifiers are all registered custom-agent surfaceIds and
   const surfaceIds = new Set(
     customAgentsSurfaces().map(({ surface }) => surface.surfaceId),
   )
+
   const dirs = new Set(customAgentsSurfaces().map(({ surface }) => surface.dir))
 
   for (const [key, crossReadDirs] of Object.entries(CROSS_READ_DIRS)) {
@@ -101,10 +103,12 @@ test('enabledReadersOfDir returns the owner plus enabled cross-readers', () => {
   const readerIds = enabledReadersOfDir('.claude/agents', bothEnabled)
     .map((s) => s.surfaceId)
     .sort()
+
   expect(readerIds).toEqual(['claudeCode', 'cursor'])
 
   // With cursor disabled, only the owner reads it.
   const ownerOnly = new Set(['claudeCode'])
+
   expect(
     enabledReadersOfDir('.claude/agents', ownerOnly).map((s) => s.surfaceId),
   ).toEqual(['claudeCode'])
@@ -121,6 +125,7 @@ test('readerCapabilityConflicts flags a readonly agent in .claude/agents when an
     restrictingFields: ['readonly'],
     enabledSurfaceIds: new Set(['synthetic-owner', 'claudeCode', 'cursor']),
   })
+
   expect(conflicts).toHaveLength(1)
   expect(conflicts[0].readerSurfaceId).toBe('claudeCode')
   expect(conflicts[0].field).toBe('readonly')
@@ -137,6 +142,7 @@ test('the reader-aware rule covers .codex/agents: codex is an incapable cross-re
   )
     .map((s) => s.surfaceId)
     .sort()
+
   expect(readers).toEqual(['codex', 'cursor'])
 
   const conflicts = readerCapabilityConflicts({
@@ -145,6 +151,7 @@ test('the reader-aware rule covers .codex/agents: codex is an incapable cross-re
     restrictingFields: ['readonly'],
     enabledSurfaceIds: new Set(['synthetic-owner', 'codex', 'cursor']),
   })
+
   // codex cannot express readonly; cursor can. So exactly the codex edge fires.
   expect(conflicts.map((c) => c.readerSurfaceId)).toEqual(['codex'])
   expect(conflicts[0].field).toBe('readonly')
@@ -159,6 +166,7 @@ test('readerCapabilityConflicts is empty when the incapable cross-reader is disa
     restrictingFields: ['readonly'],
     enabledSurfaceIds: new Set(['synthetic-owner', 'cursor']),
   })
+
   expect(conflicts).toEqual([])
 })
 
@@ -171,6 +179,7 @@ test('writing every enabled harness own dir yields single-definition conformance
     ['.claude/agents', new Set(['foo'])],
     ['.cursor/agents', new Set(['foo'])],
   ])
+
   expect(checkSingleDefinition(enabled, writesByDir)).toEqual([])
 })
 
@@ -181,10 +190,13 @@ test('every enabled harness owns a file in its own dir for each agent it materia
   const enabled = new Set(
     customAgentsSurfaces().map(({ surface }) => surface.surfaceId),
   )
+
   const writesByDir = new Map<string, Set<string>>()
+
   for (const { surface } of customAgentsSurfaces()) {
     writesByDir.set(surface.dir, new Set(['agentx']))
   }
+
   expect(checkSingleDefinition(enabled, writesByDir)).toEqual([])
 })
 
@@ -200,9 +212,11 @@ test('checkSingleDefinition CAN FAIL when a cross-reader lacks own-dir copy and 
       ownDirWins: false,
     },
   ]
+
   const enabled = new Set(['precedenceless'])
   const writesByDir = new Map([['.claude/agents', new Set(['foo'])]])
   const problems = checkSingleDefinition(enabled, writesByDir, syntheticGraph)
+
   expect(problems).toHaveLength(1)
   expect(problems[0].surfaceId).toBe('precedenceless')
   expect(problems[0].agentName).toBe('foo')
@@ -222,10 +236,12 @@ test('checkSingleDefinition flags a foreign-only definition EVEN with own-dir pr
       ownDirWins: true,
     },
   ]
+
   const enabled = new Set(['precedent'])
   // `foo` written only into the foreign .claude/agents, never the own dir.
   const writesByDir = new Map([['.claude/agents', new Set(['foo'])]])
   const problems = checkSingleDefinition(enabled, writesByDir, syntheticGraph)
+
   expect(problems).toHaveLength(1)
   expect(problems[0].surfaceId).toBe('precedent')
   expect(problems[0].agentName).toBe('foo')
@@ -264,6 +280,7 @@ test('scanForSurface reads ownDirWins from the registry surface, not a hardcoded
   }
 
   const scan = scanForSurface(precedencelessSurface)
+
   expect(scan.ownDirWins).toBe(false)
 
   // Feed the derived scan into checkSingleDefinition with a foreign-dir agent
@@ -273,17 +290,20 @@ test('scanForSurface reads ownDirWins from the registry surface, not a hardcoded
     ['.synthetic/agents', new Set(['foo'])],
     ['.foreign/agents', new Set(['foo'])],
   ])
+
   const graphWithDerivedScan = [
     {
       ...scan,
       scannedDirs: ['.synthetic/agents', '.foreign/agents'],
     },
   ]
+
   const problems = checkSingleDefinition(
     enabled,
     writesByDir,
     graphWithDerivedScan,
   )
+
   expect(problems).toHaveLength(1)
   expect(problems[0].reason).toContain('no own-dir precedence')
 })

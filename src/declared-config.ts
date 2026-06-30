@@ -39,6 +39,7 @@ function stringArray(value: unknown): string[] {
 function recordAt(value: unknown, key: string): Record<string, unknown> {
   if (!isRecord(value)) return {}
   const nested = value[key]
+
   return isRecord(nested) ? nested : {}
 }
 
@@ -57,6 +58,7 @@ function emptyLayer(): ConfigLayer {
 function configLayer(raw: unknown): ConfigLayer {
   const sources = recordAt(raw, 'sources')
   const skillSources = recordAt(sources, 'skills')
+
   return {
     instructions: stringArray(sources.instructions),
     skillSources: {
@@ -119,12 +121,15 @@ function loadInheritedConfig(
   extendsValue: unknown,
 ): ConfigLayer {
   let merged = emptyLayer()
+
   for (const relative of normalizeExtends(extendsValue)) {
     const absolute = path.isAbsolute(relative)
       ? relative
       : path.resolve(rootDir, relative)
+
     merged = mergeLayers(merged, configLayer(readConfigFile(absolute)))
   }
+
   return merged
 }
 

@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url'
 
 import { applyConfigEdit } from './config-pipeline.ts'
 import { generateWorkspace } from './generate-workspace.ts'
-import { type ConfigOp, type McpServerEdit } from './config-edit.ts'
-import { resolveState, type ResolvedState } from './resolve-state.ts'
+import type { ConfigOp, McpServerEdit } from './config-edit.ts'
+import { resolveState } from './resolve-state.ts'
+import type { ResolvedState } from './resolve-state.ts'
 import { isRecord } from './validation.ts'
 
 /**
@@ -31,7 +32,7 @@ type AuthResult = { ok: true } | { ok: false; status: number; message: string }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
-/** The committed Svelte app bundle, built by `npm run build:ui`. Absent in a fresh checkout until built. */
+/** The Svelte app bundle, produced by `yarn build:ui` (chained by `yarn build`). Absent in a fresh checkout until built. */
 const DEFAULT_UI_DIST = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   'ui-dist',
@@ -73,6 +74,7 @@ function serveAsset(
 ): boolean {
   const root = path.resolve(uiDist)
   const resolved = path.resolve(root, `.${pathname}`)
+
   if (
     (resolved !== root && !resolved.startsWith(root + path.sep)) ||
     !fs.existsSync(resolved) ||
@@ -80,8 +82,10 @@ function serveAsset(
   ) {
     return false
   }
+
   res.writeHead(200, { 'content-type': contentTypeFor(resolved) })
   res.end(fs.readFileSync(resolved))
+
   return true
 }
 
@@ -92,6 +96,7 @@ function serveAppShell(
   token: string,
 ): void {
   const indexPath = path.join(uiDist, 'index.html')
+
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
   res.end(
     fs.existsSync(indexPath) ? fs.readFileSync(indexPath) : renderHtml(token),
@@ -102,6 +107,7 @@ function serveAppShell(
 function safeEqual(left: string, right: string): boolean {
   const leftBytes = Buffer.from(left)
   const rightBytes = Buffer.from(right)
+
   if (leftBytes.length !== rightBytes.length) return false
   return timingSafeEqual(leftBytes, rightBytes)
 }
@@ -112,8 +118,10 @@ function hostname(hostHeader: string | undefined): string | null {
   // IPv6 literal: [::1]:port -> strip the port after the closing bracket.
   if (hostHeader.startsWith('[')) {
     const end = hostHeader.indexOf(']')
+
     return end === -1 ? hostHeader : hostHeader.slice(0, end + 1)
   }
+
   return hostHeader.split(':')[0]
 }
 
@@ -143,12 +151,14 @@ function authorizeRequest(
   ctx: { token: string },
 ): AuthResult {
   const host = hostname(req.headers.host)
+
   if (!host || !LOOPBACK_HOSTS.has(host)) {
     return { ok: false, status: 403, message: 'Forbidden: non-loopback host' }
   }
 
   const url = new URL(req.url ?? '/', 'http://127.0.0.1')
   const token = url.searchParams.get('token')
+
   if (!token || !safeEqual(token, ctx.token)) {
     return {
       ok: false,
@@ -163,6 +173,7 @@ function authorizeRequest(
   // cross-site attempt, so reject it outright. Browsers always attach Origin to
   // a POST, so its absence on a mutation is itself suspicious.
   const method = (req.method ?? 'GET').toUpperCase()
+
   if (method !== 'GET' && method !== 'HEAD') {
     if (!originIsLoopback(req.headers.origin)) {
       return { ok: false, status: 403, message: 'Forbidden: bad origin' }
@@ -181,10 +192,12 @@ type ConfigEditResponse =
 function parseSecretBag(value: unknown): Record<string, string | null> | null {
   if (!isRecord(value)) return null
   const out: Record<string, string | null> = {}
+
   for (const [key, entry] of Object.entries(value)) {
     if (entry !== null && typeof entry !== 'string') return null
     out[key] = entry
   }
+
   return out
 }
 
@@ -192,27 +205,40 @@ function parseSecretBag(value: unknown): Record<string, string | null> | null {
 function parseMcpEdit(value: unknown): McpServerEdit | null {
   if (!isRecord(value)) return null
   const changes: McpServerEdit = {}
+
   for (const field of ['command', 'cwd', 'url'] as const) {
     if (field in value) {
       const entry = value[field]
+
       if (entry !== null && typeof entry !== 'string') return null
       changes[field] = entry
     }
   }
+
   if ('args' in value) {
-    const args = value.args
-    if (args === null) changes.args = null
-    else if (Array.isArray(args) && args.every((a) => typeof a === 'string')) {
+    const { args } = value
+
+    if (args === null) {
+      changes.args = null
+    } else if (
+      Array.isArray(args) &&
+      args.every((a) => typeof a === 'string')
+    ) {
       changes.args = args
-    } else return null
+    } else {
+      return null
+    }
   }
+
   for (const bag of ['env', 'headers'] as const) {
     if (bag in value) {
       const parsed = parseSecretBag(value[bag])
+
       if (!parsed) return null
       changes[bag] = parsed
     }
   }
+
   return changes
 }
 
@@ -221,6 +247,7 @@ function parseConfigOp(body: unknown): ConfigOp | null {
   const { kind } = body
   const state =
     body.state === 'enabled' || body.state === 'disabled' ? body.state : null
+
   const key = typeof body.key === 'string' ? body.key : ''
   const name = typeof body.name === 'string' ? body.name : ''
   const agentId = typeof body.agentId === 'string' ? body.agentId : ''
@@ -228,6 +255,7 @@ function parseConfigOp(body: unknown): ConfigOp | null {
     body.exposure === 'global' || body.exposure === 'scoped'
       ? body.exposure
       : null
+
   const srcPath = typeof body.path === 'string' ? body.path : ''
   const pattern = typeof body.pattern === 'string' ? body.pattern : ''
   const server = isRecord(body.server) ? body.server : null
@@ -260,8 +288,10 @@ function parseConfigOp(body: unknown): ConfigOp | null {
       return name && server ? { kind: 'mcp.set', name, server } : null
     case 'mcp.edit': {
       const changes = parseMcpEdit(body.changes)
+
       return name && changes ? { kind: 'mcp.edit', name, changes } : null
     }
+
     case 'mcp.remove':
       return name ? { kind: 'mcp.remove', name } : null
     case 'mcp.enable':
@@ -288,15 +318,19 @@ function applyConfigOp({
   op: ConfigOp
 }): ConfigEditResponse {
   const result = applyConfigEdit({ configPath, op })
+
   if (!result.ok) {
     return { ok: false, status: result.status, message: result.error }
   }
+
   // This path never dry-runs, so the result carries the pre-edit conflict
   // warnings; the runtime-stale notice is the dashboard's own wording.
   const warnings = result.dryRun ? [] : [...result.warnings]
+
   if (!result.dryRun && result.runtimeStale) {
     warnings.push(`Runtime not regenerated: ${result.runtimeError}`)
   }
+
   return { ok: true, state: resolveState({ configPath }), warnings }
 }
 
@@ -316,6 +350,7 @@ function regenerate({
 }): ConfigEditResponse {
   const warnings: string[] = []
   const generated = generateWorkspace({ configPath })
+
   if (!generated.ok) {
     warnings.push(`Runtime not regenerated: ${generated.error}`)
   } else {
@@ -324,6 +359,7 @@ function regenerate({
     // keeps the dashboard at parity instead of silently dropping the agent.
     warnings.push(...generated.notices)
   }
+
   return { ok: true, state: resolveState({ configPath }), warnings }
 }
 
@@ -335,13 +371,16 @@ function readBody(
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
+
     req.on('data', (chunk: Buffer) => {
       size += chunk.length
       if (size > limitBytes) {
         reject(new Error('Request body too large'))
         req.destroy()
+
         return
       }
+
       chunks.push(chunk)
     })
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
@@ -351,8 +390,9 @@ function readBody(
 
 /**
  * Fallback page served when ui-dist/index.html is absent (unbuilt checkout).
- * This is a non-interactive static stub only. The real dashboard is the committed
- * Svelte bundle in ui-dist/; run `npm run build:ui` to produce it.
+ * This is a non-interactive static stub only. The real dashboard is built by
+ * `yarn build:ui` (chained into `yarn build`); the bundle is an output, not a
+ * committed artifact.
  */
 function renderHtml(_token: string): string {
   return `<!doctype html>
@@ -369,7 +409,7 @@ function renderHtml(_token: string): string {
 <body>
 <h1>Agentplan</h1>
 <p>The dashboard has not been built yet.</p>
-<p>Run <code>npm run build:ui</code> from <code>.acme-workspace/features/agentplan</code>, then reopen this page.</p>
+<p>Run <code>yarn build:ui</code> (or <code>yarn build</code> for the full pipeline), then reopen this page.</p>
 </body>
 </html>`
 }
@@ -382,8 +422,10 @@ function respondState(
   if (!response.ok) {
     res.writeHead(response.status, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: response.message }))
+
     return
   }
+
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(
     JSON.stringify({ state: response.state, warnings: response.warnings }),
@@ -397,6 +439,7 @@ async function handleConfigEdit(
   configPath: string,
 ): Promise<void> {
   let op: ConfigOp | null = null
+
   try {
     op = parseConfigOp(JSON.parse(await readBody(req)))
   } catch {
@@ -406,6 +449,7 @@ async function handleConfigEdit(
       message: 'Body must be JSON.',
     })
   }
+
   if (!op) {
     return respondState(res, {
       ok: false,
@@ -418,6 +462,7 @@ async function handleConfigEdit(
     respondState(res, applyConfigOp({ configPath, op }))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+
     respondState(res, { ok: false, status: 500, message })
   }
 }
@@ -428,6 +473,7 @@ function handleRegenerate(res: http.ServerResponse, configPath: string): void {
     respondState(res, regenerate({ configPath }))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+
     respondState(res, { ok: false, status: 500, message })
   }
 }
@@ -443,6 +489,7 @@ type PickKind = 'folder' | 'file'
 function workspacePath(root: string, absolutePath: string): string {
   const resolved = path.resolve(absolutePath)
   const relative = path.relative(root, resolved)
+
   return relative.startsWith('..') ? resolved : relative
 }
 
@@ -459,15 +506,18 @@ function nativePick(root: string, kind: PickKind): Promise<string | null> {
   if (process.platform !== 'darwin') return Promise.resolve(null)
   const verb = kind === 'file' ? 'choose file' : 'choose folder'
   const script = `POSIX path of (${verb} with prompt "Select a ${kind}" default location (path to home folder))`
+
   return new Promise((resolve) => {
     const child = spawn('osascript', ['-e', script])
     let out = ''
+
     child.stdout.on('data', (chunk) => {
       out += chunk
     })
     child.on('error', () => resolve(null))
     child.on('close', (code) => {
       const picked = out.trim()
+
       // A non-zero exit is the user cancelling the dialog.
       resolve(code === 0 && picked ? workspacePath(root, picked) : null)
     })
@@ -482,6 +532,7 @@ async function handlePick(
 ): Promise<void> {
   const root = path.dirname(path.resolve(configPath))
   const picked = await nativePick(root, kind)
+
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(JSON.stringify({ path: picked }))
 }
@@ -504,16 +555,20 @@ function createUiServer({
     // URLs in index.html carry no token.
     if (API_PATHS.has(url.pathname)) {
       const auth = authorizeRequest(req, { token })
+
       if (!auth.ok) {
         res.writeHead(auth.status, { 'content-type': 'text/plain' })
         res.end(auth.message)
+
         return
       }
     } else {
       const host = hostname(req.headers.host)
+
       if (!host || !LOOPBACK_HOSTS.has(host)) {
         res.writeHead(403, { 'content-type': 'text/plain' })
         res.end('Forbidden: non-loopback host')
+
         return
       }
     }
@@ -525,35 +580,43 @@ function createUiServer({
       // server process (which would take the whole dashboard down on load).
       try {
         const body = JSON.stringify(resolveState({ configPath }))
+
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(body)
       } catch (error) {
         const message =
           error instanceof Error ? error.message : 'Failed to resolve config'
+
         res.writeHead(500, { 'content-type': 'text/plain' })
         res.end(message)
       }
+
       return
     }
 
     if (req.method === 'POST' && url.pathname === '/config-edit') {
       handleConfigEdit(req, res, configPath)
+
       return
     }
 
     if (req.method === 'POST' && url.pathname === '/regenerate') {
       handleRegenerate(res, configPath)
+
       return
     }
 
     if (req.method === 'GET' && url.pathname === '/pick') {
       const kind = url.searchParams.get('kind') === 'file' ? 'file' : 'folder'
+
       void handlePick(res, configPath, kind)
+
       return
     }
 
     if (req.method === 'GET' && url.pathname === '/') {
       serveAppShell(res, uiDist, token)
+
       return
     }
 
@@ -568,12 +631,15 @@ function createUiServer({
 
 /** Best-effort: open the default browser at url. The URL is printed regardless, so failure is non-fatal. */
 function openBrowser(url: string): void {
-  const platform = process.platform
+  const { platform } = process
   const command =
     platform === 'darwin' ? 'open' : platform === 'win32' ? 'cmd' : 'xdg-open'
+
   const args = platform === 'win32' ? ['/c', 'start', '', url] : [url]
+
   try {
     const child = spawn(command, args, { stdio: 'ignore', detached: true })
+
     child.on('error', () => {})
     child.unref()
   } catch {
@@ -605,12 +671,14 @@ function startUi({
     idleTimer = setTimeout(() => server.close(), idleMs)
     idleTimer.unref()
   }
+
   server.on('request', resetIdle)
 
   server.listen(0, '127.0.0.1', () => {
     const address = server.address()
     const port = address && typeof address === 'object' ? address.port : 0
     const url = `http://127.0.0.1:${port}/?token=${token}`
+
     console.log(`Agentplan UI running at ${url}`)
     console.log('Press Ctrl+C to stop.')
     resetIdle()

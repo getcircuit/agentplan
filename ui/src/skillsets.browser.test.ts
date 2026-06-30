@@ -15,11 +15,13 @@ import { seedState, seedSkill } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // 10. A skillset row expands to reveal its member skills.
 test('a skillset expands to reveal its members', async () => {
   const state = seedState()
+
   state.config.skillsets = [{ name: 'frontend', state: 'enabled' }]
   state.config.skills = [
     seedSkill({
@@ -39,6 +41,7 @@ test('a skillset expands to reveal its members', async () => {
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // The set header shows its member count and expands on click. Its accessible

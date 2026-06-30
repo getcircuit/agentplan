@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -35,6 +36,7 @@ test('detects every reserved name in sorted order', () => {
   // write nothing and the assertion would tautologically pass. The literal pins
   // the concrete expectation independently of the production logic.
   const reservedNames = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']
+
   fs.mkdirSync('/pkg', { recursive: true })
   fs.writeFileSync('/pkg/SKILL.md', 'x')
   for (const name of reservedNames) {

@@ -1,10 +1,7 @@
 import { AGENT_IDS } from './agents/index.ts'
-import { type TargetPreference } from './gate.ts'
-import {
-  isRecord,
-  validateEnumValue,
-  type ValidationIssue,
-} from './validation.ts'
+import type { TargetPreference } from './gate.ts'
+import { isRecord, validateEnumValue } from './validation.ts'
+import type { ValidationIssue } from './validation.ts'
 
 /**
  * Resolution of the root `targets` gate map. Like ValidationResult, but failures
@@ -36,17 +33,21 @@ function validateRootTargets(
 
   if (!isRecord(value)) {
     errors.push({ path: 'targets', message: 'must be an object' })
+
     return {}
   }
 
   const targets: Record<string, TargetPreference> = {}
   const knownIds = new Set<string>(knownAgentIds)
+
   for (const [agentId, preference] of Object.entries(value)) {
     const path = `targets.${agentId}`
+
     if (!knownIds.has(agentId)) {
       errors.push({ path, message: 'uses an unsupported agent target' })
       continue
     }
+
     const targetPreference = validateEnumValue(
       preference,
       targetPreferenceValues,
@@ -54,11 +55,14 @@ function validateRootTargets(
       errors,
       'must be "enabled" or "disabled"',
     )
+
     if (!targetPreference) {
       continue
     }
+
     targets[agentId] = targetPreference
   }
+
   return targets
 }
 
@@ -72,6 +76,7 @@ function resolveRootTargets(
   userTargets: unknown,
 ): RootTargetsResolution {
   const baseErrors: ValidationIssue[] = []
+
   validateRootTargets(baseTargets, AGENT_IDS, baseErrors)
   if (baseErrors.length > 0) {
     return { ok: false, errors: baseErrors, source: 'base' }
@@ -83,9 +88,11 @@ function resolveRootTargets(
     AGENT_IDS,
     mergedErrors,
   )
+
   if (mergedErrors.length > 0) {
     return { ok: false, errors: mergedErrors, source: 'merged' }
   }
+
   return { ok: true, value }
 }
 
@@ -93,9 +100,11 @@ function mergeRawTargets(baseValue: unknown, userValue: unknown): unknown {
   if (userValue === undefined) {
     return baseValue
   }
+
   if (!isRecord(baseValue) || !isRecord(userValue)) {
     return userValue
   }
+
   return { ...baseValue, ...userValue }
 }
 

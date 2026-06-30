@@ -10,6 +10,7 @@ export class ApiError extends Error {}
 
 export async function fetchState(): Promise<ResolvedState> {
   const res = await fetch(`/state${qs}`)
+
   if (!res.ok) throw new ApiError(`Failed to load state (${res.status})`)
   return res.json()
 }
@@ -23,8 +24,10 @@ export async function fetchState(): Promise<ResolvedState> {
 export async function pickPath(kind: 'folder' | 'file'): Promise<string | null> {
   const params = new URLSearchParams({ token, kind })
   const res = await fetch(`/pick?${params}`)
+
   if (!res.ok) throw new ApiError(`Folder picker failed (${res.status})`)
   const data = await res.json()
+
   return typeof data?.path === 'string' ? data.path : null
 }
 
@@ -34,7 +37,9 @@ async function postJson<T>(path: string, body: string): Promise<T> {
     headers: { 'content-type': 'application/json' },
     body,
   })
+
   const data = await res.json()
+
   if (!res.ok) throw new ApiError(data?.error ?? `Request failed (${res.status})`)
   return data as T
 }

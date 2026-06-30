@@ -16,6 +16,7 @@ test('skill.set inserts a preference, preserving comments', () => {
     key: 'frontend:demo',
     state: 'disabled',
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toContain('keep me')
@@ -30,6 +31,7 @@ test('skill.set replaces an existing value in place', () => {
     key: '*',
     state: 'disabled',
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toMatch(/"\*":\s*"disabled"/)
@@ -42,12 +44,14 @@ test('skill.unset removes a preference key', () => {
     key: 'frontend:demo',
     state: 'disabled',
   })
+
   expect(withKey.ok).toBe(true)
   if (!withKey.ok) return
   const removed = editConfig(withKey.text, {
     kind: 'skill.unset',
     key: 'frontend:demo',
   })
+
   expect(removed.ok).toBe(true)
   if (!removed.ok) return
   expect(removed.text).not.toContain('frontend:demo')
@@ -60,6 +64,7 @@ test('skillset.set writes a skillset: key', () => {
     name: 'product-web',
     state: 'enabled',
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toContain('"skillset:product-web": "enabled"')
@@ -71,6 +76,7 @@ test('target.set creates the targets section when absent', () => {
     agentId: 'cursor',
     state: 'disabled',
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toMatch(/"targets":\s*\{[\s\S]*"cursor":\s*"disabled"/)
@@ -82,12 +88,14 @@ test('target.unset removes the gate key, reverting to inherit', () => {
     agentId: 'cursor',
     state: 'disabled',
   })
+
   expect(withGate.ok).toBe(true)
   if (!withGate.ok) return
   const reset = editConfig(withGate.text, {
     kind: 'target.unset',
     agentId: 'cursor',
   })
+
   expect(reset.ok).toBe(true)
   if (!reset.ok) return
   expect(reset.text).not.toContain('cursor')
@@ -100,6 +108,7 @@ test('rejects an unknown agent id', () => {
     agentId: 'nope',
     state: 'enabled',
   })
+
   expect(result).toEqual({ ok: false, error: 'Unknown agent: nope' })
 })
 
@@ -109,6 +118,7 @@ test('rejects an invalid skill key without touching the text', () => {
     key: 'bad key with spaces',
     state: 'enabled',
   })
+
   expect(result.ok).toBe(false)
 })
 
@@ -118,6 +128,7 @@ test('mcp.set adds a server, mcp.remove deletes it, comments preserved', () => {
     name: 'github',
     server: { url: 'https://api.example.com' },
   })
+
   expect(added.ok).toBe(true)
   if (!added.ok) return
   expect(added.text).toContain('"github"')
@@ -125,6 +136,7 @@ test('mcp.set adds a server, mcp.remove deletes it, comments preserved', () => {
   expect(added.text).toContain('keep me')
 
   const removed = editConfig(added.text, { kind: 'mcp.remove', name: 'github' })
+
   expect(removed.ok).toBe(true)
   if (!removed.ok) return
   expect(removed.text).not.toContain('github')
@@ -136,6 +148,7 @@ test('mcp.enable writes a suppress stub for an inherited server', () => {
     name: 'internal-search',
     enabled: false,
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toMatch(
@@ -149,6 +162,7 @@ test('source.skill.add appends, is idempotent, and remove deletes', () => {
     exposure: 'global',
     path: 'my-skills',
   })
+
   expect(added.ok).toBe(true)
   if (!added.ok) return
   expect(added.text).toContain('"my-skills"')
@@ -158,6 +172,7 @@ test('source.skill.add appends, is idempotent, and remove deletes', () => {
     exposure: 'global',
     path: 'my-skills',
   })
+
   expect(again.ok).toBe(true)
   if (!again.ok) return
   expect((again.text.match(/my-skills/g) ?? []).length).toBe(1)
@@ -167,6 +182,7 @@ test('source.skill.add appends, is idempotent, and remove deletes', () => {
     exposure: 'global',
     path: 'my-skills',
   })
+
   expect(removed.ok).toBe(true)
   if (!removed.ok) return
   expect(removed.text).not.toContain('my-skills')
@@ -177,6 +193,7 @@ test('source.instruction.add appends a pattern', () => {
     kind: 'source.instruction.add',
     pattern: 'docs/**/*.md',
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toContain('docs/**/*.md')
@@ -188,6 +205,7 @@ test('rejects an invalid server name', () => {
     name: 'bad name',
     server: {},
   })
+
   expect(result).toEqual({ ok: false, error: 'Invalid server name: bad name' })
 })
 
@@ -210,6 +228,7 @@ test('mcp.edit changes command without touching the secret env value', () => {
     name: 'knip',
     changes: { command: 'bunx', args: ['knip-mcp', '--strict'] },
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toContain('"command": "bunx"')
@@ -224,6 +243,7 @@ test('mcp.edit adds a new env key and removes another, value-blind', () => {
     name: 'knip',
     changes: { env: { KNIP_TOKEN: null, KNIP_MODE: 'ci' } },
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).not.toContain('KNIP_TOKEN')
@@ -236,6 +256,7 @@ test('mcp.edit clears a field when set to null', () => {
     name: 'knip',
     changes: { args: null },
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).not.toContain('knip-mcp')
@@ -253,7 +274,9 @@ test('config.reset removes every override but keeps extends and $schema', () => 
   "sources": { "instructions": ["docs/*.md"] }
 }
 `
+
   const result = editConfig(config, { kind: 'config.reset' })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.text).toContain('header comment stays')
@@ -270,6 +293,7 @@ test('config.reset on an already-clean config is a no-op', () => {
   const result = editConfig('{\n  "extends": "base.json"\n}\n', {
     kind: 'config.reset',
   })
+
   expect(result.ok).toBe(true)
   if (!result.ok) return
   expect(result.changed).toBe(false)
@@ -281,5 +305,6 @@ test('mcp.edit rejects an empty env key', () => {
     name: 'knip',
     changes: { env: { '': 'x' } },
   })
+
   expect(result).toEqual({ ok: false, error: 'Empty env key' })
 })

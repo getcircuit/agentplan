@@ -15,11 +15,14 @@
 import {
   primaryInvocationCommand,
   surfaceCanExpressField,
-  type CustomAgentField,
-  type CustomAgentsSurface,
 } from '../../agents/index.ts'
-import { type Diagnostic, notice as diagNotice } from '../../diagnostics.ts'
-import { type CanonicalAgent } from '../parse.ts'
+import type {
+  CustomAgentField,
+  CustomAgentsSurface,
+} from '../../agents/index.ts'
+import { notice as diagNotice } from '../../diagnostics.ts'
+import type { Diagnostic } from '../../diagnostics.ts'
+import type { CanonicalAgent } from '../parse.ts'
 
 /**
  * One emitted frontmatter field, in the order the serializer writes it. Either a
@@ -46,6 +49,7 @@ type ResolvedField =
  * `permission` map), which the shipped layout emits AFTER `defaultFrontmatter`.
  */
 const FIELD_SLOTS = ['identity', 'core', 'default', 'readonlyFragment'] as const
+
 type FieldSlot = (typeof FIELD_SLOTS)[number]
 
 /** A field a trait emits, tagged with the slot that fixes its output position. */
@@ -183,12 +187,14 @@ const TRAITS: Trait[] = [
           ],
         }
       }
+
       // Alternative expression: the readonlyFrontmatter fragment (opencode's
       // `permission` map), emitted only when the restriction is ACTIVE and the
       // surface declares the fragment. Lands on the `readonlyFragment` slot,
       // after defaultFrontmatter.
       if (agent.readonly === true && surface.readonlyFrontmatter != null) {
         const fields: PlacedField[] = []
+
         for (const [outerKey, innerMap] of Object.entries(
           surface.readonlyFrontmatter,
         )) {
@@ -204,8 +210,10 @@ const TRAITS: Trait[] = [
             },
           })
         }
+
         return { kind: 'express', fields }
       }
+
       // Inactive (`false`) on a surface without a native field: nothing to emit.
       // Active (`true`) on such a surface: drop here, and the pass turns the
       // active-unexpressible case into a skip via `whenUnexpressible`.
@@ -261,9 +269,11 @@ function translateSurface(
         `surface ${surface.surfaceId} declares in-file primary support but no surfacing descriptor`,
       )
     }
+
     const value = isPrimary
       ? surface.surfacing.primary
       : surface.surfacing.delegate
+
     return {
       kind: 'express',
       fields: [
@@ -286,6 +296,7 @@ function translateSurface(
 
   if (surface.primarySupport.kind === 'invocation') {
     const command = primaryInvocationCommand(surface.primarySupport, agent.name)
+
     return {
       kind: 'drop',
       diagnostics: [
@@ -362,6 +373,7 @@ function resolveFrontmatter(
 
   for (const trait of TRAITS) {
     const translation = trait.translate(agent, surface)
+
     if (translation.kind === 'skip') return translation
     // Express and drop may both carry transparency notices (the surface trait's
     // Afford/Drop outcomes); collect them whichever branch ran.
@@ -370,6 +382,7 @@ function resolveFrontmatter(
       placed.push(...translation.fields)
       continue
     }
+
     // Dropped here. An ACTIVE restriction the surface cannot express is the one
     // case where dropping would broaden capability, so it becomes a skip. The
     // `surfaceCanExpressField` predicate is shared with the cross-read
@@ -397,17 +410,20 @@ function resolveFrontmatter(
   }
 
   const fields = orderBySlot(placed)
+
   return { kind: 'resolved', fields, body: agent.body.trim(), diagnostics }
 }
 
 /** Concatenates placed fields in FIELD_SLOTS order, preserving insertion order. */
 function orderBySlot(placed: PlacedField[]): ResolvedField[] {
   const ordered: ResolvedField[] = []
+
   for (const slot of FIELD_SLOTS) {
     for (const entry of placed) {
       if (entry.slot === slot) ordered.push(entry.field)
     }
   }
+
   return ordered
 }
 

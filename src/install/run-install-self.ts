@@ -42,10 +42,12 @@ async function runInstallSelf(
 
   if (options.json) {
     console.log(JSON.stringify(result, null, 2))
+
     return 0
   }
 
   for (const line of lines) console.log(line)
+
   return 0
 }
 

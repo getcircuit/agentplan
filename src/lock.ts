@@ -2,7 +2,7 @@
 // list.ts and cli.ts. This is the single home for the lock shape so no consumer
 // redeclares a lossy subset.
 
-import { type OwnedArtifact } from './artifacts/ledger.ts'
+import type { OwnedArtifact } from './artifacts/ledger.ts'
 
 /** One resolved instruction source in the lock. */
 type ResolvedInstructionSource = {

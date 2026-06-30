@@ -22,9 +22,12 @@ const LICENSE_NAMES = ['LICENSE.md', 'LICENSE', 'LICENSE.txt', 'license']
 function readLicense(pkgDir) {
   for (const name of LICENSE_NAMES) {
     const candidate = path.join(pkgDir, name)
-    if (fs.existsSync(candidate))
+
+    if (fs.existsSync(candidate)) {
       return fs.readFileSync(candidate, 'utf8').trim()
+    }
   }
+
   throw new Error(`No license file found for vendored package in ${pkgDir}`)
 }
 

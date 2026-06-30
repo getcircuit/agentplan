@@ -3,21 +3,17 @@
 // shape so the apply transaction and CLI treat it the same way. This module is
 // the only one the rest of the engine imports for custom agents.
 
-import { type AgentId } from '../agents/index.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
+import type { AgentId } from '../agents/index.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { emptyOperations } from '../artifacts/materialize.ts'
 import { loadInheritedConfig } from '../declared-config.ts'
-import { type Diagnostic, hasErrors } from '../diagnostics.ts'
+import { hasErrors } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
 import { detectSourceOutputOverlaps } from './overlap-guard.ts'
-import {
-  IMPLICIT_CUSTOM_AGENT_SOURCE,
-  resolveCustomAgents,
-  type CustomAgentSources,
-} from './sources.ts'
-import {
-  planCustomAgentArtifacts,
-  type CustomAgentsPlan,
-} from './runtime-artifacts.ts'
+import { IMPLICIT_CUSTOM_AGENT_SOURCE, resolveCustomAgents } from './sources.ts'
+import type { CustomAgentSources } from './sources.ts'
+import { planCustomAgentArtifacts } from './runtime-artifacts.ts'
+import type { CustomAgentsPlan } from './runtime-artifacts.ts'
 
 type CustomAgentsGeneratorOptions = {
   rootDir: string
@@ -61,7 +57,9 @@ function mergeCustomAgentSources(
     rootDir,
     extendsValue,
   ).customAgentSources
+
   const configured = [...inherited, ...(userSources ?? [])]
+
   return [
     IMPLICIT_CUSTOM_AGENT_SOURCE,
     ...configured.filter((source) => source !== IMPLICIT_CUSTOM_AGENT_SOURCE),
@@ -99,6 +97,7 @@ function generateCustomAgents(
     rootDir: options.rootDir,
     sources: mergedSources,
   })
+
   if (hasErrors(overlapDiagnostics)) {
     return {
       operations: emptyOperations(),

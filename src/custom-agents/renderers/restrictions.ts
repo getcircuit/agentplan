@@ -6,11 +6,9 @@
 // Kept out of the serializer so the reader-conflict check does not depend on the
 // markdown renderer.
 
-import {
-  CAPABILITY_RESTRICTING_FIELDS,
-  type CustomAgentField,
-} from '../../agents/index.ts'
-import { type CanonicalAgent } from '../parse.ts'
+import { CAPABILITY_RESTRICTING_FIELDS } from '../../agents/index.ts'
+import type { CustomAgentField } from '../../agents/index.ts'
+import type { CanonicalAgent } from '../parse.ts'
 
 /**
  * Whether a restricting field is set to a VALUE that actually narrows

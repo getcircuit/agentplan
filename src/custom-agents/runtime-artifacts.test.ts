@@ -3,9 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 
-import { type AgentId } from '../agents/index.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
-import { type CanonicalAgent } from './parse.ts'
+import type { AgentId } from '../agents/index.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import type { CanonicalAgent } from './parse.ts'
 import {
   ownedArtifactId,
   planCustomAgentArtifacts,
@@ -27,7 +27,9 @@ test('plans one owned-file write per (agent, enabled harness)', () => {
     enabledTargets: new Set<AgentId>(['claudeCode', 'gemini']),
     previousArtifacts: [],
   })
+
   const ids = plan.ledger.map((entry) => entry.id).sort()
+
   expect(ids).toEqual([
     ownedArtifactId('claudeCode', 'scout'),
     ownedArtifactId('gemini', 'scout'),
@@ -42,6 +44,7 @@ test('a harness not in the enabled set materializes nothing for it', () => {
     enabledTargets: new Set<AgentId>(['claudeCode']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['claudeCode'])
 })
 
@@ -55,12 +58,14 @@ test('an explicitly enabled but undetected harness materializes (fix #1)', () =>
     enabledTargets: new Set<AgentId>(['claudeCode', 'gemini']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds.sort()).toEqual(['claudeCode', 'gemini'])
 })
 
 test('pi without its extension signal is skipped, not materialized', () => {
   // os.homedir points at an empty dir, so the pi extension signal is absent.
-  const empty = '/nonexistent-home-' + Math.random().toString(36).slice(2)
+  const empty = `/nonexistent-home-${Math.random().toString(36).slice(2)}`
+
   vi.spyOn(os, 'homedir').mockReturnValue(empty)
 
   const plan = planCustomAgentArtifacts({
@@ -68,6 +73,7 @@ test('pi without its extension signal is skipped, not materialized', () => {
     enabledTargets: new Set<AgentId>(['pi']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual([])
   vi.restoreAllMocks()
 })
@@ -81,10 +87,12 @@ test('an owner that cannot express the readonly restriction skips that pair with
     enabledTargets: new Set<AgentId>(['claudeCode', 'cursor']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['cursor'])
   const warned = plan.diagnostics.find(
     (d) => d.code === 'custom-agent-capability-dropped',
   )
+
   expect(warned?.detail).toContain('readonly')
 })
 
@@ -101,6 +109,7 @@ test('readonly: true never trips a real-graph reader conflict (the only incapabl
     enabledTargets: new Set<AgentId>(['claudeCode', 'codex', 'cursor']),
     previousArtifacts: [],
   })
+
   expect(
     plan.diagnostics.some((d) => d.code === 'custom-agent-reader-conflict'),
   ).toBe(false)
@@ -121,6 +130,7 @@ test('codex: a clean agent materializes a .codex/agents/<name>.toml', () => {
     enabledTargets: new Set<AgentId>(['codex']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['codex'])
   expect(plan.ledger.map((e) => e.id)).toEqual([
     ownedArtifactId('codex', 'scout'),
@@ -128,6 +138,7 @@ test('codex: a clean agent materializes a .codex/agents/<name>.toml', () => {
   const write = plan.operations.writes.find(
     (w) => w.rootRelativePath === '.codex/agents/scout.toml',
   )
+
   expect(write).toBeDefined()
   expect(write?.content).toContain('developer_instructions = "You are scout."')
 })
@@ -141,10 +152,12 @@ test('codex capability safety: a readonly agent skips codex with a warning', () 
     enabledTargets: new Set<AgentId>(['codex']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual([])
   const warned = plan.diagnostics.find(
     (d) => d.code === 'custom-agent-capability-dropped',
   )
+
   expect(warned?.detail).toContain('readonly')
 })
 
@@ -160,6 +173,7 @@ test('codex + cursor: a readonly agent writes NOTHING to .codex/agents (codex ca
     enabledTargets: new Set<AgentId>(['codex', 'cursor']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['cursor'])
   expect(
     plan.operations.writes.some(
@@ -185,6 +199,7 @@ test('readonly: false is NOT capability-restricting, so it never trips a reader 
     enabledTargets: new Set<AgentId>(['claudeCode', 'cursor']),
     previousArtifacts: [],
   })
+
   expect(
     plan.diagnostics.some((d) => d.code === 'custom-agent-reader-conflict'),
   ).toBe(false)
@@ -200,6 +215,7 @@ test('readonly: true IS capability-restricting, so claudeCode (cannot express it
     enabledTargets: new Set<AgentId>(['cursor']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['cursor'])
 })
 
@@ -212,10 +228,12 @@ test('readonly: true skips a non-cursor harness while cursor (the only expresser
     enabledTargets: new Set<AgentId>(['junie', 'cursor']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['cursor'])
   const warned = plan.diagnostics.find(
     (d) => d.code === 'custom-agent-capability-dropped',
   )
+
   expect(warned?.detail).toContain('readonly')
 })
 
@@ -228,6 +246,7 @@ test('opencode expresses readonly via readonlyFrontmatter: a readonly agent rend
     enabledTargets: new Set<AgentId>(['opencode']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['opencode'])
   expect(
     plan.diagnostics.some((d) => d.code === 'custom-agent-capability-dropped'),
@@ -235,6 +254,7 @@ test('opencode expresses readonly via readonlyFrontmatter: a readonly agent rend
   const write = plan.operations.writes.find((w) =>
     w.rootRelativePath.endsWith('scout.md'),
   )
+
   expect(write?.content).toContain('permission:')
   expect(write?.content).toContain('edit: deny')
   expect(write?.content).toContain('bash: deny')
@@ -247,10 +267,12 @@ test('claudeCode still skips a readonly agent (no native readonly, no readonlyFr
     enabledTargets: new Set<AgentId>(['claudeCode']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual([])
   const warned = plan.diagnostics.find(
     (d) => d.code === 'custom-agent-capability-dropped',
   )
+
   expect(warned?.detail).toContain('readonly')
 })
 
@@ -261,11 +283,13 @@ test('a removed source agent plans a removal of its stale owned file', () => {
     kind: 'file',
     contentHash: 'abc',
   }
+
   const plan = planCustomAgentArtifacts({
     agents: [],
     enabledTargets: new Set<AgentId>(['claudeCode']),
     previousArtifacts: [stale],
   })
+
   expect(plan.operations.removals.map((r) => r.rootRelativePath)).toEqual([
     '.claude/agents/gone.md',
   ])
@@ -278,14 +302,17 @@ test('an existing owned file carries its previous hash so the executor can updat
     kind: 'file',
     contentHash: 'previous-hash',
   }
+
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
     enabledTargets: new Set<AgentId>(['claudeCode']),
     previousArtifacts: [previous],
   })
+
   const write = plan.operations.writes.find(
     (w) => w.rootRelativePath === '.claude/agents/scout.md',
   )
+
   expect(write?.previousContentHash).toBe('previous-hash')
 })
 
@@ -301,16 +328,19 @@ test('the six first-class markdown targets materialize when enabled', () => {
     'gemini',
     'copilot',
   ]
+
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
     enabledTargets: new Set<AgentId>(firstClass),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds.sort()).toEqual([...firstClass].sort())
 })
 
 test('pi WITH its specific subagent signal present materializes', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-pi-home-'))
+
   // The specific subagent dir the pi-subagents extension creates.
   fs.mkdirSync(path.join(home, '.pi/agent/extensions/subagent/agents'), {
     recursive: true,
@@ -322,6 +352,7 @@ test('pi WITH its specific subagent signal present materializes', () => {
     enabledTargets: new Set<AgentId>(['pi']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['pi'])
   vi.restoreAllMocks()
   fs.rmSync(home, { recursive: true, force: true })
@@ -332,6 +363,7 @@ test('pi with only the parent extensions/subagent dir (no agents leaf) is skippe
   // subagent signal. The parent `extensions/subagent` dir can exist for an
   // unrelated reason, so its presence alone must NOT enable Pi.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-pi-home-'))
+
   fs.mkdirSync(path.join(home, '.pi/agent/extensions/subagent'), {
     recursive: true,
   })
@@ -342,6 +374,7 @@ test('pi with only the parent extensions/subagent dir (no agents leaf) is skippe
     enabledTargets: new Set<AgentId>(['pi']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual([])
   vi.restoreAllMocks()
   fs.rmSync(home, { recursive: true, force: true })
@@ -351,6 +384,7 @@ test('pi with only a generic extensions dir (no subagent signal) is skipped', ()
   // A bare `extensions/` dir means some unrelated Pi extension is installed, NOT
   // the subagent layer. Precise gating must not enable Pi for it.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-pi-home-'))
+
   fs.mkdirSync(path.join(home, '.pi/agent/extensions/other-extension'), {
     recursive: true,
   })
@@ -361,6 +395,7 @@ test('pi with only a generic extensions dir (no subagent signal) is skipped', ()
     enabledTargets: new Set<AgentId>(['pi']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual([])
   vi.restoreAllMocks()
   fs.rmSync(home, { recursive: true, force: true })
@@ -371,14 +406,17 @@ test('pi honors PI_CODING_AGENT_DIR for the home, not ~/.pi/agent', () => {
   const overrideHome = fs.mkdtempSync(
     path.join(os.tmpdir(), 'agentplan-pi-override-'),
   )
+
   fs.mkdirSync(path.join(overrideHome, 'extensions/subagent/agents'), {
     recursive: true,
   })
   const emptyHome = fs.mkdtempSync(
     path.join(os.tmpdir(), 'agentplan-pi-empty-'),
   )
+
   vi.spyOn(os, 'homedir').mockReturnValue(emptyHome)
   const previous = process.env.PI_CODING_AGENT_DIR
+
   process.env.PI_CODING_AGENT_DIR = overrideHome
 
   const plan = planCustomAgentArtifacts({
@@ -386,6 +424,7 @@ test('pi honors PI_CODING_AGENT_DIR for the home, not ~/.pi/agent', () => {
     enabledTargets: new Set<AgentId>(['pi']),
     previousArtifacts: [],
   })
+
   expect(plan.activeSurfaceIds).toEqual(['pi'])
 
   if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR

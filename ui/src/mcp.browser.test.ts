@@ -18,6 +18,7 @@ import { splitCommand, joinCommand } from './mcp-draft'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // splitCommand is the quote-aware tokenizer that turns a single command-line
@@ -33,6 +34,7 @@ test('splitCommand keeps a double-quoted span intact and strips the quotes', () 
 
 test('joinCommand round-trips a token with spaces back through splitCommand', () => {
   const joined = joinCommand('cmd', ['--path', 'a b'])
+
   expect(splitCommand(joined)).toEqual(['cmd', '--path', 'a b'])
 })
 
@@ -40,11 +42,13 @@ test('joinCommand round-trips a token with spaces back through splitCommand', ()
 // untouched secret value. The op's `changes` has the new command and NO env.
 test('mcp edit sends the changed command and never an unseen secret', async () => {
   const state = seedState()
+
   state.config.mcp = [localMcpServer()]
   store.state = state
   store.section = 'mcp'
 
   const McpPane = (await import('./McpPane.svelte')).default
+
   render(McpPane)
 
   // Selecting a non-inherited server opens its detail as a live editor; there is
@@ -53,12 +57,14 @@ test('mcp edit sends the changed command and never an unseen secret', async () =
 
   // Change the command to a different value.
   const commandInput = page.getByRole('textbox', { name: 'Command' })
+
   await commandInput.fill('node')
 
   await page.getByRole('button', { name: 'Save', exact: true }).click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'mcp.edit' }>
+
   expect(op.kind).toBe('mcp.edit')
   expect(op.name).toBe('knip')
   expect(op.changes.command).toBe('node')
@@ -70,11 +76,13 @@ test('mcp edit sends the changed command and never an unseen secret', async () =
 // shell-split into command + args, written with NO `type` and NO `enabled`.
 test('mcp add splits the command line into command and args', async () => {
   const state = seedState()
+
   state.config.mcp = []
   store.state = state
   store.section = 'mcp'
 
   const McpPane = (await import('./McpPane.svelte')).default
+
   render(McpPane)
 
   await page.getByRole('button', { name: 'Add server' }).click()
@@ -84,6 +92,7 @@ test('mcp add splits the command line into command and args', async () => {
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'mcp.set' }>
+
   expect(op.kind).toBe('mcp.set')
   expect(op.name).toBe('svelte')
   expect(op.server).toEqual({ command: 'npx', args: ['-y', '@sveltejs/mcp'] })
@@ -98,6 +107,7 @@ test('mcp add splits the command line into command and args', async () => {
 // happen before (inputs grew taller than the select and buttons).
 test('every control in the MCP add form shares the control height', async () => {
   const state = seedState()
+
   state.config.mcp = []
   store.state = state
   store.section = 'mcp'
@@ -111,6 +121,7 @@ test('every control in the MCP add form shares the control height', async () => 
   const form = container.querySelector('.form') as HTMLElement
   const controls = [...form.querySelectorAll('input, select, button')]
   const heights = controls.map((el) => el.getBoundingClientRect().height)
+
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(0.5)
 })
 
@@ -118,11 +129,13 @@ test('every control in the MCP add form shares the control height', async () => 
 // add a new key (-> its value), and nothing else is sent.
 test('mcp edit can remove and add secret keys value-blind', async () => {
   const state = seedState()
+
   state.config.mcp = [localMcpServer()]
   store.state = state
   store.section = 'mcp'
 
   const McpPane = (await import('./McpPane.svelte')).default
+
   render(McpPane)
 
   await page.getByRole('button', { name: 'Select server knip' }).click()
@@ -141,6 +154,7 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'mcp.edit' }>
+
   expect(op.kind).toBe('mcp.edit')
   expect(op.name).toBe('knip')
   // Removed key -> null, added key -> its value, no other env keys.
@@ -154,11 +168,13 @@ test('mcp edit can remove and add secret keys value-blind', async () => {
 // Save, not a swallowed submit.
 test('Save and Revert are gated on a real, valid change', async () => {
   const state = seedState()
+
   state.config.mcp = [localMcpServer()]
   store.state = state
   store.section = 'mcp'
 
   const McpPane = (await import('./McpPane.svelte')).default
+
   render(McpPane)
 
   await page.getByRole('button', { name: 'Select server knip' }).click()
@@ -189,11 +205,13 @@ test('Save and Revert are gated on a real, valid change', async () => {
 // for explaining and doing; the list is for finding.
 test('selecting a server opens its editor and the empty placeholder shows when nothing is selected', async () => {
   const state = seedState()
+
   state.config.mcp = [localMcpServer()]
   store.state = state
   store.section = 'mcp'
 
   const McpPane = (await import('./McpPane.svelte')).default
+
   render(McpPane)
 
   // Nothing selected yet: the educative placeholder names what the right column
@@ -213,11 +231,13 @@ test('selecting a server opens its editor and the empty placeholder shows when n
 // `mcp.enable` op without opening the server's detail.
 test('toggling a row Switch enables the server without selecting the row', async () => {
   const state = seedState()
+
   state.config.mcp = [localMcpServer({ enabled: true })]
   store.state = state
   store.section = 'mcp'
 
   const McpPane = (await import('./McpPane.svelte')).default
+
   render(McpPane)
 
   // The Switch is its own button inside the row; clicking it toggles enable.
@@ -225,6 +245,7 @@ test('toggling a row Switch enables the server without selecting the row', async
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'mcp.enable' }>
+
   expect(op.kind).toBe('mcp.enable')
   expect(op.name).toBe('knip')
   expect(op.enabled).toBe(false)

@@ -16,6 +16,7 @@ import {
 function mcpArtifactPath(agentId: Parameters<typeof getAgent>[0]): string {
   return agentMcpSurfaces(getAgent(agentId))[0].artifactPath
 }
+
 import { buildTestLocalServer } from '#test/utils/agentplan-fixtures.ts'
 
 test('represents MCP targets independently from instruction harnesses', () => {
@@ -90,6 +91,7 @@ test('default-enables only detected targets when servers exist', () => {
   const undetectedTargets = AGENT_MCP_TARGET_IDS.filter(
     (targetId) => targetId !== 'opencode',
   )
+
   expect(undetectedTargets).toContain('gemini')
   for (const undetected of undetectedTargets) {
     expect(

@@ -34,9 +34,11 @@ function normalizeReleaseTarget(target: string): {
 } {
   const trimmed = target.trim()
   const version = trimmed.replace(/^v/, '')
+
   if (!isSemverString(version)) {
     throw new Error(`invalid agentplan version: ${target}`)
   }
+
   return { tagName: `v${version}`, version }
 }
 
@@ -49,6 +51,7 @@ function defaultRunGh(args: string[]): {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+
   return {
     status: result.status,
     stdout: result.stdout ?? '',
@@ -73,10 +76,13 @@ function readAgentplanRelease(
     '--json',
     'tagName,url',
   ]
+
   const result = runGh(args)
+
   if (result.status !== 0) {
     const detail =
       result.stderr.trim() || `gh exited with status ${result.status}`
+
     throw new Error(
       `Could not read agentplan release from GitHub. Run: gh auth status --hostname github.com. ${detail}`,
     )
@@ -86,11 +92,13 @@ function readAgentplanRelease(
     tagName?: unknown
     url?: unknown
   }
+
   if (typeof parsed.tagName !== 'string' || parsed.tagName.length === 0) {
     throw new Error('GitHub release response did not include tagName')
   }
 
   const release = normalizeReleaseTarget(parsed.tagName)
+
   return {
     tagName: release.tagName,
     version: release.version,

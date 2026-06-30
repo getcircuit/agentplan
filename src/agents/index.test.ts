@@ -71,6 +71,7 @@ describe('Agentplan harness package registry', () => {
     // Codex and Cursor read AGENTS.md ambiently, so they declare a canonical
     // surface (which feeds the reserved-file guard) but need no bridge.
     const codex = getAgent('codex')
+
     expect(codex.detection).toEqual({ globalConfigPaths: ['.codex'] })
     expect(instructionSurfaces(codex)).toEqual([
       {
@@ -92,6 +93,7 @@ describe('Agentplan harness package registry', () => {
     expect(typeof mcpSurface('codex').buildArtifact).toBe('function')
 
     const cursor = getAgent('cursor')
+
     expect(cursor.detection).toEqual({ globalConfigPaths: ['.cursor'] })
     expect(instructionSurfaces(cursor)).toEqual([
       {

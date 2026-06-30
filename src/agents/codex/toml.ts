@@ -33,7 +33,6 @@ const codexScalarFields = new Set([
   'startup_timeout_ms',
   'url',
 ])
-const codexNestedTables = new Set(['env', 'http_headers'])
 
 /**
  * A flat top-level Codex document: bare `key = value` pairs, no tables. Codex
@@ -47,6 +46,7 @@ type CodexFlatDocument = Record<string, string | number | boolean | string[]>
 
 function formatCodexFlatToml(document: CodexFlatDocument): string {
   const lines: string[] = []
+
   for (const [key, value] of Object.entries(document)) {
     if (typeof value === 'string') {
       lines.push(`${formatTomlKey(key)} = ${quoteTomlString(value)}`)
@@ -62,6 +62,7 @@ function formatCodexFlatToml(document: CodexFlatDocument): string {
       )
     }
   }
+
   return finalizeArtifactContent(lines.join('\n'))
 }
 
@@ -80,35 +81,43 @@ function parseCodexFlatToml(
   for (const [index, rawLine] of content.split(/\r?\n/).entries()) {
     const lineNumber = index + 1
     const line = rawLine.trim()
+
     if (line === '' || line.startsWith('#')) {
       continue
     }
+
     if (line.startsWith('[')) {
       errors.push(`line ${lineNumber}: a flat document has no tables`)
       continue
     }
 
     const separatorIndex = line.indexOf('=')
+
     if (separatorIndex === -1) {
       errors.push(`line ${lineNumber}: assignment must contain =`)
       continue
     }
+
     const key = parseTomlKey(
       line.slice(0, separatorIndex).trim(),
       lineNumber,
       errors,
     )
+
     if (!key) {
       continue
     }
+
     const value = parseTomlValue(
       line.slice(separatorIndex + 1).trim(),
       lineNumber,
       errors,
     )
+
     if (value === undefined) {
       continue
     }
+
     document[key] = value
   }
 
@@ -119,6 +128,7 @@ function parseCodexFlatToml(
 
 function formatCodexToml(entries: Record<string, CodexMcpEntry>): string {
   const blocks: string[] = []
+
   for (const [name, entry] of Object.entries(entries)) {
     const lines = [`[mcp_servers.${quoteTomlString(name)}]`]
 
@@ -135,6 +145,7 @@ function formatCodexToml(entries: Record<string, CodexMcpEntry>): string {
     pushStringMapBlock(blocks, name, 'env', entry.env)
     pushStringMapBlock(blocks, name, 'http_headers', entry.http_headers)
   }
+
   return finalizeArtifactContent(blocks.join('\n\n'))
 }
 
@@ -191,11 +202,13 @@ function pushStringMapBlock(
   }
 
   const lines = [`[mcp_servers.${quoteTomlString(serverName)}.${tableName}]`]
+
   for (const [key, item] of Object.entries(value).sort(([left], [right]) =>
     left.localeCompare(right),
   )) {
     lines.push(`${formatTomlKey(key)} = ${quoteTomlString(item)}`)
   }
+
   blocks.push(lines.join('\n'))
 }
 
@@ -236,16 +249,19 @@ function parseCodexMcpToml(
   for (const [index, rawLine] of content.split(/\r?\n/).entries()) {
     const lineNumber = index + 1
     const line = rawLine.trim()
+
     if (line === '' || line.startsWith('#')) {
       continue
     }
 
     if (line.startsWith('[') && line.endsWith(']')) {
       const table = parseCodexTable(line, lineNumber, errors)
+
       if (table) {
         currentTable = table
         entries[table.serverName] ??= {}
       }
+
       continue
     }
 
@@ -270,8 +286,10 @@ function parseCodexTable(
   const table = line.slice(1, -1).trim()
   const match =
     /^mcp_servers\."((?:[^"\\]|\\.)*)"(?:\.(env|http_headers))?$/.exec(table)
+
   if (!match) {
     errors.push(`line ${lineNumber}: table must be [mcp_servers."id"]`)
+
     return null
   }
 
@@ -282,6 +300,7 @@ function parseCodexTable(
     }
   } catch {
     errors.push(`line ${lineNumber}: table key must be a valid TOML string`)
+
     return null
   }
 }
@@ -294,19 +313,23 @@ function parseCodexAssignment(
   errors: string[],
 ): void {
   const separatorIndex = line.indexOf('=')
+
   if (separatorIndex === -1) {
     errors.push(`line ${lineNumber}: assignment must contain =`)
+
     return
   }
 
   const rawKey = line.slice(0, separatorIndex).trim()
   const rawValue = line.slice(separatorIndex + 1).trim()
   const key = parseTomlKey(rawKey, lineNumber, errors)
+
   if (!key) {
     return
   }
 
   const value = parseTomlValue(rawValue, lineNumber, errors)
+
   if (value === undefined) {
     return
   }
@@ -319,18 +342,24 @@ function parseCodexAssignment(
       errors.push(
         `mcp_servers.${table.serverName}.${table.nestedTable}.${key} must be a string`,
       )
+
       return
     }
+
     const nested = entry[table.nestedTable] ?? {}
+
     nested[key] = value
     entry[table.nestedTable] = nested
+
     return
   }
 
   if (!codexScalarFields.has(key)) {
     errors.push(`mcp_servers.${table.serverName}.${key} is not supported`)
+
     return
   }
+
   ;(entry as Record<string, unknown>)[key] = value
 }
 
@@ -348,11 +377,13 @@ function parseTomlKey(
       return JSON.parse(rawKey) as string
     } catch {
       errors.push(`line ${lineNumber}: key must be a valid TOML string`)
+
       return null
     }
   }
 
   errors.push(`line ${lineNumber}: key is not supported`)
+
   return null
 }
 
@@ -369,14 +400,17 @@ function parseTomlValue(
       return JSON.parse(rawValue) as string
     } catch {
       errors.push(`line ${lineNumber}: string value is invalid`)
+
       return undefined
     }
   }
+
   if (rawValue.startsWith('[') && rawValue.endsWith(']')) {
     return parseTomlStringArray(rawValue, lineNumber, errors)
   }
 
   errors.push(`line ${lineNumber}: value type is not supported`)
+
   return undefined
 }
 
@@ -387,6 +421,7 @@ function parseTomlStringArray(
 ): string[] | undefined {
   try {
     const parsed = JSON.parse(rawValue) as unknown
+
     if (
       Array.isArray(parsed) &&
       parsed.every((item) => typeof item === 'string')
@@ -398,6 +433,7 @@ function parseTomlStringArray(
   }
 
   errors.push(`line ${lineNumber}: array must contain only strings`)
+
   return undefined
 }
 

@@ -12,21 +12,8 @@ import type {
   Target,
 } from './types'
 import * as select from './store-selectors'
-import {
-  ambientGroupState,
-  anchorId,
-  collectIssues,
-  indexPreferences,
-  mcpIntentKey,
-  optimisticOn,
-  skillIntentKey,
-  skillsetIntentKey,
-  targetIntentKey,
-  targetReallyOn,
-  type GroupRule,
-  type Issue,
-  type SectionId,
-} from './store-selectors'
+import { ambientGroupState, anchorId, collectIssues, indexPreferences, mcpIntentKey, optimisticOn, skillIntentKey, skillsetIntentKey, targetIntentKey, targetReallyOn } from './store-selectors';
+import type { GroupRule, Issue, SectionId } from './store-selectors';
 
 export type { SectionId, GroupRule, Issue }
 
@@ -42,35 +29,35 @@ export const SECTIONS: Array<{ id: SectionId; label: string }> = [
 // post and re-render, and thin `$derived` wiring over the pure selectors in
 // store-selectors.ts. Heavy computation lives there, not here.
 class Store {
-  state = $state<ResolvedState | null>(null)
-  busy = $state(false)
+  public state = $state<ResolvedState | null>(null)
+  public busy = $state(false)
   /** A hard error from the last request. Surfaced as a transient toast. */
-  error = $state<string | null>(null)
+  public error = $state<string | null>(null)
   /**
    * Non-error notices from the last mutation or regenerate (a custom-agent
    * capability skip, a stale-runtime warning). The server returns these in the
    * response `warnings` channel; surfaced as a transient toast the same way as
    * `error`, so the dashboard tells the user what the CLI would have printed.
    */
-  notices = $state<string[]>([])
+  public notices = $state<string[]>([])
 
-  section = $state<SectionId>('skills')
+  public section = $state<SectionId>('skills')
   /** Whether the floating issues tray is open. */
-  trayOpen = $state(false)
+  public trayOpen = $state(false)
 
   /**
    * The row an issue navigation points at, by DOM id. The carrying row attaches
    * a scroll-and-flash reaction while it is the pending target, then clears this,
    * so the store never touches the DOM itself.
    */
-  pendingScrollAnchor = $state<string | null>(null)
+  public pendingScrollAnchor = $state<string | null>(null)
 
   // Filter text for the skills pane only.
-  skillFilter = $state('')
+  public skillFilter = $state('')
 
   // Facet filters for the skills pane, composed with the text filter (all active
   // facets must match). `mine` is the "Show only my overrides" axis.
-  skillFacets = $state<select.SkillFacets>({
+  public skillFacets = $state<select.SkillFacets>({
     on: false,
     off: false,
     mine: false,
@@ -79,8 +66,8 @@ class Store {
 
   // Accordion + collapsible open-sets, keyed by a stable string. A row is
   // expanded when its key is present.
-  expandedRows = $state<Set<string>>(new Set())
-  collapsedGroups = $state<Set<string>>(new Set())
+  public expandedRows = $state<Set<string>>(new Set())
+  public collapsedGroups = $state<Set<string>>(new Set())
 
   // The selected item per section, keyed by section id. This is the master-detail
   // chassis state: a section's detail panel opens for its selected id, and a
@@ -88,63 +75,63 @@ class Store {
   // Selection is independent across sections, so switching panes keeps each
   // section's own selection. Plain reactive state, mirroring the open-set fields
   // above. Unused by panes today; this is the API the pane migrations will adopt.
-  selected = $state<Record<string, string | null>>({})
+  public selected = $state<Record<string, string | null>>({})
 
   // Pending toggle intents, keyed by `skill:<key>` / `skillset:<name>` /
   // `target:<id>` / `mcp:<name>`. A toggle writes its intended value here for an
   // instant optimistic flip, and the whole map clears once the authoritative
   // returned state lands. Reading helpers prefer this value over the real one.
-  optimistic = $state<select.Optimistic>(new Map())
+  public optimistic = $state<select.Optimistic>(new Map())
 
-  config = $derived(this.state?.config ?? null)
-  plan = $derived(this.state?.plan.skills ?? null)
-  disk = $derived(this.state?.disk ?? null)
-  configPath = $derived(this.state?.config.path ?? '')
+  public config = $derived(this.state?.config ?? null)
+  public plan = $derived(this.state?.plan.skills ?? null)
+  public disk = $derived(this.state?.disk ?? null)
+  public configPath = $derived(this.state?.config.path ?? '')
 
   /** The custom-agents surface: declared source roots and resolved canonical agents. */
-  customAgents = $derived(this.state?.customAgents ?? null)
+  public customAgents = $derived(this.state?.customAgents ?? null)
 
   /** The merged skill rule map, the source of truth for group rules and overrides. */
-  preferences = $derived<Preference[]>(this.state?.config.preferences ?? [])
+  public preferences = $derived<Preference[]>(this.state?.config.preferences ?? [])
 
   /** key -> rule, for O(1) group-rule and override lookups. */
-  preferenceByKey = $derived.by(() => indexPreferences(this.preferences))
+  public preferenceByKey = $derived.by(() => indexPreferences(this.preferences))
 
   /** agentId -> human harness name, sourced from config.targets. */
-  harnessLabels = $derived.by(() => select.harnessLabels(this.state))
+  public harnessLabels = $derived.by(() => select.harnessLabels(this.state))
 
   /** Every issue across every section, the one source of truth for problems. */
-  issues = $derived.by(() => collectIssues(this.state))
+  public issues = $derived.by(() => collectIssues(this.state))
 
   /** Whether each section has at least one issue, for the sidebar health dot. */
-  sectionHasIssue = $derived.by(() => select.sectionHasIssue(this.issues))
+  public sectionHasIssue = $derived.by(() => select.sectionHasIssue(this.issues))
 
   /** Per-section counts shown next to each sidebar destination. */
-  counts = $derived.by(() => select.sectionCounts(this.state))
+  public counts = $derived.by(() => select.sectionCounts(this.state))
 
   /** Skills grouped by namespace, sorted, after the text filter and facets. */
-  skillGroups = $derived.by(() =>
+  public skillGroups = $derived.by(() =>
     select.skillGroups(this.state, this.skillFilter, this.skillFacets, this.optimistic),
   )
 
   /** A summary line for the skills header: total, enabled, and your-override counts. */
-  skillSummary = $derived.by(() =>
+  public skillSummary = $derived.by(() =>
     select.skillSummary(this.state, this.skillFilter, this.skillFacets, this.optimistic),
   )
 
   /** The member skills of each skillset, keyed by set name. */
-  skillsetMembers = $derived.by(() => select.skillsetMembers(this.state))
+  public skillsetMembers = $derived.by(() => select.skillsetMembers(this.state))
 
   /** Names of MCP servers whose materialized artifact diverged from the plan. */
-  driftedMcpServers = $derived.by(() => select.driftedMcpServers(this.state))
+  public driftedMcpServers = $derived.by(() => select.driftedMcpServers(this.state))
 
   /** True once the user has no skills, mcp, or sources of their own. */
-  allInherited = $derived.by(() => select.allInherited(this.state))
+  public allInherited = $derived.by(() => select.allInherited(this.state))
 
   /** Whether the user has ANY override across every surface; gates Reset changes. */
-  hasOverrides = $derived.by(() => select.hasOverrides(this.state))
+  public hasOverrides = $derived.by(() => select.hasOverrides(this.state))
 
-  async load() {
+  public async load() {
     try {
       this.state = await fetchState()
     } catch (err) {
@@ -152,32 +139,32 @@ class Store {
     }
   }
 
-  select(section: SectionId) {
+  public select(section: SectionId) {
     this.section = section
     this.trayOpen = false
   }
 
-  toggleTray() {
+  public toggleTray() {
     this.trayOpen = !this.trayOpen
   }
 
-  closeTray() {
+  public closeTray() {
     this.trayOpen = false
   }
 
-  toggleRow(key: string) {
+  public toggleRow(key: string) {
     this.expandedRows = toggleIn(this.expandedRows, key)
   }
 
-  isRowExpanded(key: string): boolean {
+  public isRowExpanded(key: string): boolean {
     return this.expandedRows.has(key)
   }
 
-  toggleGroup(key: string) {
+  public toggleGroup(key: string) {
     this.collapsedGroups = toggleIn(this.collapsedGroups, key)
   }
 
-  isGroupCollapsed(key: string): boolean {
+  public isGroupCollapsed(key: string): boolean {
     return this.collapsedGroups.has(key)
   }
 
@@ -188,8 +175,9 @@ class Store {
    * the section switcher above; the master-detail chassis reads through
    * `selectedId`.
    */
-  selectItem(section: SectionId, id: string) {
+  public selectItem(section: SectionId, id: string) {
     const current = this.selected[section] ?? null
+
     this.selected = { ...this.selected, [section]: current === id ? null : id }
   }
 
@@ -198,18 +186,18 @@ class Store {
    * `selectItem`'s re-select toggle, so callers that only want to deselect do not
    * have to know the current id.
    */
-  clearSelection(section: SectionId) {
+  public clearSelection(section: SectionId) {
     if (this.selected[section] == null) return
     this.selected = { ...this.selected, [section]: null }
   }
 
   /** The selected item id for a section, or null when nothing is selected. */
-  selectedId(section: SectionId): string | null {
+  public selectedId(section: SectionId): string | null {
     return this.selected[section] ?? null
   }
 
   /** Flips one skills-pane facet on or off. Facets compose with the text filter. */
-  toggleSkillFacet(facet: keyof select.SkillFacets) {
+  public toggleSkillFacet(facet: keyof select.SkillFacets) {
     this.skillFacets = { ...this.skillFacets, [facet]: !this.skillFacets[facet] }
   }
 
@@ -218,18 +206,20 @@ class Store {
    * block and every namespace group). Sources sits ABOVE the bar and is left
    * untouched, so its open/closed state is preserved across a collapse-all.
    */
-  setAllSkillGroupsCollapsed(collapsed: boolean) {
+  public setAllSkillGroupsCollapsed(collapsed: boolean) {
     const next = new Set(this.collapsedGroups)
-    const keys = ['skillsets', ...this.skillGroups.map((group) => 'ns:' + group.namespace)]
+    const keys = ['skillsets', ...this.skillGroups.map((group) => `ns:${  group.namespace}`)]
+
     for (const key of keys) {
       if (collapsed) next.add(key)
       else next.delete(key)
     }
+
     this.collapsedGroups = next
   }
 
   /** Human harness name for an agent id, falling back to the id when unknown. */
-  harnessLabel(agentId: string): string {
+  public harnessLabel(agentId: string): string {
     return this.harnessLabels.get(agentId) ?? agentId
   }
 
@@ -237,31 +227,31 @@ class Store {
   // the authoritative value. Components read through these so a toggle flips
   // instantly and never waits on the round-trip.
 
-  skillOn(skill: Skill): boolean {
+  public skillOn(skill: Skill): boolean {
     return select.skillOn(skill, this.optimistic)
   }
 
-  skillsetOn(skillset: Skillset): boolean {
+  public skillsetOn(skillset: Skillset): boolean {
     return optimisticOn(this.optimistic, skillsetIntentKey(skillset.name), skillset.state === 'enabled')
   }
 
-  targetOn(target: Target): boolean {
+  public targetOn(target: Target): boolean {
     return optimisticOn(this.optimistic, targetIntentKey(target.agentId), targetReallyOn(target))
   }
 
-  mcpOn(server: McpServer): boolean {
+  public mcpOn(server: McpServer): boolean {
     return optimisticOn(this.optimistic, mcpIntentKey(server.name), server.enabled)
   }
 
   // Preference readers. They read the merged rule map, never config files.
 
   /** The merged rule for an exact key, or null when nothing is declared for it. */
-  preference(key: string): Preference | null {
+  public preference(key: string): Preference | null {
     return this.preferenceByKey.get(key) ?? null
   }
 
   /** Whether the user has set a rule at this exact key (not inherited, not absent). */
-  isUserRule(key: string): boolean {
+  public isUserRule(key: string): boolean {
     return this.preference(key)?.provenance === 'user'
   }
 
@@ -271,10 +261,11 @@ class Store {
    * gives this group, the rule would change nothing, so we unset any user rule
    * instead of writing a redundant one. Otherwise we write the override.
    */
-  setGroupRule(key: string, state: 'enabled' | 'disabled') {
+  public setGroupRule(key: string, state: 'enabled' | 'disabled') {
     if (ambientGroupState(this.state, key) === state) {
       return this.unsetSkill(key)
     }
+
     return this.setSkill(key, state)
   }
 
@@ -286,7 +277,7 @@ class Store {
    * mixed and the click a silent no-op. Going against the ambient always writes a
    * real override that resolves the master to a definite state.
    */
-  toggleGroupRule(key: string, display: GroupRule) {
+  public toggleGroupRule(key: string, display: GroupRule) {
     const ambient = ambientGroupState(this.state, key)
     const target: 'enabled' | 'disabled' =
       display === 'on'
@@ -296,26 +287,27 @@ class Store {
           : ambient === 'enabled'
             ? 'disabled'
             : 'enabled'
+
     return this.setGroupRule(key, target)
   }
 
   /** The tri-state a group master shows for a wildcard key (`<ns>:*`, `source:`). */
-  groupRule(key: string, childOns: boolean[]): GroupRule {
+  public groupRule(key: string, childOns: boolean[]): GroupRule {
     return select.groupRule(this.preference(key), childOns)
   }
 
   /** The skills a source root loads (those core tagged with this root as their source root). */
-  sourceMembers(source: { path: string }): Skill[] {
+  public sourceMembers(source: { path: string }): Skill[] {
     return select.sourceMembers(this.state, source.path)
   }
 
   /** How many of a group's members diverge from the group rule's intent. */
-  groupExceptions(key: string, members: Skill[]): number {
+  public groupExceptions(key: string, members: Skill[]): number {
     return select.groupExceptions(this.preference(key), members, this.optimistic)
   }
 
   /** Whether a skill's winning rule is a user-set exact key (an "edited" row). */
-  isSkillOverridden(skill: Skill): boolean {
+  public isSkillOverridden(skill: Skill): boolean {
     return select.isSkillOverridden(skill)
   }
 
@@ -324,18 +316,18 @@ class Store {
    * the winning rule is not an exact user key (so there is nothing row-local to
    * reset; the group rule owns it).
    */
-  skillResetKey(skill: Skill): string | null {
+  public skillResetKey(skill: Skill): string | null {
     if (!this.isSkillOverridden(skill)) return null
     return skill.reason?.pattern ?? null
   }
 
   /** Whether a target is a user-set gate (an "edited" harness row). */
-  isTargetOverridden(target: Target): boolean {
+  public isTargetOverridden(target: Target): boolean {
     return target.provenance === 'user'
   }
 
   /** How a skillset member's state is currently decided, for the expanded set row. */
-  skillsetMemberStatus(
+  public skillsetMemberStatus(
     skill: Skill,
     setName: string,
   ): 'via-set' | 'your-override' | 'more-specific' {
@@ -343,7 +335,7 @@ class Store {
   }
 
   /** Open the destination section and request the offending row be scrolled into view. */
-  goToIssue(issue: Issue) {
+  public goToIssue(issue: Issue) {
     this.section = issue.section
     this.trayOpen = false
     this.pendingScrollAnchor = issue.anchor
@@ -355,14 +347,17 @@ class Store {
       const skill = this.state?.config.skills.find(
         (candidate) => anchorId('skills', select.skillKeyOf(candidate)) === issue.anchor,
       )
+
       if (skill) {
         this.selected = { ...this.selected, skills: select.skillKeyOf(skill) }
         const namespace = skill.namespace ?? 'other'
+
         this.collapsedGroups = new Set(
-          [...this.collapsedGroups].filter((key) => key !== 'ns:' + namespace),
+          [...this.collapsedGroups].filter((key) => key !== `ns:${  namespace}`),
         )
       }
     }
+
     // The custom-agents section is also master-detail: an agent selection is the
     // bare agent name, so resolve the anchor back to the agent and select it, the
     // same way the skills branch reveals its row.
@@ -370,6 +365,7 @@ class Store {
       const agent = this.state?.customAgents.agents.find(
         (candidate) => anchorId('custom-agents', candidate.name) === issue.anchor,
       )
+
       if (agent) {
         this.selected = { ...this.selected, 'custom-agents': agent.name }
       }
@@ -377,85 +373,89 @@ class Store {
   }
 
   /** Clears the pending scroll request once the carrying row has reacted to it. */
-  clearPendingScroll() {
+  public clearPendingScroll() {
     this.pendingScrollAnchor = null
   }
 
-  dismissError() {
+  public dismissError() {
     this.error = null
   }
 
-  dismissNotices() {
+  public dismissNotices() {
     this.notices = []
   }
 
   // Mutations. Every one posts immediately and re-renders from the response.
 
-  setSkill(key: string, state: 'enabled' | 'disabled') {
+  public setSkill(key: string, state: 'enabled' | 'disabled') {
     this.setOptimistic(skillIntentKey(key), state === 'enabled')
+
     return this.mutate({ kind: 'skill.set', key, state })
   }
 
-  unsetSkill(key: string) {
+  public unsetSkill(key: string) {
     return this.mutate({ kind: 'skill.unset', key })
   }
 
-  setSkillset(name: string, state: 'enabled' | 'disabled') {
+  public setSkillset(name: string, state: 'enabled' | 'disabled') {
     this.setOptimistic(skillsetIntentKey(name), state === 'enabled')
+
     return this.mutate({ kind: 'skillset.set', name, state })
   }
 
-  setTarget(agentId: string, state: 'enabled' | 'disabled') {
+  public setTarget(agentId: string, state: 'enabled' | 'disabled') {
     this.setOptimistic(targetIntentKey(agentId), state === 'enabled')
+
     return this.mutate({ kind: 'target.set', agentId, state })
   }
 
   /** Removes the user gate for a harness, reverting it to the inherited default. */
-  unsetTarget(agentId: string) {
+  public unsetTarget(agentId: string) {
     return this.mutate({ kind: 'target.unset', agentId })
   }
 
-  addSkillSource(exposure: Exposure, path: string) {
+  public addSkillSource(exposure: Exposure, path: string) {
     return this.mutate({ kind: 'source.skill.add', exposure, path })
   }
 
   /** Opens the OS folder/file dialog and returns the chosen workspace-relative path, or null on cancel. */
-  pickPath(kind: 'folder' | 'file') {
+  public pickPath(kind: 'folder' | 'file') {
     return pickPath(kind)
   }
 
-  removeSkillSource(exposure: Exposure, path: string) {
+  public removeSkillSource(exposure: Exposure, path: string) {
     return this.mutate({ kind: 'source.skill.remove', exposure, path })
   }
 
-  addInstructionSource(pattern: string) {
+  public addInstructionSource(pattern: string) {
     return this.mutate({ kind: 'source.instruction.add', pattern })
   }
 
-  removeInstructionSource(pattern: string) {
+  public removeInstructionSource(pattern: string) {
     return this.mutate({ kind: 'source.instruction.remove', pattern })
   }
 
-  setMcpServer(name: string, server: McpServerDef) {
+  public setMcpServer(name: string, server: McpServerDef) {
     return this.mutate({ kind: 'mcp.set', name, server })
   }
 
   /** Field-level edit; sends only changed fields so untouched secrets survive. */
-  editMcpServer(name: string, changes: McpServerEdit) {
+  public editMcpServer(name: string, changes: McpServerEdit) {
     return this.mutate({ kind: 'mcp.edit', name, changes })
   }
 
-  removeMcpServer(name: string) {
+  public removeMcpServer(name: string) {
     return this.mutate({ kind: 'mcp.remove', name })
   }
 
-  setMcpEnabled(name: string, enabled: boolean) {
+  public setMcpEnabled(name: string, enabled: boolean) {
     this.setOptimistic(mcpIntentKey(name), enabled)
+
     return this.mutate({ kind: 'mcp.enable', name, enabled })
   }
 
   /** Strips every user override, reverting all surfaces to the inherited base. */
-  resetChanges() {
+  public resetChanges() {
     return this.mutate({ kind: 'config.reset' })
   }
 
@@ -464,15 +464,17 @@ class Store {
    * from the returned state. The config is not edited, so there is no optimistic
    * entry to clear; this is a full resync after an out-of-band config edit.
    */
-  async regenerate() {
+  public async regenerate() {
     await this.run(async () => {
       const result = await regenerate()
+
       return { state: result.state, warnings: result.warnings }
     })
   }
 
   private setOptimistic(key: string, value: boolean) {
     const next = new Map(this.optimistic)
+
     next.set(key, value)
     this.optimistic = next
   }
@@ -480,6 +482,7 @@ class Store {
   private async mutate(op: ConfigOp) {
     await this.run(async () => {
       const result = await applyConfigOp(op)
+
       return { state: result.state, warnings: result.warnings }
     })
   }
@@ -494,6 +497,7 @@ class Store {
     this.notices = []
     try {
       const result = await request()
+
       this.state = result.state
       this.notices = result.warnings ?? []
       // The returned state is authoritative, so every pending intent is now
@@ -512,6 +516,7 @@ class Store {
 
 function toggleIn(set: Set<string>, key: string): Set<string> {
   const next = new Set(set)
+
   if (next.has(key)) next.delete(key)
   else next.add(key)
   return next

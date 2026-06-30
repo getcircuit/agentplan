@@ -3,7 +3,7 @@
 // and codex/, owning its own renderer, mapper, and output validator. The family
 // registry in output-families.ts wires this validator in for verify.
 
-import { type McpConfig } from '../mcp/validator.ts'
+import type { McpConfig } from '../mcp/validator.ts'
 import {
   finalizeArtifactContent,
   formatValidationIssues,
@@ -55,6 +55,7 @@ function buildMcpServersArtifact(
 ): McpServersArtifact {
   const config = mapMcpToMcpServersConfig(mcp, options)
   const result = validateMcpServersOutput(config)
+
   if (!result.ok) {
     throw new Error(
       `invalid mcpServers MCP output\n${formatValidationIssues(
@@ -99,14 +100,17 @@ function mapMcpServersEntry(
     if (!server.url) {
       throw new Error('enabled remote MCP servers require a URL')
     }
+
     // `type` is written first so the harness reads the transport before the URL,
     // matching Claude Code's documented entry ordering.
     const entry: McpServersRemoteEntry = options.remoteTransportType
       ? { type: options.remoteTransportType, url: server.url }
       : { url: server.url }
+
     if (server.headers) {
       entry.headers = server.headers
     }
+
     return entry
   }
 
@@ -115,12 +119,15 @@ function mapMcpServersEntry(
   }
 
   const entry: McpServersLocalEntry = { command: server.command }
+
   if (server.args.length > 0) {
     entry.args = server.args
   }
+
   if (server.env) {
     entry.env = server.env
   }
+
   return entry
 }
 
@@ -128,6 +135,7 @@ function validateMcpServersOutput(
   value: unknown,
 ): McpServersOutputValidationResult {
   const errors: string[] = []
+
   if (!isRecord(value)) {
     return { ok: false, errors: ['root must be an object'] }
   }
@@ -138,6 +146,7 @@ function validateMcpServersOutput(
 
   for (const [name, server] of Object.entries(value.mcpServers)) {
     const serverPath = `mcpServers.${name}`
+
     if (!isRecord(server)) {
       errors.push(`${serverPath} must be an object`)
       continue
@@ -149,9 +158,11 @@ function validateMcpServersOutput(
       if (server.type !== undefined && server.type !== 'http') {
         errors.push(`${serverPath}.type must be "http" when present`)
       }
+
       if (typeof server.url !== 'string' || !/^https?:\/\//.test(server.url)) {
         errors.push(`${serverPath}.url must be an http(s) URL`)
       }
+
       if (server.headers !== undefined) {
         validateStringRecordForOutput(
           server.headers,
@@ -159,6 +170,7 @@ function validateMcpServersOutput(
           errors,
         )
       }
+
       continue
     }
 
@@ -166,9 +178,11 @@ function validateMcpServersOutput(
     if (server.type !== undefined) {
       errors.push(`${serverPath}.type is not valid on local servers`)
     }
+
     if (typeof server.command !== 'string' || server.command.length === 0) {
       errors.push(`${serverPath}.command must be a non-empty string`)
     }
+
     if (server.args !== undefined) {
       if (!Array.isArray(server.args)) {
         errors.push(`${serverPath}.args must be an array`)
@@ -180,6 +194,7 @@ function validateMcpServersOutput(
         }
       }
     }
+
     if (server.env !== undefined) {
       validateStringRecordForOutput(server.env, `${serverPath}.env`, errors)
     }

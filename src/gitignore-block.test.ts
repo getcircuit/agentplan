@@ -114,6 +114,7 @@ test('every emitted entry is root-anchored with a leading slash', () => {
   // `.agents/` ignores every nested `.agents` dir. A leading `/` pins each
   // pattern to the repo root, the only thing this block owns.
   const entries = computeManagedGitignoreEntries(realisticOwnedPaths())
+
   expect(entries.length).toBeGreaterThan(0)
   for (const entry of entries) {
     expect(entry.startsWith('/')).toBe(true)
@@ -131,9 +132,11 @@ test('a nested path with an ignored basename is not matched by the block', () =>
   const nestedAgentsMd = entries.filter(
     (e) => e.endsWith('AGENTS.md') && matchesAtAnyDepth(e),
   )
+
   const nestedAgentsDir = entries.filter(
     (e) => e.endsWith('.agents/') && matchesAtAnyDepth(e),
   )
+
   expect(nestedAgentsMd).toEqual([])
   expect(nestedAgentsDir).toEqual([])
 
@@ -166,6 +169,7 @@ test('reconcile creates the block when .gitignore is absent', () => {
 
   expect(result).toBe('reconciled')
   const content = gitignore()
+
   expect(content).toContain(BEGIN_MARKER)
   expect(content).toContain(END_MARKER)
   expect(content).toContain('/.agents/')
@@ -177,6 +181,7 @@ test('the block includes /.github/agents/ (the exposure case)', () => {
   // path most at risk of being silently committed. It must be in the block,
   // root-anchored.
   const entries = computeManagedGitignoreEntries(realisticOwnedPaths())
+
   reconcileManagedGitignore(rootDir, entries)
 
   expect(gitignore()).toContain('/.github/agents/')
@@ -187,6 +192,7 @@ test('reconciling the same entries twice is byte-identical (idempotent)', () => 
 
   reconcileManagedGitignore(rootDir, entries)
   const first = gitignore()
+
   reconcileManagedGitignore(rootDir, entries)
   const second = gitignore()
 
@@ -195,18 +201,22 @@ test('reconciling the same entries twice is byte-identical (idempotent)', () => 
 
 test('content outside the markers is preserved verbatim', () => {
   const userLines = ['node_modules/', '*.log', '# my own comment']
+
   writeGitignore(`${userLines.join('\n')}\n`)
 
   reconcileManagedGitignore(rootDir, ['/.agents/', '/CLAUDE.md'])
 
   const content = gitignore()
+
   for (const line of userLines) {
     expect(content).toContain(line)
   }
+
   expect(content).toContain(BEGIN_MARKER)
 
   // A second reconcile still preserves the user lines and stays byte-stable.
   const firstPass = content
+
   reconcileManagedGitignore(rootDir, ['/.agents/', '/CLAUDE.md'])
   expect(gitignore()).toBe(firstPass)
 })
@@ -219,6 +229,7 @@ test('an updated entry set replaces the block without touching user lines', () =
 
   reconcileManagedGitignore(rootDir, ['/.agents/', '/new-line'])
   const content = gitignore()
+
   expect(content).toContain('/new-line')
   expect(content).not.toContain('/old-line')
   expect(content).toContain('node_modules/')
@@ -233,6 +244,7 @@ test('reconcile with no entries strips the block', () => {
 
   expect(result).toBe('stripped')
   const content = gitignore()
+
   expect(content).not.toContain(BEGIN_MARKER)
   expect(content).not.toContain(END_MARKER)
   expect(content).toContain('node_modules/')
@@ -246,6 +258,7 @@ test('strip removes the block and preserves user lines', () => {
 
   expect(result).toBe('stripped')
   const content = gitignore()
+
   expect(content).not.toContain(BEGIN_MARKER)
   expect(content).not.toContain('/.agents/')
   expect(content).toContain('node_modules/')
@@ -302,6 +315,7 @@ test('a stray BEGIN above a real block: reconcile and strip leave the file untou
     '*.log',
     '',
   ].join('\n')
+
   writeGitignore(content)
 
   // Reconcile must refuse to touch the file and report malformed.
@@ -309,6 +323,7 @@ test('a stray BEGIN above a real block: reconcile and strip leave the file untou
     '/AGENTS.md',
     '/CLAUDE.md',
   ])
+
   expect(reconcileResult).toBe('malformed')
   expect(gitignore()).toBe(content)
   // The user line between the markers survives byte-for-byte.
@@ -316,6 +331,7 @@ test('a stray BEGIN above a real block: reconcile and strip leave the file untou
 
   // Strip must also refuse and report malformed; the file is unchanged.
   const stripResult = stripManagedGitignore(rootDir)
+
   expect(stripResult).toBe('malformed')
   expect(gitignore()).toBe(content)
 
@@ -334,6 +350,7 @@ test('two well-formed blocks: fail closed, untouched, malformed', () => {
     END_MARKER,
     '',
   ].join('\n')
+
   writeGitignore(content)
 
   expect(reconcileManagedGitignore(rootDir, ['/AGENTS.md'])).toBe('malformed')
@@ -345,6 +362,7 @@ test('two well-formed blocks: fail closed, untouched, malformed', () => {
 
 test('lone BEGIN (no END): fail closed, untouched', () => {
   const content = ['node_modules/', BEGIN_MARKER, '/AGENTS.md', ''].join('\n')
+
   writeGitignore(content)
 
   expect(reconcileManagedGitignore(rootDir, ['/AGENTS.md'])).toBe('malformed')
@@ -355,6 +373,7 @@ test('lone BEGIN (no END): fail closed, untouched', () => {
 
 test('lone END (no BEGIN): fail closed, untouched', () => {
   const content = ['node_modules/', END_MARKER, '*.log', ''].join('\n')
+
   writeGitignore(content)
 
   expect(reconcileManagedGitignore(rootDir, ['/AGENTS.md'])).toBe('malformed')
@@ -371,6 +390,7 @@ test('END before BEGIN: fail closed, untouched', () => {
     BEGIN_MARKER,
     '',
   ].join('\n')
+
   writeGitignore(content)
 
   expect(reconcileManagedGitignore(rootDir, ['/AGENTS.md'])).toBe('malformed')
@@ -388,13 +408,16 @@ test('marker text inside a longer comment is not treated as a marker', () => {
   // real block present, this is "absent": reconcile APPENDS a fresh block and
   // leaves the comment intact; nothing is mistaken for a boundary.
   const note = `# note: ${BEGIN_MARKER} is what agentplan writes`
+
   writeGitignore(`node_modules/\n${note}\n`)
 
   expect(scanGitignoreBlock(rootDir)).toBe('absent')
   const result = reconcileManagedGitignore(rootDir, ['/AGENTS.md'])
+
   expect(result).toBe('reconciled')
 
   const content = gitignore()
+
   // The user's comment survives verbatim and a real block was added below it.
   expect(content).toContain(note)
   expect(content).toContain(`${BEGIN_MARKER}\n/AGENTS.md\n${END_MARKER}`)
@@ -409,6 +432,7 @@ test('a marker as a path line (indented or with trailing text) is not a marker',
   // space, trailing content) is a normal ignore line, not a boundary.
   const indented = `  ${BEGIN_MARKER}`
   const withTrailing = `${END_MARKER} extra`
+
   writeGitignore(`${indented}\n${withTrailing}\n`)
 
   // Neither counts, so there is no managed block at all.
@@ -422,6 +446,7 @@ test('the real block is still handled when an unrelated marker-like comment exis
   // one real well-formed block.
   reconcileManagedGitignore(rootDir, ['/AGENTS.md', '/CLAUDE.md'])
   const withBlock = gitignore()
+
   // Prepend a comment that contains the END marker text as a substring.
   writeGitignore(`# see ${END_MARKER} below\n${withBlock}`)
 
@@ -441,11 +466,13 @@ test('CRLF line endings outside the block are preserved byte-for-byte', () => {
   // back exactly, with no LF normalization.
   const userAbove = 'node_modules/\r\n*.log\r\n'
   const userBelow = '# trailing user note\r\n.cache/\r\n'
+
   writeGitignore(userAbove + userBelow)
 
   reconcileManagedGitignore(rootDir, ['/AGENTS.md', '/CLAUDE.md'])
 
   const afterReconcile = gitignore()
+
   // Every original CRLF user line is still present verbatim.
   expect(afterReconcile).toContain('node_modules/\r\n*.log\r\n')
   expect(afterReconcile).toContain('# trailing user note\r\n.cache/\r\n')
@@ -453,6 +480,7 @@ test('CRLF line endings outside the block are preserved byte-for-byte', () => {
   // Stripping restores the user's exact bytes (the block is removed cleanly).
   expect(stripManagedGitignore(rootDir)).toBe('stripped')
   const afterStrip = gitignore()
+
   expect(afterStrip).toContain('node_modules/\r\n*.log\r\n')
   expect(afterStrip).toContain('# trailing user note\r\n.cache/\r\n')
   // No stray LF-only line ending was introduced into the preserved content.
@@ -463,6 +491,7 @@ test('a CRLF-terminated marker line is recognized (block round-trips)', () => {
   // The managed block itself written with CRLF terminators must be detected as a
   // well-formed block and strippable, so a CRLF repo is not seen as malformed.
   const block = [BEGIN_MARKER, '/AGENTS.md', END_MARKER].join('\r\n')
+
   writeGitignore(`node_modules/\r\n${block}\r\n`)
 
   expect(scanGitignoreBlock(rootDir)).toBe('present')
@@ -479,6 +508,7 @@ test('appending a block to a newline-terminated file keeps the final newline and
 
   reconcileManagedGitignore(rootDir, ['/AGENTS.md', '/CLAUDE.md'])
   const first = gitignore()
+
   expect(first.endsWith(`${END_MARKER}\n`)).toBe(true)
   expect(first).toBe(
     `node_modules/\n/.agents/\n\n${BEGIN_MARKER}\n/AGENTS.md\n/CLAUDE.md\n${END_MARKER}\n`,
@@ -497,6 +527,7 @@ test('reconcile on a no-trailing-newline file appends the block without a spurio
 
   reconcileManagedGitignore(rootDir, ['/AGENTS.md'])
   const content = gitignore()
+
   expect(content).toBe(
     `node_modules/\n*.log\n\n${BEGIN_MARKER}\n/AGENTS.md\n${END_MARKER}`,
   )
@@ -506,6 +537,7 @@ test('strip preserves a no-trailing-newline tail outside the block byte-for-byte
   // Block in the middle of a file whose last user line has NO trailing newline.
   // Strip must leave the suffix exactly, including the missing final newline.
   const content = `node_modules/\n${BEGIN_MARKER}\n/AGENTS.md\n${END_MARKER}\n*.log`
+
   writeGitignore(content)
 
   expect(stripManagedGitignore(rootDir)).toBe('stripped')
@@ -518,6 +550,7 @@ test('strip of a middle block does not leave a stray blank line where it sat', (
   // Regression for the END-terminator boundary: removing the block must not turn
   // the END line's newline into a blank line between the surrounding user lines.
   const content = `node_modules/\n${BEGIN_MARKER}\n/AGENTS.md\n${END_MARKER}\n*.log\n`
+
   writeGitignore(content)
 
   expect(stripManagedGitignore(rootDir)).toBe('stripped')
@@ -529,6 +562,7 @@ test('a block written at the very top (no prefix) strips back to clean content',
   // line. Stripping consumes the block and its single separator blank, so the
   // file does not begin with a stray blank line, and the user content survives.
   const content = `${BEGIN_MARKER}\n/AGENTS.md\n${END_MARKER}\n\nnode_modules/\n`
+
   writeGitignore(content)
 
   expect(scanGitignoreBlock(rootDir)).toBe('present')

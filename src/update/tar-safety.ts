@@ -41,6 +41,7 @@ function checkTarEntries(entries: readonly string[]): TarEntryCheck {
 
   for (const raw of entries) {
     const entry = raw.trim()
+
     if (entry.length === 0) continue
 
     if (entry.startsWith('/')) {
@@ -55,6 +56,7 @@ function checkTarEntries(entries: readonly string[]): TarEntryCheck {
     // the archive spelled it. A bare `..` or any `../`, `/../`, or `/..` is
     // traversal.
     const segments = entry.split(/[\\/]/)
+
     if (segments.includes('..')) {
       return {
         ok: false,
@@ -103,15 +105,18 @@ function checkTarEntries(entries: readonly string[]): TarEntryCheck {
 function checkTarEntryTypes(verboseLines: readonly string[]): TarEntryCheck {
   for (const raw of verboseLines) {
     const line = raw.trim()
+
     if (line.length === 0) continue
 
     const typeChar = line[0]
+
     // bsdtar and GNU tar both lead a verbose line with the symbolic mode, so the
     // first character is the type bit. A line that does not start with a known
     // mode character is itself suspicious and rejected.
     if (typeChar === '-' || typeChar === 'd') continue
 
     const reason = describeTarType(typeChar)
+
     return { ok: false, entry: line, reason }
   }
 
@@ -158,6 +163,7 @@ function assertSafeTarEntries(
   ]) {
     if (check.ok) continue
     const where = check.entry ? `: ${check.entry}` : ''
+
     throw makeError(
       `refusing to extract unsafe tarball entry (${check.reason})${where}`,
     )

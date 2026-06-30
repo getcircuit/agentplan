@@ -8,9 +8,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import { type AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/index.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { generateCustomAgents } from './generate.ts'
 
 const tempDirs: string[] = []
@@ -23,12 +23,15 @@ afterEach(() => {
 
 function tempRoot(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ca-e2e-'))
+
   tempDirs.push(dir)
+
   return dir
 }
 
 function writeAgent(root: string, name: string, frontmatter: string): void {
   const full = path.join(root, '.agents/agents', `${name}.md`)
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, `---\n${frontmatter}\n---\nBody for ${name}.\n`)
 }
@@ -42,18 +45,22 @@ function runGenerate(root: string, previousArtifacts: OwnedArtifact[]) {
     enabledTargets: enabled,
     previousArtifacts,
   })
+
   const outcomes = materializeArtifacts({
     operations: result.operations,
     rootDir: root,
   })
+
   return { result, outcomes }
 }
 
 test('generate writes the per-harness agent file for every enabled harness', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   const { result } = runGenerate(root, [])
+
   expect(fs.existsSync(path.join(root, '.claude/agents/scout.md'))).toBe(true)
   expect(fs.existsSync(path.join(root, '.gemini/agents/scout.md'))).toBe(true)
   expect(result.ledger).toHaveLength(2)
@@ -61,20 +68,24 @@ test('generate writes the per-harness agent file for every enabled harness', () 
 
 test('a second generate with the same sources is a no-op (all unchanged)', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   const first = runGenerate(root, [])
   const second = runGenerate(root, first.result.ledger)
+
   expect(second.outcomes.every((o) => o.result === 'unchanged')).toBe(true)
 })
 
 test('a user edit to a generated file is preserved (declined) on regenerate', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
   const first = runGenerate(root, [])
 
   // The user hand-edits the generated Claude file.
   const claudePath = path.join(root, '.claude/agents/scout.md')
+
   fs.writeFileSync(claudePath, 'user content\n')
 
   // The source changes so generate wants to rewrite it.
@@ -84,14 +95,17 @@ test('a user edit to a generated file is preserved (declined) on regenerate', ()
   const claudeOutcome = second.outcomes.find(
     (o) => o.rootRelativePath === '.claude/agents/scout.md',
   )
+
   expect(claudeOutcome?.result).toBe('declined')
   expect(fs.readFileSync(claudePath, 'utf8')).toBe('user content\n')
 })
 
 test('removing the source agent removes its owned files', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
   const first = runGenerate(root, [])
+
   expect(fs.existsSync(path.join(root, '.claude/agents/scout.md'))).toBe(true)
 
   fs.rmSync(path.join(root, '.agents/agents/scout.md'))
@@ -105,6 +119,7 @@ test('removing the source agent leaves an unowned sibling user file in the same 
   // dir agentplan also writes into. Removing the source of agentplan's OWN agent
   // must remove only the files agentplan ledgered, never the user's sibling.
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
   const first = runGenerate(root, [])
 
@@ -113,6 +128,7 @@ test('removing the source agent leaves an unowned sibling user file in the same 
   const userSiblingPath = path.join(root, '.claude/agents/my-own.md')
   const userSibling =
     '---\nname: my-own\ndescription: mine\n---\nHand written.\n'
+
   fs.writeFileSync(userSiblingPath, userSibling)
 
   // The source of the agentplan-owned agent is deleted, so its owned files are
@@ -130,6 +146,7 @@ test('secret-safety: no field value leaks into the ledger', () => {
   const root = tempRoot()
   // The body carries a sensitive token; the ledger must not echo it.
   const full = path.join(root, '.agents/agents/scout.md')
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(
     full,
@@ -137,6 +154,7 @@ test('secret-safety: no field value leaks into the ledger', () => {
   )
   const { result } = runGenerate(root, [])
   const serialized = JSON.stringify(result.ledger)
+
   // The ledger carries only id, path, kind, and a content hash; no frontmatter or
   // body value appears in it.
   expect(serialized).not.toContain('super-secret-token')
@@ -144,9 +162,11 @@ test('secret-safety: no field value leaks into the ledger', () => {
 
 test('codex e2e: writes a valid .toml then a second generate is a no-op', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
   const codexEnabled = new Set<AgentId>(['codex'])
+
   function runCodex(previous: OwnedArtifact[]) {
     const result = generateCustomAgents({
       rootDir: root,
@@ -154,15 +174,18 @@ test('codex e2e: writes a valid .toml then a second generate is a no-op', () => 
       enabledTargets: codexEnabled,
       previousArtifacts: previous,
     })
+
     const outcomes = materializeArtifacts({
       operations: result.operations,
       rootDir: root,
     })
+
     return { result, outcomes }
   }
 
   const first = runCodex([])
   const tomlPath = path.join(root, '.codex/agents/scout.toml')
+
   expect(fs.existsSync(tomlPath)).toBe(true)
   expect(fs.readFileSync(tomlPath, 'utf8')).toBe(
     `name = "scout"
@@ -172,6 +195,7 @@ developer_instructions = "Body for scout."
   )
 
   const second = runCodex(first.result.ledger)
+
   expect(second.outcomes.every((o) => o.result === 'unchanged')).toBe(true)
 })
 
@@ -183,6 +207,7 @@ test('with no source configured and no agents anywhere, nothing materializes', (
     enabledTargets: enabled,
     previousArtifacts: [],
   })
+
   expect(result.agentCount).toBe(0)
   expect(result.ledger).toEqual([])
 })
@@ -193,6 +218,7 @@ test('the implicit .agentplan/agents source is read even when no config declares
   // authored there must still resolve and materialize per enabled harness.
   const root = tempRoot()
   const full = path.join(root, '.agentplan/agents/reviewbot.md')
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, '---\nname: reviewbot\ndescription: review\n---\nBody.\n')
 
@@ -202,6 +228,7 @@ test('the implicit .agentplan/agents source is read even when no config declares
     enabledTargets: enabled,
     previousArtifacts: [],
   })
+
   expect(result.agentCount).toBe(1)
   expect(result.ledger.map((e) => e.id).sort()).toEqual([
     'custom-agent:claudeCode:reviewbot',
@@ -216,6 +243,7 @@ test('the implicit source is deduped when also declared in config', () => {
   // resolves exactly once (no duplicate-name error from a second read).
   const root = tempRoot()
   const full = path.join(root, '.agentplan/agents/reviewbot.md')
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, '---\nname: reviewbot\ndescription: review\n---\nBody.\n')
 
@@ -225,6 +253,7 @@ test('the implicit source is deduped when also declared in config', () => {
     enabledTargets: enabled,
     previousArtifacts: [],
   })
+
   expect(result.diagnostics).toEqual([])
   expect(result.agentCount).toBe(1)
 })
@@ -237,6 +266,7 @@ test('the implicit source is covered by the overlap guard', () => {
   // generate with only the implicit source produces no overlap diagnostic).
   const root = tempRoot()
   const full = path.join(root, '.agentplan/agents/reviewbot.md')
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(full, '---\nname: reviewbot\ndescription: review\n---\nBody.\n')
 
@@ -246,6 +276,7 @@ test('the implicit source is covered by the overlap guard', () => {
     enabledTargets: enabled,
     previousArtifacts: [],
   })
+
   expect(
     clean.diagnostics.filter(
       (d) => d.code === 'custom-agent-source-output-overlap',
@@ -261,6 +292,7 @@ test('the implicit source is covered by the overlap guard', () => {
     enabledTargets: enabled,
     previousArtifacts: [],
   })
+
   expect(guarded.diagnostics.map((d) => d.code)).toContain(
     'custom-agent-source-output-overlap',
   )
@@ -270,6 +302,7 @@ test('the implicit source is covered by the overlap guard', () => {
 
 test('an unknown frontmatter field yields an ERROR diagnostic and writes no file for that agent', () => {
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon\nbogusField: x')
 
   const result = generateCustomAgents({
@@ -278,9 +311,11 @@ test('an unknown frontmatter field yields an ERROR diagnostic and writes no file
     enabledTargets: enabled,
     previousArtifacts: [],
   })
+
   const unknown = result.diagnostics.find(
     (d) => d.code === 'custom-agent-unknown-field',
   )
+
   expect(unknown?.severity).toBe('error')
   // The agent failed to parse, so nothing is planned for it.
   expect(result.agentCount).toBe(0)
@@ -293,6 +328,7 @@ test('surface: primary surfaces the afford and drop notices through the generate
   // (invocation -> afford) and gemini (delegate-only -> drop) enabled, a
   // surface: primary agent surfaces exactly one of each.
   const root = tempRoot()
+
   writeAgent(root, 'scout', 'name: scout\ndescription: recon\nsurface: primary')
 
   const { result } = runGenerate(root, [])
@@ -300,6 +336,7 @@ test('surface: primary surfaces the afford and drop notices through the generate
   const afford = result.diagnostics.filter(
     (d) => d.code === 'custom-agent-surface-afford',
   )
+
   expect(afford).toHaveLength(1)
   expect(afford[0].severity).toBe('notice')
   expect(afford[0].summary).toContain('claude --agent scout')
@@ -307,6 +344,7 @@ test('surface: primary surfaces the afford and drop notices through the generate
   const dropped = result.diagnostics.filter(
     (d) => d.code === 'custom-agent-surface-dropped',
   )
+
   expect(dropped).toHaveLength(1)
   expect(dropped[0].severity).toBe('notice')
   expect(dropped[0].summary).toContain('gemini')
@@ -325,6 +363,7 @@ test('surface: delegate or omitted surfaces no surface notice through generate',
     'name: scout\ndescription: recon',
   ]) {
     const root = tempRoot()
+
     writeAgent(root, 'scout', frontmatter)
     const { result } = runGenerate(root, [])
     const surfaceNotices = result.diagnostics.filter(
@@ -332,12 +371,14 @@ test('surface: delegate or omitted surfaces no surface notice through generate',
         d.code === 'custom-agent-surface-afford' ||
         d.code === 'custom-agent-surface-dropped',
     )
+
     expect(surfaceNotices, frontmatter).toEqual([])
   }
 })
 
 test('an extends-provided customAgents source resolves even when the user config declares none (fix #4)', () => {
   const root = tempRoot()
+
   // A base config declares the canonical custom-agent source.
   fs.writeFileSync(
     path.join(root, 'agentplan.default.json'),
@@ -347,6 +388,7 @@ test('an extends-provided customAgents source resolves even when the user config
   )
   // The agent lives in the base-declared dir.
   const full = path.join(root, '.agents/agents/route-reviewer.md')
+
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(
     full,
@@ -361,6 +403,7 @@ test('an extends-provided customAgents source resolves even when the user config
     enabledTargets: enabled,
     previousArtifacts: [],
   })
+
   expect(result.agentCount).toBe(1)
   expect(result.ledger.map((e) => e.id).sort()).toEqual([
     'custom-agent:claudeCode:route-reviewer',

@@ -23,6 +23,7 @@ function writeAtomic(file: string, content: string): void {
     path.dirname(file),
     `${path.basename(file)}.tmp-${process.pid}`,
   )
+
   fs.writeFileSync(tmp, content)
   try {
     fs.renameSync(tmp, file)
@@ -32,6 +33,7 @@ function writeAtomic(file: string, content: string): void {
     } catch {
       // Best-effort cleanup; swallow the unlink error and rethrow the original.
     }
+
     throw renameError
   }
 }
@@ -48,6 +50,7 @@ function writeIfChanged(file: string, content: string): void {
   if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === content) {
     return
   }
+
   writeAtomic(file, content)
 }
 

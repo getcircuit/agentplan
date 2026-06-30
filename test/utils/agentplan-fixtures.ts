@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { applyGenerateOutputs } from '../../src/apply.ts'
-import { type GenerateResult } from '../../src/generate.ts'
-import { type McpServer } from '../../src/mcp/validator.ts'
+import type { GenerateResult } from '../../src/generate.ts'
+import type { McpServer } from '../../src/mcp/validator.ts'
 
 type TestLocalServerOverrides = Partial<Extract<McpServer, { type: 'local' }>>
 
@@ -113,6 +113,7 @@ function executeGenerateResult(
   if (result.dryRun) {
     return
   }
+
   // The engine transaction is the only writer; tests exercise the exact code
   // path the CLI uses instead of mimicking it.
   applyGenerateOutputs({ configPath, result, skillOutputs: null })

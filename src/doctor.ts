@@ -2,28 +2,22 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { GENERATED_HEADER, resolveHarnesses, HARNESSES } from './harnesses.ts'
-import { type AgentId } from './agents/index.ts'
-import { type TargetPreference } from './gate.ts'
-import {
-  parseOwnedArtifacts,
-  type ArtifactLedgerRecord,
-} from './artifacts/ledger.ts'
+import type { AgentId } from './agents/index.ts'
+import type { TargetPreference } from './gate.ts'
+import { parseOwnedArtifacts } from './artifacts/ledger.ts'
+import type { ArtifactLedgerRecord } from './artifacts/ledger.ts'
 import { doctorOwnedArtifactsOnDisk } from './artifacts/doctor.ts'
 import { hashText, parseJsonc } from './validation.ts'
 import { loadInheritedConfig } from './declared-config.ts'
-import {
-  type Diagnostic,
-  type DiagnosticFix,
-  error as diagError,
-  warning as diagWarning,
-} from './diagnostics.ts'
+import { error as diagError, warning as diagWarning } from './diagnostics.ts'
+import type { Diagnostic, DiagnosticFix } from './diagnostics.ts'
 import {
   UserFacingError,
   detectInstalledTargets,
   expectedContent,
   planMcpCapabilities,
-  type McpCapabilityPlan,
 } from './generate.ts'
+import type { McpCapabilityPlan } from './generate.ts'
 import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
 import { projectMcpDoctorState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
@@ -69,6 +63,7 @@ function readJsonFile<T>(
   label: string,
 ): T | null {
   const relativePath = path.relative(ctx.rootDir, filePath)
+
   if (!fs.existsSync(filePath)) {
     diagnostics.push(
       diagError('config-missing-file', `missing ${label}`, {
@@ -76,8 +71,10 @@ function readJsonFile<T>(
         fix: RUN_GENERATE,
       }),
     )
+
     return null
   }
+
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
@@ -87,6 +84,7 @@ function readJsonFile<T>(
         detail: error instanceof Error ? error.message : String(error),
       }),
     )
+
     return null
   }
 }
@@ -98,6 +96,7 @@ function readJsoncFile<T>(
   label: string,
 ): T | null {
   const relativePath = path.relative(ctx.rootDir, filePath)
+
   if (!fs.existsSync(filePath)) {
     diagnostics.push(
       diagError('config-missing-file', `missing ${label}`, {
@@ -105,8 +104,10 @@ function readJsoncFile<T>(
         fix: RUN_GENERATE,
       }),
     )
+
     return null
   }
+
   try {
     return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
   } catch (error) {
@@ -116,6 +117,7 @@ function readJsoncFile<T>(
         detail: error instanceof Error ? error.message : String(error),
       }),
     )
+
     return null
   }
 }
@@ -142,6 +144,7 @@ function validateOwnedArtifacts(
   const entries = parseOwnedArtifacts(lock.artifacts).filter(
     (entry) => !entry.id.startsWith('mcp:'),
   )
+
   if (entries.length === 0) return
 
   for (const issue of doctorOwnedArtifactsOnDisk(entries, ctx.rootDir)) {
@@ -192,13 +195,16 @@ function validateOwnedArtifacts(
   const instructionEntries = entries.filter(
     (entry) => entry.kind === 'file' && entry.id.startsWith('instructions:'),
   )
+
   if (instructionEntries.length > 0) {
     let expectedHash: string | null = null
+
     try {
       expectedHash = hashText(expectedContent(configPath).content)
     } catch {
       // Config errors are reported by the config validation path.
     }
+
     if (expectedHash !== null) {
       for (const entry of instructionEntries) {
         if (entry.kind === 'file' && entry.contentHash !== expectedHash) {
@@ -224,6 +230,7 @@ function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
         'agentplan.lock.json must contain an object',
       ),
     )
+
     return
   }
 
@@ -251,6 +258,7 @@ function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
     )
   } else {
     const instructions = lock.instructions as Record<string, unknown>
+
     if (!Array.isArray(instructions.sources)) {
       diagnostics.push(
         diagError(
@@ -271,6 +279,7 @@ function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
           )
           continue
         }
+
         if (typeof source.path !== 'string') {
           diagnostics.push(
             diagError(
@@ -279,6 +288,7 @@ function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
             ),
           )
         }
+
         if (source.origin !== 'base' && source.origin !== 'user') {
           diagnostics.push(
             diagError(
@@ -309,6 +319,7 @@ function validateSchema(schema: unknown, diagnostics: Diagnostic[]): void {
         'agentplan.schema.json must contain an object',
       ),
     )
+
     return
   }
 
@@ -345,10 +356,12 @@ function validateAgentsFile(
         fix: RUN_GENERATE,
       }),
     )
+
     return
   }
 
   const content = fs.readFileSync(ctx.agentsPath, 'utf8')
+
   if (!content.startsWith(GENERATED_HEADER)) {
     diagnostics.push(
       diagError(
@@ -404,11 +417,13 @@ function checkMcpOrphanedArtifacts(
     if (!entry.contentHash) continue
     const artifactPath = path.join(ctx.rootDir, entry.artifactPath)
     let diskContent: string
+
     try {
       diskContent = fs.readFileSync(artifactPath, 'utf8')
     } catch {
       continue
     }
+
     if (hashText(diskContent) !== entry.contentHash) continue
     diagnostics.push(
       diagWarning(
@@ -431,6 +446,7 @@ function validateMcpState(
   detectedTargets: Set<AgentId>,
 ): void {
   let result: McpCapabilityPlan
+
   try {
     result = planMcpCapabilities({
       configPath: ctx.userConfigFilePath,
@@ -441,8 +457,10 @@ function validateMcpState(
       diagnostics.push(
         diagError('mcp-config-invalid', error.message, { fix: RUN_GENERATE }),
       )
+
       return
     }
+
     throw error
   }
 
@@ -453,6 +471,7 @@ function validateMcpState(
     const artifactPath = path.join(ctx.rootDir, relPath)
     const exists = fs.existsSync(artifactPath)
     const projection = projectMcpDoctorState({ exists, relPath, target })
+
     for (const message of projection.messages) {
       if (message.severity === 'error') {
         diagnostics.push(
@@ -485,6 +504,7 @@ function validateMcpState(
     }
 
     const outputErrors = readMcpArtifactOutputErrors(artifactPath, target)
+
     if (outputErrors.length > 0) {
       diagnostics.push(
         diagError(
@@ -517,6 +537,7 @@ function resolveTargetsConfig(
 
   const userTargets = isPlainObject(config.targets) ? config.targets : undefined
   const merged: Record<string, TargetPreference> = {}
+
   for (const [key, value] of Object.entries({
     ...baseTargets,
     ...userTargets,
@@ -525,6 +546,7 @@ function resolveTargetsConfig(
       merged[key] = value
     }
   }
+
   return merged
 }
 
@@ -540,10 +562,12 @@ function validateHarnessBridges(
 
   for (const [name, resolution] of Object.entries(resolved)) {
     const surface = HARNESSES[name]
+
     if (!surface || !resolution.active) continue
 
     for (const bridge of surface.instructions) {
       const filePath = path.join(ctx.rootDir, bridge.path)
+
       if (!fs.existsSync(filePath)) {
         diagnostics.push(
           diagWarning(
@@ -557,6 +581,7 @@ function validateHarnessBridges(
 
     for (const bridge of surface.skills) {
       const bridgePath = path.join(ctx.rootDir, bridge.path)
+
       try {
         fs.readlinkSync(bridgePath)
       } catch {
@@ -584,6 +609,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
     schemaPath: siblingGeneratedPath(userConfigFilePath, 'schema.json'),
     agentsPath: path.join(path.dirname(userConfigFilePath), 'AGENTS.md'),
   }
+
   const diagnostics: Diagnostic[] = []
 
   // Validate user config.
@@ -596,6 +622,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
           'agentplan config',
         )
       : options.preloadedConfig
+
   if (userConfig) {
     validateUserConfig(userConfig, diagnostics)
   } else if (options.preloadedConfig === null) {
@@ -614,6 +641,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
           'agentplan.lock.json',
         )
       : options.preloadedLock
+
   if (lock) {
     validateLock(lock, diagnostics)
     validateOwnedArtifacts(ctx, lock, diagnostics, options.configPath)
@@ -635,6 +663,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
           'agentplan.schema.json',
         )
       : options.preloadedSchema
+
   if (schema) {
     validateSchema(schema, diagnostics)
   } else if (options.preloadedSchema === null) {
@@ -654,6 +683,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   // surfacing is not, because the operator benefits from knowing the config
   // would produce an empty AGENTS.md even when other things are also wrong.
   let expected: { content: string; diagnostics: Diagnostic[] } | null = null
+
   if (userConfig) {
     try {
       expected = expectedContent(options.configPath)
@@ -673,6 +703,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
     !diagnostics.some((d) => d.severity === 'error')
   ) {
     const actual = fs.readFileSync(ctx.agentsPath, 'utf8')
+
     if (actual.startsWith(GENERATED_HEADER) && actual !== expected.content) {
       diagnostics.push(
         diagError(
@@ -688,6 +719,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   // MCP plan so neither re-walks the filesystem per agent.
   if (userConfig) {
     const detectedTargets = detectInstalledTargets()
+
     validateHarnessBridges(ctx, userConfig, diagnostics, detectedTargets)
     validateMcpState(ctx, diagnostics, detectedTargets)
   }

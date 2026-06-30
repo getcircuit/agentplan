@@ -22,12 +22,14 @@ function runUninstall(options: UninstallCommandOptions = {}): number {
 
   if (options.json) {
     console.log(JSON.stringify(result, null, 2))
+
     return 0
   }
 
   if (!result.removed) {
     console.log('agentplan is not installed via the self-hosted installer.')
     console.log(`Nothing to remove at ${result.installRoot}.`)
+
     return 0
   }
 
@@ -37,17 +39,21 @@ function runUninstall(options: UninstallCommandOptions = {}): number {
   if (result.rootRemoved) {
     console.log(`  ${result.installRoot} (now-empty install root)`)
   }
+
   if (result.binRemoved && result.binPath) {
     console.log(`  ${result.binPath} (bin entry)`)
   }
+
   if (result.foreignBin && result.binPath) {
     console.log('')
     console.log(`Kept ${result.binPath}: it was not created by this installer.`)
     console.log('Remove it manually if you no longer want it.')
   }
+
   console.log('')
   console.log('Kept (these live in your workspaces, not the install):')
   for (const item of result.kept) console.log(`  ${item}`)
+
   return 0
 }
 

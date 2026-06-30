@@ -9,7 +9,7 @@ import {
   emptyOperations,
   materializeArtifacts,
 } from './artifacts/materialize.ts'
-import { type SurfacePlan } from './artifacts/surface-plan.ts'
+import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import { hashText } from './validation.ts'
 
 let rootDir = ''
@@ -41,10 +41,12 @@ function writeSurface(surfaceId: string, relativePath: string): SurfacePlan {
 function applySurfacesInOrder(surfaces: SurfacePlan[]): string[] {
   assertSurfacesDisjoint(surfaces)
   const order: string[] = []
+
   for (const surface of surfaces) {
     materializeArtifacts({ operations: surface.operations, rootDir })
     order.push(surface.surfaceId)
   }
+
   return order
 }
 
@@ -68,6 +70,7 @@ test('runs surfaces surface-major: surface A writes before surface B removes it'
     ledger: [],
     diagnostics: [],
   }
+
   const surfaceB: SurfacePlan = {
     surfaceId: 'B',
     operations: {

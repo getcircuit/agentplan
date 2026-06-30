@@ -17,6 +17,7 @@ import { seedState, seedSkill } from './test-fixtures'
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
 const store = await importStore()
+
 setupStore(store)
 
 // The row chip speaks plain language and appears only when a non-obvious rule
@@ -24,6 +25,7 @@ setupStore(store)
 // skill gets none; and the raw preference key never shows as a row label.
 test('the skill row chip reads in plain language, only when a non-obvious rule applies', async () => {
   const state = seedState()
+
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
@@ -59,6 +61,7 @@ test('the skill row chip reads in plain language, only when a non-obvious rule a
 // Escape closes it, so a keyboard user is never trapped inside the dialog.
 test('pressing Escape closes the issues tray', async () => {
   const state = seedState()
+
   // One projected issue makes the pill active. The engine owns the projection
   // (src/issues.ts); the UI just renders the list, so the seed carries it here.
   state.issues = [
@@ -75,6 +78,7 @@ test('pressing Escape closes the issues tray', async () => {
   store.trayOpen = false
 
   const Header = (await import('./Header.svelte')).default
+
   render(Header)
 
   // Open the tray from the pill, then confirm the dialog is shown.
@@ -96,6 +100,7 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
 
   const state = seedState()
+
   // A skill whose winning rule is the user's own exact key (source == pattern).
   state.config.skills = [
     seedSkill({
@@ -111,12 +116,14 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   store.selected = { skills: 'shared:pinned' }
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   await page.getByRole('button', { name: 'Reset to default' }).click()
 
   expect(applyConfigOp).toHaveBeenCalledTimes(1)
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.unset' }>
+
   expect(op.kind).toBe('skill.unset')
   expect(op.key).toBe('shared:pinned')
 })
@@ -125,6 +132,7 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
 // selected the educative empty placeholder shows instead.
 test('selecting a skill opens its detail and shows the why', async () => {
   const state = seedState()
+
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
   ]
@@ -141,6 +149,7 @@ test('selecting a skill opens its detail and shows the why', async () => {
   store.selected = {}
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
+
   render(SkillsPane)
 
   // Nothing selected: the educative empty placeholder is shown.

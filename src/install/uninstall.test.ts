@@ -19,16 +19,19 @@ afterEach(() => {
  */
 function makeInstall(opts: { foreignBin?: boolean } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-uninstall-'))
+
   tempRoots.push(base)
   const installRoot = path.join(base, 'root')
   const binDir = path.join(base, 'bin')
   const pkgDir = path.join(installRoot, 'pkg')
   const entry = path.join(pkgDir, 'dist', 'cli.mjs')
+
   fs.mkdirSync(path.dirname(entry), { recursive: true })
   fs.writeFileSync(entry, '#!/usr/bin/env node\n')
   fs.mkdirSync(binDir, { recursive: true })
 
   const binPath = path.join(binDir, 'agentplan')
+
   if (opts.foreignBin) {
     // A real file the installer did not create: it must be left untouched.
     fs.writeFileSync(binPath, '#!/bin/sh\necho not ours\n')
@@ -63,9 +66,11 @@ test('uninstall leaves a workspace config and generated artifacts untouched', ()
   const { base, installRoot } = makeInstall()
   // A user workspace living next to the install (worst case: shared parent).
   const ws = path.join(base, 'workspace')
+
   fs.mkdirSync(ws, { recursive: true })
   const config = path.join(ws, 'agentplan.jsonc')
   const agents = path.join(ws, 'AGENTS.md')
+
   fs.writeFileSync(config, '{ "targets": {} }\n')
   fs.writeFileSync(agents, '# generated\n')
 
@@ -90,8 +95,10 @@ test('uninstall keeps a foreign bin entry it did not create', () => {
 
 test('uninstall reports nothing to remove when no install.json is present', () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-uninstall-'))
+
   tempRoots.push(base)
   const installRoot = path.join(base, 'root')
+
   fs.mkdirSync(installRoot, { recursive: true })
 
   const result = uninstall({ installRoot })
@@ -105,6 +112,7 @@ test('uninstall preserves a sibling file in the install root and does not remove
   // A sibling cache file lives in the install root (e.g. when
   // AGENTPLAN_INSTALL_ROOT overlaps another data dir). The root must survive.
   const sibling = path.join(installRoot, 'keep-me.txt')
+
   fs.writeFileSync(sibling, 'keep\n')
 
   const result = uninstall({ installRoot })

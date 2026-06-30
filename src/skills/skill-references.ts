@@ -35,6 +35,7 @@ export function skillReference(repoName: string, value: string): string {
 /** Parses the first `:` as the repo/value separator and leaves the value opaque. */
 export function parseSkillReference(value: string): SkillReferenceParts | null {
   const separatorIndex = value.indexOf(':')
+
   if (separatorIndex === -1) {
     return null
   }
@@ -88,6 +89,7 @@ export function skillReferenceMatchesPattern(
 ): boolean {
   const referenceParts = parseSkillReference(reference)
   const patternParts = parseSkillReference(pattern)
+
   if (!referenceParts || !patternParts) {
     return reference === pattern || pattern === '*'
   }
@@ -111,5 +113,6 @@ function globPartMatches(value: string, pattern: string): boolean {
   const expression = new RegExp(
     `^${pattern.split('*').map(escapeRegExp).join('.*')}$`,
   )
+
   return expression.test(value)
 }

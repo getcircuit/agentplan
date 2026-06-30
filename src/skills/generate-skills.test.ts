@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 vi.mock('node:fs', async () => {
   const { fs: memfs } = await import('memfs')
+
   return {
     default: memfs,
     ...memfs,
@@ -37,6 +38,7 @@ test('repo-scoped skills are proxied by convention', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -47,6 +49,7 @@ test('repo-scoped skills are proxied by convention', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   executePlans(result)
 
@@ -73,6 +76,7 @@ test('warns when a skill package ships a reserved AGENTS.md', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
+
   writeSkill({
     name: 'vercel-react-best-practices',
     relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
@@ -91,6 +95,7 @@ test('warns when a skill package ships a reserved AGENTS.md', () => {
   const reserved = result.diagnostics.filter(
     (diagnostic) => diagnostic.code === 'skill-reserved-instruction-file',
   )
+
   expect(reserved).toHaveLength(1)
   expect(reserved[0]).toMatchObject({
     severity: 'warning',
@@ -113,6 +118,7 @@ test('folder skills sources install as standalone skills before agent wrappers',
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'knowledge/.agents'), {
     recursive: true,
   })
@@ -127,6 +133,7 @@ test('folder skills sources install as standalone skills before agent wrappers',
   )
 
   const result = generateSkills(options)
+
   executePlans(result)
   executePlans(result)
 
@@ -152,6 +159,7 @@ test('user preferences can disable specific discovered skills', () => {
       'frontend:internal-only': 'disabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -167,6 +175,7 @@ test('user preferences can disable specific discovered skills', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   executePlans(result)
 
@@ -194,6 +203,7 @@ test('user wildcard preferences can disable skills across repos', () => {
       'web-*:internal-*': 'disabled',
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
   writeSkill({
@@ -213,6 +223,7 @@ test('user wildcard preferences can disable skills across repos', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   executePlans(result)
 
@@ -224,7 +235,7 @@ test('user wildcard preferences can disable skills across repos', () => {
 })
 
 test('missing optional sources do not block generated skill state', () => {
-  const { options, repoRoot } = createSkillWorkspace({
+  const { options } = createSkillWorkspace({
     policy: {
       sources: { scoped: ['missing-repo/.agents/skills'] },
       skills: { '*': 'enabled' },
@@ -232,6 +243,7 @@ test('missing optional sources do not block generated skill state', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
@@ -248,6 +260,7 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -258,6 +271,7 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
   })
 
   const firstResult = generateSkills(options)
+
   executePlans(firstResult)
 
   fs.rmSync('/workspace/.agents/skills', { force: true, recursive: true })
@@ -266,6 +280,7 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
     ...options,
     previousLockSkills: firstResult.lock,
   })
+
   executePlans(secondResult)
 
   expect(fs.existsSync('/workspace/.agents/skills')).toBe(true)
@@ -283,6 +298,7 @@ test('worktree shadow skips surface as discovery notices', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   // Canonical sibling.
   writeSkill({
     name: 'real-skill',
@@ -319,6 +335,7 @@ test('empty sources produce no source skills', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -329,6 +346,7 @@ test('empty sources produce no source skills', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   executePlans(result)
 
@@ -343,6 +361,7 @@ test('duplicate public skill names keep the first source and skip later sources'
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
     recursive: true,
   })
@@ -358,6 +377,7 @@ test('duplicate public skill names keep the first source and skip later sources'
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   executePlans(result)
 
@@ -383,6 +403,7 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
       skills: { '*': 'enabled', 'skills:my-knowledge': 'disabled' },
     },
   })
+
   // Same public name from two global sources
   writeSkill({
     name: 'my-knowledge',
@@ -396,6 +417,7 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   executePlans(result)
 
@@ -403,6 +425,7 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
   const entry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'my-knowledge',
   )
+
   expect(entry).toEqual(
     expect.objectContaining({
       name: 'my-knowledge',
@@ -422,6 +445,7 @@ test('file preference selects specific source for a duplicate skill', () => {
       'my-knowledge': 'file:./knowledge/dist/my-knowledge',
     },
   })
+
   writeSkill({
     name: 'my-knowledge',
     relativePath: 'skills/my-knowledge',
@@ -434,12 +458,14 @@ test('file preference selects specific source for a duplicate skill', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
   const entry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'my-knowledge',
   )
+
   expect(entry).toEqual(
     expect.objectContaining({
       name: 'my-knowledge',
@@ -459,6 +485,7 @@ test('file preference with no exact match lists available paths', () => {
       'my-skill': 'file:./nonexistent/path',
     },
   })
+
   writeSkill({
     name: 'my-skill',
     relativePath: 'skills/my-skill',
@@ -483,6 +510,7 @@ test('broad file preference fails with exact path instructions', () => {
       'my-knowledge': 'file:./knowledge',
     },
   })
+
   writeSkill({
     name: 'my-knowledge',
     relativePath: 'knowledge/dist/my-knowledge',
@@ -512,6 +540,7 @@ test('file preference auto-discovers without a separate sources entry', () => {
       'my-knowledge': 'file:./knowledge/dist/my-knowledge',
     },
   })
+
   writeSkill({
     name: 'my-knowledge',
     relativePath: 'knowledge/dist/my-knowledge',
@@ -519,6 +548,7 @@ test('file preference auto-discovers without a separate sources entry', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
@@ -541,6 +571,7 @@ test('file preference rejects selector keys', () => {
       'skills:my-skill': 'file:./knowledge/dist',
     },
   })
+
   writeSkill({
     name: 'my-skill',
     relativePath: 'skills/my-skill',
@@ -562,6 +593,7 @@ test('file preference rejects wildcard keys', () => {
       'my-*': 'file:./knowledge/dist',
     },
   })
+
   writeSkill({
     name: 'my-skill',
     relativePath: 'skills/my-skill',
@@ -583,6 +615,7 @@ test('file preference rejects file:// urls and explains the supported forms', ()
       'my-skill': 'file://knowledge/dist/my-skill',
     },
   })
+
   writeSkill({
     name: 'my-skill',
     relativePath: 'skills/my-skill',
@@ -605,6 +638,7 @@ test('object-valued skill preferences are rejected', () => {
       'my-skill': { path: 'knowledge/dist/my-skill' },
     },
   })
+
   writeSkill({
     name: 'my-skill',
     relativePath: 'skills/my-skill',
@@ -627,6 +661,7 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
       'skills:acme-knowledge': 'enabled',
     },
   })
+
   writeSkill({
     name: 'acme-knowledge',
     relativePath: 'skills/acme-knowledge',
@@ -634,6 +669,7 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(
@@ -658,6 +694,7 @@ test('both duplicates enabled without from preference still warns', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   writeSkill({
     name: 'my-knowledge',
     relativePath: 'skills/my-knowledge',
@@ -670,6 +707,7 @@ test('both duplicates enabled without from preference still warns', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(
@@ -688,6 +726,7 @@ test('user sources discover skills alongside manifest sources', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   writeSkill({
     name: 'team-skill',
     relativePath: 'skills/team-skill',
@@ -713,9 +752,11 @@ test('user sources discover skills alongside manifest sources', () => {
     ...options,
     sources: { global: ['/home/agent/my-skills'] },
   })
+
   executePlans(result)
 
   const names = result.lock.map((e: SkillLockEntry) => e.name).sort()
+
   expect(names).toContain('task-skill')
   expect(names).toContain('team-skill')
 })
@@ -732,6 +773,7 @@ test('source glob resolves matching directories', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend/skills/web-only'), {
     recursive: true,
   })
@@ -753,9 +795,11 @@ test('source glob resolves matching directories', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   const names = result.lock.map((e: SkillLockEntry) => e.name).sort()
+
   expect(names).toEqual(['backend-only', 'web-only'])
   // Global skills are linked into the runtime surface.
   expect(
@@ -770,6 +814,7 @@ test('source roots discover nested skill packages recursively', () => {
       skills: { '*': 'enabled' },
     },
   })
+
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   writeSkill({
     name: 'acme-ai-instruction-writing',
@@ -783,6 +828,7 @@ test('source roots discover nested skill packages recursively', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   expect(result.lock).toEqual([
@@ -833,12 +879,14 @@ test('user * wildcard overrides base skill preferences entirely', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
   expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
 
   const prEntry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'frontend-pr',
   )
+
   expect(prEntry).toBeDefined()
   // The user's * enabled should win — pr skill should be enabled
   expect(prEntry!.enabled).toBe(true)
@@ -878,11 +926,13 @@ test('base skills apply when user does not declare * wildcard', () => {
   })
 
   const result = generateSkills(options)
+
   executePlans(result)
 
   const prEntry = result.lock.find(
     (e: SkillLockEntry) => e.name === 'frontend-pr',
   )
+
   expect(prEntry).toBeDefined()
   // Base's *:.agents/skills/pr disabled should still apply
   expect(prEntry!.enabled).toBe(false)
@@ -892,6 +942,7 @@ test('runtime packages get ownership ledger entries with kind-specific proofs', 
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
+
   writeSkill({
     name: 'acme-pr',
     relativePath: 'skills/acme-pr',

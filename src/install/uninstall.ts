@@ -48,13 +48,16 @@ type InstallMetadata = { binPath?: unknown }
 function readBinPath(installRoot: string): string | null {
   const metadataPath = path.join(installRoot, 'install.json')
   let raw: string
+
   try {
     raw = fs.readFileSync(metadataPath, 'utf8')
   } catch {
     return null
   }
+
   try {
     const parsed = JSON.parse(raw) as InstallMetadata
+
     return typeof parsed.binPath === 'string' && parsed.binPath.length > 0
       ? parsed.binPath
       : null
@@ -88,6 +91,7 @@ function uninstall(options: UninstallOptions = {}): UninstallResult {
   const binPath = readBinPath(installRoot)
   let binRemoved = false
   let foreignBin = false
+
   if (binPath) {
     // A managed entry is ours to remove whether it was wired as a symlink into
     // the install root or as a marked launcher script referencing it.
@@ -106,6 +110,7 @@ function uninstall(options: UninstallOptions = {}): UninstallResult {
   fs.rmSync(path.join(installRoot, 'pkg'), { recursive: true, force: true })
   fs.rmSync(path.join(installRoot, 'install.json'), { force: true })
   let rootRemoved = false
+
   try {
     fs.rmdirSync(installRoot)
     rootRemoved = true

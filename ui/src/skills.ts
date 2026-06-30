@@ -46,6 +46,7 @@ export function whyText(
   provenance: string,
 ): string {
   const state = on ? 'On' : 'Off'
+
   switch (reason?.kind) {
     case undefined:
     case 'default':

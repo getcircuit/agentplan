@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 
 import { AGENT_IDS } from './agents/index.ts'
 import { resolveRootTargets, validateRootTargets } from './gate-config.ts'
-import { type ValidationIssue } from './validation.ts'
+import type { ValidationIssue } from './validation.ts'
 
 const knownAgent = AGENT_IDS[0]
 
@@ -20,6 +20,7 @@ test('validateRootTargets accepts known agent ids with enabled/disabled values',
 
 test('validateRootTargets rejects an unknown agent id', () => {
   const errors: ValidationIssue[] = []
+
   validateRootTargets({ 'not-an-agent': 'enabled' }, AGENT_IDS, errors)
 
   expect(errors).toEqual([
@@ -32,6 +33,7 @@ test('validateRootTargets rejects an unknown agent id', () => {
 
 test('validateRootTargets rejects a value outside enabled/disabled', () => {
   const errors: ValidationIssue[] = []
+
   validateRootTargets({ [knownAgent]: 'maybe' }, AGENT_IDS, errors)
 
   expect(errors).toEqual([

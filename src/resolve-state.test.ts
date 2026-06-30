@@ -8,7 +8,9 @@ import { groupAmbients, resolveState } from './resolve-state.ts'
 function tempConfig(contents: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   fs.writeFileSync(configPath, contents)
+
   return configPath
 }
 
@@ -50,7 +52,9 @@ test('surfaces custom-agent sources and resolved agents with per-harness status'
   const configPath = tempConfig(
     '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
   )
+
   const root = path.dirname(configPath)
+
   fs.mkdirSync(path.join(root, 'agents'))
   // One canonical agent definition under the declared root.
   fs.writeFileSync(
@@ -83,6 +87,7 @@ test('surfaces custom-agent sources and resolved agents with per-harness status'
   // The agent resolves with its identity, description, and source path.
   expect(customAgents.agents).toHaveLength(1)
   const agent = customAgents.agents[0]
+
   expect(agent.name).toBe('reviewer')
   expect(agent.description).toBe('Reviews diffs.')
   expect(agent.sourcePath).toBe('agents/reviewer.md')
@@ -90,6 +95,7 @@ test('surfaces custom-agent sources and resolved agents with per-harness status'
   // Claude Code is explicitly enabled, so its harness row is `written` with a
   // materialized file path; the row carries the human harness label.
   const claude = agent.harnesses.find((row) => row.surfaceId === 'claudeCode')
+
   expect(claude).toBeDefined()
   expect(claude?.status).toBe('written')
   expect(claude?.label).toBe('Claude Code')
@@ -97,6 +103,7 @@ test('surfaces custom-agent sources and resolved agents with per-harness status'
 
   // An undetected, unenabled harness reports `disabled`, never a written file.
   const disabled = agent.harnesses.find((row) => row.status === 'disabled')
+
   expect(disabled?.artifactPath).toBeNull()
 })
 
@@ -107,7 +114,9 @@ test('resolves the artifact path for an agent whose name contains a colon', () =
   const configPath = tempConfig(
     '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
   )
+
   const root = path.dirname(configPath)
+
   fs.mkdirSync(path.join(root, 'agents'))
   // The filename stem must equal the frontmatter name, so the file itself
   // carries the colon. The ledger id then holds a colon inside the agent name.
@@ -119,8 +128,10 @@ test('resolves the artifact path for an agent whose name contains a colon', () =
   const { customAgents } = resolveState({ configPath })
 
   const agent = customAgents.agents.find((row) => row.name === 'scope:build')
+
   expect(agent).toBeDefined()
   const claude = agent?.harnesses.find((row) => row.surfaceId === 'claudeCode')
+
   expect(claude?.status).toBe('written')
   expect(claude?.artifactPath).toBe('.claude/agents/scope:build.md')
 })
@@ -137,6 +148,7 @@ test('declaring the implicit custom-agent root does not double its source row', 
   const implicitRows = customAgents.sources.filter(
     (source) => source.path === '.agentplan/agents',
   )
+
   expect(implicitRows).toHaveLength(1)
   expect(implicitRows[0]?.implicit).toBe(true)
 })
@@ -145,6 +157,7 @@ test('surfaces user skill sources with exposure, provenance, and existence', () 
   const configPath = tempConfig(
     '{\n  "sources": {\n    "skills": {\n      "global": ["my-skills"],\n      "scoped": ["repo/.agents/skills"]\n    }\n  }\n}\n',
   )
+
   // One root exists on disk, the other does not, so the UI can flag the typo.
   fs.mkdirSync(path.join(path.dirname(configPath), 'my-skills'))
 
@@ -172,7 +185,9 @@ test('a glob skill root is found when any directory matches it', () => {
   const configPath = tempConfig(
     '{\n  "sources": {\n    "skills": {\n      "scoped": ["*/.agents/skills"]\n    }\n  }\n}\n',
   )
+
   const root = path.dirname(configPath)
+
   // Two repos under the workspace carry `.agents/skills`; the glob resolves, so
   // the root must read as found rather than judged against the literal star path.
   fs.mkdirSync(path.join(root, 'frontend', '.agents', 'skills'), {
@@ -201,6 +216,7 @@ test('a glob skill root matches nothing when no directory matches it', () => {
   const configPath = tempConfig(
     '{\n  "sources": {\n    "skills": {\n      "scoped": ["*/.agents/skills"]\n    }\n  }\n}\n',
   )
+
   // No repo carries `.agents/skills`, so the glob genuinely matches nothing.
   const { sources } = resolveState({ configPath }).config
 
@@ -254,8 +270,10 @@ test('lists declared instruction patterns even when they match nothing', () => {
 
 test('a glob that contributes nothing but matches a file on disk reads as covered', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+
   fs.writeFileSync(path.join(dir, 'AGENTS.role.md'), '# role')
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     '{\n  "sources": {\n    "instructions": ["AGENTS.*.md"]\n  }\n}\n',
@@ -279,11 +297,13 @@ test('a glob that contributes nothing but matches a file on disk reads as covere
 
 test('the merged skill preferences surface with provenance', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+
   fs.writeFileSync(
     path.join(dir, 'base.json'),
     JSON.stringify({ skills: { '*': 'enabled' } }),
   )
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     '{\n  "extends": "base.json",\n  "skills": {\n    "frontend:*": "disabled"\n  }\n}\n',
@@ -305,6 +325,7 @@ test('the merged skill preferences surface with provenance', () => {
 test('projects each skill reason with the rule kind and label classified in core', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   fs.writeFileSync(configPath, '{ "skills": {} }\n')
   // A lock is the read source for the skills plan; its `matchedBy` carries the
   // winning rule, which resolve-state classifies (no UI re-parsing).
@@ -348,12 +369,14 @@ test('projects each skill reason with the rule kind and label classified in core
 
 test('tags each skill with its source root and surfaces its namespace', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+
   // A declared root that resolves to a real dir on disk, so a skill under it is
   // claimed; a skill outside any declared root stays unclaimed.
   fs.mkdirSync(path.join(dir, 'repo', '.agents', 'skills', 'pr'), {
     recursive: true,
   })
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     '{\n  "sources": {\n    "skills": {\n      "scoped": ["repo/.agents/skills"]\n    }\n  },\n  "skills": {}\n}\n',
@@ -395,6 +418,7 @@ test('tags each skill with its source root and surfaces its namespace', () => {
 
 test('surfaces inherited skill sources and MCP servers from extends', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+
   fs.writeFileSync(
     path.join(dir, 'base.json'),
     JSON.stringify({
@@ -403,6 +427,7 @@ test('surfaces inherited skill sources and MCP servers from extends', () => {
     }),
   )
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   fs.writeFileSync(
     configPath,
     '{\n  "extends": "base.json",\n  "sources": {\n    "skills": {\n      "global": ["my-skills"]\n    }\n  }\n}\n',
@@ -479,6 +504,7 @@ test('group ambient lets a source rule win over the global default for its names
       kind: 'source' as const,
     },
   ]
+
   // A skill in namespace `ns` discovered under that source root, so the root owns
   // the namespace.
   const skills = [{ namespace: 'ns', sourceRoot: '../shared/skills' }]
@@ -498,6 +524,7 @@ test('group ambient falls back to the global default for a namespace with no own
   const preferences = [
     { key: '*', state: 'enabled' as const, kind: 'default' as const },
   ]
+
   const skills = [{ namespace: 'ns', sourceRoot: '../shared/skills' }]
   const sources = { skills: [{ path: '../shared/skills' }] }
 
@@ -510,6 +537,7 @@ test('group ambient falls back to the global default for a namespace with no own
 test('projects the skills-plan staleness as a demoted regenerate issue on /state', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
+
   // A lock whose mtime is in the past, then a config written after it, so the
   // skills plan reports the external-staleness ("changed after") problem.
   fs.writeFileSync(
@@ -517,6 +545,7 @@ test('projects the skills-plan staleness as a demoted regenerate issue on /state
     `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,
   )
   const past = new Date(Date.now() - 60_000)
+
   fs.utimesSync(path.join(dir, 'agentplan.lock.json'), past, past)
   fs.writeFileSync(configPath, '{ "skills": {} }\n')
 
@@ -529,6 +558,7 @@ test('projects the skills-plan staleness as a demoted regenerate issue on /state
       issue.message ===
       'Config was edited outside the dashboard. Regenerate to resync.',
   )
+
   expect(demoted).toEqual({
     id: 'skill-problem-0',
     section: 'skills',
@@ -559,6 +589,7 @@ test('projects a narrow disk.mcp (drifted servers only) carrying no raw engine i
 
   expect(state.disk.mcp).toEqual({ driftedServers: [] })
   const wire = JSON.stringify(state)
+
   for (const internal of [
     'outputFamily',
     'preferenceSource',
@@ -569,6 +600,7 @@ test('projects a narrow disk.mcp (drifted servers only) carrying no raw engine i
   ]) {
     expect(wire).not.toContain(internal)
   }
+
   // The unused raw passthrough is gone too.
   expect(state.disk).not.toHaveProperty('harnesses')
 })
@@ -577,6 +609,7 @@ test('each target carries the engine-resolved effectiveEnabled gate verdict', ()
   // codex is a universal agent (no bridge), so it always appears in the target
   // list even with an empty lock; explicitly enabling it exercises the gate.
   const configPath = tempConfig('{ "targets": { "codex": "enabled" } }')
+
   fs.writeFileSync(
     path.join(path.dirname(configPath), 'agentplan.lock.json'),
     `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,

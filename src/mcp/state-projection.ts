@@ -1,6 +1,6 @@
-import { type ArtifactOutcome } from '../artifacts/materialize.ts'
-import { type McpDoctorCode } from '../diagnostics.ts'
-import { type McpTargetPlan } from './targets.ts'
+import type { ArtifactOutcome } from '../artifacts/materialize.ts'
+import type { McpDoctorCode } from '../diagnostics.ts'
+import type { McpTargetPlan } from './targets.ts'
 
 type McpGenerateArtifactState =
   | 'created'

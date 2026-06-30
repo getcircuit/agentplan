@@ -6,26 +6,26 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import {
-  materializeArtifacts,
-  type ArtifactOperations,
-  type ArtifactOutcome,
+import { materializeArtifacts } from './artifacts/materialize.ts'
+import type {
+  ArtifactOperations,
+  ArtifactOutcome,
 } from './artifacts/materialize.ts'
-import { type SurfacePlan } from './artifacts/surface-plan.ts'
-import {
-  removeLegacySkillPackages,
-  type SkillRuntimePlan,
-} from './skills/runtime-artifacts.ts'
+import type { SurfacePlan } from './artifacts/surface-plan.ts'
+import { removeLegacySkillPackages } from './skills/runtime-artifacts.ts'
+import type { SkillRuntimePlan } from './skills/runtime-artifacts.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from './paths.ts'
-import { type GenerateResult } from './generate.ts'
+import type { GenerateResult } from './generate.ts'
 import {
   computeManagedGitignoreEntries,
   reconcileManagedGitignore,
   stripManagedGitignore,
-  type GitignoreWriteResult,
 } from './gitignore-block.ts'
-import { warning, type Diagnostic } from './diagnostics.ts'
-import { parseOwnedArtifacts, type OwnedArtifact } from './artifacts/ledger.ts'
+import type { GitignoreWriteResult } from './gitignore-block.ts'
+import { warning } from './diagnostics.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import { parseOwnedArtifacts } from './artifacts/ledger.ts'
+import type { OwnedArtifact } from './artifacts/ledger.ts'
 import { isRecord } from './validation.ts'
 import { writeAtomic, writeIfChanged } from './write-atomic.ts'
 
@@ -140,11 +140,13 @@ function applyGenerateOutputs({
   }
 
   let agentsOutcome: 'updated' | 'unchanged' | null = null
+
   if (result.agentsContent !== null) {
     const agentsPath = path.join(rootDir, 'AGENTS.md')
     const previousContent = fs.existsSync(agentsPath)
       ? fs.readFileSync(agentsPath, 'utf8')
       : null
+
     // Write only when the content actually changed so the reported outcome and
     // the file's mtime both stay truthful.
     if (previousContent === result.agentsContent) {
@@ -179,12 +181,14 @@ function applyGenerateOutputs({
   // Execute one surface at a time, in array order, collecting each surface's
   // outcomes directly from its own executor call.
   const outcomesBySurface = new Map<string, ArtifactOutcome[]>()
+
   for (const surface of preLockSurfaces) {
     outcomesBySurface.set(
       surface.surfaceId,
       materializeArtifacts({ operations: surface.operations, rootDir }),
     )
   }
+
   const mcpOutcomes = outcomesBySurface.get('mcp') ?? []
   const harnessOutcomes = outcomesBySurface.get('harness') ?? []
   const customAgentOutcomes = outcomesBySurface.get('customAgents') ?? []
@@ -218,6 +222,7 @@ function applyGenerateOutputs({
       artifacts: ledgerArtifacts,
       ...(skillOutputs ? { skills: skillOutputs.lock } : {}),
     }
+
     // Skip the write when the lock bytes are unchanged so a no-op generate (one
     // that materialized nothing) does not churn the lock's mtime and contradict
     // its own "No changes" report. collectChanges already ignores the lock and
@@ -226,6 +231,7 @@ function applyGenerateOutputs({
   }
 
   const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
+
   if (result.schema !== null) {
     writeIfChanged(
       schemaPath,
@@ -244,6 +250,7 @@ function applyGenerateOutputs({
   // writeIfChanged keeps a settled tree from churning the file. When the flag is
   // off we STRIP any block a prior run left, so toggling it off cleans up.
   let gitignoreResult: GitignoreWriteResult
+
   if (result.manageGitignore) {
     const lockPath = siblingGeneratedPath(configPath, 'lock.json')
     // Each path is made absolute first (AGENTS.md is root-relative; the lock and
@@ -256,10 +263,12 @@ function applyGenerateOutputs({
     ].map((filePath) =>
       normalizedRelativePath(path.relative(rootDir, filePath)),
     )
+
     const entries = computeManagedGitignoreEntries([
       ...ledgerArtifacts.map((artifact) => artifact.path),
       ...alwaysWritten,
     ])
+
     gitignoreResult = reconcileManagedGitignore(rootDir, entries)
   } else {
     gitignoreResult = stripManagedGitignore(rootDir)
@@ -285,9 +294,11 @@ function applyGenerateOutputs({
  */
 function assertSurfacesDisjoint(surfaces: SurfacePlan[]): void {
   const ownerByPath = new Map<string, string>()
+
   for (const surface of surfaces) {
     for (const artifactPath of surfacePaths(surface.operations)) {
       const existingOwner = ownerByPath.get(artifactPath)
+
       if (existingOwner !== undefined && existingOwner !== surface.surfaceId) {
         throw new Error(
           `Surface path collision: "${artifactPath}" is targeted by both ` +
@@ -295,6 +306,7 @@ function assertSurfacesDisjoint(surfaces: SurfacePlan[]): void {
             'Each pre-lock surface must own a disjoint set of artifact paths.',
         )
       }
+
       ownerByPath.set(artifactPath, surface.surfaceId)
     }
   }
@@ -324,13 +336,16 @@ function applySkillOutputs(
   skillOutputs: SkillOutputs,
 ): void {
   const rootDir = path.dirname(path.resolve(configPath))
+
   if (!skillOutputs.dryRun) {
     applySkillRuntime(rootDir, skillOutputs.runtime)
   }
 
   const lockPath = siblingGeneratedPath(configPath, 'lock.json')
+
   if (fs.existsSync(lockPath)) {
     const lock: unknown = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
     if (isRecord(lock)) {
       // Replace only the skill-owned ledger entries; harness entries written
       // by the full generate stay untouched.
@@ -342,6 +357,7 @@ function applySkillOutputs(
           typeof entry.id !== 'string' ||
           !entry.id.startsWith('skill:'),
       )
+
       // Skip the rewrite when the merged lock is byte-identical, so a skills
       // generate that changes nothing leaves the lock's mtime untouched.
       writeIfChanged(
@@ -360,8 +376,10 @@ function applySkillOutputs(
   }
 
   const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
+
   if (skillOutputs.schema && fs.existsSync(schemaPath)) {
     const schema: unknown = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+
     if (isRecord(schema)) {
       writeIfChanged(
         schemaPath,
@@ -384,9 +402,11 @@ function readLockSkills(
   configPath: string,
 ): Array<{ enabled?: boolean; name?: unknown }> | undefined {
   const lockPath = siblingGeneratedPath(configPath, 'lock.json')
+
   if (!fs.existsSync(lockPath)) return undefined
   try {
     const lock: unknown = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
     if (!isRecord(lock) || !Array.isArray(lock.skills)) return undefined
     return lock.skills
   } catch {
@@ -402,6 +422,7 @@ function withSkillsSchemaProperty(
   if (!skillOutputs?.schema || !isRecord(schema.properties)) {
     return schema
   }
+
   return {
     ...schema,
     properties: {
@@ -425,15 +446,18 @@ function applySkillRuntime(
     rootDir,
     runtime.legacyRemovals,
   )
+
   const legacyOutcomes: ArtifactOutcome[] = legacyRemoved.map((path) => ({
     rootRelativePath: path,
     operation: 'remove',
     result: 'applied',
   }))
+
   const runtimeOutcomes = materializeArtifacts({
     operations: runtime.operations,
     rootDir,
   })
+
   return [...legacyOutcomes, ...runtimeOutcomes]
 }
 
@@ -444,9 +468,11 @@ function applySkillRuntime(
  */
 function readLockOwnedArtifacts(configPath: string): OwnedArtifact[] {
   const lockPath = siblingGeneratedPath(configPath, 'lock.json')
+
   if (!fs.existsSync(lockPath)) return []
   try {
     const lock: unknown = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
     // Route through the canonical parser so the same root-containment guard
     // (parseOwnedArtifacts drops paths that escape the root) applies here as
     // in the instructions engine; a second hand-rolled parser previously

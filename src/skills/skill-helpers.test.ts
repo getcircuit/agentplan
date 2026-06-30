@@ -32,7 +32,9 @@ afterEach(() => {
 
 function makeTempDir(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-helpers-'))
+
   tempDirs.push(dir)
+
   return dir
 }
 
@@ -41,6 +43,7 @@ function makeTempDir(): string {
 describe('parseSkillFile', () => {
   test('returns null fields when no frontmatter', () => {
     const result = parseSkillFile('Just a body')
+
     expect(result).toEqual({
       name: null,
       description: null,
@@ -58,7 +61,9 @@ describe('parseSkillFile', () => {
       '',
       'Body text here.',
     ].join('\n')
+
     const result = parseSkillFile(content)
+
     expect(result.name).toBe('my-skill')
     expect(result.description).toBe('A useful skill.')
     expect(result.body).toBe('\nBody text here.')
@@ -73,7 +78,9 @@ describe('parseSkillFile', () => {
       '',
       'Body.',
     ].join('\n')
+
     const result = parseSkillFile(content)
+
     expect(result.name).toBe('quoted-name')
     expect(result.description).toBe('quoted desc')
   })
@@ -88,7 +95,9 @@ describe('parseSkillFile', () => {
       '',
       'Body.',
     ].join('\n')
+
     const result = parseSkillFile(content)
+
     expect(result.skillsets).toEqual(['product-web', 'linear'])
   })
 
@@ -104,7 +113,9 @@ describe('parseSkillFile', () => {
       '',
       'Body.',
     ].join('\n')
+
     const result = parseSkillFile(content)
+
     expect(result.skillsets).toEqual(['product-web', 'linear'])
   })
 
@@ -119,7 +130,9 @@ describe('parseSkillFile', () => {
       '',
       'Body.',
     ].join('\n')
+
     const result = parseSkillFile(content)
+
     expect(result.description).toBe('First line. Second line.')
   })
 })
@@ -141,6 +154,7 @@ describe('normalizeSources', () => {
       global: ['a', 'b'],
       scoped: ['c'],
     })
+
     expect(result).toEqual({ global: ['a', 'b'], scoped: ['c'] })
   })
 
@@ -149,6 +163,7 @@ describe('normalizeSources', () => {
       global: ['valid', 42, null, 'also-valid'],
       scoped: [true, 'ok'],
     })
+
     expect(result).toEqual({ global: ['valid', 'also-valid'], scoped: ['ok'] })
   })
 
@@ -156,6 +171,7 @@ describe('normalizeSources', () => {
     const result = normalizeSources({
       skills: { global: ['g1'], scoped: ['s1'] },
     })
+
     expect(result).toEqual({ global: ['g1'], scoped: ['s1'] })
   })
 
@@ -164,6 +180,7 @@ describe('normalizeSources', () => {
       instructions: ['ignored'],
       skills: { global: ['g1'] },
     })
+
     expect(result).toEqual({ global: ['g1'], scoped: [] })
   })
 })
@@ -177,6 +194,7 @@ describe('mergeSources', () => {
       global: ['b', 'd'],
       scoped: ['c', 'e'],
     })
+
     expect(result).toEqual({
       global: ['a', 'b', 'd'],
       scoped: ['c', 'e'],
@@ -230,6 +248,7 @@ describe('isMoreSpecific', () => {
     // when the source string is longer (which would flip a naive char-count tie).
     const source = 'source:./skills/skills'
     const exact = 'frontend:demo'
+
     expect(source.length).toBeGreaterThan(exact.length)
     expect(isMoreSpecific(exact, source)).toBe(true)
     expect(isMoreSpecific(source, exact)).toBe(false)
@@ -249,9 +268,11 @@ describe('isMoreSpecific', () => {
       'skillset:product-web', // 4
       'frontend:demo', // 5  exact
     ]
+
     for (let i = 0; i < ascending.length - 1; i++) {
       const lower = ascending[i]
       const higher = ascending[i + 1]
+
       expect(isMoreSpecific(higher, lower)).toBe(true)
       expect(isMoreSpecific(lower, higher)).toBe(false)
     }
@@ -335,6 +356,7 @@ describe('sourceOwner', () => {
       path.join(root, 'frontend', 'skills'),
       'global',
     )
+
     expect(result.namespace).toBe('frontend')
     expect(result.exposure).toBe('global')
   })
@@ -346,6 +368,7 @@ describe('sourceOwner', () => {
       path.join(root, '.acme-workspace', 'skills'),
       'global',
     )
+
     expect(result.namespace).toBe('workspace')
   })
 
@@ -356,6 +379,7 @@ describe('sourceOwner', () => {
       path.join(root, 'frontend', 'skills'),
       'scoped',
     )
+
     expect(result.namespace).toBe('frontend')
     expect(result.exposure).toBe('scoped')
   })
@@ -363,12 +387,14 @@ describe('sourceOwner', () => {
   test('scoped exposure falls back to "root" for flat paths', () => {
     const root = '/workspace'
     const result = sourceOwner({ rootDir: root }, root, 'scoped')
+
     expect(result.namespace).toBe('root')
   })
 
   test('global exposure falls back to basename for external dirs', () => {
     const root = '/workspace'
     const result = sourceOwner({ rootDir: root }, '/external/skills', 'global')
+
     expect(result.namespace).toBe('skills')
   })
 })
@@ -379,24 +405,29 @@ describe('resolveSourcePath', () => {
   test('returns empty for non-existent path', () => {
     const root = makeTempDir()
     const result = resolveSourcePath({ rootDir: root }, 'nonexistent/path')
+
     expect(result).toEqual([])
   })
 
   test('returns directory when it exists', () => {
     const root = makeTempDir()
     const skillsDir = path.join(root, 'skills')
+
     fs.mkdirSync(skillsDir)
     const result = resolveSourcePath({ rootDir: root }, 'skills')
+
     expect(result).toEqual([skillsDir])
   })
 
   test('resolves single-segment glob', () => {
     const root = makeTempDir()
+
     fs.mkdirSync(path.join(root, 'frontend', 'skills'), { recursive: true })
     fs.mkdirSync(path.join(root, 'ios-client', 'skills'), { recursive: true })
     fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
 
     const result = resolveSourcePath({ rootDir: root }, '*-apps/skills')
+
     expect(result).toEqual([
       path.join(root, 'ios-client', 'skills'),
       path.join(root, 'frontend', 'skills'),
@@ -405,25 +436,30 @@ describe('resolveSourcePath', () => {
 
   test('skips dot-prefixed directories in glob', () => {
     const root = makeTempDir()
+
     fs.mkdirSync(path.join(root, '.hidden-apps', 'skills'), { recursive: true })
     fs.mkdirSync(path.join(root, 'frontend', 'skills'), { recursive: true })
 
     const result = resolveSourcePath({ rootDir: root }, '*-apps/skills')
+
     expect(result).toEqual([path.join(root, 'frontend', 'skills')])
   })
 
   test('skips symlinks', () => {
     const root = makeTempDir()
     const realDir = path.join(root, 'real-dir')
+
     fs.mkdirSync(realDir)
     fs.symlinkSync(realDir, path.join(root, 'linked-dir'))
 
     const result = resolveSourcePath({ rootDir: root }, 'linked-dir')
+
     expect(result).toEqual([])
   })
 
   test('skips worktree shadows of canonical siblings', () => {
     const root = makeTempDir()
+
     fs.mkdirSync(path.join(root, 'frontend', 'skills'), { recursive: true })
     fs.mkdirSync(path.join(root, 'backend', 'skills'), {
       recursive: true,
@@ -437,6 +473,7 @@ describe('resolveSourcePath', () => {
     )
 
     const result = resolveSourcePath({ rootDir: root }, '*/skills')
+
     expect(result).toEqual([
       path.join(root, 'backend', 'skills'),
       path.join(root, 'frontend', 'skills'),
@@ -445,9 +482,11 @@ describe('resolveSourcePath', () => {
 
   test('keeps dotted dir names that have no canonical twin', () => {
     const root = makeTempDir()
+
     fs.mkdirSync(path.join(root, 'some.lib', 'skills'), { recursive: true })
 
     const result = resolveSourcePath({ rootDir: root }, '*/skills')
+
     expect(result).toEqual([path.join(root, 'some.lib', 'skills')])
   })
 })
@@ -463,12 +502,14 @@ describe('listSkillDirectories', () => {
     const root = makeTempDir()
     const skillA = path.join(root, 'skill-a')
     const skillB = path.join(root, 'nested', 'skill-b')
+
     fs.mkdirSync(skillA)
     fs.writeFileSync(path.join(skillA, 'SKILL.md'), '---\nname: a\n---\nBody')
     fs.mkdirSync(skillB, { recursive: true })
     fs.writeFileSync(path.join(skillB, 'SKILL.md'), '---\nname: b\n---\nBody')
 
     const result = listSkillDirectories(root)
+
     expect(result.sort()).toEqual([skillA, skillB].sort())
   })
 
@@ -476,11 +517,13 @@ describe('listSkillDirectories', () => {
     const root = makeTempDir()
     const parent = path.join(root, 'parent')
     const child = path.join(parent, 'child')
+
     fs.mkdirSync(child, { recursive: true })
     fs.writeFileSync(path.join(parent, 'SKILL.md'), '---\nname: p\n---\nBody')
     fs.writeFileSync(path.join(child, 'SKILL.md'), '---\nname: c\n---\nBody')
 
     const result = listSkillDirectories(root)
+
     // Should find parent but NOT recurse into child
     expect(result).toEqual([parent])
   })

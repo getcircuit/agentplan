@@ -1,20 +1,14 @@
-import {
-  mcpSurfaces,
-  type AgentMcpOutputFamily,
-  type AgentId,
-} from '../agents/index.ts'
+import { mcpSurfaces } from '../agents/index.ts'
+import type { AgentMcpOutputFamily, AgentId } from '../agents/index.ts'
 import {
   isContainedRelativePath,
   parseOwnedArtifacts,
-  type ArtifactLedgerRecord,
 } from '../artifacts/ledger.ts'
-import {
-  resolveAgentGate,
-  type McpPreferenceSource,
-  type TargetPreference,
-} from '../gate.ts'
+import type { ArtifactLedgerRecord } from '../artifacts/ledger.ts'
+import { resolveAgentGate } from '../gate.ts'
+import type { McpPreferenceSource, TargetPreference } from '../gate.ts'
 import { isRecord } from '../validation.ts'
-import { type McpConfig, type McpServer } from './validator.ts'
+import type { McpConfig, McpServer } from './validator.ts'
 
 /** Lock ledger ids for MCP surfaces are namespaced with this prefix. */
 const MCP_LEDGER_PREFIX = 'mcp:'
@@ -122,6 +116,7 @@ type McpMaterializationPlanOptions = {
 // `surface.surfaceId` (a string), so no cast is needed to prove membership.
 const MCP_TARGETS: Record<string, McpTargetMetadata> = (() => {
   const targets: Record<string, McpTargetMetadata> = {}
+
   for (const { surface } of mcpSurfaces()) {
     targets[surface.surfaceId] = {
       surfaceId: surface.surfaceId,
@@ -131,6 +126,7 @@ const MCP_TARGETS: Record<string, McpTargetMetadata> = (() => {
       supportsDisabledEntries: surface.supportsDisabledEntries,
     }
   }
+
   return targets
 })()
 
@@ -156,6 +152,7 @@ function buildMcpMaterializationPlan(
         targets,
         detectedTargets.has(target.targetId),
       )
+
       const serverPlans = buildServerPlans(target, mcp.servers)
       const desiredArtifact = options.desiredArtifacts?.[target.surfaceId]
       const previousTarget = previousTargetsById.get(target.surfaceId)
@@ -354,10 +351,12 @@ function readUnifiedMcpOwnership(lock: unknown): ArtifactLedgerRecord[] {
   // that escape the root and entries missing their proof), then keep only the
   // MCP-namespaced file entries, deriving the surface id from the ledger id.
   const unified = isRecord(lock) ? parseOwnedArtifacts(lock.artifacts) : []
+
   for (const entry of unified) {
     if (entry.kind !== 'file') continue
     if (!entry.id.startsWith(MCP_LEDGER_PREFIX)) continue
     const surfaceId = entry.id.slice(MCP_LEDGER_PREFIX.length)
+
     bySurface.set(surfaceId, {
       targetId: surfaceId,
       artifactPath: entry.path,
@@ -388,7 +387,9 @@ function readLegacyMcpTargets(lock: unknown): ArtifactLedgerRecord[] {
   ) {
     return []
   }
+
   const records: ArtifactLedgerRecord[] = []
+
   for (const target of lock.mcp.targets) {
     if (!isRecord(target)) continue
     if (typeof target.targetId !== 'string') continue
@@ -404,6 +405,7 @@ function readLegacyMcpTargets(lock: unknown): ArtifactLedgerRecord[] {
       contentHash: target.contentHash,
     })
   }
+
   return records
 }
 
@@ -419,14 +421,17 @@ function splitMcpOwnership(records: ArtifactLedgerRecord[]): {
 } {
   const current: ArtifactLedgerRecord[] = []
   const orphaned: ArtifactLedgerRecord[] = []
+
   for (const record of records) {
     const meta = MCP_TARGETS[record.targetId]
+
     if (meta && record.artifactPath === meta.rootRelativePath) {
       current.push(record)
     } else {
       orphaned.push(record)
     }
   }
+
   return { current, orphaned }
 }
 

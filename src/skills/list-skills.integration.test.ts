@@ -23,6 +23,7 @@ function makeTempWorkspace(): string {
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'acme-skills-'),
   )
+
   tempRoots.push(workspaceRoot)
 
   const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
@@ -67,6 +68,7 @@ function makeTempWorkspace(): string {
     'knowledge/skills/acme-coding',
   )
   const syncedTime = new Date('2026-01-01T00:00:00Z')
+
   realFs.utimesSync(configPath, syncedTime, syncedTime)
   realFs.utimesSync(lockPath, syncedTime, syncedTime)
 
@@ -76,10 +78,12 @@ function makeTempWorkspace(): string {
 function packageSha256(packageDir: string): string {
   const hash = crypto.createHash('sha256')
   const skillFile = realPath.join(packageDir, 'SKILL.md')
+
   hash.update('SKILL.md')
   hash.update('\0')
   hash.update(realFs.readFileSync(skillFile))
   hash.update('\0')
+
   return hash.digest('hex')
 }
 
@@ -89,6 +93,7 @@ function writeStandaloneSourceSkill(
   skillFile: string,
 ): void {
   const sourceDir = realPath.join(workspaceRoot, relativeSourcePath)
+
   realFs.mkdirSync(sourceDir, { recursive: true })
   realFs.writeFileSync(realPath.join(sourceDir, 'SKILL.md'), skillFile)
 }
@@ -100,6 +105,7 @@ function writeManagedStandaloneRuntimeSkill(
 ): void {
   const sourceDir = realPath.join(workspaceRoot, relativeSourcePath)
   const skillDir = realPath.join(workspaceRoot, '.agents/skills', name)
+
   realFs.mkdirSync(skillDir, { recursive: true })
   realFs.symlinkSync(
     realPath.relative(skillDir, realPath.join(sourceDir, 'SKILL.md')),
@@ -124,6 +130,7 @@ function writeManagedRuntimeSkill(
   skillFile: string,
 ): void {
   const skillDir = realPath.join(workspaceRoot, '.agents/skills', name)
+
   realFs.mkdirSync(skillDir, { recursive: true })
   realFs.writeFileSync(realPath.join(skillDir, 'SKILL.md'), skillFile)
   realFs.writeFileSync(
@@ -141,6 +148,7 @@ function writeManagedRuntimeSkill(
 
 function runListSkills(workspaceRoot: string, args: string[] = []) {
   const { NO_COLOR: _, ...env } = process.env
+
   // process.execPath is the absolute path to the Node binary already running
   // vitest. Spawning it directly bypasses the `node` PATH lookup (a Volta
   // shim on this machine) that re-resolves a binary per invocation and races
@@ -187,6 +195,7 @@ test('skills command colors matched-by values from older locks', () => {
   const workspaceRoot = makeTempWorkspace()
   const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
   const lock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
+
   lock.skills[0].matchedBy = 'skill:*'
   realFs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
 
@@ -236,6 +245,7 @@ test('module-level filter "disabled" returns only disabled skills', () => {
 
 test('skills command can render JSON for scripts', () => {
   const workspaceRoot = makeTempWorkspace()
+
   realFs.mkdirSync(realPath.join(workspaceRoot, '.agents/skills/blanc'), {
     recursive: true,
   })
@@ -249,6 +259,7 @@ test('skills command can render JSON for scripts', () => {
   expect(result.status).toBe(0)
   expect(result.stderr).toBe('')
   const parsed = JSON.parse(result.stdout)
+
   expect(parsed).toMatchObject({
     disabled: 1,
     enabled: 1,
@@ -265,6 +276,7 @@ test('skills command can render JSON for scripts', () => {
 
 test('skills command lists unmanaged runtime skills separately in text output', () => {
   const workspaceRoot = makeTempWorkspace()
+
   realFs.mkdirSync(realPath.join(workspaceRoot, '.agents/skills/blanc'), {
     recursive: true,
   })
@@ -297,6 +309,7 @@ test('skills command defaults to JSON when stdout is not a TTY', () => {
 
 test('skills command reports out of sync runtime state with next step', () => {
   const workspaceRoot = makeTempWorkspace()
+
   realFs.rmSync(realPath.join(workspaceRoot, '.agents/skills/acme-coding'), {
     recursive: true,
   })
@@ -318,6 +331,7 @@ test('skills command reports out of sync runtime state with next step', () => {
 
 test('skills command reports stale runtime links derived from lock surfaces', () => {
   const workspaceRoot = makeTempWorkspace()
+
   writeManagedRuntimeSkill(workspaceRoot, 'acme-stale', '# stale\n')
 
   const result = runTextListSkills(workspaceRoot)
@@ -335,6 +349,7 @@ test('skills command reports out of sync when user config is newer than the lock
   const workspaceRoot = makeTempWorkspace()
   const lockFile = realPath.join(workspaceRoot, 'agentplan.lock.json')
   const oldLockTime = new Date('2024-01-01T00:00:00Z')
+
   realFs.utimesSync(lockFile, oldLockTime, oldLockTime)
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -366,7 +381,9 @@ test('skills command reports out of sync when extended base config is newer than
     workspaceRoot,
     '.acme-workspace/agentplan.base.json',
   )
+
   const oldLockTime = new Date('2024-01-01T00:00:00Z')
+
   realFs.mkdirSync(realPath.dirname(baseConfigPath), { recursive: true })
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -389,6 +406,7 @@ test('skills command reports out of sync when extended base config is newer than
 
 test('skills command reports out of sync when standalone source package changes', () => {
   const workspaceRoot = makeTempWorkspace()
+
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'knowledge/skills/acme-coding/reference.md'),
     'New source file.\n',

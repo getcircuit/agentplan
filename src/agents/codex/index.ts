@@ -1,10 +1,7 @@
-import { type McpConfig, type McpOAuthConfig } from '../../mcp/validator.ts'
+import type { McpConfig, McpOAuthConfig } from '../../mcp/validator.ts'
 import { omitUndefined } from '../../validation.ts'
-import {
-  formatCodexToml,
-  parseCodexMcpToml,
-  type CodexMcpEntry,
-} from './toml.ts'
+import { formatCodexToml, parseCodexMcpToml } from './toml.ts'
+import type { CodexMcpEntry } from './toml.ts'
 
 type CodexMcpArtifact = {
   content: string
@@ -18,11 +15,13 @@ function buildCodexMcpArtifact(mcp: McpConfig): CodexMcpArtifact {
   const entries = mapMcpToCodexEntries(mcp)
   const content = formatCodexToml(entries)
   const validation = validateCodexMcpTomlContent(content)
+
   if (!validation.ok) {
     throw new Error(
       `invalid Codex MCP TOML output\n${validation.errors.join('\n')}`,
     )
   }
+
   return { content }
 }
 
@@ -61,6 +60,7 @@ function mapCodexServer(
     if (!server.url) {
       throw new Error(`enabled remote MCP server requires a URL: ${name}`)
     }
+
     return omitUndefined({
       url: server.url,
       enabled: true,
@@ -94,14 +94,17 @@ function validateCodexMcpTomlContent(
   content: string,
 ): CodexTomlValidationResult {
   const parsed = parseCodexMcpToml(content)
+
   if (!parsed.ok) {
     return parsed
   }
 
   const errors: string[] = []
+
   for (const [name, entry] of Object.entries(parsed.value)) {
     validateCodexEntry(name, entry, errors)
   }
+
   return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [] }
 }
 
@@ -112,26 +115,32 @@ function validateCodexEntry(
 ): void {
   if (entry.enabled === false) {
     validateDisabledCodexEntry(name, entry, errors)
+
     return
   }
 
   if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
     errors.push(`mcp_servers.${name}.enabled must be a boolean`)
   }
+
   if (entry.command !== undefined && typeof entry.command !== 'string') {
     errors.push(`mcp_servers.${name}.command must be a string`)
   }
+
   if (entry.url !== undefined) {
     if (typeof entry.url !== 'string' || !/^https?:\/\//.test(entry.url)) {
       errors.push(`mcp_servers.${name}.url must be an http(s) URL`)
     }
   }
+
   if (entry.command && entry.url) {
     errors.push(`mcp_servers.${name} must not include both command and url`)
   }
+
   if (!entry.command && !entry.url) {
     errors.push(`mcp_servers.${name} must include command or url`)
   }
+
   validateStringArray(entry.args, `mcp_servers.${name}.args`, errors)
   validateStringArray(entry.scopes, `mcp_servers.${name}.scopes`, errors)
   validateOptionalString(entry.cwd, `mcp_servers.${name}.cwd`, errors)
@@ -159,6 +168,7 @@ function validateDisabledCodexEntry(
   errors: string[],
 ): void {
   const extraKeys = Object.keys(entry).filter((key) => key !== 'enabled')
+
   for (const key of extraKeys) {
     errors.push(`mcp_servers.${name}.${key} is not valid when disabled`)
   }
@@ -182,10 +192,13 @@ function validateStringArray(
   if (value === undefined) {
     return
   }
+
   if (!Array.isArray(value)) {
     errors.push(`${path} must be an array of strings`)
+
     return
   }
+
   value.forEach((item, index) => {
     if (typeof item !== 'string') {
       errors.push(`${path}[${index}] must be a string`)
@@ -201,6 +214,7 @@ function validatePositiveNumber(
   if (value === undefined) {
     return
   }
+
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
     errors.push(`${path} must be a positive number`)
   }
@@ -214,10 +228,13 @@ function validateStringRecord(
   if (value === undefined) {
     return
   }
+
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     errors.push(`${path} must be an object`)
+
     return
   }
+
   for (const [key, item] of Object.entries(value)) {
     if (typeof item !== 'string') {
       errors.push(`${path}.${key} must be a string`)

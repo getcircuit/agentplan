@@ -14,6 +14,7 @@ test('parses a well-formed manifest with cli asset and sha256', () => {
       },
     }),
   )
+
   expect(manifest.version).toBe('1.2.3')
   expect(manifest.tag).toBe('v1.2.3')
   expect(manifest.commit).toBe('abc123')
@@ -25,6 +26,7 @@ test('accepts a manifest without optional commit or cli fields', () => {
   const manifest = parseReleaseManifestJson(
     JSON.stringify({ version: '0.1.0', tag: 'v0.1.0' }),
   )
+
   expect(manifest.version).toBe('0.1.0')
   expect(manifest.commit).toBeUndefined()
   expect(manifest.cli).toBeUndefined()

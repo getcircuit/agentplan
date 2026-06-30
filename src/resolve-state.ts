@@ -1,41 +1,35 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import {
-  agentLabel,
-  AGENT_IDS,
-  isAgentId,
-  type AgentId,
-} from './agents/index.ts'
+import { agentLabel, AGENT_IDS, isAgentId } from './agents/index.ts'
+import type { AgentId } from './agents/index.ts'
 import { readLockOwnedArtifacts } from './apply.ts'
 import {
-  type ConfigLayer,
   configLayer,
   loadInheritedConfig,
   normalizeExtends,
 } from './declared-config.ts'
-import {
-  listCustomAgents,
-  type CustomAgentRow,
-} from './custom-agents/list-custom-agents.ts'
+import type { ConfigLayer } from './declared-config.ts'
+import { listCustomAgents } from './custom-agents/list-custom-agents.ts'
+import type { CustomAgentRow } from './custom-agents/list-custom-agents.ts'
 import { IMPLICIT_CUSTOM_AGENT_SOURCE } from './custom-agents/sources.ts'
-import { resolveAgentGate, type TargetPreference } from './gate.ts'
-import {
-  projectIssues,
-  serverForArtifact,
-  type ProjectedIssue,
-} from './issues.ts'
-import { list, type ListResult } from './list.ts'
-import { listSkills, type ListSkillsResult } from './skills/index.ts'
+import { resolveAgentGate } from './gate.ts'
+import type { TargetPreference } from './gate.ts'
+import { projectIssues, serverForArtifact } from './issues.ts'
+import type { ProjectedIssue } from './issues.ts'
+import { list } from './list.ts'
+import type { ListResult } from './list.ts'
+import { listSkills } from './skills/index.ts'
+import type { ListSkillsResult } from './skills/index.ts'
 import {
   classifyPreferenceKey,
   parseSkillFile,
   resolveSourcePath,
   ruleKeyLabel,
-  type RuleKind,
 } from './skills/skill-helpers.ts'
+import type { RuleKind } from './skills/skill-helpers.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
-import { type McpServer } from './mcp/validator.ts'
+import type { McpServer } from './mcp/validator.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
 import { escapeRegExp, isRecord } from './validation.ts'
 
@@ -287,6 +281,7 @@ function parseReason(
 ): { pattern: string; via: string; kind: RuleKind; label: string } | null {
   if (typeof matchedBy !== 'string' || matchedBy === '') return null
   const separator = matchedBy.indexOf(':')
+
   if (separator === -1) {
     return {
       pattern: matchedBy,
@@ -295,7 +290,9 @@ function parseReason(
       label: ruleKeyLabel(matchedBy),
     }
   }
+
   const pattern = matchedBy.slice(separator + 1)
+
   return {
     via: matchedBy.slice(0, separator),
     pattern,
@@ -307,8 +304,10 @@ function parseReason(
 /** The user's own agentplan.jsonc (not the merged base+user), so its keys are user-declared. */
 function readUserConfig(configPath: string): Record<string, unknown> {
   const resolved = path.resolve(configPath)
+
   if (!fs.existsSync(resolved)) return {}
   const config = parse(fs.readFileSync(resolved, 'utf8'))
+
   return isRecord(config) ? config : {}
 }
 
@@ -318,6 +317,7 @@ function recordAt(
   key: string,
 ): Record<string, unknown> {
   const value = config[key]
+
   return isRecord(value) ? value : {}
 }
 
@@ -333,6 +333,7 @@ function resolveSkill(
       ? 'user'
       : 'inherited'
     : null
+
   const base: ResolvedSkill = {
     ...skill,
     description: null,
@@ -344,10 +345,13 @@ function resolveSkill(
     // needs the resolved root dirs, which this per-skill pass does not have.
     sourceRoot: null,
   }
+
   if (typeof skill.sourcePath !== 'string') return base
   const skillFile = path.join(repoRoot, skill.sourcePath, 'SKILL.md')
+
   try {
     const parsed = parseSkillFile(fs.readFileSync(skillFile, 'utf8'))
+
     return {
       ...base,
       description: parsed.description,
@@ -382,14 +386,18 @@ function resolveTargets(
 ): ResolvedTarget[] {
   if (!instruction) return []
   const activeById = new Map<string, boolean>()
+
   for (const [agentId, harness] of Object.entries(instruction.harnesses)) {
     activeById.set(agentId, harness.active)
   }
+
   for (const agent of instruction.universalAgents) {
     activeById.set(agent.id, agent.detected)
   }
+
   return [...activeById.entries()].map(([agentId, active]) => {
     const value = preferences[agentId]
+
     return {
       agentId,
       label: agentLabel(agentId),
@@ -421,6 +429,7 @@ function nonSecretDef(def: McpServer | undefined): Partial<ResolvedMcpServer> {
       envKeys: def.env ? Object.keys(def.env) : undefined,
     }
   }
+
   if (def.type === 'remote') {
     return {
       url: def.url,
@@ -428,6 +437,7 @@ function nonSecretDef(def: McpServer | undefined): Partial<ResolvedMcpServer> {
       oauth: def.oauth ? true : undefined,
     }
   }
+
   return {}
 }
 
@@ -450,6 +460,7 @@ function resolveMcpServers(
       server.materializedTargets,
     ]),
   )
+
   const provenanceOf = (name: string): Provenance =>
     name in userMcp ? 'user' : 'inherited'
 
@@ -483,6 +494,7 @@ function globMatchedFiles(repoRoot: string, pattern: string): string[] {
   const regex = new RegExp(
     `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
   )
+
   try {
     return fs
       .readdirSync(dir, { withFileTypes: true })
@@ -508,9 +520,11 @@ function instructionContents(
   files: string[],
 ): Record<string, string> {
   const out: Record<string, string> = {}
+
   for (const file of files) {
     try {
       const text = fs.readFileSync(path.resolve(repoRoot, file), 'utf8')
+
       out[file] =
         text.length > MAX_INSTRUCTION_CHARS
           ? `${text.slice(0, MAX_INSTRUCTION_CHARS)}\n\n... (truncated)`
@@ -519,6 +533,7 @@ function instructionContents(
       continue
     }
   }
+
   return out
 }
 
@@ -559,8 +574,10 @@ function instructionMatch(
         : !source.matchedBy && source.path === pattern,
     )
     .map((source) => source.path)
+
   const matched = isGlob ? globMatchedFiles(repoRoot, pattern) : files
   const covered = isGlob && files.length === 0 && matched.length > 0
+
   return {
     files,
     isGlob,
@@ -597,6 +614,7 @@ function resolveSourceBucket({
   const userRootSet = new Set(userRoots)
   const roots = new Set([...inheritedRoots, ...userRoots])
   const sources: ResolvedSource[] = []
+
   for (const root of roots) {
     if (skip?.(root)) continue
     sources.push({
@@ -609,6 +627,7 @@ function resolveSourceBucket({
         .sort((left, right) => left.localeCompare(right)),
     })
   }
+
   return sources
 }
 
@@ -636,6 +655,7 @@ function resolveSources(
   }))
 
   const skills: ResolvedSource[] = []
+
   for (const exposure of ['global', 'scoped'] as const) {
     skills.push(
       ...resolveSourceBucket({
@@ -646,6 +666,7 @@ function resolveSources(
       }),
     )
   }
+
   return { skills, instructions }
 }
 
@@ -663,15 +684,18 @@ function sourceRootFor(
 ): string | null {
   let bestRoot: string | null = null
   let bestDirLength = -1
+
   for (const source of skillSources) {
     for (const dir of source.matched ?? []) {
-      const belongs = sourcePath === dir || sourcePath.startsWith(dir + '/')
+      const belongs = sourcePath === dir || sourcePath.startsWith(`${dir}/`)
+
       if (belongs && dir.length > bestDirLength) {
         bestRoot = source.path
         bestDirLength = dir.length
       }
     }
   }
+
   return bestRoot
 }
 
@@ -686,14 +710,17 @@ function resolvePreferences(
 ): ResolvedPreference[] {
   const keys = new Set([...Object.keys(inherited), ...Object.keys(user)])
   const out: ResolvedPreference[] = []
+
   for (const key of keys) {
     const provenance: Provenance = key in user ? 'user' : 'inherited'
     const raw = key in user ? user[key] : inherited[key]
     // Anything that is not the literal "disabled" enables the skill: "enabled"
     // and any `file:<path>` pin both mean on.
     const state = raw === 'disabled' ? 'disabled' : 'enabled'
+
     out.push({ key, state, provenance, kind: classifyPreferenceKey(key) })
   }
+
   return out.sort((a, b) => a.key.localeCompare(b.key))
 }
 
@@ -723,14 +750,17 @@ function groupAmbients(
     'disabled'
 
   const nsRoots = new Map<string, Set<string>>()
+
   for (const skill of skills) {
     if (skill.sourceRoot === null) continue
     const roots = nsRoots.get(skill.namespace) ?? new Set<string>()
+
     roots.add(skill.sourceRoot)
     nsRoots.set(skill.namespace, roots)
   }
 
   const sourcePrefs = new Map<string, 'enabled' | 'disabled'>()
+
   for (const preference of preferences) {
     if (preference.kind === 'source') {
       sourcePrefs.set(preference.key.slice('source:'.length), preference.state)
@@ -738,20 +768,26 @@ function groupAmbients(
   }
 
   const ambients: Record<string, 'enabled' | 'disabled'> = {}
+
   for (const ns of nsRoots.keys()) {
     let state = globalDefault
+
     for (const root of nsRoots.get(ns) ?? []) {
       const sourceState = sourcePrefs.get(root)
+
       if (sourceState !== undefined) {
         state = sourceState
         break
       }
     }
+
     ambients[`${ns}:*`] = state
   }
+
   for (const root of sources.skills) {
     ambients[`source:${root.path}`] = globalDefault
   }
+
   return ambients
 }
 
@@ -761,13 +797,18 @@ function resolveSkillsets(
   preferences: Record<string, unknown>,
 ): ResolvedSkillset[] {
   const names = new Set<string>()
-  for (const skill of skills)
+
+  for (const skill of skills) {
     for (const name of skill.skillsets) names.add(name)
+  }
+
   for (const key of Object.keys(preferences)) {
     if (key.startsWith('skillset:')) names.add(key.slice('skillset:'.length))
   }
+
   return [...names].sort().map((name) => {
     const value = preferences[`skillset:${name}`]
+
     return {
       name,
       state: value === 'enabled' || value === 'disabled' ? value : 'inherit',
@@ -788,14 +829,17 @@ function resolveEnabledTargets(
   mergedTargets: Record<string, TargetPreference>,
 ): Set<AgentId> {
   const detected = new Map<string, boolean>()
+
   for (const [agentId, harness] of Object.entries(
     instruction?.harnesses ?? {},
   )) {
     detected.set(agentId, harness.active)
   }
+
   for (const agent of instruction?.universalAgents ?? []) {
     detected.set(agent.id, agent.detected)
   }
+
   return new Set<AgentId>(
     AGENT_IDS.filter(
       (agentId) =>
@@ -810,9 +854,11 @@ function targetPreferenceMap(
   raw: Record<string, unknown>,
 ): Record<string, TargetPreference> {
   const out: Record<string, TargetPreference> = {}
+
   for (const [key, value] of Object.entries(raw)) {
     if (value === 'enabled' || value === 'disabled') out[key] = value
   }
+
   return out
 }
 
@@ -838,6 +884,7 @@ function resolveCustomAgentSources(
     exposure: 'global',
     repoRoot,
   })
+
   return [
     { ...implicit, implicit: true },
     ...resolveSourceBucket({
@@ -878,6 +925,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   // each skill is tagged with the declared root that claims its sourcePath.
   const skills = (skillsPlan?.skills ?? []).map((skill) => {
     const resolved = resolveSkill(repoRoot, skill, userSkillKeys)
+
     return typeof resolved.sourcePath === 'string'
       ? {
           ...resolved,
@@ -897,6 +945,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
     ...inherited.targets,
     ...user.targets,
   })
+
   const enabledTargets = resolveEnabledTargets(instruction, mergedTargets)
   const customAgents = listCustomAgents({
     rootDir: repoRoot,

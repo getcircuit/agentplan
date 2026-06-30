@@ -84,6 +84,7 @@ export const isSkillOverridden = (skill: Skill): boolean =>
 
 function skillMatchesFilter(skill: Skill, query: string): boolean {
   const haystack = `${skill.name ?? ''} ${skill.source ?? ''} ${skill.description ?? ''}`
+
   return haystack.toLowerCase().includes(query)
 }
 
@@ -95,6 +96,7 @@ function skillPassesFilters(
   optimistic: Optimistic,
 ): boolean {
   const query = filter.trim().toLowerCase()
+
   if (query && !skillMatchesFilter(skill, query)) return false
   if (facets.on && !skillOn(skill, optimistic)) return false
   if (facets.off && skillOn(skill, optimistic)) return false
@@ -106,14 +108,18 @@ function skillPassesFilters(
 /** key -> rule, for O(1) group-rule and override lookups. */
 export function indexPreferences(preferences: Preference[]): Map<string, Preference> {
   const map = new Map<string, Preference>()
+
   for (const preference of preferences) map.set(preference.key, preference)
+
   return map
 }
 
 /** agentId -> human harness name, sourced from config.targets. */
 export function harnessLabels(state: ResolvedState | null): Map<string, string> {
   const map = new Map<string, string>()
+
   for (const target of state?.config.targets ?? []) map.set(target.agentId, target.label)
+
   return map
 }
 
@@ -142,13 +148,16 @@ export function sectionHasIssue(issues: Issue[]): Record<SectionId, boolean> {
     harnesses: false,
     'custom-agents': false,
   }
+
   for (const issue of issues) map[issue.section] = true
+
   return map
 }
 
 /** Per-section counts shown next to each sidebar destination. */
 export function sectionCounts(state: ResolvedState | null): Record<SectionId, number> {
   const config = state?.config
+
   return {
     skills: config?.skills.length ?? 0,
     mcp: config?.mcp.length ?? 0,
@@ -166,15 +175,19 @@ export function skillGroups(
   optimistic: Optimistic,
 ): Array<{ namespace: string; skills: Skill[] }> {
   const config = state?.config
+
   if (!config) return []
   const byNamespace = new Map<string, Skill[]>()
+
   for (const skill of config.skills) {
     if (!skillPassesFilters(skill, filter, facets, optimistic)) continue
     const namespace = skill.namespace ?? 'other'
     const bucket = byNamespace.get(namespace) ?? []
+
     bucket.push(skill)
     byNamespace.set(namespace, bucket)
   }
+
   return [...byNamespace.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([namespace, skills]) => ({ namespace, skills }))
@@ -191,11 +204,13 @@ export function skillSummary(
   let shown = 0
   let enabled = 0
   let mine = 0
+
   for (const skill of all) {
     if (skillPassesFilters(skill, filter, facets, optimistic)) shown += 1
     if (skillOn(skill, optimistic)) enabled += 1
     if (isSkillOverridden(skill)) mine += 1
   }
+
   return { shown, total: all.length, enabled, mine }
 }
 
@@ -206,13 +221,16 @@ export function skillSummary(
  */
 export function skillsetMembers(state: ResolvedState | null): Map<string, Skill[]> {
   const map = new Map<string, Skill[]>()
+
   for (const skill of state?.config.skills ?? []) {
     for (const name of skill.skillsets) {
       const bucket = map.get(name) ?? []
+
       bucket.push(skill)
       map.set(name, bucket)
     }
   }
+
   return map
 }
 
@@ -228,11 +246,13 @@ export function driftedMcpServers(state: ResolvedState | null): Set<string> {
 /** True once the user has no skills, mcp, or sources of their own. */
 export function allInherited(state: ResolvedState | null): boolean {
   const config = state?.config
+
   if (!config) return false
   const hasUserMcp = config.mcp.some((server) => server.provenance === 'user')
   const hasUserSources =
     config.sources.skills.some((source) => source.provenance === 'user') ||
     config.sources.instructions.some((source) => source.provenance === 'user')
+
   return !hasUserMcp && !hasUserSources
 }
 
@@ -244,6 +264,7 @@ export function allInherited(state: ResolvedState | null): boolean {
  */
 export function hasOverrides(state: ResolvedState | null): boolean {
   const config = state?.config
+
   if (!config) return false
   return (
     config.preferences.some((preference) => preference.provenance === 'user') ||
@@ -304,9 +325,11 @@ export function groupExceptions(
   if (!rule) return 0
   const ruleOn = rule.state === 'enabled'
   let count = 0
+
   for (const member of members) {
     if (skillOn(member, optimistic) !== ruleOn) count += 1
   }
+
   return count
 }
 

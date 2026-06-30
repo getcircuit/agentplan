@@ -6,16 +6,14 @@
 // fields as YAML then the body after the `---` fence, with no field literals and
 // no capability gate of its own.
 
-import { type CustomAgentsSurface } from '../../agents/index.ts'
+import type { CustomAgentsSurface } from '../../agents/index.ts'
 import { finalizeArtifactContent } from '../../validation.ts'
-import { type CanonicalAgent } from '../parse.ts'
+import type { CanonicalAgent } from '../parse.ts'
 import { renderCodexTomlAgent } from './codex-toml.ts'
-import { renderedPath, type RenderOutcome } from './shared.ts'
-import {
-  resolveFrontmatter,
-  type ResolvedFrontmatter,
-  type ResolvedField,
-} from './traits.ts'
+import { renderedPath } from './shared.ts'
+import type { RenderOutcome } from './shared.ts'
+import { resolveFrontmatter } from './traits.ts'
+import type { ResolvedFrontmatter, ResolvedField } from './traits.ts'
 
 /**
  * Renders one canonical agent for one harness surface, or skips it. Resolves the
@@ -33,11 +31,13 @@ function renderAgent(
   surface: CustomAgentsSurface,
 ): RenderOutcome {
   const resolved = resolveFrontmatter(agent, surface)
+
   if (resolved.kind === 'skip') return resolved
 
   if (surface.renderFormat === 'codexToml') {
     return renderCodexTomlAgent(agent, surface, resolved)
   }
+
   return serializeMarkdown(agent, surface, resolved)
 }
 
@@ -46,6 +46,7 @@ function yamlScalar(value: string): string {
   if (/^[\w.\-/ ]+$/.test(value) && value.trim() === value) {
     return value
   }
+
   return JSON.stringify(value)
 }
 
@@ -53,12 +54,16 @@ function yamlScalar(value: string): string {
 function serializeField(field: ResolvedField): string[] {
   if (field.kind === 'scalar') {
     const value = field.escape ? yamlScalar(field.value) : field.value
+
     return [`${field.key}: ${value}`]
   }
+
   const lines = [`${field.key}:`]
+
   for (const entry of field.entries) {
     lines.push(`  ${entry.key}: ${yamlScalar(entry.value)}`)
   }
+
   return lines
 }
 
@@ -69,9 +74,11 @@ function serializeMarkdown(
   resolved: ResolvedFrontmatter,
 ): RenderOutcome {
   const lines: string[] = ['---']
+
   for (const field of resolved.fields) {
     lines.push(...serializeField(field))
   }
+
   lines.push('---', '', resolved.body)
 
   return {

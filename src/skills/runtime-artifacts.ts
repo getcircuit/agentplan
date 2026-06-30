@@ -6,16 +6,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { type OwnedArtifact } from '../artifacts/ledger.ts'
-import {
-  emptyOperations,
-  type ArtifactOperations,
-} from '../artifacts/materialize.ts'
-import {
-  MANAGED_MARKER,
-  managedPackageHash,
-  type ManagedRuntimeMarker,
-} from '../managed-packages.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import { emptyOperations } from '../artifacts/materialize.ts'
+import type { ArtifactOperations } from '../artifacts/materialize.ts'
+import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
+import type { ManagedRuntimeMarker } from '../managed-packages.ts'
 import { hashText } from '../validation.ts'
 import { generatedProxyShapeMatches } from './runtime-skill-state.ts'
 
@@ -90,14 +85,17 @@ function planSkillRuntimeArtifacts({
   const ledger: OwnedArtifact[] = []
   const legacyRemovals: string[] = []
   const runtimeRootRelative = path.relative(rootDir, runtimeSkillsRoot)
+
   operations.ensureDirs.push(runtimeRootRelative)
 
   const previousByName = new Map(
     previous.map((entry) => [entry.runtimeName, entry]),
   )
+
   const ledgerById = new Map(
     previousArtifacts.map((entry) => [entry.id, entry]),
   )
+
   const desiredNames = new Set(desired.map((entry) => entry.runtimeName))
 
   for (const previousEntry of previous) {
@@ -153,6 +151,7 @@ function planDesiredEntry({
       path.dirname(entry.runtimeDir),
       entry.sourceDir,
     )
+
     const ownedEntry: OwnedArtifact = {
       id: `skill:${entry.runtimeName}`,
       path: packageRelative,
@@ -163,8 +162,10 @@ function planDesiredEntry({
     if (state.type === 'symlink') {
       if (state.rawTarget === linkTarget) {
         ledger.push(ownedEntry)
+
         return
       }
+
       const accepted = managedLinkTargets({
         current: state,
         entry,
@@ -172,16 +173,19 @@ function planDesiredEntry({
         previous,
         runtimeDir: entry.runtimeDir,
       })
+
       if (!accepted.includes(state.rawTarget)) {
         // A symlink the user pointed somewhere else stays theirs.
         return
       }
+
       operations.linkWrites.push({
         rootRelativePath: packageRelative,
         target: linkTarget,
         acceptedTargets: accepted,
       })
       ledger.push(ownedEntry)
+
       return
     }
 
@@ -192,6 +196,7 @@ function planDesiredEntry({
         acceptedTargets: [],
       })
       ledger.push(ownedEntry)
+
       return
     }
 
@@ -203,6 +208,7 @@ function planDesiredEntry({
         acceptedTargets: [],
       })
       ledger.push(ownedEntry)
+
       return
     }
 
@@ -213,6 +219,7 @@ function planDesiredEntry({
         ledgerEntry,
         previous,
       })
+
       if (proof === null) return
       // Replacing a managed proxy with a link: remove the generated file (the
       // executor runs removals before link writes), then create the link.
@@ -228,6 +235,7 @@ function planDesiredEntry({
         acceptedTargets: [],
       })
       ledger.push(ownedEntry)
+
       return
     }
 
@@ -249,31 +257,37 @@ function planDesiredEntry({
       content: entry.skillFile,
     })
     ledger.push(ownedEntry)
+
     return
   }
 
   if (state.type === 'proxy-dir') {
     if (state.skillFileContent === entry.skillFile) {
       ledger.push(ownedEntry)
+
       return
     }
+
     const proof = proxyRemovalProof({
       content: state.skillFileContent,
       entry,
       ledgerEntry,
       previous,
     })
+
     if (proof === null) {
       // The generated file was edited into something Agentplan cannot prove
       // it owns; it is the user's now.
       return
     }
+
     operations.writes.push({
       rootRelativePath: skillFilePath,
       content: entry.skillFile,
       previousContentHash: proof,
     })
     ledger.push(ownedEntry)
+
     return
   }
 
@@ -285,9 +299,11 @@ function planDesiredEntry({
       previous,
       runtimeDir: entry.runtimeDir,
     })
+
     if (!accepted.includes(state.rawTarget)) {
       return
     }
+
     // Replacing a managed link with a proxy: the executor runs link removals
     // before file writes.
     operations.linkRemovals.push({
@@ -299,6 +315,7 @@ function planDesiredEntry({
       content: entry.skillFile,
     })
     ledger.push(ownedEntry)
+
     return
   }
 
@@ -338,6 +355,7 @@ function planStaleEntry({
 
   if (state.type === 'legacy-dir') {
     legacyRemovals.push(packageRelative)
+
     return
   }
 
@@ -349,11 +367,13 @@ function planStaleEntry({
       previous: entry,
       runtimeDir,
     })
+
     if (!accepted.includes(state.rawTarget)) return
     operations.linkRemovals.push({
       rootRelativePath: packageRelative,
       acceptedTargets: accepted,
     })
+
     return
   }
 
@@ -363,6 +383,7 @@ function planStaleEntry({
     ledgerEntry,
     previous: entry,
   })
+
   if (proof === null) return
   operations.removals.push({
     rootRelativePath: path.posix.join(packageRelative, 'SKILL.md'),
@@ -393,17 +414,21 @@ function managedLinkTargets({
   runtimeDir: string
 }): string[] {
   const accepted: string[] = []
+
   if (ledgerEntry?.kind === 'symlink') {
     accepted.push(ledgerEntry.linkTarget)
   }
 
   const sourceDirs: string[] = []
+
   if (entry && entry.materialization === 'linked') {
     sourceDirs.push(entry.sourceDir)
   }
+
   if (previous?.identity.kind === 'link') {
     sourceDirs.push(previous.identity.sourceDir)
   }
+
   for (const sourceDir of sourceDirs) {
     accepted.push(path.relative(path.dirname(runtimeDir), sourceDir))
     // Adopt an equivalent spelling that resolves to the managed source.
@@ -441,9 +466,11 @@ function proxyRemovalProof({
   ) {
     return contentHash
   }
+
   if (ledgerEntry?.kind === 'file' && ledgerEntry.contentHash === contentHash) {
     return contentHash
   }
+
   if (
     entry &&
     entry.materialization === 'proxied' &&
@@ -456,6 +483,7 @@ function proxyRemovalProof({
   ) {
     return contentHash
   }
+
   if (
     previous?.identity.kind === 'proxy' &&
     generatedProxyShapeMatches({
@@ -467,6 +495,7 @@ function proxyRemovalProof({
   ) {
     return contentHash
   }
+
   return null
 }
 
@@ -477,6 +506,7 @@ function proxyRemovalProof({
  */
 function classifyRuntimeDir(runtimeDir: string): RuntimeDirState {
   let stats
+
   try {
     stats = fs.lstatSync(runtimeDir)
   } catch {
@@ -485,6 +515,7 @@ function classifyRuntimeDir(runtimeDir: string): RuntimeDirState {
 
   if (stats.isSymbolicLink()) {
     const rawTarget = fs.readlinkSync(runtimeDir)
+
     return {
       type: 'symlink',
       rawTarget,
@@ -502,6 +533,7 @@ function classifyRuntimeDir(runtimeDir: string): RuntimeDirState {
 
   try {
     const entries = fs.readdirSync(runtimeDir)
+
     if (entries.length === 1 && entries[0] === 'SKILL.md') {
       return {
         type: 'proxy-dir',
@@ -535,8 +567,10 @@ function removeLegacySkillPackages(
   legacyRemovals: string[],
 ): string[] {
   const removed: string[] = []
+
   for (const relativePath of legacyRemovals) {
     const absolutePath = path.join(rootDir, relativePath)
+
     if (!legacyPackageOwnershipProven(absolutePath)) {
       if (fs.existsSync(path.join(absolutePath, MANAGED_MARKER))) {
         process.stderr.write(
@@ -546,11 +580,14 @@ function removeLegacySkillPackages(
             'Agentplan should own it.\n',
         )
       }
+
       continue
     }
+
     fs.rmSync(absolutePath, { force: true, recursive: true })
     removed.push(relativePath)
   }
+
   return removed
 }
 
@@ -562,9 +599,11 @@ function removeLegacySkillPackages(
  */
 function legacyPackageOwnershipProven(packageDir: string): boolean {
   const markerPath = path.join(packageDir, MANAGED_MARKER)
+
   if (!fs.existsSync(markerPath)) return false
   try {
     const marker: unknown = JSON.parse(fs.readFileSync(markerPath, 'utf8'))
+
     if (!isManagedRuntimeMarker(marker)) return false
     return (
       marker.schemaVersion === 1 &&

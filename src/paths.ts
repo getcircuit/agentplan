@@ -7,6 +7,7 @@ function expandHome(filePath: string): string {
   if (filePath.startsWith('~/')) {
     return path.join(os.homedir(), filePath.slice(2))
   }
+
   return filePath
 }
 
@@ -21,6 +22,7 @@ function siblingGeneratedPath(sourcePath: string, suffix: string): string {
   const basename = extension
     ? path.basename(sourcePath, extension)
     : path.basename(sourcePath)
+
   return path.join(path.dirname(sourcePath), `${basename}.${suffix}`)
 }
 

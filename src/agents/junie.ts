@@ -1,8 +1,6 @@
-import {
-  buildMcpServersArtifact,
-  type McpServersArtifact,
-} from './mcp-servers.ts'
-import { type McpConfig } from '../mcp/validator.ts'
+import { buildMcpServersArtifact } from './mcp-servers.ts'
+import type { McpServersArtifact } from './mcp-servers.ts'
+import type { McpConfig } from '../mcp/validator.ts'
 
 // Junie reads the common mcpServers JSON shape: local command/args/env and
 // remote url/headers. Remote servers that require OAuth use the same

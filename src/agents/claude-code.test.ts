@@ -87,6 +87,7 @@ describe('Claude Code MCP package', () => {
 
     test('emits nothing when there are zero servers', () => {
       const diagnostics = collectClaudeCodeMcpDiagnostics({ servers: [] })
+
       expect(diagnostics).toHaveLength(0)
     })
   })
