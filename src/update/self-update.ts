@@ -2,7 +2,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { spawnSync } from 'node:child_process'
+import type { Tui } from '../cli/tui/index.ts'
 import { resolveAgentplanInstallRoot } from '../install/app-paths.ts'
 import { installSelf } from '../install/install-self.ts'
 import type { BinMechanism } from '../install/install-self.ts'
@@ -88,13 +90,25 @@ type SelfUpdateOptions = {
   repo?: string
   /** Sink for human-facing guidance. Defaults to `console.log`. */
   log?: (message: string) => void
+  /**
+   * Interactive status surface for spinners and the download progress bar.
+   * Bound to stderr by the caller so stdout stays the command's payload. When
+   * omitted, each step prints one plain line through {@link log} instead.
+   */
+  tui?: Tui
   readRelease?: (target?: string) => AgentplanRelease
+  /**
+   * Fetch a release asset. May report streamed bytes through `onProgress`
+   * (ignored by the synchronous test seam). Returns the local path, possibly as
+   * a promise so the real streaming download can be awaited.
+   */
   downloadAsset?: (options: {
     repo: string
     tag: string
     assetName: string
     destinationDir: string
-  }) => { localPath: string }
+    onProgress?: (downloaded: number) => void
+  }) => { localPath: string } | Promise<{ localPath: string }>
   /**
    * Resolve where to install (the running CLI's managed install, else the
    * default root). Defaults to {@link resolveInstallLocation}. Injectable so
@@ -133,11 +147,29 @@ function parseSha256File(contents: string): string | null {
   return match?.[0]?.toLowerCase() ?? null
 }
 
-function sha256File(filePath: string): string {
-  return crypto
-    .createHash('sha256')
-    .update(fs.readFileSync(filePath))
-    .digest('hex')
+/**
+ * Read `cli.size` from the release manifest as the download bar's total, or
+ * undefined when the manifest is absent, unparseable, or omits the size. This is
+ * a display hint only; {@link verifyTarball} still performs the real
+ * verification, so a missing or wrong size never weakens the trust check.
+ */
+function readManifestCliSize(manifestPath: string): number | undefined {
+  try {
+    return parseReleaseManifestJson(fs.readFileSync(manifestPath, 'utf8')).cli
+      ?.size
+  } catch {
+    return undefined
+  }
+}
+
+async function sha256File(filePath: string): Promise<string> {
+  // Hash over a read stream rather than buffering the whole tarball, so the
+  // event loop stays free and the verify spinner keeps animating.
+  const hash = crypto.createHash('sha256')
+
+  await pipeline(fs.createReadStream(filePath), hash)
+
+  return hash.digest('hex')
 }
 
 /**
@@ -152,12 +184,12 @@ function sha256File(filePath: string): string {
  * root. The manifest is REQUIRED, matching install.sh, so update never verifies
  * weaker than the bootstrap installer.
  */
-function verifyTarball(args: {
+async function verifyTarball(args: {
   tarballPath: string
   checksumPath: string
   manifestPath: string | undefined
   assetName: string
-}): void {
+}): Promise<void> {
   const { tarballPath, checksumPath, manifestPath, assetName } = args
 
   if (!manifestPath) {
@@ -211,7 +243,7 @@ function verifyTarball(args: {
     )
   }
 
-  const actual = sha256File(tarballPath)
+  const actual = await sha256File(tarballPath)
 
   if (manifestSha.toLowerCase() !== sidecarSha) {
     throw new UpdateError(
@@ -230,20 +262,112 @@ function verifyTarball(args: {
   }
 }
 
+/**
+ * Run one labeled step of the update, showing live status without changing the
+ * committed-line cadence.
+ *
+ * With an interactive {@link Tui} the step animates a spinner that commits a
+ * single `✓ label` line on success or `✗ label` on failure (then rethrows). With
+ * a non-interactive Tui it prints one plain `label` line to stderr before
+ * running. With no Tui (the test path) it falls back to `log`, leaving the
+ * injected sink in control.
+ */
+async function runStep<T>(
+  deps: { tui?: Tui; log: (message: string) => void },
+  label: string,
+  fn: () => Promise<T> | T,
+): Promise<T> {
+  if (deps.tui?.caps.interactive) {
+    return deps.tui.withSpinner(label, fn)
+  }
+
+  if (deps.tui) {
+    deps.tui.stream.write(`${label}\n`)
+  } else {
+    deps.log(label)
+  }
+
+  return fn()
+}
+
+/**
+ * Stream a release asset to disk while reporting progress.
+ *
+ * A determinate progress bar is shown only for an interactive {@link Tui} with a
+ * known positive total (the manifest's cli.size); without a total a determinate
+ * bar would render a meaningless fixed percentage, so the interactive path falls
+ * back to an indeterminate spinner instead. A non-interactive Tui (or no Tui)
+ * uses a plain "Downloading…"/"Downloaded" pair, matching the one-line-per-step
+ * cadence with no bar. On a thrown download the live line is committed as failed
+ * before rethrowing, so the animated line is never left mid-flight.
+ */
+async function downloadTarballWithProgress(args: {
+  tui?: Tui
+  log: (message: string) => void
+  total: number | undefined
+  download: (onProgress: (downloaded: number) => void) => Promise<string>
+}): Promise<string> {
+  const { tui, log, total, download } = args
+  const hasTotal = total !== undefined && total > 0
+
+  // Interactive with a known total: a determinate bar follows the streamed bytes
+  // against cli.size.
+  if (tui?.caps.interactive && hasTotal) {
+    const bar = tui.progress('Downloading')
+
+    try {
+      const localPath = await download((downloaded) =>
+        bar.update(downloaded, total),
+      )
+
+      bar.done(`${tui.style('✓', 'green')} Downloaded`)
+
+      return localPath
+    } catch (error) {
+      bar.done(`${tui.style('✗', 'red')} Downloading failed`)
+      throw error
+    }
+  }
+
+  // Interactive without a known total: an indeterminate spinner, since a
+  // determinate bar would show a fixed, meaningless percentage. withSpinner
+  // commits ✓/✗ and rethrows on failure.
+  if (tui?.caps.interactive) {
+    return tui.withSpinner('Downloading', () => download(() => {}))
+  }
+
+  // Non-interactive (or no Tui): a plain Downloading…/Downloaded pair, no bar.
+  const writeLine = tui
+    ? (message: string) => tui.stream.write(`${message}\n`)
+    : log
+
+  writeLine('Downloading…')
+  const localPath = await download(() => {})
+
+  writeLine('Downloaded')
+
+  return localPath
+}
+
 /** Download and reinstall the agentplan CLI from its GitHub release through the self-hosted installer. */
 async function runSelfUpdate(
   options: SelfUpdateOptions,
 ): Promise<SelfUpdateResult> {
   const repo = options.repo ?? DEFAULT_RELEASE_REPO
   const log = options.log ?? console.log
+  const { tui } = options
   let release: AgentplanRelease
 
-  log('Checking for the latest release...')
   try {
-    release = (
-      options.readRelease ??
-      ((target) => readAgentplanRelease(target, { repo }))
-    )(options.target)
+    release = await runStep(
+      { tui, log },
+      'Checking for the latest release',
+      () =>
+        (
+          options.readRelease ??
+          ((target) => readAgentplanRelease(target, { repo }))
+        )(options.target),
+    )
   } catch (error) {
     throw releaseLookupError(error)
   }
@@ -309,29 +433,16 @@ async function runSelfUpdate(
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-update-'))
 
   try {
-    // Download the tarball, its checksum sidecar, and the release manifest. The
-    // manifest is REQUIRED: update verifies the same 3-way agreement install.sh
-    // does, so it never verifies weaker than the bootstrap installer.
-    log(`Downloading ${assetName}...`)
-    const { localPath: tarballPath } = downloadAsset({
-      repo,
-      tag: release.tagName,
-      assetName,
-      destinationDir: tempDir,
-    })
-
-    const { localPath: checksumPath } = downloadAsset({
-      repo,
-      tag: release.tagName,
-      assetName: `${assetName}.sha256`,
-      destinationDir: tempDir,
-    })
-
+    // Fetch the release manifest and the checksum sidecar first. The manifest is
+    // REQUIRED (update verifies the same 3-way agreement install.sh does, so it
+    // never verifies weaker than the bootstrap installer) and carries cli.size,
+    // which gives the download bar a known total before the tarball streams.
     const manifestName = releaseManifestName(release.version)
     let manifestPath: string | undefined
+    let total: number | undefined
 
     try {
-      const manifest = downloadAsset({
+      const manifest = await downloadAsset({
         repo,
         tag: release.tagName,
         assetName: manifestName,
@@ -339,85 +450,122 @@ async function runSelfUpdate(
       })
 
       manifestPath = manifest.localPath
+      total = readManifestCliSize(manifestPath)
     } catch {
       // A missing manifest is fatal (verifyTarball rejects it below). Leave it
       // undefined so the failure carries the actionable 'missing_manifest' code.
       manifestPath = undefined
     }
 
-    log('Verifying checksum...')
-    verifyTarball({ tarballPath, checksumPath, manifestPath, assetName })
+    const { localPath: checksumPath } = await downloadAsset({
+      repo,
+      tag: release.tagName,
+      assetName: `${assetName}.sha256`,
+      destinationDir: tempDir,
+    })
+
+    // Stream the tarball with a determinate progress bar (interactive) or a
+    // plain Downloading…/Downloaded pair (non-interactive / no Tui).
+    const tarballPath = await downloadTarballWithProgress({
+      tui,
+      log,
+      total,
+      download: async (onProgress) => {
+        const { localPath } = await downloadAsset({
+          repo,
+          tag: release.tagName,
+          assetName,
+          destinationDir: tempDir,
+          onProgress,
+        })
+
+        return localPath
+      },
+    })
+
+    await runStep({ tui, log }, 'Verifying checksum', () =>
+      verifyTarball({ tarballPath, checksumPath, manifestPath, assetName }),
+    )
 
     // Defense in depth: reject an unsafe entry list before extracting, even
     // though the sha was already verified above. NEVER move this ahead of
     // verification, the sha check is the real boundary. Two listings: names
     // (-tzf) for path safety, and the verbose listing (-tvf) for entry TYPES, so
     // a symlink, hardlink, device, or fifo entry is rejected too.
-    const listing = spawnSync('tar', ['-tzf', tarballPath], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-    })
+    await runStep({ tui, log }, 'Checking archive entries', () => {
+      const listing = spawnSync('tar', ['-tzf', tarballPath], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        encoding: 'utf8',
+      })
 
-    const verboseListing = spawnSync('tar', ['-tvf', tarballPath], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-    })
+      const verboseListing = spawnSync('tar', ['-tvf', tarballPath], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        encoding: 'utf8',
+      })
 
-    if (listing.status !== 0 || verboseListing.status !== 0) {
-      throw new UpdateError(
-        'extract_failed',
-        `Could not list ${assetName}.`,
-        (listing.stderr || verboseListing.stderr)?.trim() ||
-          'The downloaded archive may be corrupt. Delete it and retry later.',
+      if (listing.status !== 0 || verboseListing.status !== 0) {
+        throw new UpdateError(
+          'extract_failed',
+          `Could not list ${assetName}.`,
+          (listing.stderr || verboseListing.stderr)?.trim() ||
+            'The downloaded archive may be corrupt. Delete it and retry later.',
+        )
+      }
+
+      assertSafeTarEntries(
+        listing.stdout.split('\n'),
+        verboseListing.stdout.split('\n'),
+        (message) =>
+          new UpdateError(
+            'unsafe_tarball',
+            message,
+            'The package was not installed. The release archive is malformed; do not install it.',
+          ),
       )
-    }
-
-    assertSafeTarEntries(
-      listing.stdout.split('\n'),
-      verboseListing.stdout.split('\n'),
-      (message) =>
-        new UpdateError(
-          'unsafe_tarball',
-          message,
-          'The package was not installed. The release archive is malformed; do not install it.',
-        ),
-    )
+    })
 
     // Extract the npm tarball. Its contents live under a top-level "package/"
     // dir, matching install.sh and the install-self contract.
-    log('Extracting...')
     const pkgRoot = path.join(tempDir, 'pkg')
 
-    fs.mkdirSync(pkgRoot, { recursive: true })
-    const extract = spawnSync('tar', ['-xzf', tarballPath, '-C', pkgRoot], {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      encoding: 'utf8',
-    })
+    await runStep({ tui, log }, 'Extracting', () => {
+      fs.mkdirSync(pkgRoot, { recursive: true })
+      const extract = spawnSync('tar', ['-xzf', tarballPath, '-C', pkgRoot], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        encoding: 'utf8',
+      })
 
-    if (extract.status !== 0) {
-      throw new UpdateError(
-        'extract_failed',
-        `Could not extract ${assetName}.`,
-        extract.stderr?.trim() ||
-          'The downloaded archive may be corrupt. Delete it and retry later.',
-      )
-    }
+      if (extract.status !== 0) {
+        throw new UpdateError(
+          'extract_failed',
+          `Could not extract ${assetName}.`,
+          extract.stderr?.trim() ||
+            'The downloaded archive may be corrupt. Delete it and retry later.',
+        )
+      }
+    })
 
     const from = path.join(pkgRoot, 'package')
 
     // Install through the self-hosted installer, threading the resolved location
     // so the update lands where the running CLI was installed. It stages,
     // verifies, atomically swaps pkg, wires the bin entry, and prints PATH
-    // guidance via `log`.
-    log('Installing...')
-    const installed = await runInstall({
-      from,
-      manifestPath,
-      force: options.force,
-      installRoot: location.installRoot,
-      binDir: location.binDir,
-      log,
-    })
+    // guidance via `log`. installSelf emits that guidance at the tail of its run,
+    // which is inside the Installing spinner. Buffer it so the animated line is
+    // never corrupted, then flush after the spinner commits.
+    const guidance: string[] = []
+    const installed = await runStep({ tui, log }, 'Installing', () =>
+      runInstall({
+        from,
+        manifestPath,
+        force: options.force,
+        installRoot: location.installRoot,
+        binDir: location.binDir,
+        log: (message) => guidance.push(message),
+      }),
+    )
+
+    for (const message of guidance) log(message)
 
     return {
       currentVersion,

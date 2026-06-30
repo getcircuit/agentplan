@@ -24,6 +24,8 @@ import { isManagedBinEntry } from './bin-ownership.ts'
 type UninstallOptions = {
   /** Override the install root; defaults to {@link resolveAgentplanInstallRoot}. */
   installRoot?: string
+  /** Compute what would be removed without mutating anything. */
+  dryRun?: boolean
 }
 
 /** Machine-readable result of an uninstall run. */
@@ -36,10 +38,15 @@ type UninstallResult = {
   binRemoved: boolean
   /** Whether a foreign bin entry was found and deliberately left in place. */
   foreignBin: boolean
-  /** Whether the now-empty install root itself was removed. */
+  /**
+   * Whether the now-empty install root itself was removed. Under `dryRun` this
+   * predicts whether it would be removed.
+   */
   rootRemoved: boolean
   /** Human-readable note of what is intentionally kept. */
   kept: string[]
+  /** True when nothing was mutated because this was a dry run. */
+  dryRun: boolean
 }
 
 /** Shape of the fields we read out of `install.json`. */
@@ -66,6 +73,25 @@ function readBinPath(installRoot: string): string | null {
   }
 }
 
+/**
+ * Predict whether the install root would be left empty (and so removed) after
+ * deleting `pkg` and `install.json`. True only when those two are the sole
+ * remaining entries; any sibling file keeps the root in place.
+ */
+function rootWouldEmpty(installRoot: string): boolean {
+  let entries: string[]
+
+  try {
+    entries = fs.readdirSync(installRoot)
+  } catch {
+    return false
+  }
+
+  const installArtifacts = new Set(['pkg', 'install.json'])
+
+  return entries.every((entry) => installArtifacts.has(entry))
+}
+
 const KEPT_NOTE = [
   'workspace agentplan.jsonc and generated artifacts (AGENTS.md, lock, schema, bridges, skills, MCP configs)',
 ]
@@ -85,22 +111,37 @@ function uninstall(options: UninstallOptions = {}): UninstallResult {
       foreignBin: false,
       rootRemoved: false,
       kept: KEPT_NOTE,
+      dryRun: Boolean(options.dryRun),
     }
   }
 
   const binPath = readBinPath(installRoot)
-  let binRemoved = false
-  let foreignBin = false
+  const isManaged = binPath != null && isManagedBinEntry(binPath, installRoot)
+  const foreignBin = binPath != null && !isManaged && fs.existsSync(binPath)
 
-  if (binPath) {
-    // A managed entry is ours to remove whether it was wired as a symlink into
-    // the install root or as a marked launcher script referencing it.
-    if (isManagedBinEntry(binPath, installRoot)) {
-      fs.rmSync(binPath, { force: true })
-      binRemoved = true
-    } else if (fs.existsSync(binPath)) {
-      foreignBin = true
+  if (options.dryRun) {
+    // Report what removal would do without touching the filesystem. The root
+    // would be left only if a sibling other than the two install artifacts
+    // survives it.
+    return {
+      removed: true,
+      installRoot,
+      binPath,
+      binRemoved: isManaged,
+      foreignBin,
+      rootRemoved: rootWouldEmpty(installRoot),
+      kept: KEPT_NOTE,
+      dryRun: true,
     }
+  }
+
+  let binRemoved = false
+
+  // A managed entry is ours to remove whether it was wired as a symlink into
+  // the install root or as a marked launcher script referencing it.
+  if (isManaged && binPath != null) {
+    fs.rmSync(binPath, { force: true })
+    binRemoved = true
   }
 
   // Remove only the install artifacts, never the install root wholesale. When
@@ -126,6 +167,7 @@ function uninstall(options: UninstallOptions = {}): UninstallResult {
     foreignBin,
     rootRemoved,
     kept: KEPT_NOTE,
+    dryRun: false,
   }
 }
 

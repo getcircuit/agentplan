@@ -1,0 +1,128 @@
+import type { ListSkillsResult } from '../skills/index.ts'
+import { stdoutColor } from './colors.ts'
+
+/** Renders the `skills list` table: per-skill rows, unmanaged and global notes, and the sync verdict. */
+export function formatSkillsListText(result: ListSkillsResult): string {
+  const {
+    disabled,
+    enabled,
+    globalSkills,
+    problems,
+    skills,
+    unmanagedRuntimeSkills,
+  } = result
+
+  const nameW = Math.max(4, ...skills.map((skill) => String(skill.name).length))
+  const statusW = 8
+  const scopeW = 10
+  const sourceW = Math.max(
+    6,
+    ...skills.map((skill) => String(skill.source).length),
+  )
+
+  const statusText = (skill: ListSkillsResult['skills'][number]) =>
+    skill.enabled
+      ? stdoutColor('enabled'.padEnd(statusW), 'green')
+      : stdoutColor('disabled'.padEnd(statusW), 'red')
+
+  const scopeText = (skill: ListSkillsResult['skills'][number]) =>
+    skill.materialization === 'proxied'
+      ? stdoutColor('scoped'.padEnd(scopeW), 'yellow')
+      : stdoutColor('standalone'.padEnd(scopeW), 'blue')
+
+  const nameText = (skill: ListSkillsResult['skills'][number]) => {
+    const name = String(skill.name).padEnd(nameW)
+
+    if (skill.materialization !== 'proxied') return name
+
+    const sourceRepo =
+      typeof skill.source === 'string' ? skill.source.split(':')[0] : ''
+
+    const prefix = `${sourceRepo}-`
+
+    if (!sourceRepo || !String(skill.name).startsWith(prefix)) return name
+
+    return stdoutColor(prefix, 'dim') + name.slice(prefix.length)
+  }
+
+  const matchedByText = (skill: ListSkillsResult['skills'][number]) => {
+    const matchedBy = skill.matchedBy?.replace(/^(manifest|skill):/, '') || '-'
+
+    if (matchedBy !== '-') {
+      return stdoutColor(matchedBy, 'cyan')
+    }
+
+    return matchedBy
+  }
+
+  const lines = [
+    stdoutColor(
+      `${'NAME'.padEnd(nameW)}  ${'STATUS'.padEnd(statusW)}  ${'SCOPE'.padEnd(scopeW)}  ${'SOURCE'.padEnd(sourceW)}  MATCHED BY`,
+      'bold',
+    ),
+    stdoutColor(
+      `${'-'.repeat(nameW)}  ${'-'.repeat(statusW)}  ${'-'.repeat(scopeW)}  ${'-'.repeat(sourceW)}  ${'-'.repeat(20)}`,
+      'dim',
+    ),
+  ]
+
+  for (const skill of skills) {
+    lines.push(
+      `${nameText(skill)}  ${statusText(skill)}  ${scopeText(skill)}  ${String(skill.source).padEnd(sourceW)}  ${matchedByText(skill)}`,
+    )
+  }
+
+  if (unmanagedRuntimeSkills.length > 0) {
+    const unmanagedNameW = Math.max(
+      4,
+      ...unmanagedRuntimeSkills.map((skill) => skill.length),
+    )
+
+    const unmanagedSourceW = Math.max(
+      6,
+      ...unmanagedRuntimeSkills.map(
+        (skill) => `.agents/skills/${skill}`.length,
+      ),
+    )
+
+    lines.push(
+      '',
+      stdoutColor('Project-local unmanaged skills:', 'bold'),
+      stdoutColor(`${'NAME'.padEnd(unmanagedNameW)}  SOURCE`, 'bold'),
+      stdoutColor(
+        `${'-'.repeat(unmanagedNameW)}  ${'-'.repeat(unmanagedSourceW)}`,
+        'dim',
+      ),
+    )
+
+    for (const skill of unmanagedRuntimeSkills) {
+      lines.push(`${skill.padEnd(unmanagedNameW)}  .agents/skills/${skill}`)
+    }
+  }
+
+  if (globalSkills.length > 0) {
+    lines.push(
+      '',
+      stdoutColor(`Global ~/.agents/skills: ${globalSkills.join(', ')}`, 'dim'),
+    )
+  }
+
+  lines.push(
+    '',
+    `${stdoutColor(`${skills.length} skills`, 'bold')} (${stdoutColor(`${enabled} enabled`, 'green')}, ${stdoutColor(`${disabled} disabled`, 'red')})`,
+  )
+
+  if (problems.length === 0) {
+    lines.push(`Skills status: ${stdoutColor('synced', 'green')}`)
+  } else {
+    lines.push(`Skills status: ${stdoutColor('out of sync', 'yellow')}`)
+    lines.push(`Reason: ${problems[0].message}`)
+    if (problems.length > 1) {
+      lines.push(`Also: ${problems.length - 1} more issue(s)`)
+    }
+
+    lines.push(stdoutColor('NEXT: agentplan skills generate', 'bold'))
+  }
+
+  return lines.join('\n')
+}

@@ -231,19 +231,27 @@ MCP file.
 The binary walks up from the current directory to the nearest `agentplan.jsonc`
 (stopping at `$HOME`); override with `--config <path>`.
 
-| Command                                 | Purpose                                                                                         |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `generate`                              | Resolve sources and write `AGENTS.md`, lock, schema, bridges, subagents, MCP artifacts.         |
-| `clean`                                 | Remove everything the lock owns (preserves files you edited).                                   |
-| `doctor`                                | Verify generated files match the config and sources.                                            |
-| `list`                                  | Report resolved sources, harness status, skills, and live MCP state (needs a prior `generate`). |
-| `skills <sub>`                          | Skill runtime mgmt: `generate`, `doctor`, `list`, `sources`, `enable <key>`, `disable <key>`.   |
-| `ui`                                    | Open the loopback-only, token-gated browser dashboard; edits regenerate immediately.            |
-| `update` / `uninstall` / `install-self` | Manage the self-hosted install.                                                                 |
+| Command        | Purpose                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| `generate`     | Resolve sources and write `AGENTS.md`, lock, schema, bridges, subagents, MCP artifacts.                  |
+| `clean`        | Remove everything the lock owns (preserves files you edited).                                            |
+| `doctor`       | Verify generated files match the config and sources.                                                     |
+| `list`         | Report resolved sources, harness status, skills, and live MCP state (needs a prior `generate`).          |
+| `skills <sub>` | Skill runtime mgmt: `generate`, `doctor`, `list`, `sources`, `enable <key>`, `disable <key>`.            |
+| `ui`           | Open the loopback-only, token-gated browser dashboard; edits regenerate immediately.                     |
+| `update`       | Update the self-hosted install from its GitHub release (shows step progress + a download bar).           |
+| `uninstall`    | Remove the self-hosted install (keeps your workspaces); `--dry-run` to preview, `-y` to skip the prompt. |
 
-Common flags: `--config <path>`, `--dry-run`, `--json` / `--text` (default:
-text on a TTY, JSON in a pipe). See [docs/usage.md](docs/usage.md) for the full
-reference.
+Common flags: `--config <path>`, `--dry-run` (preview `generate`, `clean`, and
+`uninstall` without writing or removing), `--json` / `--text` (default: text on
+a TTY, JSON in a pipe). `uninstall` also takes `-y` / `--yes` to skip its
+confirmation. See [docs/usage.md](docs/usage.md) for the full reference.
+
+Status output (spinners, step lines, the `update` download bar, and the
+`doctor` verdict) goes to **stderr**, so stdout stays a clean payload for piping
+and `--json`. The CLI honors `NO_COLOR`, `FORCE_COLOR`, and a non-TTY/`CI`
+environment: in a pipe or CI it drops color and live redraws and prints plain
+status lines instead.
 
 ## Generated files
 

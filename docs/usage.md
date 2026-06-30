@@ -176,6 +176,8 @@ Warning: user-owned MCP artifact preserved: opencode.json; Agentplan will leave 
 
 A drifted managed artifact (your edits to a file Agentplan owns) is an `Error`; a preserved user-owned artifact is a `Warning`.
 
+After streaming the diagnostics, `doctor` prints a one-line verdict footer to stderr: `✓ All checks passed` when there are no errors and no warnings, or `✗ N error(s), M warning(s)` otherwise (red when any error is present, yellow for warnings only). `skills doctor` prints the same footer over its own findings.
+
 Exit codes: `0` when there are no errors (warnings are non-fatal), `1` when any error is present.
 
 ### ui
@@ -196,6 +198,37 @@ Because the server can trigger generation, it is locked down:
 - Mutations additionally require a loopback `Origin`, so no cross-site page can write.
 
 The dashboard's visual design system (tokens, control heights, button and badge roles, provenance display, the row and table chassis) is documented in [the dashboard design system](../../features/agentplan/ui/DESIGN.md).
+
+### update
+
+Updates the installed agentplan CLI to a GitHub release. This manages the self-hosted install, not a workspace.
+
+```
+agentplan update [--target <version>] [--force] [--json]
+```
+
+`--target <version>` installs a specific release instead of the latest; `--force` reinstalls the same version or downgrades. The run prints its progress to stderr: a spinner per step (resolve the release, download, verify, swap in the new binary) and a determinate download progress bar that fills as the tarball arrives. With `--json`, stdout carries only the machine-readable result and stderr stays silent of the live UI.
+
+### uninstall
+
+Removes the self-hosted agentplan install (the launcher and the installed binary), leaving every workspace untouched.
+
+```
+agentplan uninstall [--install-root <path>] [--dry-run] [--yes | -y] [--json]
+```
+
+`--install-root <path>` overrides where the install is located. `--dry-run` reports what would be removed without removing anything.
+
+By default, an interactive TTY asks for confirmation before removing and **defaults to abort** (only an explicit `y`/`yes` proceeds). `--yes` / `-y` skips the prompt and removes. A non-interactive run (a pipe, `CI`, or `--json`) also skips the prompt and proceeds, so scripts are unaffected. The confirmation prompt is written to stderr; stdout stays clean.
+
+### Terminal output
+
+All status output (spinners, step lines, the `update` download bar, and the `doctor` / `skills doctor` verdict footer) is written to **stderr**. stdout carries only the command's payload, so `agentplan list --json` (or any piped run) emits exactly the JSON object and nothing else.
+
+The CLI detects terminal capabilities from the stderr stream and the environment:
+
+- Color follows `FORCE_COLOR` > `NO_COLOR` > auto. `FORCE_COLOR` (any non-empty value) forces color on; `NO_COLOR` (any non-empty value) forces it off; otherwise color is on only for a real TTY.
+- Live redraws (spinners, the progress bar, in-place updates) require an interactive TTY: a real TTY, color enabled, and `CI` unset. In a pipe, in `CI`, or under `NO_COLOR`, the same steps print as plain, non-animated status lines.
 
 ## Config Reference
 

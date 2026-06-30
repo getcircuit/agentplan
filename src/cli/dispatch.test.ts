@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, expect, test } from 'vitest'
+
+import { run } from './dispatch.ts'
+import { renderHelp } from './render-help.ts'
+import { COMMANDS } from './registry.ts'
+import { parseCommand } from './parse-args.ts'
+import { doctorCommand } from './commands/doctor.ts'
+
+type Captured = { stdout: string[]; stderr: string[] }
+
+const captured: Captured = { stdout: [], stderr: [] }
+const original = { log: console.log, error: console.error }
+const savedEnv = process.env.NO_COLOR
+
+beforeEach(() => {
+  captured.stdout = []
+  captured.stderr = []
+  // NO_COLOR keeps the rendered help free of the TTY badge so substring
+  // assertions are stable regardless of the test runner's stdout.
+  process.env.NO_COLOR = '1'
+
+  console.log = (msg: string) => {
+    captured.stdout.push(msg)
+  }
+
+  console.error = (msg: string) => {
+    captured.stderr.push(msg)
+  }
+})
+
+afterEach(() => {
+  console.log = original.log
+  console.error = original.error
+
+  if (savedEnv === undefined) {
+    delete process.env.NO_COLOR
+  } else {
+    process.env.NO_COLOR = savedEnv
+  }
+})
+
+test('unknown command suggests the closest name and exits 1', async () => {
+  const code = await run(['doctr'])
+
+  expect(code).toBe(1)
+  expect(captured.stderr.join('\n')).toContain(
+    "Unknown command 'doctr'. Did you mean 'doctor'?",
+  )
+  expect(captured.stdout.join('\n')).toContain(
+    'Usage: agentplan <command> [options]',
+  )
+})
+
+test('rendered help lists commands in registry order', () => {
+  const help = renderHelp(COMMANDS)
+  const visibleNames = COMMANDS.filter((command) => !command.hidden).map(
+    (command) => command.name,
+  )
+
+  // Each visible command name appears, and their first occurrences follow the
+  // registry order; hidden commands (install-self) never appear.
+  const indices = visibleNames.map((name) => help.indexOf(`  ${name}`))
+
+  expect(indices.every((index) => index >= 0)).toBe(true)
+
+  for (let i = 1; i < indices.length; i++) {
+    expect(indices[i]).toBeGreaterThan(indices[i - 1])
+  }
+
+  expect(help).not.toContain('install-self')
+})
+
+test('an unknown skills subcommand suggests the closest name and exits 1', async () => {
+  const code = await run(['skills', 'disabl'])
+
+  expect(code).toBe(1)
+  expect(captured.stderr.join('\n')).toContain(
+    "Unknown skills subcommand 'disabl'. Did you mean 'disable'?",
+  )
+  expect(captured.stdout.join('\n')).toContain(
+    'Usage: agentplan skills <subcommand> [options]',
+  )
+})
+
+test('an unknown flag for a command is a parse error and exits 1', async () => {
+  const code = await run(['doctor', '--nonsense'])
+
+  expect(code).toBe(1)
+  // parseArgs rejects the unknown flag; its message reaches stderr.
+  expect(captured.stderr.join('\n')).toMatch(/nonsense/)
+})
+
+test('doctor accepts --json and --text without an unknown-option error', () => {
+  // The flags carry no JSON renderer; doctor accepts-and-ignores them purely so
+  // scripts that health-gate via `agentplan doctor --json` keep parsing instead
+  // of erroring on an unknown option. Asserted at the parse boundary so the test
+  // never runs the real doctor pipeline against the host workspace.
+  expect(() =>
+    parseCommand(['agentplan', 'doctor', '--json'], doctorCommand.flags),
+  ).not.toThrow()
+
+  const parsed = parseCommand(
+    ['agentplan', 'doctor', '--text'],
+    doctorCommand.flags,
+  )
+
+  expect(parsed.values.text).toBe(true)
+})
+
+test('--version with a trailing unknown option exits 1', async () => {
+  const code = await run(['--version', '--badflag'])
+
+  expect(code).toBe(1)
+  expect(captured.stderr.join('\n')).toMatch(/badflag/)
+})
+
+test('--help with a trailing unknown option exits 1', async () => {
+  const code = await run(['--help', '--garbage'])
+
+  expect(code).toBe(1)
+  expect(captured.stderr.join('\n')).toMatch(/garbage/)
+})
+
+test('plain --version and --help still short-circuit with exit 0', async () => {
+  expect(await run(['--version'])).toBe(0)
+  expect(await run(['--help'])).toBe(0)
+})

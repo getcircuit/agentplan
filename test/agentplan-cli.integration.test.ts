@@ -436,11 +436,16 @@ describe('agentplan skills subcommands', () => {
     expect(result.stdout).toContain('skills list')
   })
 
-  test('skills unknown subcommand prints help and exits 1', () => {
-    const result = runAgentplanCli(['skills', 'nonsense'])
+  test('skills unknown subcommand suggests the closest name and exits 1', () => {
+    const result = runAgentplanCli(['skills', 'disabl'])
 
     expect(result.status).toBe(1)
-    expect(result.stdout).toContain('Usage: agentplan <command> [options]')
+    expect(result.stderr).toContain(
+      "Unknown skills subcommand 'disabl'. Did you mean 'disable'?",
+    )
+    expect(result.stdout).toContain(
+      'Usage: agentplan skills <subcommand> [options]',
+    )
   })
 
   test('skills generate produces lock and schema entries', () => {

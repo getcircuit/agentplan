@@ -7,6 +7,7 @@
  * through the install one-liner, not run directly.
  */
 
+import type { Tui } from '../cli/tui/index.ts'
 import { installSelf } from './install-self.ts'
 
 /** Options accepted by the `agentplan install-self` command. */
@@ -23,6 +24,8 @@ type InstallSelfCommandOptions = {
   force?: boolean
   /** Emit the result as JSON. */
   json?: boolean
+  /** Interactive status surface bound to stderr (per-step spinners). */
+  tui: Tui
 }
 
 /** Run the self-install orchestration and print its result. Returns the exit code. */
@@ -30,6 +33,9 @@ async function runInstallSelf(
   options: InstallSelfCommandOptions,
 ): Promise<number> {
   // Buffer human guidance so JSON mode stays a single machine-readable object.
+  // Status (step lines, spinners) goes to stderr through the Tui so stdout
+  // carries only the payload. In JSON mode the steps are suppressed (no Tui)
+  // so stdout stays a single object.
   const lines: string[] = []
   const result = await installSelf({
     from: options.from,
@@ -38,6 +44,7 @@ async function runInstallSelf(
     installRoot: options.installRoot,
     force: options.force,
     log: (message) => lines.push(message),
+    tui: options.json ? undefined : options.tui,
   })
 
   if (options.json) {

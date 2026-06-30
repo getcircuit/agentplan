@@ -23,6 +23,7 @@ import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import type { Tui } from '../cli/tui/index.ts'
 import { DEFAULT_RELEASE_REPO } from '../update/release.ts'
 import { parseReleaseManifestJson } from './release-manifest.ts'
 import { resolveAgentplanInstallRoot } from './app-paths.ts'
@@ -53,6 +54,14 @@ type InstallSelfOptions = {
   force?: boolean
   /** Sink for human-facing guidance. Defaults to `console.log`. */
   log?: (message: string) => void
+  /**
+   * Interactive status surface for the per-step spinners. Bound to stderr by the
+   * caller so stdout stays the command's payload. When omitted, the steps run
+   * silently and only the final guidance (through {@link log}) is emitted; this
+   * keeps the self-update path, which wraps installSelf in its own step, from
+   * double-framing.
+   */
+  tui?: Tui
   /**
    * Verify a CLI entry by invoking it at a concrete path. Injectable so tests do
    * not depend on a real Node module resolve. Should return the version string
@@ -257,6 +266,33 @@ function assertBinPathReplaceable(
 }
 
 /**
+ * Run one labeled install step, framing it so a mid-install failure is
+ * attributed to the named step instead of a bare throw after silence.
+ *
+ * With an interactive {@link Tui} the step animates a spinner that commits a
+ * single `✓ label` line on success or `✗ label` on failure (then rethrows). With
+ * a non-interactive Tui it prints one plain `label` line to stderr before
+ * running. With no Tui (the self-update and test paths) it runs `fn` silently:
+ * the caller owns the status surface and only the final guidance is emitted, so
+ * stdout and existing buffered output stay byte-identical.
+ */
+async function runStep<T>(
+  tui: Tui | undefined,
+  label: string,
+  fn: () => Promise<T> | T,
+): Promise<T> {
+  if (tui?.caps.interactive) {
+    return tui.withSpinner(label, fn)
+  }
+
+  if (tui) {
+    tui.stream.write(`${label}\n`)
+  }
+
+  return fn()
+}
+
+/**
  * Install an extracted agentplan package into the single-directory install
  * layout and wire the `agentplan` launcher entry, then print non-interactive
  * guidance.
@@ -278,6 +314,7 @@ async function installSelf(
   opts: InstallSelfOptions,
 ): Promise<InstallSelfResult> {
   const log = opts.log ?? console.log
+  const { tui } = opts
   const verifyEntry = opts.verifyEntry ?? defaultVerifyEntry
 
   const from = path.resolve(opts.from)
@@ -343,25 +380,29 @@ async function installSelf(
   // Step 2: stage the package into a sibling dir within the install root.
   const staging = path.join(installRoot, `.staging-${randomToken()}`)
 
-  fs.cpSync(from, staging, { recursive: true })
+  await runStep(tui, 'Staging package', () => {
+    fs.cpSync(from, staging, { recursive: true })
+  })
 
   // Step 3: verify the STAGED concrete entry runs and prints the package
   // version, BEFORE touching the existing pkg. On failure, clean up staging and
   // abort, the existing install is untouched.
-  try {
-    const stagedEntry = path.join(staging, CLI_ENTRY_REL)
-    const stagedVersion = verifyEntry(stagedEntry)
+  await runStep(tui, 'Verifying staged build', () => {
+    try {
+      const stagedEntry = path.join(staging, CLI_ENTRY_REL)
+      const stagedVersion = verifyEntry(stagedEntry)
 
-    if (stagedVersion !== version) {
-      throw new Error(
-        `staged package at ${staging} did not report version ${version} ` +
-          `(got ${stagedVersion ?? 'no output'}); aborting before publish`,
-      )
+      if (stagedVersion !== version) {
+        throw new Error(
+          `staged package at ${staging} did not report version ${version} ` +
+            `(got ${stagedVersion ?? 'no output'}); aborting before publish`,
+        )
+      }
+    } catch (error) {
+      fs.rmSync(staging, { recursive: true, force: true })
+      throw error
     }
-  } catch (error) {
-    fs.rmSync(staging, { recursive: true, force: true })
-    throw error
-  }
+  })
 
   // Step 4: publish, swap pkg, then write install.json as PART of the publish,
   // BEFORE bin wiring. This keeps pkg and install.json describing the same
@@ -369,10 +410,8 @@ async function installSelf(
   // matches it, so a re-run (or a manual symlink) finishes the job. The recorded
   // mechanism starts as 'symlink' (the path tried first) and is corrected to
   // 'launcher' below only if the fallback is taken, so install.json always names
-  // the mechanism that is actually live.
-  const installDir = publishStaged(installRoot, staging)
-  const cliEntry = path.join(installDir, CLI_ENTRY_REL)
-
+  // the mechanism that is actually live. The publish is the point of no return:
+  // framing it as a named step attributes a swap failure to "Publishing".
   const metadata: InstallMetadata = {
     repo: DEFAULT_RELEASE_REPO,
     tag,
@@ -386,33 +425,33 @@ async function installSelf(
     installedAt: new Date().toISOString(),
   }
 
-  writeInstallMetadata(installRoot, metadata)
+  const installDir = await runStep(tui, 'Publishing', () => {
+    const dir = publishStaged(installRoot, staging)
+
+    writeInstallMetadata(installRoot, metadata)
+
+    return dir
+  })
+
+  const cliEntry = path.join(installDir, CLI_ENTRY_REL)
 
   // Step 5: wire the bin entry. Prefer a symlink to the CLI entry. agentplan
   // resolves its own package version relative to import.meta.url, so the symlink
   // works only when that resolve succeeds through the chain. If --version fails,
   // fall back to a launcher script that invokes Node against the absolute entry
   // path, and rewrite install.json so its recorded mechanism matches.
-  let binMechanism: BinMechanism = 'symlink'
-
-  placeSymlink(binPath, cliEntry)
-  let verified = verifyEntry(binPath)
-
-  if (verified !== version) {
-    placeLauncher(binPath, cliEntry)
-    binMechanism = 'launcher'
-    writeInstallMetadata(installRoot, { ...metadata, binMechanism })
-    verified = verifyEntry(binPath)
-    if (verified !== version) {
-      throw new Error(
-        `agentplan ${version} is installed (pkg and install.json are consistent), ` +
-          `but the agentplan entry at ${binPath} could not be wired ` +
-          `(symlink and launcher both failed; got ${verified ?? 'no output'}). ` +
-          `Re-run the installer, or check that ${binDir} is not a noexec mount ` +
-          `and is on your PATH.`,
-      )
-    }
-  }
+  const binMechanism = await runStep(tui, 'Wiring bin entry', () =>
+    wireBinEntry({
+      tui,
+      version,
+      binDir,
+      binPath,
+      cliEntry,
+      installRoot,
+      metadata,
+      verifyEntry,
+    }),
+  )
 
   const onPath = isOnPath(binDir)
 
@@ -434,6 +473,68 @@ async function installSelf(
     onPath,
     binMechanism,
   }
+}
+
+/**
+ * Wire the `agentplan` bin entry, preferring a symlink and falling back to a
+ * launcher script.
+ *
+ * A symlink is tried first; agentplan resolves its own package version relative
+ * to `import.meta.url`, so the symlink works only when that resolve succeeds
+ * through the chain. When it does not, a launcher script that invokes Node
+ * against the absolute entry path is written instead, install.json is rewritten
+ * so its recorded mechanism matches, and a dim contextual note explains why the
+ * fallback fired. Returns the live mechanism; throws when neither path verifies.
+ */
+function wireBinEntry(args: {
+  tui: Tui | undefined
+  version: string
+  binDir: string
+  binPath: string
+  cliEntry: string
+  installRoot: string
+  metadata: InstallMetadata
+  verifyEntry: (entryPath: string) => string | null
+}): BinMechanism {
+  const { tui, version, binDir, binPath, cliEntry, installRoot, metadata } =
+    args
+
+  const { verifyEntry } = args
+
+  placeSymlink(binPath, cliEntry)
+  let verified = verifyEntry(binPath)
+
+  if (verified === version) {
+    return 'symlink'
+  }
+
+  // The symlink did not resolve agentplan's own version; fall back to a launcher
+  // that runs Node against the absolute entry. Note why, so the switch is not a
+  // silent surprise in the step output.
+  if (tui) {
+    tui.stream.write(
+      `${tui.style(
+        'symlink entry did not resolve agentplan; using a launcher script instead',
+        'dim',
+      )}\n`,
+    )
+  }
+
+  placeLauncher(binPath, cliEntry)
+  writeInstallMetadata(installRoot, { ...metadata, binMechanism: 'launcher' })
+  verified = verifyEntry(binPath)
+
+  if (verified !== version) {
+    throw new Error(
+      `agentplan ${version} is installed (pkg and install.json are consistent), ` +
+        `but the agentplan entry at ${binPath} could not be wired ` +
+        `(symlink and launcher both failed; got ${verified ?? 'no output'}). ` +
+        `Re-run the installer, or check that ${binDir} is not a noexec mount ` +
+        `and is on your PATH.`,
+    )
+  }
+
+  return 'launcher'
 }
 
 /** Print non-interactive success and PATH guidance. */

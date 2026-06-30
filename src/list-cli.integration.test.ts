@@ -65,7 +65,15 @@ function writeMcpConfig(
   )
 }
 
-function runAgentplan(workspaceRoot: string, args: string[]) {
+function runAgentplan(
+  workspaceRoot: string,
+  args: string[],
+  colorEnv: Record<string, string> = { NO_COLOR: '1' },
+) {
+  // Start from a clean color baseline so the inherited NO_COLOR/FORCE_COLOR of
+  // the host shell never leaks into a test that means to pin one explicitly.
+  const { NO_COLOR: _no, FORCE_COLOR: _force, ...env } = process.env
+
   // process.execPath is the absolute path to the Node binary already running
   // vitest. Spawning it directly bypasses the `node` PATH lookup (a Volta
   // shim on this machine) that re-resolves a binary per invocation and races
@@ -82,8 +90,8 @@ function runAgentplan(workspaceRoot: string, args: string[]) {
       cwd: workspaceRoot,
       encoding: 'utf8',
       env: {
-        ...process.env,
-        NO_COLOR: '1',
+        ...env,
+        ...colorEnv,
         HOME: realPath.join(workspaceRoot, '.fake-home'),
       },
     },
@@ -355,4 +363,31 @@ test('list degrades to a dim note when the skills inventory cannot be read', () 
   expect(result.stdout).toMatch(/targets managed, in sync/)
   // The skills section degrades to the dim not-generated note.
   expect(result.stdout).toContain('Skills: not generated yet')
+})
+
+test('list emits no ANSI to piped stdout even when NO_COLOR is unset', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+
+  // No NO_COLOR, no FORCE_COLOR: stdout is a pipe under spawnSync, so color
+  // must auto-suppress. The pre-fix stdoutColor leaked ANSI here.
+  const result = runAgentplan(workspaceRoot, ['list', '--text'], {})
+
+  expect(result.status).toBe(0)
+  expect(result.stdout).toMatch(/targets managed, in sync/)
+  expect(result.stdout).not.toContain('\u001B')
+})
+
+test('list emits ANSI to piped stdout when FORCE_COLOR is set', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+
+  const result = runAgentplan(workspaceRoot, ['list', '--text'], {
+    FORCE_COLOR: '1',
+  })
+
+  expect(result.status).toBe(0)
+  expect(result.stdout).toContain('\u001B')
 })

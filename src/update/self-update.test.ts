@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 import type { AgentplanRelease } from './release.ts'
 import { runSelfUpdate } from './self-update.ts'
+import { createTui } from '../cli/tui/index.ts'
 import type { ResolvedInstallLocation } from '../install/locate-install.ts'
 
 // These exercise the update orchestration through its injected seams: version
@@ -409,4 +410,165 @@ test('rejects a tarball whose entries escape the extraction dir', async () => {
     }),
   ).rejects.toMatchObject({ code: 'unsafe_tarball' })
   expect(installed).toBe(false)
+})
+
+type FakeStream = NodeJS.WriteStream & { written: string[] }
+
+// A write stream whose interactivity is configurable, so a test can drive the
+// TUI down the interactive (progress bar) or non-interactive (plain line) path.
+function fakeStream(isTTY: boolean, columns = 200): FakeStream {
+  const written: string[] = []
+  const stream = {
+    written,
+    isTTY,
+    columns,
+    write(chunk: string) {
+      written.push(chunk)
+
+      return true
+    },
+  }
+
+  return stream as unknown as FakeStream
+}
+
+// A downloadAsset seam that also reports tarball progress (so the bar wiring is
+// exercised) and ships a manifest carrying cli.size as the bar's total.
+function progressDownloader(
+  version: string,
+  fixture: { tarball: string; sha256: string },
+  ticks: number[],
+) {
+  const tarballName = `agentplan-${version}.tgz`
+  const { size } = fs.statSync(fixture.tarball)
+
+  return (options: {
+    assetName: string
+    destinationDir: string
+    onProgress?: (downloaded: number) => void
+  }) => {
+    const dest = path.join(options.destinationDir, options.assetName)
+
+    if (options.assetName.endsWith('.sha256')) {
+      fs.writeFileSync(dest, `${fixture.sha256}  ${tarballName}\n`)
+    } else if (options.assetName.endsWith('.release.json')) {
+      fs.writeFileSync(
+        dest,
+        JSON.stringify({
+          version,
+          tag: `v${version}`,
+          cli: { asset: tarballName, sha256: fixture.sha256, size },
+        }),
+      )
+    } else if (options.assetName.endsWith('.tgz')) {
+      for (const downloaded of ticks) options.onProgress?.(downloaded)
+
+      fs.copyFileSync(fixture.tarball, dest)
+    } else {
+      throw new Error(`unexpected asset request: ${options.assetName}`)
+    }
+
+    return { localPath: dest }
+  }
+}
+
+async function succeedingInstall() {
+  return {
+    version: '1.3.0',
+    binPath: '/managed/bin/agentplan',
+    binMechanism: 'symlink' as const,
+    onPath: true,
+  }
+}
+
+// Force the interactive path regardless of the runner's environment: a TTY
+// stream plus color on and CI off is what detectCapabilities needs.
+function withInteractiveEnv<T>(fn: () => T): T {
+  const keys = ['FORCE_COLOR', 'NO_COLOR', 'CI'] as const
+  const saved: Record<string, string | undefined> = {}
+
+  for (const key of keys) saved[key] = process.env[key]
+  process.env.FORCE_COLOR = '1'
+  delete process.env.NO_COLOR
+  delete process.env.CI
+
+  try {
+    return fn()
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+  }
+}
+
+test('renders a determinate download bar from reported progress on a TTY', async () => {
+  const fixture = buildTarball('1.3.0')
+  const stream = fakeStream(true)
+  const { size } = fs.statSync(fixture.tarball)
+  const tui = withInteractiveEnv(() => createTui(stream))
+
+  expect(tui.caps.interactive).toBe(true)
+
+  await runSelfUpdate({
+    currentVersion: '1.2.0',
+    readRelease: () => release('1.3.0'),
+    resolveLocation: managedLocation,
+    downloadAsset: progressDownloader('1.3.0', fixture, [
+      Math.floor(size / 2),
+      size,
+    ]),
+    runInstall: succeedingInstall,
+    tui,
+    log: () => {},
+  })
+
+  const output = stream.written.join('')
+
+  // The bar reflects the reported progress against the manifest's cli.size: the
+  // half-way tick renders 50% and the final tick renders 100%.
+  expect(output).toContain('50%')
+  expect(output).toContain('100%')
+  expect(output).toContain('Downloaded')
+})
+
+test('downloads with plain lines and no bar on a non-TTY stream', async () => {
+  const fixture = buildTarball('1.3.0')
+  const stream = fakeStream(false)
+
+  await runSelfUpdate({
+    currentVersion: '1.2.0',
+    readRelease: () => release('1.3.0'),
+    resolveLocation: managedLocation,
+    downloadAsset: progressDownloader('1.3.0', fixture, [10, 20]),
+    runInstall: succeedingInstall,
+    tui: createTui(stream),
+    log: () => {},
+  })
+
+  const lines = stream.written.join('')
+
+  // One plain line per phase, the download a Downloading…/Downloaded pair, and no
+  // percentage bar.
+  expect(lines).toContain('Downloading…\n')
+  expect(lines).toContain('Downloaded\n')
+  expect(lines).toContain('Checking archive entries\n')
+  expect(lines).not.toContain('%')
+})
+
+test('frames a Checking archive entries step', async () => {
+  const fixture = buildTarball('1.3.0')
+  const stream = fakeStream(false)
+
+  await runSelfUpdate({
+    currentVersion: '1.2.0',
+    readRelease: () => release('1.3.0'),
+    resolveLocation: managedLocation,
+    downloadAsset: progressDownloader('1.3.0', fixture, [5]),
+    runInstall: succeedingInstall,
+    tui: createTui(stream),
+    log: () => {},
+  })
+  // The archive-safety check is now a visible step, closing the silent gap.
+  expect(stream.written.join('')).toContain('Checking archive entries')
 })

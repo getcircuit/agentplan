@@ -1,0 +1,106 @@
+import type { CleanArtifactReport, CleanResult } from '../clean.ts'
+import { stdoutColor } from './colors.ts'
+import type { StyleTextStyle } from './colors.ts'
+
+/** The report label for one cleaned artifact, in the clean command's vocabulary. */
+function cleanArtifactLabel(report: CleanArtifactReport): {
+  state: string
+  color: StyleTextStyle
+} {
+  if (report.state === 'removed') return { state: 'removed', color: 'yellow' }
+  if (report.state === 'preserved') {
+    return { state: 'preserved (user-edited)', color: 'cyan' }
+  }
+
+  return { state: 'missing', color: 'dim' }
+}
+
+/** Renders the clean report as the human-facing text block. */
+export function formatCleanReportText(result: CleanResult): string {
+  if (result.status === 'nothing-to-clean') {
+    return 'Nothing to clean (no lock found). Run agentplan generate first.'
+  }
+
+  if (result.status === 'lock-unreadable') {
+    return stdoutColor(
+      'Lock is unreadable (corrupt or malformed). Nothing was removed. ' +
+        'Fix or delete agentplan.lock.json, then run agentplan generate.',
+      'red',
+    )
+  }
+
+  const lines = [
+    result.dryRun
+      ? 'Dry run complete. No files were removed.'
+      : 'Clean complete.',
+  ]
+
+  const artifactRows = result.artifacts
+    // 'missing' rows are non-events (nothing was there); keep them out of the
+    // human view, matching how the generate report hides no-op rows.
+    .filter((report) => report.state !== 'missing')
+    .map((report) => ({ label: cleanArtifactLabel(report), path: report.path }))
+
+  if (artifactRows.length > 0) {
+    const stateW = Math.max(
+      ...artifactRows.map((row) => row.label.state.length),
+    )
+
+    lines.push('', 'Artifacts:')
+    for (const row of artifactRows) {
+      lines.push(
+        `  ${stdoutColor(row.label.state.padEnd(stateW), row.label.color)}  ${row.path}`,
+      )
+    }
+  }
+
+  if (result.agents.state === 'removed') {
+    lines.push(
+      '',
+      `${stdoutColor('removed', 'yellow')} AGENTS.md (matched generated)`,
+    )
+  } else if (result.agents.state === 'preserved') {
+    const why =
+      result.agents.reason === 'drifted'
+        ? 'you edited it'
+        : 'cannot verify it is generated'
+
+    lines.push('', `${stdoutColor('preserved', 'cyan')} AGENTS.md (${why})`)
+  }
+
+  if (result.gitignore.state === 'stripped') {
+    const verb = result.dryRun ? 'would strip' : 'stripped'
+
+    lines.push('', `${stdoutColor(verb, 'yellow')} managed .gitignore block`)
+  } else if (result.gitignore.state === 'malformed') {
+    lines.push(
+      '',
+      stdoutColor(
+        'left .gitignore untouched: its agentplan block is malformed ' +
+          '(stray or duplicate marker). Repair it manually so exactly one ' +
+          '# BEGIN..# END pair remains.',
+        'yellow',
+      ),
+    )
+  }
+
+  lines.push('')
+  if (result.meta.state === 'deleted') {
+    lines.push(
+      result.dryRun
+        ? stdoutColor('would delete lock + schema', 'yellow')
+        : stdoutColor('deleted lock + schema', 'yellow'),
+    )
+  } else {
+    const { preservedCount, unaccountedCount } = result.meta
+    const reasons = [`${preservedCount} path(s) preserved`]
+
+    if (unaccountedCount > 0) {
+      reasons.push(`${unaccountedCount} unreadable lock entr(ies)`)
+    }
+
+    lines.push(stdoutColor(`lock retained (${reasons.join(', ')})`, 'cyan'))
+  }
+
+  return lines.join('\n')
+}

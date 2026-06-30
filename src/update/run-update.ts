@@ -7,6 +7,7 @@
  * stable code and recommendation; any other failure is wrapped into one.
  */
 
+import type { Tui } from '../cli/tui/index.ts'
 import { readPackageVersion } from '../version.ts'
 import { runSelfUpdate, UpdateError } from './self-update.ts'
 
@@ -18,6 +19,8 @@ type UpdateCommandOptions = {
   json: boolean
   /** Reinstall the same version or allow an explicit downgrade target. */
   force: boolean
+  /** Interactive status surface bound to stderr (spinners, download bar). */
+  tui: Tui
 }
 
 function printUpdateResult(
@@ -60,13 +63,19 @@ function printUpdateError(error: UpdateError, json: boolean): void {
 /** Update the installed agentplan CLI through the self-hosted installer. Returns the exit code. */
 async function runUpdate(options: UpdateCommandOptions): Promise<number> {
   try {
-    // In JSON mode, suppress installer guidance so stdout stays a single object.
-    const log = options.json ? () => {} : console.log
+    // Status (installer guidance, step lines, the download bar) goes to stderr so
+    // stdout carries only the command's payload. In JSON mode everything is
+    // suppressed so stdout stays a single object: no `log`, no interactive Tui.
+    const log = options.json
+      ? () => {}
+      : (message: string) => options.tui.stream.write(`${message}\n`)
+
     const result = await runSelfUpdate({
       currentVersion: readPackageVersion(),
       target: options.target ?? undefined,
       force: options.force,
       log,
+      tui: options.json ? undefined : options.tui,
     })
 
     if (options.json) {

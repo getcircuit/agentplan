@@ -107,6 +107,35 @@ test('uninstall reports nothing to remove when no install.json is present', () =
   expect(result.binRemoved).toBe(false)
 })
 
+test('uninstall --dry-run reports the plan without mutating anything', () => {
+  const { installRoot, binPath, pkgDir } = makeInstall()
+
+  const result = uninstall({ installRoot, dryRun: true })
+
+  // It predicts the same outcome the live run would produce.
+  expect(result.dryRun).toBe(true)
+  expect(result.removed).toBe(true)
+  expect(result.binRemoved).toBe(true)
+  expect(result.binPath).toBe(binPath)
+  expect(result.rootRemoved).toBe(true)
+
+  // Nothing was touched.
+  expect(fs.existsSync(pkgDir)).toBe(true)
+  expect(fs.existsSync(path.join(installRoot, 'install.json'))).toBe(true)
+  expect(fs.existsSync(binPath)).toBe(true)
+})
+
+test('uninstall --dry-run predicts the root survives when a sibling remains', () => {
+  const { installRoot } = makeInstall()
+
+  fs.writeFileSync(path.join(installRoot, 'keep-me.txt'), 'keep\n')
+
+  const result = uninstall({ installRoot, dryRun: true })
+
+  expect(result.rootRemoved).toBe(false)
+  expect(fs.existsSync(installRoot)).toBe(true)
+})
+
 test('uninstall preserves a sibling file in the install root and does not remove the root', () => {
   const { installRoot } = makeInstall()
   // A sibling cache file lives in the install root (e.g. when

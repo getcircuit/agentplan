@@ -149,6 +149,11 @@ function writeManagedRuntimeSkill(
 function runListSkills(workspaceRoot: string, args: string[] = []) {
   const { NO_COLOR: _, ...env } = process.env
 
+  // These tests assert the colored output format, but stdout is piped (not a
+  // TTY) under spawnSync, so color is auto-suppressed. FORCE_COLOR opts the
+  // child back into ANSI so the color assertions stay meaningful.
+  env.FORCE_COLOR = '1'
+
   // process.execPath is the absolute path to the Node binary already running
   // vitest. Spawning it directly bypasses the `node` PATH lookup (a Volta
   // shim on this machine) that re-resolves a binary per invocation and races
