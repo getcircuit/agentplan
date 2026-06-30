@@ -221,6 +221,29 @@ function parseCanonicalAgent(
     )
   }
 
+  // Every canonical field is a scalar, and the canonical reads below only look in
+  // `raw.scalars`. A canonical key whose value is list-shaped lands in `raw.lists`,
+  // so it would be read as undefined and silently dropped. That is a capability
+  // hole: a list-valued `readonly` would render an unrestricted agent the author
+  // declared read-only, and a list-valued `surface` would downgrade primary intent
+  // to delegate. Reject the malformed shape rather than let it vanish.
+  for (const key of raw.lists.keys()) {
+    if (!CANONICAL_FRONTMATTER_KEYS.has(key)) continue
+    diagnostics.push(
+      diagError(
+        'custom-agent-invalid-field-shape',
+        `Custom agent ${sourcePath} field "${key}" must be a scalar value, not a list`,
+        {
+          source: sourcePath,
+          detail:
+            `"${key}" is a scalar field. A list value is read as unset and would ` +
+            'silently drop the field, broadening the agent beyond what was ' +
+            'declared, so the list shape is rejected rather than ignored.',
+        },
+      ),
+    )
+  }
+
   const name = raw.scalars.get('name')?.trim()
   const description = raw.scalars.get('description')?.trim()
 

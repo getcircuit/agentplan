@@ -86,6 +86,39 @@ test('rejects an invalid surface value instead of silently defaulting the surfac
   }
 })
 
+test('rejects a list-valued readonly instead of silently treating it as unset', () => {
+  // `readonly` is a scalar field, read only from `raw.scalars`. A YAML list lands
+  // in `raw.lists`, so without shape validation it would be read as undefined and
+  // the agent would render UNRESTRICTED while the author declared read-only. That
+  // is a capability hole, so the list shape must be a hard error, not dropped.
+  const result = parseCanonicalAgent(
+    agentFile('name: rev\ndescription: Reviewer\nreadonly:\n  - true', 'Body.'),
+    'rev.md',
+  )
+  expect(result.ok).toBe(false)
+  if (result.ok) return
+  expect(result.diagnostics.map((d) => d.code)).toContain(
+    'custom-agent-invalid-field-shape',
+  )
+})
+
+test('rejects a list-valued surface instead of silently downgrading the surfacing', () => {
+  // A list-shaped `surface` lands in `raw.lists`, so it would be read as undefined
+  // and silently downgrade a declared `primary` intent to the `delegate` default.
+  const result = parseCanonicalAgent(
+    agentFile(
+      'name: rev\ndescription: Reviewer\nsurface:\n  - primary',
+      'Body.',
+    ),
+    'rev.md',
+  )
+  expect(result.ok).toBe(false)
+  if (result.ok) return
+  expect(result.diagnostics.map((d) => d.code)).toContain(
+    'custom-agent-invalid-field-shape',
+  )
+})
+
 test('rejects a file with no frontmatter', () => {
   const result = parseCanonicalAgent('just a body', 'x.md')
   expect(result.ok).toBe(false)

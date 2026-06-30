@@ -179,6 +179,7 @@ type DiagnosticCode =
   | 'custom-agent-missing-description'
   | 'custom-agent-missing-body'
   | 'custom-agent-unknown-field'
+  | 'custom-agent-invalid-field-shape'
   | 'custom-agent-reader-conflict'
   | 'custom-agent-duplicate-name'
   | 'custom-agent-reserved-file'
