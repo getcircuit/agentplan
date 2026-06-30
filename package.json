@@ -10,10 +10,12 @@
     "#test/*": "./test/*"
   },
   "scripts": {
+    "build": "tsdown && node scripts/copy-ui-dist.mjs",
     "build:ui": "vite build -c ui/vite.config.ts",
     "check": "npm run typecheck && npm run test",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
+    "prepare": "npm run build",
     "test": "vitest",
     "test:ui": "vitest run -c ui/vitest.config.ts",
     "typecheck": "tsc -p tsconfig.json --pretty false",

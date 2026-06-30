@@ -20,3 +20,14 @@ jobs:
         run: npx vitest run
       - name: cli boots
         run: node cli.ts --help
+      - name: build dist
+        run: npm run build
+      - name: built cli boots
+        run: node dist/cli.mjs --help
+      - name: built cli generates
+        run: |
+          work="$(mktemp -d)"
+          cp agentplan.default.json "$work/agentplan.default.json"
+          printf '{\n  "extends": "./agentplan.default.json",\n  "targets": {}\n}\n' > "$work/agentplan.jsonc"
+          printf '# Project guide\n' > "$work/AGENTS.base.md"
+          (cd "$work" && NO_COLOR=1 HOME="$work/.fake-home" node "$GITHUB_WORKSPACE/dist/cli.mjs" generate --text)
