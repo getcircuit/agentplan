@@ -60,3 +60,19 @@ test('codex capability safety: readonly:true skips with the shared reason (no di
   expect(out.reason).toContain('readonly')
   expect(out.reason).toContain('codex')
 })
+
+test('codex surface: primary writes no surfacing key and carries the drop notice', () => {
+  // Codex has no primary concept for custom agents (primarySupport: none), so a
+  // surface: primary agent renders the normal TOML (no extra key) and carries the
+  // drop notice on the written file.
+  const out = renderAgent({ ...baseAgent, surface: 'primary' }, codexSurface())
+  expect(out.kind).toBe('file')
+  if (out.kind !== 'file') return
+  expect(out.content).not.toContain('surface')
+  expect(out.content).not.toContain('mode')
+  const dropped = out.diagnostics.filter(
+    (d) => d.code === 'custom-agent-surface-dropped',
+  )
+  expect(dropped).toHaveLength(1)
+  expect(dropped[0].summary).toContain('codex')
+})

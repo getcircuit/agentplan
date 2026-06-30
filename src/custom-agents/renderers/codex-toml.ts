@@ -84,6 +84,9 @@ function renderCodexTomlAgent(
     kind: 'file',
     rootRelativePath: renderedPath(agent, surface),
     content,
+    // Transparency notices the resolution pass attached (surface Drop on Codex,
+    // which has no primary concept) ride with the file, not as a failure.
+    diagnostics: resolved.diagnostics,
   }
 }
 

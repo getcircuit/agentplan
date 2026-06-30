@@ -188,6 +188,8 @@ type DiagnosticCode =
   | 'custom-agent-name-filename-mismatch'
   | 'custom-agent-invalid-readonly'
   | 'custom-agent-invalid-surface'
+  | 'custom-agent-surface-afford'
+  | 'custom-agent-surface-dropped'
   // Adapter-owned MCP runtime compatibility (agents/opencode.ts, agents/claude-code.ts).
   // Emitter-agnostic codes: the harness identity already rides in each
   // diagnostic's message/source, so the code names the condition, not the harness.

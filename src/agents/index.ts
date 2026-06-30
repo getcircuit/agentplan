@@ -177,6 +177,23 @@ type CustomAgentsSurface = {
    */
   surfacing?: { key: string; delegate: string; primary: string }
   /**
+   * How this harness supports running a custom agent as the session PRIMARY (the
+   * agent driving the whole session, not a delegate). Grounded in
+   * docs/agentplan/extraction/harness-invocation-matrix.md, which found primacy
+   * lives in three different places across harnesses:
+   *   - `in-file`: opencode expresses it as a frontmatter field; the `surfacing`
+   *     descriptor already emits `mode: all`, so the surface trait handles it and
+   *     no notice fires.
+   *   - `invocation`: Claude Code and Copilot support it, but as a LAUNCH command
+   *     (`claude --agent <name>`, `copilot --agent=<name>`), never a file
+   *     property. The surface trait emits no field and attaches an Afford notice
+   *     naming the agent and the concrete command (`<name>` substituted).
+   *   - `none`: Cursor, Gemini, Codex, Pi, Junie have no primary concept for
+   *     custom agents. The surface trait emits no field and attaches a Drop
+   *     notice; the agent still renders as a delegate.
+   */
+  primarySupport: PrimarySupport
+  /**
    * Other custom-agent surfaceIds this harness AUTO-LOADS in addition to its own
    * dir (a sibling-dir cross-read). The scan-graph resolves each id to its
    * registered `dir`, so the cross-read FACT lives here on the harness that does
@@ -199,6 +216,42 @@ type CustomAgentsSurface = {
    * skipped with a reason unless the signal is detected on the host.
    */
   extensionSignal: CustomAgentExtensionSignal | null
+}
+
+/**
+ * The placeholder in an `invocation` command template, substituted with the
+ * canonical agent name when the Afford notice is rendered. Kept as a single
+ * literal so the descriptor data and the substitution site cannot drift.
+ */
+const PRIMARY_COMMAND_NAME_TOKEN = '<name>'
+
+/**
+ * How a harness supports running a custom agent as the session primary, as a
+ * discriminated union over `kind` (see `CustomAgentsSurface.primarySupport`).
+ *   - `in-file`: expressed as a frontmatter field (opencode, via `surfacing`).
+ *   - `invocation`: a launch command, not a file property (Claude Code,
+ *     Copilot). `command` is the verbatim template carrying
+ *     `PRIMARY_COMMAND_NAME_TOKEN`, substituted with the agent name at render.
+ *   - `none`: no primary concept for custom agents (Cursor, Gemini, Codex, Pi,
+ *     Junie).
+ */
+type PrimarySupport =
+  | { kind: 'in-file' }
+  | { kind: 'invocation'; command: string }
+  | { kind: 'none' }
+
+/** Substitutes the agent name into an `invocation` command template. */
+function primaryInvocationCommand(
+  primarySupport: PrimarySupport,
+  agentName: string,
+): string {
+  if (primarySupport.kind !== 'invocation') {
+    throw new Error('primaryInvocationCommand requires an invocation descriptor')
+  }
+  return primarySupport.command.replaceAll(
+    PRIMARY_COMMAND_NAME_TOKEN,
+    agentName,
+  )
 }
 
 /**
@@ -346,6 +399,7 @@ function customAgents(args: {
   dir: string
   identity: 'frontmatter' | 'filename'
   allowedFields: CustomAgentField[]
+  primarySupport: PrimarySupport
   fileSuffix?: string
   renderFormat?: 'markdown' | 'codexToml'
   defaultFrontmatter?: Record<string, string>
@@ -367,6 +421,7 @@ function customAgents(args: {
     defaultFrontmatter: args.defaultFrontmatter ?? {},
     readonlyFrontmatter: args.readonlyFrontmatter,
     surfacing: args.surfacing,
+    primarySupport: args.primarySupport,
     crossReadsSurfaceIds: args.crossReadsSurfaceIds ?? [],
     extensionSignal: args.extensionSignal ?? null,
     ownDirWins: args.ownDirWins ?? true,
@@ -411,6 +466,10 @@ const AGENTS: Agent[] = [
         identity: 'filename',
         allowedFields: ['description'],
         surfacing: { key: 'mode', delegate: 'subagent', primary: 'all' },
+        // opencode is the only harness that expresses primacy IN the agent file
+        // (the `surfacing` descriptor above emits `mode: all`), so primary support
+        // is in-file and the surface trait fires no Afford/Drop notice for it.
+        primarySupport: { kind: 'in-file' },
         readonlyFrontmatter: { permission: { edit: 'deny', bash: 'deny' } },
       }),
     ],
@@ -450,6 +509,10 @@ const AGENTS: Agent[] = [
         dir: '.claude/agents',
         identity: 'frontmatter',
         allowedFields: ['name', 'description'],
+        // Primary is a launch choice (`claude --agent <name>`), not a frontmatter
+        // field, so a `surface: primary` agent emits no field and earns an Afford
+        // notice naming this command (matrix: "Afford" outcome).
+        primarySupport: { kind: 'invocation', command: 'claude --agent <name>' },
       }),
     ],
   },
@@ -486,6 +549,9 @@ const AGENTS: Agent[] = [
         renderFormat: 'codexToml',
         identity: 'frontmatter',
         allowedFields: ['name', 'description'],
+        // Codex custom-agent files configure SPAWNED sessions only; there is no
+        // `--agent` launch flag and no in-file primary field (matrix: "Drop").
+        primarySupport: { kind: 'none' },
       }),
     ],
   },
@@ -521,6 +587,10 @@ const AGENTS: Agent[] = [
         dir: '.cursor/agents',
         identity: 'frontmatter',
         allowedFields: ['name', 'description', 'readonly'],
+        // Cursor subagents are always delegates; custom modes (the historical
+        // primary mechanism) were removed in 2.1.x and were never file-based
+        // (matrix: "Drop").
+        primarySupport: { kind: 'none' },
         crossReadsSurfaceIds: ['claudeCode', 'codex'],
       }),
     ],
@@ -566,6 +636,9 @@ const AGENTS: Agent[] = [
         dir: '.junie/agents',
         identity: 'frontmatter',
         allowedFields: ['name', 'description'],
+        // Junie custom agents are always subagents (auto-delegation only, no
+        // manual invocation, no primary): the primary is Junie (matrix: "Drop").
+        primarySupport: { kind: 'none' },
         crossReadsSurfaceIds: [],
       }),
     ],
@@ -598,6 +671,10 @@ const AGENTS: Agent[] = [
         dir: '.gemini/agents',
         identity: 'frontmatter',
         allowedFields: ['name', 'description'],
+        // Gemini has no primary mechanism for custom agents: subagents are tools
+        // the main agent routes to, and `kind` is locality, not primacy (matrix:
+        // "Drop").
+        primarySupport: { kind: 'none' },
       }),
     ],
   },
@@ -640,6 +717,13 @@ const AGENTS: Agent[] = [
         fileSuffix: '.agent.md',
         identity: 'frontmatter',
         allowedFields: ['name', 'description'],
+        // Primary is a launch choice (`copilot --agent=<name>`), not a frontmatter
+        // field, so a `surface: primary` agent emits no field and earns an Afford
+        // notice naming this command (matrix: "Afford" outcome).
+        primarySupport: {
+          kind: 'invocation',
+          command: 'copilot --agent=<name>',
+        },
       }),
     ],
   },
@@ -673,6 +757,10 @@ const AGENTS: Agent[] = [
         // basename), so `name` in allowedFields was dead. Matches opencode, the
         // other filename-identity harness.
         allowedFields: ['description'],
+        // No Pi subagent extension supports an opencode-style `mode: primary`;
+        // all are delegate-only, the driver is always Pi's own session (matrix:
+        // "Drop").
+        primarySupport: { kind: 'none' },
         extensionSignal: {
           homeEnvVar: 'PI_CODING_AGENT_DIR',
           defaultHomeRelative: '.pi/agent',
@@ -857,6 +945,7 @@ export {
   instructionSurfaces,
   isAgentId,
   mcpSurfaces,
+  primaryInvocationCommand,
   reservedInstructionBasenames,
   skillsSurface,
 }
@@ -871,6 +960,7 @@ export type {
   CustomAgentsSurface,
   InstructionSurface,
   McpSurface,
+  PrimarySupport,
   SkillsSurface,
   Surface,
 }

@@ -130,3 +130,128 @@ test('a non-opencode harness without a surfacing descriptor writes no surface/mo
     expect(keys).not.toContain('mode')
   }
 })
+
+// The primary-support outcomes (Afford / Drop) the invocation matrix established.
+// opencode is the in-file Express case, covered by the mode: all test above.
+const INVOCATION_HARNESSES = [
+  { surfaceId: 'claudeCode', command: 'claude --agent route-reviewer' },
+  { surfaceId: 'copilot', command: 'copilot --agent=route-reviewer' },
+] as const
+
+const DELEGATE_ONLY_SURFACE_IDS = [
+  'cursor',
+  'gemini',
+  'codex',
+  'pi',
+  'junie',
+] as const
+
+test('surface: primary on an invocation harness emits no field but attaches the afford notice with the concrete command', () => {
+  for (const { surfaceId, command } of INVOCATION_HARNESSES) {
+    const resolved = resolveFrontmatter(
+      { ...baseAgent, surface: 'primary' },
+      surface(surfaceId),
+    )
+    expect(resolved.kind, surfaceId).toBe('resolved')
+    if (resolved.kind !== 'resolved') continue
+
+    // No frontmatter field is written for the surfacing intent.
+    const keys = resolved.fields.map((f) => f.key)
+    expect(keys, surfaceId).not.toContain('surface')
+    expect(keys, surfaceId).not.toContain('mode')
+
+    // Exactly one afford notice, naming the agent and the substituted command.
+    const notices = resolved.diagnostics.filter(
+      (d) => d.code === 'custom-agent-surface-afford',
+    )
+    expect(notices, surfaceId).toHaveLength(1)
+    expect(notices[0].severity).toBe('notice')
+    expect(notices[0].summary).toContain('route-reviewer')
+    expect(notices[0].summary).toContain(command)
+    // No drop notice on an invocation harness.
+    expect(
+      resolved.diagnostics.some(
+        (d) => d.code === 'custom-agent-surface-dropped',
+      ),
+    ).toBe(false)
+  }
+})
+
+test('surface: primary on each delegate-only harness emits no field but attaches the drop notice', () => {
+  for (const surfaceId of DELEGATE_ONLY_SURFACE_IDS) {
+    const resolved = resolveFrontmatter(
+      { ...baseAgent, surface: 'primary' },
+      surface(surfaceId),
+    )
+    expect(resolved.kind, surfaceId).toBe('resolved')
+    if (resolved.kind !== 'resolved') continue
+
+    const keys = resolved.fields.map((f) => f.key)
+    expect(keys, surfaceId).not.toContain('surface')
+    expect(keys, surfaceId).not.toContain('mode')
+
+    const notices = resolved.diagnostics.filter(
+      (d) => d.code === 'custom-agent-surface-dropped',
+    )
+    expect(notices, surfaceId).toHaveLength(1)
+    expect(notices[0].severity).toBe('notice')
+    expect(notices[0].summary).toContain('route-reviewer')
+    expect(notices[0].summary).toContain(surfaceId)
+    // No afford notice on a delegate-only harness.
+    expect(
+      resolved.diagnostics.some((d) => d.code === 'custom-agent-surface-afford'),
+    ).toBe(false)
+  }
+})
+
+test('surface: delegate or omitted attaches no surface notice on any harness', () => {
+  // The Afford/Drop notices fire ONLY for surface: primary. Every harness, for
+  // both the explicit delegate value and an omitted surface, must resolve with
+  // no surface-trait diagnostic at all.
+  const allSurfaceIds = [
+    'opencode',
+    ...INVOCATION_HARNESSES.map((h) => h.surfaceId),
+    ...DELEGATE_ONLY_SURFACE_IDS,
+  ]
+  for (const surfaceId of allSurfaceIds) {
+    for (const intent of ['delegate', undefined] as const) {
+      const resolved = resolveFrontmatter(
+        { ...baseAgent, surface: intent },
+        surface(surfaceId),
+      )
+      expect(resolved.kind, `${surfaceId} surface: ${intent}`).toBe('resolved')
+      if (resolved.kind !== 'resolved') continue
+      const surfaceNotices = resolved.diagnostics.filter(
+        (d) =>
+          d.code === 'custom-agent-surface-afford' ||
+          d.code === 'custom-agent-surface-dropped',
+      )
+      expect(surfaceNotices, `${surfaceId} surface: ${intent}`).toEqual([])
+    }
+  }
+})
+
+test('opencode (in-file primary) attaches no surface notice even for surface: primary', () => {
+  // opencode expresses primacy as the mode: all frontmatter field, so the
+  // Afford/Drop notice machinery must stay silent: the file already shows it.
+  const resolved = resolveFrontmatter(
+    { ...baseAgent, surface: 'primary' },
+    surface('opencode'),
+  )
+  expect(resolved.kind).toBe('resolved')
+  if (resolved.kind !== 'resolved') return
+  expect(
+    resolved.diagnostics.filter(
+      (d) =>
+        d.code === 'custom-agent-surface-afford' ||
+        d.code === 'custom-agent-surface-dropped',
+    ),
+  ).toEqual([])
+  // And it still emits the in-file primary value.
+  expect(resolved.fields).toContainEqual({
+    kind: 'scalar',
+    key: 'mode',
+    value: 'all',
+    escape: false,
+  })
+})

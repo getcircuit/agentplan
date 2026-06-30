@@ -78,6 +78,9 @@ function serializeMarkdown(
     kind: 'file',
     rootRelativePath: renderedPath(agent, surface),
     content: finalizeArtifactContent(lines.join('\n')),
+    // Transparency notices the resolution pass attached (surface Afford/Drop)
+    // ride with the file: they explain a translation, not a failure.
+    diagnostics: resolved.diagnostics,
   }
 }
 

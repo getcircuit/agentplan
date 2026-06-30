@@ -13,11 +13,12 @@
 // loud reason rather than emitting a more-capable agent.
 
 import {
+  primaryInvocationCommand,
   surfaceCanExpressField,
   type CustomAgentField,
   type CustomAgentsSurface,
 } from '../../agents/index.ts'
-import { type Diagnostic } from '../../diagnostics.ts'
+import { type Diagnostic, notice as diagNotice } from '../../diagnostics.ts'
 import { type CanonicalAgent } from '../parse.ts'
 
 /**
@@ -57,10 +58,16 @@ type PlacedField = { slot: FieldSlot; field: ResolvedField }
  *    unsupported here); nothing is emitted and the agent still renders.
  *  - `skip`: the surface cannot express an ACTIVE restriction, so the whole
  *    agent is withheld with a reason rather than emitted more-capable.
+ *
+ * `express` and `drop` may carry `diagnostics`: a transparency NOTICE surfaced
+ * alongside the rendered file (the `surface` trait's Afford/Drop outcomes). These
+ * never change what is emitted; they explain a translation the file alone cannot
+ * show. `skip` carries no diagnostics: the planner already raises its own warning
+ * for a withheld agent.
  */
 type TraitTranslation =
-  | { kind: 'express'; fields: PlacedField[] }
-  | { kind: 'drop' }
+  | { kind: 'express'; fields: PlacedField[]; diagnostics?: Diagnostic[] }
+  | { kind: 'drop'; diagnostics?: Diagnostic[] }
   | { kind: 'skip'; reason: string }
 
 /**
@@ -215,37 +222,104 @@ const TRAITS: Trait[] = [
     // resolve to the harness's delegate value, which is the existing default, so
     // they are inactive.
     isActive: (agent) => agent.surface === 'primary',
-    translate: (agent, surface) => {
-      // Surfacing is expressed through the harness's `surfacing` descriptor
-      // (registry data), never via `allowedFields`. A surface without the
-      // descriptor cannot express surfacing, so the trait drops (no skip).
-      if (surface.surfacing == null) return { kind: 'drop' }
-      // `primary` emits the descriptor's primary value; `delegate` and omitted
-      // both emit the delegate value, so a harness that always emitted its
-      // default key (opencode `mode: subagent`) stays byte-identical. The value
-      // is a surface-owned literal token, so it is emitted verbatim (escape:
-      // false), on the same `default` slot the former defaultFrontmatter used.
-      const value =
-        agent.surface === 'primary'
-          ? surface.surfacing.primary
-          : surface.surfacing.delegate
-      return {
-        kind: 'express',
-        fields: [
-          {
-            slot: 'default',
-            field: {
-              kind: 'scalar',
-              key: surface.surfacing.key,
-              value,
-              escape: false,
-            },
-          },
-        ],
-      }
-    },
+    translate: translateSurface,
   },
 ]
+
+/**
+ * Translates the `surface` trait for one (agent, surface) pair across the three
+ * primary-support outcomes the invocation matrix established:
+ *  - `in-file` (opencode): primacy is a frontmatter field. The `surfacing`
+ *    descriptor emits the scalar (`mode: all` for primary, `mode: subagent`
+ *    otherwise), so a harness that always emitted its default key stays
+ *    byte-identical. No notice.
+ *  - `invocation` (Claude Code, Copilot): primacy is a LAUNCH command, not a
+ *    file property. For `surface: primary` the trait emits NO field and attaches
+ *    an Afford notice naming the agent and the concrete `--agent` command.
+ *  - `none` (Cursor, Gemini, Codex, Pi, Junie): no primary concept for custom
+ *    agents. For `surface: primary` the trait emits NO field and attaches a Drop
+ *    notice explaining the agent is emitted as a delegate instead.
+ *
+ * The Afford/Drop notices fire ONLY for `surface: primary`. A `delegate` or
+ * omitted surface is inactive, so a non-in-file harness drops silently and an
+ * in-file harness emits its delegate field with no notice.
+ */
+function translateSurface(
+  agent: CanonicalAgent,
+  surface: CustomAgentsSurface,
+): TraitTranslation {
+  const isPrimary = agent.surface === 'primary'
+
+  if (surface.primarySupport.kind === 'in-file') {
+    // The `surfacing` descriptor is the in-file expression; an in-file harness
+    // must declare one. `primary` emits its primary value, `delegate` and omitted
+    // emit its delegate value, on the same `default` slot the former
+    // defaultFrontmatter used. The value is a surface-owned literal token, so it
+    // is emitted verbatim (escape: false).
+    if (surface.surfacing == null) {
+      throw new Error(
+        `surface ${surface.surfaceId} declares in-file primary support but no surfacing descriptor`,
+      )
+    }
+    const value = isPrimary
+      ? surface.surfacing.primary
+      : surface.surfacing.delegate
+    return {
+      kind: 'express',
+      fields: [
+        {
+          slot: 'default',
+          field: {
+            kind: 'scalar',
+            key: surface.surfacing.key,
+            value,
+            escape: false,
+          },
+        },
+      ],
+    }
+  }
+
+  // Non-in-file harnesses never write a surfacing field. Only `surface: primary`
+  // is worth a transparency notice; a delegate/omitted agent drops silently.
+  if (!isPrimary) return { kind: 'drop' }
+
+  if (surface.primarySupport.kind === 'invocation') {
+    const command = primaryInvocationCommand(surface.primarySupport, agent.name)
+    return {
+      kind: 'drop',
+      diagnostics: [
+        diagNotice(
+          'custom-agent-surface-afford',
+          `Agent "${agent.name}" requests surface: primary; ${surface.targetId} runs it as the session primary via "${command}", not a frontmatter field`,
+          {
+            source: agent.sourcePath,
+            detail:
+              `${surface.targetId} has no in-file primary field, so no frontmatter is written. ` +
+              `Launch the agent as the whole session with "${command}".`,
+          },
+        ),
+      ],
+    }
+  }
+
+  // primarySupport.kind === 'none': no primary concept for custom agents.
+  return {
+    kind: 'drop',
+    diagnostics: [
+      diagNotice(
+        'custom-agent-surface-dropped',
+        `Agent "${agent.name}" requests surface: primary, but ${surface.targetId} has no primary concept for custom agents; emitted as a delegate`,
+        {
+          source: agent.sourcePath,
+          detail:
+            `${surface.targetId} custom agents are always delegates, so surface: primary cannot be honored. ` +
+            'The agent is still emitted as a delegate subagent.',
+        },
+      ),
+    ],
+  }
+}
 
 /** The resolved frontmatter for an agent on a surface: ordered fields + body. */
 type ResolvedFrontmatter = {
@@ -284,10 +358,14 @@ function resolveFrontmatter(
   surface: CustomAgentsSurface,
 ): ResolveOutcome {
   const placed: PlacedField[] = []
+  const diagnostics: Diagnostic[] = []
 
   for (const trait of TRAITS) {
     const translation = trait.translate(agent, surface)
     if (translation.kind === 'skip') return translation
+    // Express and drop may both carry transparency notices (the surface trait's
+    // Afford/Drop outcomes); collect them whichever branch ran.
+    if (translation.diagnostics) diagnostics.push(...translation.diagnostics)
     if (translation.kind === 'express') {
       placed.push(...translation.fields)
       continue
@@ -319,7 +397,7 @@ function resolveFrontmatter(
   }
 
   const fields = orderBySlot(placed)
-  return { kind: 'resolved', fields, body: agent.body.trim(), diagnostics: [] }
+  return { kind: 'resolved', fields, body: agent.body.trim(), diagnostics }
 }
 
 /** Concatenates placed fields in FIELD_SLOTS order, preserving insertion order. */

@@ -116,6 +116,53 @@ test('a non-opencode harness writes no surface or mode field for any surfacing i
   }
 })
 
+test('renderAgent carries the surface afford notice on the written file (claudeCode, copilot)', () => {
+  // The Afford notice rides ALONGSIDE the written file: the frontmatter is
+  // unchanged, but the file outcome carries the transparency notice so the
+  // planner can surface it during generate.
+  for (const surfaceId of ['claudeCode', 'copilot']) {
+    const out = renderAgent({ ...baseAgent, surface: 'primary' }, surface(surfaceId))
+    expect(out.kind, surfaceId).toBe('file')
+    if (out.kind !== 'file') continue
+    expect(out.content).not.toContain('surface:')
+    expect(out.content).not.toContain('mode:')
+    const afford = out.diagnostics.filter(
+      (d) => d.code === 'custom-agent-surface-afford',
+    )
+    expect(afford, surfaceId).toHaveLength(1)
+  }
+})
+
+test('renderAgent carries the surface drop notice on the written file (delegate-only harnesses)', () => {
+  for (const surfaceId of ['cursor', 'gemini', 'pi', 'junie']) {
+    const out = renderAgent({ ...baseAgent, surface: 'primary' }, surface(surfaceId))
+    expect(out.kind, surfaceId).toBe('file')
+    if (out.kind !== 'file') continue
+    expect(out.content).not.toContain('surface:')
+    expect(out.content).not.toContain('mode:')
+    const dropped = out.diagnostics.filter(
+      (d) => d.code === 'custom-agent-surface-dropped',
+    )
+    expect(dropped, surfaceId).toHaveLength(1)
+  }
+})
+
+test('renderAgent attaches no surface notice for delegate or omitted surface', () => {
+  for (const surfaceId of ['claudeCode', 'copilot', 'cursor', 'gemini', 'pi', 'junie', 'opencode']) {
+    for (const intent of ['delegate', undefined] as const) {
+      const out = renderAgent({ ...baseAgent, surface: intent }, surface(surfaceId))
+      expect(out.kind, `${surfaceId} ${intent}`).toBe('file')
+      if (out.kind !== 'file') continue
+      const surfaceNotices = out.diagnostics.filter(
+        (d) =>
+          d.code === 'custom-agent-surface-afford' ||
+          d.code === 'custom-agent-surface-dropped',
+      )
+      expect(surfaceNotices, `${surfaceId} ${intent}`).toEqual([])
+    }
+  }
+})
+
 test('cursor golden: emits readonly (the one portable restriction)', () => {
   const out = renderAgent({ ...baseAgent, readonly: true }, surface('cursor'))
   expect(out.kind).toBe('file')

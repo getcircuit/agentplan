@@ -264,6 +264,11 @@ function planCustomAgentArtifacts({
         targetId: surface.targetId,
         status: 'written',
       })
+      // Transparency notices the renderer attached (surface Afford/Drop) surface
+      // only when the file is actually written: a reader-conflict above would
+      // have continued without writing, so the notice never fires for an agent
+      // that was not emitted.
+      diagnostics.push(...outcome.diagnostics)
       const id = ownedArtifactId(surface.surfaceId, agent.name)
       desiredIds.add(id)
       activeSurfaceIds.add(surface.surfaceId)

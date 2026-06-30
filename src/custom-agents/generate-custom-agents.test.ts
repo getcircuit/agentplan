@@ -287,6 +287,55 @@ test('an unknown frontmatter field yields an ERROR diagnostic and writes no file
   expect(result.ledger).toEqual([])
 })
 
+test('surface: primary surfaces the afford and drop notices through the generate diagnostics', () => {
+  // The resolve-outcome notices (surface Afford/Drop) must reach the generate
+  // result's diagnostics list, not be discarded at render. With claudeCode
+  // (invocation -> afford) and gemini (delegate-only -> drop) enabled, a
+  // surface: primary agent surfaces exactly one of each.
+  const root = tempRoot()
+  writeAgent(root, 'scout', 'name: scout\ndescription: recon\nsurface: primary')
+
+  const { result } = runGenerate(root, [])
+
+  const afford = result.diagnostics.filter(
+    (d) => d.code === 'custom-agent-surface-afford',
+  )
+  expect(afford).toHaveLength(1)
+  expect(afford[0].severity).toBe('notice')
+  expect(afford[0].summary).toContain('claude --agent scout')
+
+  const dropped = result.diagnostics.filter(
+    (d) => d.code === 'custom-agent-surface-dropped',
+  )
+  expect(dropped).toHaveLength(1)
+  expect(dropped[0].severity).toBe('notice')
+  expect(dropped[0].summary).toContain('gemini')
+
+  // The notice is informational: the agent is still written for both harnesses,
+  // and no frontmatter surfacing field leaks into either file.
+  expect(result.ledger.map((e) => e.id).sort()).toEqual([
+    'custom-agent:claudeCode:scout',
+    'custom-agent:gemini:scout',
+  ])
+})
+
+test('surface: delegate or omitted surfaces no surface notice through generate', () => {
+  for (const frontmatter of [
+    'name: scout\ndescription: recon\nsurface: delegate',
+    'name: scout\ndescription: recon',
+  ]) {
+    const root = tempRoot()
+    writeAgent(root, 'scout', frontmatter)
+    const { result } = runGenerate(root, [])
+    const surfaceNotices = result.diagnostics.filter(
+      (d) =>
+        d.code === 'custom-agent-surface-afford' ||
+        d.code === 'custom-agent-surface-dropped',
+    )
+    expect(surfaceNotices, frontmatter).toEqual([])
+  }
+})
+
 test('an extends-provided customAgents source resolves even when the user config declares none (fix #4)', () => {
   const root = tempRoot()
   // A base config declares the canonical custom-agent source.

@@ -41,6 +41,9 @@ function syntheticOwner(dir: string): CustomAgentsSurface {
     identity: 'frontmatter',
     allowedFields: ['name', 'description', 'readonly'],
     defaultFrontmatter: {},
+    // Irrelevant to the scan-graph reader-conflict path this fixture exercises;
+    // `none` is the neutral value.
+    primarySupport: { kind: 'none' },
     crossReadsSurfaceIds: [],
     extensionSignal: null,
     ownDirWins: true,
@@ -253,6 +256,8 @@ test('scanForSurface reads ownDirWins from the registry surface, not a hardcoded
     identity: 'frontmatter',
     allowedFields: ['name', 'description'],
     defaultFrontmatter: {},
+    // Irrelevant to the single-definition precedence path this fixture exercises.
+    primarySupport: { kind: 'none' },
     crossReadsSurfaceIds: [],
     extensionSignal: null,
     ownDirWins: false,
