@@ -3,11 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "bin": {
-    "agentplan": "./bin/agentplan"
+    "agentplan": "./dist/cli.mjs"
   },
+  "files": [
+    "dist"
+  ],
   "type": "module",
   "imports": {
     "#test/*": "./test/*"
+  },
+  "exports": {
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsdown && node scripts/copy-ui-dist.mjs",

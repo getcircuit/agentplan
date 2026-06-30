@@ -1,0 +1,74 @@
+import childProcess from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, test } from 'vitest'
+
+// Asserts the npm tarball packlist and package.json bin are correct for the
+// published package. Does NOT do a full npm install (too slow for a unit check);
+// the tarball-install proof lives in the manual verification step.
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+
+type PacklistEntry = {
+  path: string
+}
+
+function packDryRun(): PacklistEntry[] {
+  const result = childProcess.spawnSync(
+    'npm',
+    ['pack', '--dry-run', '--json'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  )
+  if (result.status !== 0) {
+    throw new Error(`npm pack --dry-run failed:\n${result.stderr}`)
+  }
+  // npm pack --json writes JSON to stdout, but prepare runs the build first and
+  // that build script also writes to stdout. Slice from the first `[` so the
+  // JSON parser only sees the packlist array.
+  const jsonStart = result.stdout.indexOf('[')
+  if (jsonStart === -1) {
+    throw new Error(`No JSON array found in npm pack output:\n${result.stdout}`)
+  }
+  const parsed = JSON.parse(result.stdout.slice(jsonStart)) as Array<{
+    files: PacklistEntry[]
+  }>
+  return parsed[0]?.files ?? []
+}
+
+test('packlist includes dist and excludes src, test, and ui', () => {
+  const files = packDryRun()
+  const paths = files.map((f) => f.path)
+
+  expect(paths.some((p) => p.startsWith('dist/'))).toBe(true)
+
+  for (const excluded of ['src/', 'test/', 'ui/']) {
+    const hit = paths.find((p) => p.startsWith(excluded))
+    expect(
+      hit,
+      `unexpected packlist entry under ${excluded}: ${hit}`,
+    ).toBeUndefined()
+  }
+})
+
+test('packlist includes dist/cli.mjs', () => {
+  const files = packDryRun()
+  const paths = files.map((f) => f.path)
+  expect(paths).toContain('dist/cli.mjs')
+})
+
+test('package.json bin points to dist/cli.mjs', () => {
+  const pkgPath = path.join(repoRoot, 'package.json')
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+    bin?: Record<string, string>
+  }
+  expect(pkg.bin?.agentplan).toBe('./dist/cli.mjs')
+})
+
+test('package.json exports contains package.json self-reference', () => {
+  const pkgPath = path.join(repoRoot, 'package.json')
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {
+    exports?: Record<string, string>
+  }
+  expect(pkg.exports?.['./package.json']).toBe('./package.json')
+})

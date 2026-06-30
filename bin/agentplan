@@ -1,4 +1,7 @@
 #!/bin/sh
+# Dev launcher: runs cli.ts directly via Node type-stripping. For in-repo use
+# only. The package bin (dist/cli.mjs) is the compiled entry used when
+# agentplan is installed as a dependency.
 set -e
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
