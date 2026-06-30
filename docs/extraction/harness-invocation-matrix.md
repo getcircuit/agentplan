@@ -67,11 +67,13 @@ The file-format-only research drew four wrong conclusions on the invocation axis
 
 ## Implication for a canonical `surface` (primary/delegate) trait
 
+This implication SHIPPED. The `surface` (delegate / primary) trait now lives in the trait-translation layer; see the living docs [../design-03-agent-trait-translation.md](../design-03-agent-trait-translation.md) and [../custom-agents.md](../custom-agents.md). The analysis below is the verified research it was built on.
+
 A portable `surface: delegate | primary` intent translates three different ways, because primary-ness lives in three different locations across harnesses:
 
 | Outcome | Harnesses | What agentplan emits for `surface: primary` |
 | --- | --- | --- |
-| **Express** (in the agent file) | opencode | `mode: primary` / `all` in the generated file (the only in-file expression; today agentplan forces `mode: subagent`, which narrows opencode's default `all`) |
+| **Express** (in the agent file) | opencode | `mode: all` in the generated file via the surfacing descriptor (`mode: subagent` for `delegate`); the only in-file expression |
 | **Afford** (supported, but not as a file property) | Claude Code, Copilot | not a frontmatter key: emit the `--agent <name>` invocation affordance; optionally write Claude's settings `agent:` entry (project-global, opt-in) |
 | **Drop** (no concept for custom agents) | Cursor, Gemini, Codex, Pi, Junie | omit, with an advisory notice |
 

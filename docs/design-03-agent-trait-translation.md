@@ -1,18 +1,18 @@
 ---
-description: ADR proposing a trait-translation layer for the custom-agents surface. Generalizes the shipped readonly machinery into a trait table where translate(trait, surface) resolves to express / afford / drop / skip, with namespaced value tokens rejected at parse. Extends design-02 with a principled gate for what may be added past the portable core, and adds the first new trait, surface (delegate / primary), grounded in the verified invocation matrix.
+description: The trait-translation layer behind the custom-agents surface. Generalizes the readonly machinery into a trait table where translate(trait, surface) resolves to express / afford / drop / skip, with namespaced value tokens rejected at parse. The trait-table refactor and the first new trait, surface (delegate / primary), shipped; the remaining lanes (permissions, maxTurns, reasoning, the bounded overrides model pin) are future.
 ---
 
 # Design 03: Agent trait translation layer
 
-> PROPOSED. Not yet implemented. The shipped surface is [../custom-agents.md](../custom-agents.md) + code; this ADR proposes the next architecture for it. Where it ever disagrees with shipped code, the code wins.
+> The trait-table architecture and the `surface` (delegate / primary) trait have SHIPPED. The living reference for the surface as a whole is [custom-agents.md](custom-agents.md) + code; this doc records the trait-translation design and the lanes still ahead. Where it disagrees with shipped code, the code wins. Deferred lanes are marked "defer" / "future" inline.
 
-Status: proposed. Extends [design-02](design-02-custom-agents-surface.md) (custom-agents surface) and depends on the `surfaces[]` model from [design-01](design-01-standalone-extraction.md). Grounded in [harness-capability-matrix.md](harness-capability-matrix.md) (surfaces and file format) and [harness-invocation-matrix.md](harness-invocation-matrix.md) (how agents are invoked).
+Status: surface slice shipped; remaining lanes future. Extends [design-02](extraction/design-02-custom-agents-surface.md) (custom-agents surface) and depends on the `surfaces[]` model from [design-01](extraction/design-01-standalone-extraction.md). Grounded in [harness-capability-matrix.md](extraction/harness-capability-matrix.md) (surfaces and file format) and [harness-invocation-matrix.md](extraction/harness-invocation-matrix.md) (how agents are invoked).
 
 ## Context
 
 design-02 shipped the custom-agents surface with a deliberately minimal portable core (`name`, `description`, `readonly`, plus the body) and a reject-everything-else stance, because harness-specific frontmatter values (`model`, `tools`, `mcpServers`) materialize invalid config when copied across harnesses. It left one question open: is the portable core a permanent ceiling, or can the API carry more portable intent without losing the "refuse rather than guess" safety that the reject stance protects?
 
-This ADR answers it. The core is not the ceiling; the ceiling is a per-trait gate. The shipped `readonly` handling is already a one-trait instance of that gate (native field on Cursor, a `permission` fragment on opencode, skip elsewhere). Generalize it into a trait table, and the question "can we add trait X" becomes "what is X's failure mode when a harness cannot express it."
+This design answers it. The core is not the ceiling; the ceiling is a per-trait gate. The `readonly` handling was already a one-trait instance of that gate (native field on Cursor, a `permission` fragment on opencode, skip elsewhere). Generalized into a trait table, the question "can we add trait X" becomes "what is X's failure mode when a harness cannot express it."
 
 ## The gate: classify every trait by its failure mode
 
@@ -47,7 +47,7 @@ Afford is the outcome the earlier file-format-only research could not see, becau
 | `description` | shipped | string | required | structural | delegation matching |
 | body | shipped | markdown | required | structural | system prompt; `developer_instructions` on Codex |
 | `readonly` | shipped | bool | `false` | Skip | the one convergent capability axis; Express on Cursor/opencode, Skip elsewhere |
-| `surface` | **propose to add** | `delegate \| primary` | `delegate` | Express / Afford / Drop | the first Afford-bearing trait; see below |
+| `surface` | **shipped** | `delegate \| primary` | `delegate` | Express / Afford / Drop | the first Afford-bearing trait; see below |
 | `permissions` | defer (lane 1) | `{edit,shell,web,mcp: allow\|ask\|deny}` | `inherit` | Skip | the honest generalization of `readonly` over action-classes (not tool names); flips today's `readonly` Skips to Express on Codex (`sandbox_mode`), Junie/Gemini (tool allowlists) |
 | `maxTurns` | defer (candidate) | int | unset | Drop | honest (a plain integer transfers verbatim) but low value; the cleanest proof the Drop machinery works |
 | `reasoning` | defer (drift-class) | `standard \| extended \| deep` | `standard` | Drop | a closed, harness-owned ordinal, but the 3-into-N enum mapping is maintainer judgment; ships only behind the drift discipline below |
@@ -58,15 +58,15 @@ The floor never moves: an agent with only `name`, `description`, and a body rend
 
 ## `surface` (delegate / primary) in detail
 
-The invocation research ([harness-invocation-matrix.md](harness-invocation-matrix.md)) establishes that a custom agent can drive the session on exactly 3 of 8 harnesses, and that primary-ness is declared in three different locations. A portable `surface: delegate | primary` intent therefore translates three ways:
+The invocation research ([harness-invocation-matrix.md](extraction/harness-invocation-matrix.md)) establishes that a custom agent can drive the session on exactly 3 of 8 harnesses, and that primary-ness is declared in three different locations. A portable `surface: delegate | primary` intent therefore translates three ways:
 
 | Outcome | Harnesses | Emit for `surface: primary` |
 | --- | --- | --- |
-| Express | opencode | `mode: primary` / `all` in the file (today agentplan forces `mode: subagent`, which narrows opencode's default `all`) |
+| Express | opencode | `mode: all` in the file via the surfacing descriptor (`mode: subagent` for `delegate`) |
 | Afford | Claude Code, Copilot | the `--agent <name>` invocation affordance; optionally Claude's settings `agent:` entry (project-global, opt-in) |
 | Drop | Cursor, Gemini, Codex, Pi, Junie | omit, with an advisory notice |
 
-`surface` is not capability-restricting, so it never Skips. The default is `delegate`, which on opencode renders as the surface-injected `mode: subagent` (the value is the harness's, not the author's, exactly as today's `defaultFrontmatter` works). The original "make this agent tabbable" request reduces to: one in-file change on opencode, an affordance emitter for Claude and Copilot, and inert on the other five. It is a thin trait, justified by being the author's single point of intent plus a genuinely supported capability on three harnesses, not by portability.
+`surface` is not capability-restricting, so it never Skips. The default is `delegate`, which on opencode renders as the surfacing-descriptor value `mode: subagent` (the value is the harness's, not the author's; the descriptor replaced the former fixed `defaultFrontmatter` key and stays byte-identical for a delegate agent). The original "make this agent tabbable" request reduced to: one in-file change on opencode, an affordance emitter for Claude and Copilot, and inert on the other five. It is a thin trait, justified by being the author's single point of intent plus a genuinely supported capability on three harnesses, not by portability.
 
 ## The model rationale (why `modelTier` stays rejected)
 
@@ -80,28 +80,28 @@ A mistranslated model is silently wrong, not more-capable, so the Skip net never
 
 ## Machinery
 
-Generalize the shipped renderer into a resolution pass over a trait table:
+The renderer is a resolution pass over a trait table (`custom-agents/renderers/traits.ts`):
 
 ```
 resolveFrontmatter(agent, surface) -> { fields, body, diagnostics } | { skip, reason }
 ```
 
-Each trait is one row carrying its class (`whenUnexpressible: drop | skip`), a value-aware `isActive` predicate (the generalization of `RESTRICTING_FIELD_ACTIVE`), and a per-surface translator returning express / afford / drop / skip. The renderers (`markdown.ts`, `codex-toml.ts`) become dumb serializers: they take resolved fields plus a body and emit YAML or TOML, with no field literals and no capability gate of their own. Adding a trait is one row; adding a harness is one column (largely the registry data it already declares). The shipped `readonly` / `readonlyFrontmatter` / `capabilityRestrictionSkip` handling becomes the first rows, with byte-identical output.
+Each trait is one row carrying its class (`whenUnexpressible: drop | skip`), a value-aware `isActive` predicate, and a per-surface `translate` returning express / afford / drop / skip. The serializers (`markdown.ts`, `codex-toml.ts`) are dumb emitters: they take resolved fields plus a body and emit YAML or TOML, with no field literals and no capability gate of their own. Adding a trait is one row; adding a harness is one column (largely the registry data it already declares). The `readonly` handling is the first capability row, expressed natively on Cursor and via the `readonlyFrontmatter` fragment on opencode, and the trait-table refactor kept output byte-identical for the prior 8 harnesses.
 
-The Afford outcome is the one extension to the output model: beyond emitting a frontmatter file, a trait may emit a companion artifact (a settings entry) or a documented affordance. That makes the custom-agents surface able to touch more than the agent file, which connects to the `surfaces[]` model in design-01.
+The Afford outcome is the one extension to the output model: beyond emitting a frontmatter file, a trait may emit a companion artifact (a settings entry) or a documented affordance. The shipped `surface` trait uses the affordance form (a transparency notice naming the `--agent` command on Claude and Copilot); the companion-artifact form (writing Claude's settings `agent:` entry) stays a deferred open question below. This makes the custom-agents surface able to touch more than the agent file, which connects to the `surfaces[]` model in design-01.
 
 ## Drift discipline (for future drift-class traits)
 
 Any trait whose value space is owned by an external moving target (`reasoning` enums, a future `modelTier`) is drift-class and carries dated cells `(native, verifiedOn, source, confidence)`, mirroring [../mcp-harness-support.md](../mcp-harness-support.md), with CI gates: a staleness gate (no cell older than a budget), a confidence gate (no shipped default lands on an `uncertain` cell), and a shape gate (golden per-harness render tests, e.g. asserting Copilot `model` is a string not an array). `name`, `description`, `body`, `readonly`, `surface`, and `maxTurns` carry no living data and are exempt.
 
-## What ships first, what is deferred
+## What shipped, what is deferred
 
-Ship:
+Shipped:
 
-1. Refactor the renderer to the trait table + `resolveFrontmatter`, byte-identical output for the current 8 harnesses.
-2. Add `surface: delegate | primary` (Express on opencode, Afford on Claude and Copilot, Drop on the other five), plus the noticed-Drop and Afford machinery.
+1. The renderer refactor to the trait table + `resolveFrontmatter`, byte-identical output for the prior 8 harnesses.
+2. `surface: delegate | primary` (Express on opencode, Afford on Claude and Copilot, Drop on the other five), plus the noticed-Drop and Afford machinery.
 
-Deferred lanes, in priority order: `permissions` over action-classes (flips `readonly` Skips to Express, broadening coverage while staying honest); `maxTurns` / `reasoning` (cheap, gated by the drift discipline for `reasoning`); the bounded `overrides` per-harness model pin (only if the one-source ergonomic need proves real).
+Deferred lanes (future), in priority order: `permissions` over action-classes (flips `readonly` Skips to Express, broadening coverage while staying honest); `maxTurns` / `reasoning` (cheap, gated by the drift discipline for `reasoning`); the bounded `overrides` per-harness model pin (only if the one-source ergonomic need proves real).
 
 Walls, unchanged from design-02: raw `model`, `tools`, `mcpServers` stay Reject-class.
 
