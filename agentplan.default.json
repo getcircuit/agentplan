@@ -5,9 +5,7 @@
       "global": [".agents/skills"],
       "scoped": []
     },
-    "customAgents": {
-      "global": []
-    }
+    "customAgents": []
   },
   "skills": {
     "*": "enabled"

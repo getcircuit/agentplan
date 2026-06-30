@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 
+import type { Diagnostic } from './diagnostics.ts'
 import { configLayer, loadInheritedConfig } from './declared-config.ts'
 
 function tempDir(): string {
@@ -106,4 +107,44 @@ test('loadInheritedConfig tolerates a missing or string extends', () => {
   expect(loadInheritedConfig(dir, 'base.json').instructions).toEqual([
     'Base.md',
   ])
+})
+
+test('loadInheritedConfig warns and drops content when a declared base is missing', () => {
+  const dir = tempDir()
+  const diagnostics: Diagnostic[] = []
+
+  // The base is named in extends but absent on disk: its content is dropped and
+  // the loss is surfaced, not swallowed.
+  const merged = loadInheritedConfig(dir, 'missing.json', diagnostics)
+
+  expect(merged.instructions).toEqual([])
+  expect(diagnostics).toHaveLength(1)
+  expect(diagnostics[0]).toMatchObject({
+    severity: 'warning',
+    code: 'config-base-not-found',
+    source: 'missing.json',
+  })
+})
+
+test('loadInheritedConfig warns and drops content when a declared base is malformed', () => {
+  const dir = tempDir()
+  const diagnostics: Diagnostic[] = []
+
+  // The base exists but is not valid JSONC. It must not parse to a partial
+  // value or be silently ignored: the inherited content is dropped and the
+  // parse failure is reported with the path.
+  fs.writeFileSync(
+    path.join(dir, 'broken.json'),
+    '{ "sources": { "instructions": ["X.md"] }', // missing closing brace
+  )
+
+  const merged = loadInheritedConfig(dir, 'broken.json', diagnostics)
+
+  expect(merged.instructions).toEqual([])
+  expect(diagnostics).toHaveLength(1)
+  expect(diagnostics[0]).toMatchObject({
+    severity: 'warning',
+    code: 'config-base-malformed-json',
+    source: 'broken.json',
+  })
 })

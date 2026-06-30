@@ -140,7 +140,7 @@ test('a stale managed artifact is an mcp warning naming the cleanup command', ()
     severity: 'warning',
     entity: 'old/path',
     message:
-      'Stale managed artifact left on disk: old/path. Run make generate to clean it up.',
+      'Stale managed artifact left on disk: old/path. Run agentplan generate to clean it up.',
     anchorKey: null,
   })
 })

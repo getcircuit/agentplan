@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { parse } from './vendor/jsonc-parser.mjs'
-import { isRecord } from './validation.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import { warning as diagWarning } from './diagnostics.ts'
+import { isRecord, parseJsonc } from './validation.ts'
 
 // The single reader of what an agentplan config declares. Generation (strict,
 // throws on invalid) and the UI read-state (tolerant, adds provenance) both
@@ -100,12 +101,54 @@ function normalizeExtends(value: unknown): string[] {
   return typeof value === 'string' ? [value] : stringArray(value)
 }
 
-/** Reads a JSON/JSONC file, tolerating absence and parse errors. */
-function readConfigFile(absolute: string): unknown {
-  if (!fs.existsSync(absolute)) return null
+/**
+ * Reads one `extends` base file, distinguishing "missing" from "declared but
+ * unreadable". A base the user explicitly listed must never be dropped in
+ * silence: when it is absent, emit `config-base-not-found`; when it exists but
+ * fails to parse, emit `config-base-malformed-json` (carrying the path and the
+ * parse error). Either way the returned layer is empty, so the caller reports
+ * the inherited content as dropped instead of shipping a config that silently
+ * lost it. `diagnostics` is an optional sink; tolerant readers (UI/state) omit
+ * it and keep the old best-effort behavior.
+ */
+function readConfigFile(
+  absolute: string,
+  displayPath: string,
+  diagnostics?: Diagnostic[],
+): unknown {
+  if (!fs.existsSync(absolute)) {
+    diagnostics?.push(
+      diagWarning(
+        'config-base-not-found',
+        `extends base not found: ${displayPath}`,
+        {
+          source: displayPath,
+          detail:
+            'The base is declared in extends but does not exist on disk; its inherited instructions, MCP servers, and skills were dropped.',
+        },
+      ),
+    )
+
+    return null
+  }
+
   try {
-    return parse(fs.readFileSync(absolute, 'utf8'))
-  } catch {
+    return parseJsonc(fs.readFileSync(absolute, 'utf8'))
+  } catch (parseError) {
+    const parseMessage =
+      parseError instanceof Error ? parseError.message : String(parseError)
+
+    diagnostics?.push(
+      diagWarning(
+        'config-base-malformed-json',
+        `extends base failed to parse: ${displayPath}`,
+        {
+          source: displayPath,
+          detail: `${parseMessage}. Its inherited instructions, MCP servers, and skills were dropped.`,
+        },
+      ),
+    )
+
     return null
   }
 }
@@ -114,11 +157,14 @@ function readConfigFile(absolute: string): unknown {
  * The merged declared sections of the config(s) reached via `extends`, read one
  * level deep. A base that itself extends another base is not chased; that
  * matches generation's single-level merge today. `extends` may be a string or
- * an array of strings.
+ * an array of strings. When `diagnostics` is supplied, a declared base that is
+ * missing or malformed is reported (and its content dropped) rather than
+ * silently ignored.
  */
 function loadInheritedConfig(
   rootDir: string,
   extendsValue: unknown,
+  diagnostics?: Diagnostic[],
 ): ConfigLayer {
   let merged = emptyLayer()
 
@@ -127,7 +173,10 @@ function loadInheritedConfig(
       ? relative
       : path.resolve(rootDir, relative)
 
-    merged = mergeLayers(merged, configLayer(readConfigFile(absolute)))
+    merged = mergeLayers(
+      merged,
+      configLayer(readConfigFile(absolute, relative, diagnostics)),
+    )
   }
 
   return merged

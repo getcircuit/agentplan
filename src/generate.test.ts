@@ -1093,6 +1093,52 @@ test('removes stale lock-owned opencode.json when MCP config is removed', () => 
   expect(mcpLedgerSurfaceIds(result.lock ?? {})).not.toContain('opencode')
 })
 
+test('a lock with a foreign schemaVersion is not trusted: generate rebuilds ownership and does not mis-claim', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: {
+        docs: { command: 'node' },
+      },
+    },
+  })
+
+  // First run owns opencode.json under a schemaVersion-1 lock.
+  generateToFs(configPath)
+  expect(fs.existsSync('/workspace/opencode.json')).toBe(true)
+
+  // A different agentplan version rewrote the lock with a schemaVersion this
+  // build does not recognize. The recorded ownership must not be trusted.
+  const lockPath = '/workspace/agentplan.lock.json'
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
+  lock.schemaVersion = 99
+  writeJson({ filePath: lockPath, data: lock })
+
+  // Drop the MCP server. With a TRUSTED lock this would remove the now-stale
+  // opencode.json; with the foreign-schema lock discarded, generate has no
+  // proof it owns the file, so it must NOT delete it (no mis-claim) and must
+  // surface the schema mismatch.
+  writeJson({
+    filePath: configPath,
+    data: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: [] },
+    },
+  })
+
+  const result = generate({ configPath })
+
+  executeGenerateResult(configPath, result)
+
+  expect(result.diagnostics.some((d) => d.code === 'lock-schema-version')).toBe(
+    true,
+  )
+  // Ownership was rebuilt from scratch: the unproven file is left in place
+  // instead of being deleted on the strength of a mismatched-schema lock.
+  expect(fs.existsSync('/workspace/opencode.json')).toBe(true)
+})
+
 // MCP lock format migration: an OLD lock (mcp.targets[], no mcp: entries in
 // artifacts[]) must not orphan or clobber managed MCP files across the format
 // change. These tests rewrite a freshly generated unified lock back into the

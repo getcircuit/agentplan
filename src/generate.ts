@@ -833,6 +833,30 @@ function readLockDocument(ctx: GeneratorContext): unknown {
 }
 
 /**
+ * Gates the lock by schemaVersion before its ownership is trusted. doctor warns
+ * on a foreign schemaVersion and treats the lock as stale; generate must do the
+ * same on the write path, or it would read ownership out of a lock a different
+ * version wrote and either mis-claim files it does not own or fail to reclaim
+ * files it does. A null lock, or one whose schemaVersion is not the version this
+ * build writes (1), is treated as no prior ownership: every owned-artifact and
+ * MCP-target reader then degrades to empty, so this run re-establishes ownership
+ * from scratch. The mismatch is surfaced as a warning, mirroring doctor.
+ */
+function lockForOwnership(lock: unknown, diagnostics: Diagnostic[]): unknown {
+  if (lock === null) return null
+  if (isRecord(lock) && lock.schemaVersion === 1) return lock
+
+  diagnostics.push(
+    diagWarning(
+      'lock-schema-version',
+      'agentplan.lock.json has an unrecognized schemaVersion (this version writes 1); re-establishing ownership from scratch',
+    ),
+  )
+
+  return null
+}
+
+/**
  * Reads the previous harness-surface ownership records from the lock's
  * unified artifacts section. Same trust rules as the MCP reader: entries are
  * structural, paths must stay inside the root, and a record missing its proof
@@ -1302,7 +1326,12 @@ function generate(options: GeneratorOptions): GenerateResult {
     }
   }
 
-  const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends)
+  const inherited = loadInheritedConfig(
+    ctx.rootDir,
+    userConfig.extends,
+    diagnostics,
+  )
+
   const resolved = resolveConfig(ctx, userConfig, inherited)
   // Inherited instruction patterns drive base-vs-user origin classification.
   const baseInstructions = inherited.instructions
@@ -1338,8 +1367,10 @@ function generate(options: GeneratorOptions): GenerateResult {
 
   diagnostics.push(...packagePlan.mcpDiagnostics)
   // One read of the lock document feeds both the MCP-target reader and the
-  // harness-artifact reader below.
-  const previousLock = readLockDocument(ctx)
+  // harness-artifact reader below. A lock with a foreign schemaVersion is gated
+  // to null here, so both readers degrade to empty and ownership is rebuilt from
+  // scratch rather than trusted out of a mismatched-schema lock.
+  const previousLock = lockForOwnership(readLockDocument(ctx), diagnostics)
   const { current: previousMcpTargets, orphaned: orphanedMcpArtifacts } =
     readPreviousMcpTargets(previousLock)
 
@@ -1482,7 +1513,12 @@ function expectedContent(configPath: string): {
 
   const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
-  const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends)
+  const inherited = loadInheritedConfig(
+    ctx.rootDir,
+    userConfig.extends,
+    diagnostics,
+  )
+
   const resolved = resolveConfig(ctx, userConfig, inherited)
   const resolvedSources = resolveAllSources(
     ctx,

@@ -55,6 +55,8 @@ type DiagnosticCode =
   | 'config-malformed-jsonc'
   | 'config-missing-file'
   | 'config-not-loaded'
+  | 'config-base-not-found'
+  | 'config-base-malformed-json'
   | 'config-shape-extends'
   | 'config-shape-gitignore'
   | 'config-shape-target-value'

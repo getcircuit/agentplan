@@ -131,7 +131,7 @@ function setSkillState(ctx: CliContext, state: 'enabled' | 'disabled'): number {
   const resolvedPath = path.resolve(configPath)
 
   if (!fs.existsSync(resolvedPath)) {
-    console.error("No workspace skill config found. Run 'make setup' first.")
+    console.error("No agentplan config found. Run 'agentplan generate' first.")
 
     return 1
   }

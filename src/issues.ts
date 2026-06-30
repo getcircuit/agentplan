@@ -132,7 +132,7 @@ function mcpIssues(
       section: 'mcp',
       severity: 'warning',
       entity: artifact,
-      message: `Stale managed artifact left on disk: ${artifact}. Run make generate to clean it up.`,
+      message: `Stale managed artifact left on disk: ${artifact}. Run agentplan generate to clean it up.`,
       anchorKey: null,
     })
   }
