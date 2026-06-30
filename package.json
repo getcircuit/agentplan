@@ -24,6 +24,8 @@
     "prepare": "npm run build",
     "test": "vitest",
     "test:ui": "vitest run -c ui/vitest.config.ts",
+    "release": "node scripts/release/release.ts --publish",
+    "release:dry": "node scripts/release/release.ts --dry-run",
     "typecheck": "tsc -p tsconfig.json --pretty false",
     "vendor": "node scripts/vendor.mjs"
   },

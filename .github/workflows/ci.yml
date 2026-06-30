@@ -16,6 +16,8 @@ jobs:
       - run: npm ci
       - name: typecheck
         run: npx tsc -p tsconfig.json --pretty false
+      - name: format
+        run: npx oxfmt --check
       - name: test
         run: npx vitest run
       - name: cli boots
