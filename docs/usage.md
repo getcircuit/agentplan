@@ -2,11 +2,11 @@
 description: CLI reference, config reference, worked recipes, decisions, and testing approach for Agentplan MCP + harness support.
 ---
 
-# Agentplan Usage
+# Agentplan usage
 
 Agentplan resolves instruction sources and MCP server config into a generated `AGENTS.md`, harness bridge files, and per-harness MCP artifacts. This document covers the CLI, the `agentplan.jsonc` `mcp` config block, worked recipes, the decisions behind the design, and the testing approach.
 
-## CLI Reference
+## CLI reference
 
 The binary is `agentplan`. Without `--config`, it walks upward from the current directory to find the nearest `agentplan.jsonc` (then `agentplan.json`), stopping at your home directory. Pass `--config <path>` to override.
 
@@ -71,9 +71,9 @@ Removes everything `generate` produced, using `agentplan.lock.json` as the manif
 agentplan clean [--config <path>] [--dry-run] [--json | --text]
 ```
 
-Removal re-proves ownership at the moment of each unlink, exactly as `generate` does: a file whose content no longer hashes to the lock proof (you edited it), a symlink retargeted by hand, or an `AGENTS.md` that no longer matches the deterministic re-assembly is **preserved**, never deleted. `agentplan.jsonc` (your source config) is never touched.
+Removal re-proves ownership at the moment of each unlink, exactly as `generate` does: a file whose content no longer hashes to the lock proof (you edited it), a symlink retargeted by hand, or an `AGENTS.md` that no longer matches the deterministic re-assembly is preserved, never deleted. `agentplan.jsonc` (your source config) is never touched.
 
-Ordering is safety-critical: artifacts are removed first, and the schema and lock are deleted **last and only when nothing was preserved**. If any artifact (or `AGENTS.md`) was preserved, the lock and schema are retained so a later run still owns the survivors. This means clean never orphans a file the lock owns.
+Ordering is safety-critical: artifacts are removed first, and the schema and lock are deleted last, only when nothing was preserved. If any artifact (or `AGENTS.md`) was preserved, the lock and schema are retained so a later run still owns the survivors. Clean never orphans a file the lock owns.
 
 Requires a prior `generate`. With no lock present, clean reports `Nothing to clean` and exits `0`.
 
@@ -176,8 +176,6 @@ Warning: user-owned MCP artifact preserved: opencode.json; Agentplan will leave 
 
 A drifted managed artifact (your edits to a file Agentplan owns) is an `Error`; a preserved user-owned artifact is a `Warning`.
 
-After streaming the diagnostics, `doctor` prints a one-line verdict footer to stderr: `✓ All checks passed` when there are no errors and no warnings, or `✗ N error(s), M warning(s)` otherwise (red when any error is present, yellow for warnings only). `skills doctor` prints the same footer over its own findings.
-
 Exit codes: `0` when there are no errors (warnings are non-fatal), `1` when any error is present.
 
 ### ui
@@ -199,40 +197,9 @@ Because the server can trigger generation, it is locked down:
 
 The dashboard's visual design system (tokens, control heights, button and badge roles, provenance display, the row and table chassis) is documented in [the dashboard design system](../ui/DESIGN.md).
 
-### update
+## Config reference
 
-Updates the installed agentplan CLI to a GitHub release. This manages the self-hosted install, not a workspace.
-
-```
-agentplan update [--target <version>] [--force] [--json]
-```
-
-`--target <version>` installs a specific release instead of the latest; `--force` reinstalls the same version or downgrades. The run prints its progress to stderr: a spinner per step (resolve the release, download, verify, swap in the new binary) and a determinate download progress bar that fills as the tarball arrives. With `--json`, stdout carries only the machine-readable result and stderr stays silent of the live UI.
-
-### uninstall
-
-Removes the self-hosted agentplan install (the launcher and the installed binary), leaving every workspace untouched.
-
-```
-agentplan uninstall [--install-root <path>] [--dry-run] [--yes | -y] [--json]
-```
-
-`--install-root <path>` overrides where the install is located. `--dry-run` reports what would be removed without removing anything.
-
-By default, an interactive TTY asks for confirmation before removing and **defaults to abort** (only an explicit `y`/`yes` proceeds). `--yes` / `-y` skips the prompt and removes. A non-interactive run (a pipe, `CI`, or `--json`) also skips the prompt and proceeds, so scripts are unaffected. The confirmation prompt is written to stderr; stdout stays clean.
-
-### Terminal output
-
-All status output (spinners, step lines, the `update` download bar, and the `doctor` / `skills doctor` verdict footer) is written to **stderr**. stdout carries only the command's payload, so `agentplan list --json` (or any piped run) emits exactly the JSON object and nothing else.
-
-The CLI detects terminal capabilities from the stderr stream and the environment:
-
-- Color follows `FORCE_COLOR` > `NO_COLOR` > auto. `FORCE_COLOR` (any non-empty value) forces color on; `NO_COLOR` (any non-empty value) forces it off; otherwise color is on only for a real TTY.
-- Live redraws (spinners, the progress bar, in-place updates) require an interactive TTY: a real TTY, color enabled, and `CI` unset. In a pipe, in `CI`, or under `NO_COLOR`, the same steps print as plain, non-animated status lines.
-
-## Config Reference
-
-MCP server config lives in the `mcp` top-level key of `agentplan.jsonc`, a bare map from server name to server definition. It is optional: a workspace with no `mcp` key declares no servers. Which agents receive files is controlled by the separate root `targets` map, keyed by `AgentId`.
+MCP server config lives in the `mcp` top-level key of `agentplan.jsonc`, a bare map from server name to server definition. It is optional: a workspace with no `mcp` key declares no servers. The separate root `targets` map, keyed by `AgentId`, controls which agents receive files.
 
 The `agentplan.lock.json`, `agentplan.schema.json`, and all generated MCP artifacts (`opencode.json`, `.mcp.json`, `.cursor/mcp.json`, `.junie/mcp/mcp.json`, `.codex/config.toml`) are generated files. Do not hand-edit them.
 
@@ -324,7 +291,7 @@ Names that include whitespace, path separators, or control characters are reject
 
 ### Target table
 
-All five targets share one default rule: a target is enabled when servers are declared in the merged config and the target's tool is detected installed (its `globalConfigPaths` exist under the home directory). Servers declared in the shared base config count; extending the base config is itself the opt-in, so no `mcp` key is required in your own `agentplan.jsonc`. An explicit root `targets.<agentId>` entry overrides the default in either direction.
+All five targets share one default rule: a target is enabled when servers are declared in the merged config and the target's tool is detected installed (its `globalConfigPaths` exist under the home directory). Servers declared in the shared base config count, since extending the base config is itself the opt-in, so your own `agentplan.jsonc` needs no `mcp` key. An explicit root `targets.<agentId>` entry overrides the default in either direction.
 
 | Target id    | Artifact              | Notes                                                                                               |
 | ------------ | --------------------- | --------------------------------------------------------------------------------------------------- |
@@ -346,11 +313,11 @@ Merge rules for `targets` and `mcp`:
 
 - Root `targets` is a keyed map. User values override base values by `AgentId`.
 - `mcp` is a keyed server map. User values override base values by server name. Overrides are whole-server replacements.
-- Deep merge of `env`, `headers`, or OAuth objects does not happen. Changing connection details means restating the full server.
+- Agentplan does not deep-merge `env`, `headers`, or OAuth objects. Changing connection details means restating the full server.
 - A user override of `{ "enabled": true }` with no other fields restores the inherited base server (re-enable shorthand).
 - A user override of `{ "enabled": false }` suppresses an inherited server. The disabled stub must not include connection fields.
 
-## Worked Recipes
+## Worked recipes
 
 Harness bridges (instruction file copies and skill symlinks, such as `CLAUDE.md` and `.claude/skills`) activate automatically when the corresponding tool is detected installed on the system. Detection checks each Agent's declared `globalConfigPaths` under the user's home directory. A root `targets.<agentId>: "enabled"/"disabled"` preference overrides detection for any agent. A bridge has no intrinsic precondition, so the gate alone decides it.
 
@@ -609,40 +576,50 @@ agentplan generate --dry-run --json
 
 Reports planned states (`created`, `updated`, `unchanged`, etc.) without writing any files or updating the lock. Use this in CI pre-checks or before major config changes.
 
-## Decisions and Failure Model
+## Decisions and failure model
 
-These are deliberate, reviewed decisions. They should not be re-litigated without new evidence.
+These are deliberate, reviewed decisions. Do not re-litigate them without new evidence.
 
-**Materialize by default.** Agentplan writes the per-target file rather than only previewing it. Lock ownership plus drift preservation make a wrong write non-destructive (files are preserved and warnings emitted, never silently clobbered). `agentplan generate --dry-run` provides a describe-only path. A blanket describe-only default would regress the core value for a narrow risk the ownership model already mitigates.
+### Materialize by default
 
-**One unified gate, detection-gated MCP defaults.** A single root `targets` map keyed by `AgentId` gates every surface an agent owns. Detection (checking each Agent's `globalConfigPaths` under the user's home directory) defaults the gate on for an omitted agent. The bridges have no intrinsic precondition; the MCP artifact ANDs one, servers must be declared, because writing an MCP file is a behavioral commitment that causes a tool to launch server processes. So a target defaults to enabled only when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. Stay in control through your own config (disable an agent with a root `targets` entry, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers). Explicit `targets.<agentId>` overrides the default in either direction. An agent set to `"enabled"` with no servers still gets its bridges but no empty `.mcp.json`.
+Agentplan writes the per-target file rather than only previewing it. Lock ownership plus drift preservation make a wrong write non-destructive: files are preserved and warnings emitted, never silently clobbered. `agentplan generate --dry-run` provides a describe-only path. A blanket describe-only default would regress the core value for a narrow risk the ownership model already mitigates.
 
-**Junie stays a writer.** The known Junie CLI-vs-IDE on-disk format split is resolved upstream. Agentplan writes the documented IDE-readable shape, and lock ownership protects any user-maintained file. Revisit only if a user reports the Junie CLI rejecting the generated file.
+### One unified gate, detection-gated MCP defaults
 
-**OAuth on the `mcpServers` family.** Cursor and Junie remote servers that require OAuth are written as plain `url`/`headers`; both tools authorize interactively at runtime. There is no OAuth config field to map and they are not rejected. Claude Code remote servers are written as `type: "http"` `url`/`headers` and authorize at runtime the same way, so the `oauth` object is dropped there too.
+A single root `targets` map keyed by `AgentId` gates every surface an agent owns. Detection (checking each Agent's `globalConfigPaths` under the user's home directory) defaults the gate on for an omitted agent. The bridges have no intrinsic precondition. The MCP artifact ANDs one: servers must be declared, because writing an MCP file is a behavioral commitment that causes a tool to launch server processes. A target therefore defaults to enabled only when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. Stay in control through your own config: disable an agent with a root `targets` entry, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers. Explicit `targets.<agentId>` overrides the default in either direction. An agent set to `"enabled"` with no servers still gets its bridges but no empty `.mcp.json`.
 
-**Output validators are an intentional cross-check.** Each output family re-validates generated content even though the input validator already guarantees the canonical shape. This catches mapper drift between the two hand-rolled schemas. The mapper throws on impossible states for the same reason.
+### Junie stays a writer
 
-**The lock is a ledger, not a report.** A lock entry exists only for artifacts the last run owned (written, updated, or confirmed unchanged) and carries exactly the fields read back as ownership proof: `targetId`, `artifactPath`, `contentHash`. Skipped, preserved, and removed targets get no entry; their state is recomputed live by generate, list, and doctor. Earlier versions persisted per-target status snapshots and a servers section, which went stale the moment config changed and caused real bugs when mistaken for authority.
+The known Junie CLI-vs-IDE on-disk format split is resolved upstream. Agentplan writes the documented IDE-readable shape, and lock ownership protects any user-maintained file. Revisit only if a user reports the Junie CLI rejecting the generated file.
 
-**Write phase is best-effort, not transactional.** `generate` writes config, `AGENTS.md`, MCP artifacts, then the lock. A per-target build error surfaces as a clean `UserFacingError` before any write. An environmental failure mid-write (for example, disk full) can leave partially written artifacts with a stale lock. Recovery: delete the partially written MCP files and re-run `agentplan generate`. Full temp-file-plus-rename atomicity is intentionally not implemented; it is over-engineering for a local single-developer config generator.
+### OAuth on the `mcpServers` family
 
-## Testing Approach
+Cursor and Junie remote servers that require OAuth are written as plain `url`/`headers`; both tools authorize interactively at runtime. There is no OAuth config field to map, and they are not rejected. Claude Code remote servers are written as `type: "http"` `url`/`headers` and authorize at runtime the same way, so the `oauth` object is dropped there too.
 
-Tests are organized around two postures:
+### Output validators are an intentional cross-check
 
-**Behavior tests** cover user-observable outcomes that cross config resolution, generation, artifact ownership, lock state, CLI output, `list`, or `doctor`. Each scenario is expressed as a "given / when / then" case against a real temporary workspace with real files.
+Each output family re-validates generated content even though the input validator already guarantees the canonical shape. This catches mapper drift between the two hand-rolled schemas. The mapper throws on impossible states for the same reason.
 
-**Contract tests** cover narrow public contracts that should stay stable across refactors: canonical config validation (`mcp/validator.test.ts`), opencode output validation (`agents/opencode.test.ts`), common `mcpServers` output validation (`agents/mcp-servers.test.ts`), Codex TOML output validation (`agents/output-families.test.ts`), stable target planning states (`mcp/targets.test.ts`), and materializer race guards (`mcp/materialize.test.ts`).
+### The lock is a ledger, not a report
+
+A lock entry exists only for artifacts the last run owned (written, updated, or confirmed unchanged) and carries exactly the fields read back as ownership proof: `targetId`, `artifactPath`, `contentHash`. Skipped, preserved, and removed targets get no entry; their state is recomputed live by generate, list, and doctor. Earlier versions persisted per-target status snapshots and a servers section, which went stale the moment config changed and caused real bugs when mistaken for authority.
+
+### Write phase is best-effort, not transactional
+
+`generate` writes config, `AGENTS.md`, MCP artifacts, then the lock. A per-target build error surfaces as a clean `UserFacingError` before any write. An environmental failure mid-write (for example, disk full) can leave partially written artifacts with a stale lock. Recovery: delete the partially written MCP files and re-run `agentplan generate`. Full temp-file-plus-rename atomicity is intentionally not implemented; it is over-engineering for a local single-developer config generator.
+
+## Testing approach
+
+Tests are organized around two postures. Behavior tests cover user-observable outcomes that cross config resolution, generation, artifact ownership, lock state, CLI output, `list`, or `doctor`. Each scenario is expressed as a "given / when / then" case against a real temporary workspace with real files. Contract tests cover narrow public contracts that should stay stable across refactors: canonical config validation (`mcp/validator.test.ts`), opencode output validation (`agents/opencode.test.ts`), common `mcpServers` output validation (`agents/mcp-servers.test.ts`), Codex TOML output validation (`agents/output-families.test.ts`), stable target planning states (`mcp/targets.test.ts`), and materializer race guards (`mcp/materialize.test.ts`).
 
 Key test areas:
 
-- **Lifecycle tests** (in `generate.test.ts` and `generate-cli.test.ts`): fresh create, dry-run, repeat no-op, user-owned preservation, lock-owned update, drift preservation, stale cleanup, and recovery. These run the full generate pipeline in a temp workspace.
-- **Per-family parametrized tests**: Cursor and Junie share the `mcpServers` output family. Their lifecycle tests are parametrized over the two targets to keep them in sync rather than duplicated.
-- **Materialize-layer tests** (`mcp/materialize.test.ts`): last-moment hash check that refuses to overwrite or delete an artifact that changed after planning but before the write.
-- **Agent registry invariant sweep** (`agent-registry-invariants.test.ts`): a single test suite that iterates over every Agent in the AGENTS registry and asserts schema fields, validation behavior, and plan metadata are consistent. This automatically covers new targets (including Junie) without per-target boilerplate.
-- **Secret sentinels**: behavior and contract tests assert that `env`, `headers`, OAuth values, and generated artifact contents do not appear in lock metadata, `list` output, or `doctor` output. Tests use recognizable sentinel strings (for example `sk-secret-value`) so accidental leakage causes an obvious assertion failure.
-- **Test server factories**: each test file that needs a workspace uses a shared factory that constructs a minimal `agentplan.jsonc` plus lock in a temp directory. This keeps fixture creation consistent and avoids partial-workspace bugs in tests.
+- Lifecycle tests, in `generate.test.ts` and `generate-cli.test.ts`, cover fresh create, dry-run, repeat no-op, user-owned preservation, lock-owned update, drift preservation, stale cleanup, and recovery. These run the full generate pipeline in a temp workspace.
+- Per-family parametrized tests: Cursor and Junie share the `mcpServers` output family. Their lifecycle tests are parametrized over the two targets to keep them in sync rather than duplicated.
+- Materialize-layer tests (`mcp/materialize.test.ts`) run a last-moment hash check that refuses to overwrite or delete an artifact that changed after planning but before the write.
+- The agent registry invariant sweep (`agent-registry-invariants.test.ts`) is a single test suite that iterates over every Agent in the AGENTS registry and asserts schema fields, validation behavior, and plan metadata are consistent. This automatically covers new targets (including Junie) without per-target boilerplate.
+- Secret sentinels: behavior and contract tests assert that `env`, `headers`, OAuth values, and generated artifact contents do not appear in lock metadata, `list` output, or `doctor` output. Tests use recognizable sentinel strings (for example `sk-secret-value`) so accidental leakage causes an obvious assertion failure.
+- Test server factories: each test file that needs a workspace uses a shared factory that constructs a minimal `agentplan.jsonc` plus lock in a temp directory. This keeps fixture creation consistent and avoids partial-workspace bugs in tests.
 
 To add coverage for a new scenario: check the behavior matrix in [Agentplan MCP Test Matrix](../agentplan-mcp-test-matrix.md) for the relevant coverage bead, then add a behavior test in `generate-cli.test.ts` (for end-to-end CLI behavior) or a contract test in the appropriate file for narrow adapter rules.
 
@@ -659,7 +636,7 @@ To add coverage for a new scenario: check the behavior matrix in [Agentplan MCP 
 | `list` returns exit code 1                                                  | No lock file. Run `agentplan generate` first.                                                                                                                                                                                                                                                      |
 | Generated file still references an old server after I removed it            | A relocated artifact at a stale path is cleaned up only when lock-owned. If you renamed a path by hand, remove the old file manually.                                                                                                                                                              |
 
-## See Also
+## See also
 
 - [README](README.md): overview and quick start
 - [Harnesses](harnesses.md): harness bridge mechanics

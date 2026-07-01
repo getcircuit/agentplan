@@ -2,11 +2,11 @@
 description: End-to-end generate pipeline, the unified artifacts ownership model, and per-phase MCP behaviour with example output lines.
 ---
 
-# Agentplan Generate Lifecycle
+# Agentplan generate lifecycle
 
-The generate transaction covers all surfaces: MCP config files, harness instruction bridges, skills runtime symlinks, and custom-agent definition files. Every surface writes into the same unified `artifacts[]` ledger in `agentplan.lock.json`, so ownership and drift detection work the same way across all of them. This doc details the MCP slice (where the status x reason state machine lives) and the shared ownership model that every surface uses.
+The generate transaction covers all surfaces: MCP config files, harness instruction bridges, skills runtime symlinks, and custom-agent definition files. Every surface writes into the same unified `artifacts[]` ledger in `agentplan.lock.json`, so ownership and drift detection work the same way across all of them. This doc covers the MCP slice (where the status x reason state machine lives) and the shared ownership model every surface uses.
 
-How a raw `mcp` config block becomes a managed on-disk artifact, gets updated or preserved, and is cleaned up when a target is removed.
+It traces how a raw `mcp` config block becomes a managed on-disk artifact, gets updated or preserved, and gets cleaned up when a target is removed.
 
 ## Contents
 
@@ -34,13 +34,13 @@ How a raw `mcp` config block becomes a managed on-disk artifact, gets updated or
 
 Each `agentplan generate` run passes through these steps in order. Module names are the source files that implement each step.
 
-1. **Load raw config** (`generate.ts` `generate`). Read `agentplan.jsonc` (user config, JSONC) and load the base config from its `extends` path. Both are parsed as plain unknown values; no assumptions about shape yet.
+1. Load raw config (`generate.ts` `generate`). Read `agentplan.jsonc` (user config, JSONC) and load the base config from its `extends` path. Both are parsed as plain unknown values; no assumptions about shape yet.
 
-2. **Merge** (`mcp/config.ts` `resolveMcpConfig`). Call `mergeRawMcpConfig` on the two raw values, then pass the merged result through `validateMcpConfig`. Merge rules:
+2. Merge (`mcp/config.ts` `resolveMcpConfig`). Call `mergeRawMcpConfig` on the two raw values, then pass the merged result through `validateMcpConfig`. Merge rules:
    - Root `targets` is a keyed shallow map: user values override base values per `AgentId`.
    - `mcp` is a bare keyed server map: user values replace base values per server name. One special case: when the user entry is `{ "enabled": true }` with no other keys and a base entry exists, `mergeRawServers` reconstructs `{ ...baseServer, enabled: true }` so the user can re-enable an inherited server without restating its connection details.
 
-3. **Validate** (`mcp/validator.ts` `validateMcpConfig`). Parse the merged value into the canonical model: a bare `Record<serverName, McpServer>` for `mcp` plus the separately resolved root `targets: Record<AgentId, McpTargetPreference>`. The validator:
+3. Validate (`mcp/validator.ts` `validateMcpConfig`). Parse the merged value into the canonical model: a bare `Record<serverName, McpServer>` for `mcp` plus the separately resolved root `targets: Record<AgentId, McpTargetPreference>`. The validator:
    - rejects unknown keys and the removed v1 keys (`mcp.servers`, `mcp.targets`, `harnesses`), each with a message naming the v2 replacement
    - infers each server's local/remote discriminant from `command` vs `url` and rejects an explicit server `type`
    - checks that every `AgentId` in root `targets` is a known agent; an unrecognised id is an error, not a warning
@@ -48,21 +48,21 @@ Each `agentplan generate` run passes through these steps in order. Module names 
    - returns a `ValidationResult` (ok or fail with error list), never throws
    - an omitted `mcp` block parses to an empty server map, so a config that declares no servers is always valid
 
-4. **Build artifacts** (`generate.ts` `buildMcpArtifacts`). For every Agent in `AGENTS` that has an `mcp.buildArtifact`, call the target-specific builder when the target is enabled. Each builder renders the output-family content (JSON or TOML) and returns `{ content, contentHash }`. If a builder throws for an explicitly enabled target, the error is wrapped in a `UserFacingError`; a detection-defaulted target degrades to a skip with a warning instead (see the failure model).
+4. Build artifacts (`generate.ts` `buildMcpArtifacts`). For every Agent in `AGENTS` that has an `mcp.buildArtifact`, call the target-specific builder when the target is enabled. Each builder renders the output-family content (JSON or TOML) and returns `{ content, contentHash }`. If a builder throws for an explicitly enabled target, the error is wrapped in a `UserFacingError`; a detection-defaulted target degrades to a skip with a warning instead (see the failure model).
 
-5. **Plan** (`mcp/targets.ts` `buildMcpMaterializationPlan`). For every entry in `MCP_TARGETS` (derived from the same `AGENTS` registry), compute an `McpTargetPlan` that combines:
+5. Plan (`mcp/targets.ts` `buildMcpMaterializationPlan`). For every entry in `MCP_TARGETS` (derived from the same `AGENTS` registry), compute an `McpTargetPlan` that combines:
    - `resolveTargetPreference`: determines whether the target is `enabled` or `disabled` and whether that preference came from an `explicit` config entry, from `detected` (servers declared and tool detected installed), or from the `default` disabled fallback.
    - `resolveTargetStatus`: the full status x reason state machine (see table below).
    - `buildServerPlans`: for each server, decide `emit` or `omit-disabled` based on `server.enabled` and `target.supportsDisabledEntries`.
    - The returned `McpMaterializationPlan` also carries `orphanedArtifacts`: lock entries whose recorded `artifactPath` no longer matches the target's current registry path.
 
-6. **Materialize** (`apply.ts` `applyGenerateOutputs`, `artifacts/materialize.ts` `materializeArtifacts`). `generate.ts` assembles a `SurfacePlan[]` array that includes the MCP surface and the harness surface. `applyGenerateOutputs` walks each surface in fixed order and calls the surface-neutral `materializeArtifacts` on its operations. For MCP artifacts:
+6. Materialize (`apply.ts` `applyGenerateOutputs`, `artifacts/materialize.ts` `materializeArtifacts`). `generate.ts` assembles a `SurfacePlan[]` array that includes the MCP surface and the harness surface. `applyGenerateOutputs` walks each surface in fixed order and calls the surface-neutral `materializeArtifacts` on its operations. For MCP artifacts:
    - For `remove`: call `canModifyArtifact` (last-moment hash check) before `fs.unlinkSync`, then `pruneEmptyParentDirs`.
    - For `write` or `update`: call `canModifyArtifact` before writing; create parent directories if needed, then write atomically (temp file plus `renameSync`).
    - All other statuses (`unchanged`, `preserve`, `skip`): no filesystem operation.
    - After processing targets, remove any orphaned artifacts that still pass `canModifyArtifact`.
 
-7. **Lock** (`generate.ts` `buildMcpLedger`/`buildLock`, `apply.ts` `applyGenerateOutputs`). `applyGenerateOutputs` writes `agentplan.lock.json` after all surfaces materialize. Every surface's ownership lives in one unified `artifacts[]` ledger:
+7. Lock (`generate.ts` `buildMcpLedger`/`buildLock`, `apply.ts` `applyGenerateOutputs`). `applyGenerateOutputs` writes `agentplan.lock.json` after all surfaces materialize. Every surface's ownership lives in one unified `artifacts[]` ledger:
    - `artifacts[]` (unified ownership ledger): one record per owned artifact across all surfaces. Each entry carries `{ id, path, kind }` plus the proof field: `contentHash` for files, `linkTarget` for symlinks. MCP artifacts are recorded under `mcp:<surfaceId>` ids (built by `buildMcpLedger`, one per owned MCP artifact with plan status `write`, `update`, or `unchanged`); harness instruction copies and skills symlinks land here from the harness surface plan; skill runtime entries and custom-agent file entries are merged in at apply time (`extraArtifacts` in `applyGenerateOutputs`, `apply.ts`). Unowned surfaces get no entry. Secret-bearing fields never appear. Entries without a proof field carry no authority and are dropped on readback.
 
    The ledger is written in a single atomic write (temp file plus `renameSync`) after all pre-lock surfaces AND the skills runtime materialize. Live status for all surfaces comes from rerunning the plan; `list` and `doctor` always recompute rather than trust the recorded snapshot.
@@ -92,7 +92,7 @@ When no lock entry exists for a path, Agentplan treats any existing file as user
 
 `AGENTS.md` is not in the ledger, so clean proves it separately: it compares the on-disk bytes to `expectedContent(configPath)` (the same deterministic re-assembly the doctor uses) and removes it only on an exact match, preserving it otherwise (including when the config no longer resolves, so the oracle cannot be computed).
 
-Ordering mirrors the generate transaction's invariant in reverse. Artifacts are removed first; the schema and then the lock are deleted **last, and only when nothing was preserved**. If any artifact or `AGENTS.md` is preserved, the lock and schema are retained so a later run still owns the survivors. The lock is never deleted while an owned file remains, so clean cannot orphan a managed file. `--dry-run` runs the identical proofs through shared read-only planners (`planRemovalResult`, `planLinkRemovalResult`) and reports the would-be plan without unlinking or deleting anything.
+Ordering mirrors the generate transaction's invariant in reverse. Artifacts are removed first; the schema and then the lock are deleted last, and only when nothing was preserved. If any artifact or `AGENTS.md` is preserved, the lock and schema are retained so a later run still owns the survivors. The lock is never deleted while an owned file remains, so clean cannot orphan a managed file. `--dry-run` runs the identical proofs through shared read-only planners (`planRemovalResult`, `planLinkRemovalResult`) and reports the would-be plan without unlinking or deleting anything.
 
 ### Status x reason table
 
@@ -307,24 +307,24 @@ The `emit` vs `omit-disabled` status is visible in `agentplan list` output so en
 
 ## Failure model
 
-**Per-target build errors.** If a target's `buildArtifact` throws (for example, a target whose output family cannot represent a declared server shape), the outcome depends on how the target was enabled. An explicitly enabled target re-throws as `UserFacingError` before any file is written:
+Per-target build errors: if a target's `buildArtifact` throws (for example, a target whose output family cannot represent a declared server shape), the outcome depends on how the target was enabled. An explicitly enabled target re-throws as `UserFacingError` before any file is written:
 
 ```
 Cannot materialize MCP for claudeCode: <reason>
 ```
 
-A detection-defaulted target instead degrades to `skip` with reason `unsupported-server-shape` and a warning; the other targets still materialize and the run succeeds.
+A detection-defaulted target instead degrades to `skip` with reason `unsupported-server-shape` and a warning. The other targets still materialize and the run succeeds.
 
-**Config validation errors.** `resolveMcpConfig` returns a `ValidationResult`. When it is not `ok`, `resolveConfig` throws a `UserFacingError` with the path-aware error details:
+Config validation errors: `resolveMcpConfig` returns a `ValidationResult`. When it is not `ok`, `resolveConfig` throws a `UserFacingError` with the path-aware error details:
 
 ```
 invalid MCP config in agentplan.jsonc
 mcp["my-server"].command: is required for enabled local MCP servers
 ```
 
-**Write phase is best-effort but per-file atomic.** Each managed file write goes through a temp file plus `renameSync` (`writeAtomic`), providing process-level atomicity: a concurrent reader always sees either the old bytes or the new bytes, never a torn file. This is not a power-loss or fsync durability guarantee. A disk-full or permission error can still abort the run partway through the surface sequence, leaving some artifacts written and others not. The lock follows every artifact write (including the skills runtime), so a crash before the lock leaves artifacts whose byte-identical content the next run re-adopts, never a lock claiming files that were not written. Recovery: rerun `agentplan generate`.
+Write phase is best-effort but per-file atomic: each managed file write goes through a temp file plus `renameSync` (`writeAtomic`), giving process-level atomicity. A concurrent reader always sees either the old bytes or the new bytes, never a torn file. This is not a power-loss or fsync durability guarantee. A disk-full or permission error can still abort the run partway through the surface sequence, leaving some artifacts written and others not. The lock follows every artifact write (including the skills runtime), so a crash before the lock leaves artifacts whose byte-identical content the next run re-adopts, never a lock claiming files that were not written. Recovery: rerun `agentplan generate`.
 
-**Preserved files are not errors.** Preservation (user-owned or drifted) emits a warning, not a hard failure. The remaining targets continue to be processed.
+Preserved files are not errors. Preservation (user-owned or drifted) emits a warning, not a hard failure, and the remaining targets continue to be processed.
 
 For the full list of reviewed decisions, see [Agentplan MCP Contract](../agentplan-mcp-contract.md#decisions-and-failure-model).
 
@@ -332,9 +332,9 @@ For the full list of reviewed decisions, see [Agentplan MCP Contract](../agentpl
 
 `agentplan.lock.json` and the MCP artifacts are gitignored, per-checkout state, while the agentplan code is tracked. Switching branches in place therefore runs one version's code against another version's lock. Three mechanisms keep that survivable:
 
-- **Verify treats foreign locks as stale, not broken.** Unknown top-level lock keys and a foreign `schemaVersion` produce a warning naming the remedy (rerun `agentplan generate`), never a hard error. Main carries the same tolerance, so the round trip is green in both directions.
-- **Byte-identical adoption re-records ownership.** When another version rewrites the lock and drops the `mcp` section, the artifacts on disk still match what this version would write, so the next `generate` adopts them as managed (`unchanged` / `content-matches`) and restores the ownership records. No file is orphaned or demoted.
-- **Proof-less lock entries carry no authority.** Only entries carrying their proof field (`contentHash` for files, `linkTarget` for symlinks, in both the `mcp` and `artifacts` sections) are read back as ownership records, so a foreign lock cannot trick the planner into claiming or removing a user's file.
+- Verify treats foreign locks as stale, not broken. Unknown top-level lock keys and a foreign `schemaVersion` produce a warning naming the remedy (rerun `agentplan generate`), never a hard error. Main carries the same tolerance, so the round trip is green in both directions.
+- Byte-identical adoption re-records ownership. When another version rewrites the lock and drops the `mcp` section, the artifacts on disk still match what this version would write, so the next `generate` adopts them as managed (`unchanged` / `content-matches`) and restores the ownership records. No file is orphaned or demoted.
+- Proof-less lock entries carry no authority. Only entries carrying their proof field (`contentHash` for files, `linkTarget` for symlinks, in both the `mcp` and `artifacts` sections) are read back as ownership records, so a foreign lock cannot trick the planner into claiming or removing a user's file.
 
 The one cross-version surface that is not derived state is `agentplan.jsonc` itself: an `mcp` block there is meaningful to this version and an accepted, ignored forward-compat key on main.
 

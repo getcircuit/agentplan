@@ -2,9 +2,9 @@
 description: How Agentplan renders canonical MCP server config into per-harness artifacts. Covers the four output families, their exact generated shapes, OAuth and disabled-server handling per family, secret safety, and how to add or reuse a family.
 ---
 
-# Agentplan MCP Output Families
+# Agentplan MCP output families
 
-An output family is the rendering layer between the canonical MCP server model and a harness-specific artifact. It is decoupled from harnesses: one family can serve multiple harness targets that share the same file format and root key, so the serialization logic and output validator are written once and reused.
+An output family is the rendering layer between the canonical MCP server model and a harness-specific artifact. Families are decoupled from harnesses: one family can serve multiple harness targets that share the same file format and root key, so the serialization logic and output validator are written once and reused.
 
 The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists four entries:
 
@@ -15,9 +15,9 @@ The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists four entries:
 | `opencode`      | JSON          | `opencode`                                |
 | `vscodeServers` | JSON          | `copilot`                                 |
 
-`vscodeServers` is the VS Code MCP shape GitHub Copilot reads from `.vscode/mcp.json`. Its root key is `servers` instead of `mcpServers`, and VS Code requires an explicit transport `type` on every entry: `"stdio"` for local servers and `"http"` (or `"sse"`) for remote servers. The canonical McpConfig has no http/sse discriminant, so all remote entries default to `type: "http"`. The family owns its own mapper and `validateVscodeServersOutput` validator that accept and require `type` on all entries. It cannot reuse `validateMcpServersOutput`, which rejects `type` on local entries.
+`vscodeServers` is the VS Code MCP shape GitHub Copilot reads from `.vscode/mcp.json`. Its root key is `servers` instead of `mcpServers`, and VS Code requires an explicit transport `type` on every entry: `"stdio"` for local servers and `"http"` (or `"sse"`) for remote servers. The canonical McpConfig has no http/sse discriminant, so all remote entries default to `type: "http"`. The family owns its own mapper and its own `validateVscodeServersOutput` validator, which accepts and requires `type` on all entries. It cannot reuse `validateMcpServersOutput`, which rejects `type` on local entries.
 
-`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is completely separate because it uses TOML, has no shared serializer with JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The one difference within the family is the remote transport marker: Claude Code emits `type: "http"` on remote entries while Cursor, Junie, and Gemini omit it. A per-build option selects which shape is rendered, so the family stays one builder.
+`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is separate because it uses TOML, has no shared serializer with the JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The only difference within the family is the remote transport marker: Claude Code emits `type: "http"` on remote entries; Cursor, Junie, and Gemini omit it. A per-build option selects which shape to render, so the family stays one builder.
 
 Each family entry holds:
 
@@ -123,7 +123,7 @@ Generated artifact (Claude Code, with the http transport type):
 }
 ```
 
-Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `buildClaudeCodeMcpArtifact` builds with `remoteTransportType: 'http'`. The `type` is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. Either way the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
+Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `buildClaudeCodeMcpArtifact` builds with `remoteTransportType: 'http'`. The `type` field is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. In both cases the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
 
 ### Disabled servers
 
@@ -133,7 +133,7 @@ Disabled servers are filtered out before mapping in `mapMcpToMcpServersConfig`:
 .filter(([, server]) => server.enabled)
 ```
 
-`mapMcpServersEntry` will throw if called on a disabled server. The `mcpServers` family emits no disabled stubs. A disabled server appears in `agentplan list` output but is absent from the generated file.
+`mapMcpServersEntry` throws if called on a disabled server. The `mcpServers` family emits no disabled stubs: a disabled server appears in `agentplan list` output but is absent from the generated file.
 
 ### Validation
 
@@ -235,7 +235,7 @@ Generated artifact (within the `mcp` object):
 }
 ```
 
-Unlike the `mcpServers` family, opencode passes `oauth` through as-is when it is an object. opencode is the only family that retains the canonical oauth object.
+Unlike the `mcpServers` family, opencode passes `oauth` through as-is when it is an object. It is the only family that retains the canonical oauth object.
 
 ### Disabled servers
 
@@ -381,7 +381,7 @@ enabled = false
 
 ### Table key quoting
 
-Every server name is always written in the quoted-key form `[mcp_servers."server-name"]` regardless of whether the name is a valid TOML bare key. This preserves Agentplan server names without a separate TOML naming policy.
+Every server name is written in the quoted-key form `[mcp_servers."server-name"]`, regardless of whether the name is a valid TOML bare key. This preserves Agentplan server names without a separate TOML naming policy.
 
 Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested tables are quoted the same way (`formatTomlKey` in `codex.ts`).
 

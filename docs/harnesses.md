@@ -4,7 +4,7 @@ description: How Agentplan agents work: registry shape, surfaces, detection, aut
 
 # Agentplan Agents
 
-Each supported AI tool is described by a single data object in `AGENTS` (`src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
+Each supported AI tool is described by a single data object in `AGENTS` (`features/agentplan/src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
 
 ## The `Agent` shape
 
@@ -89,11 +89,11 @@ type McpSurface = {
 }
 ```
 
-A `null` `buildArtifact` marks a known-but-not-yet-built target. The generator plans it (so it appears in schema, lock, list, and verify projections) but never calls the builder or writes a file. Per-surface validation lives in the `MCP_OUTPUT_FAMILIES` registry (`agents/output-families.ts`), not on the surface itself.
+A `null` `buildArtifact` marks a known-but-not-yet-built target: the generator plans it, so it appears in schema, lock, list, and verify projections, but never calls the builder or writes a file. Per-surface validation lives in the `MCP_OUTPUT_FAMILIES` registry (`agents/output-families.ts`), not on the surface itself.
 
 ### How the array projects into runtime surfaces
 
-The invariant test (`src/agent-registry-invariants.test.ts`) asserts that one array drives four separate runtime projections without any manual synchronization:
+The invariant test (`features/agentplan/src/agent-registry-invariants.test.ts`) asserts that one array drives four separate runtime projections without any manual synchronization:
 
 ```
 AGENTS
@@ -135,7 +135,7 @@ Adding an agent to the array is sufficient to register it in the schema, lock, l
 | `copilot`    | `~/.copilot`                  | none                   | none             | `.vscode/mcp.json`      | `vscodeServers` |
 | `pi`         | `~/.pi/agent`                 | none                   | none             | none                    | none            |
 
-`opencode`, `codex`, `cursor`, `copilot`, and `pi` read `AGENTS.md` natively and have no instruction or skill bridge surfaces; their declared `globalConfigPaths` serve only as an installation signal. `gemini` is a partial case: it reads its ambient `GEMINI.md`, which agentplan writes as an instruction bridge from the same assembled content as `CLAUDE.md`, but it declares no skills bridge. Every agent, bridged or native, also declares a `customAgents` surface, so each materializes per-harness subagent definition files. `pi` has no MCP surface at all: MCP reaches Pi only through the `pi-subagents` extension (the `mcp:` tool prefix), not a core file, so Pi declares no MCP surface and materializes no MCP artifact.
+`opencode`, `codex`, `cursor`, `copilot`, and `pi` read `AGENTS.md` natively and have no instruction or skill bridge surfaces; their declared `globalConfigPaths` only signal whether the tool is installed. `gemini` is a partial case: it reads its ambient `GEMINI.md`, which agentplan writes as an instruction bridge from the same assembled content as `CLAUDE.md`, but it declares no skills bridge. Every agent, bridged or native, also declares a `customAgents` surface, so each materializes per-harness subagent definition files. `pi` has no MCP surface at all: MCP reaches Pi only through the `pi-subagents` extension (the `mcp:` tool prefix), not a core file, so Pi declares no MCP surface and materializes no MCP artifact.
 
 Note on Junie's instruction path: the code writes `.junie/guidelines.md` (the legacy path the tool currently reads). The preferred future path is `.junie/AGENTS.md`, but that has not yet been adopted in the registry.
 
@@ -166,10 +166,10 @@ A bridge has no intrinsic precondition: the gate alone decides it. When a tool i
 
 The bridge ledger ids embed the `AgentId`: Claude Code's bridges are recorded as `instructions:claudeCode` and `skills-bridge:claudeCode`. `planHarnessArtifacts` then turns each resolution into engine operations with ownership proofs, executed by the same artifact engine that writes MCP files:
 
-- **Active bridge:** write the managed instruction copy and ensure the skills symlink. Ownership rules mirror the MCP planner: the `artifacts` ledger entry is the authority (a copy matching its recorded hash is rewritten; one that drifted is preserved with a warning and drops out of the ledger), the generated header and the predecessor script's header act as one-time adoption markers for files with no ledger record, and byte-identical content is always re-adopted. A symlink already pointing at the desired target is adopted; one pointing at a recorded or legacy managed target is retargeted; anything else is the user's.
-- **Inactive bridge:** remove the instruction copy when the ledger hash or an adoption marker proves it is managed; remove the skills symlink when it points at a managed target. User files and user links are never touched.
+- Active bridge: write the managed instruction copy and ensure the skills symlink. Ownership rules mirror the MCP planner: the `artifacts` ledger entry is the authority (a copy matching its recorded hash is rewritten; one that drifted is preserved with a warning and drops out of the ledger), the generated header and the predecessor script's header act as one-time adoption markers for files with no ledger record, and byte-identical content is always re-adopted. A symlink already pointing at the desired target is adopted; one pointing at a recorded or legacy managed target is retargeted; anything else is the user's.
+- Inactive bridge: remove the instruction copy when the ledger hash or an adoption marker proves it is managed; remove the skills symlink when it points at a managed target. User files and user links are never touched.
 
-The header keeps being written into every managed copy as a human courtesy ("do not edit directly"), but once a ledger entry exists the hash is the authority, which is why a hand-edited copy is now preserved instead of silently overwritten.
+Agentplan still writes the header into every managed copy as a human-readable warning ("do not edit directly"), but once a ledger entry exists the hash is the authority. That is why a hand-edited copy is preserved instead of silently overwritten.
 
 ### How MCP targets default
 
