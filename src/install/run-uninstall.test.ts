@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { PassThrough } from 'node:stream'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createTui } from '../cli/tui/index.ts'
-import { runUninstall } from './run-uninstall.ts'
+import { confirmRemoval, runUninstall } from './run-uninstall.ts'
 
 // These exercise the uninstall flow's framing and safety affordances: the
 // dry-run report, the confirm prompt (proceed/abort), the non-interactive
@@ -215,4 +216,56 @@ test('reports nothing to remove and exits 0 when not installed', async () => {
   })
 
   expect(out).toContain('agentplan is not installed via the self-hosted')
+})
+
+// The real readline-backed prompt (the default confirm seam) drives its answer
+// and abort paths through injected streams. Before the answered-guard fix, a
+// typed `y` resolved false because rl.close() fired the close handler's abort
+// before the answer callback resolved.
+function drivePrompt(typed: string | null): Promise<boolean> {
+  const input = new PassThrough()
+  const output = new PassThrough()
+  const answer = confirmRemoval('/tmp/agentplan/install', { input, output })
+
+  if (typed === null) input.end()
+  else input.write(typed)
+
+  return answer
+}
+
+test('confirmRemoval resolves true when the user types y', async () => {
+  expect(await drivePrompt('y\n')).toBe(true)
+})
+
+test('confirmRemoval resolves true for yes', async () => {
+  expect(await drivePrompt('yes\n')).toBe(true)
+})
+
+test('confirmRemoval aborts (false) on n', async () => {
+  expect(await drivePrompt('n\n')).toBe(false)
+})
+
+test('confirmRemoval aborts (false) on a bare newline, the default No', async () => {
+  expect(await drivePrompt('\n')).toBe(false)
+})
+
+test('confirmRemoval aborts (false) on EOF rather than hanging', async () => {
+  expect(await drivePrompt(null)).toBe(false)
+})
+
+test('confirmRemoval writes a prompt naming the install path', async () => {
+  const input = new PassThrough()
+  const output = new PassThrough()
+  let written = ''
+
+  output.on('data', (chunk) => {
+    written += chunk.toString()
+  })
+  const answer = confirmRemoval('/tmp/agentplan/install', { input, output })
+
+  input.write('y\n')
+  await answer
+  expect(written).toContain(
+    'Remove the agentplan install at /tmp/agentplan/install?',
+  )
 })

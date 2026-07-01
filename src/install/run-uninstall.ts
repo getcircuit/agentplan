@@ -38,24 +38,44 @@ type UninstallCommandOptions = {
  * Ask the user to confirm removal on stderr and read one line from stdin,
  * defaulting to abort. Resolves true only for an explicit `y`/`yes`, and false
  * on a closed/EOF stdin so the prompt can never hang.
+ *
+ * The streams are injectable so the answer and abort paths can be exercised
+ * without a real terminal.
+ *
+ * The `answered` guard is load-bearing: `rl.close()` synchronously emits
+ * `close`, so without it the close handler's `resolve(false)` would fire before
+ * the answer callback's own `resolve` and turn a typed `y` into an abort. The
+ * answer callback resolves first, then closes; the close handler decides the
+ * outcome only when no answer arrived (EOF).
  */
-function confirmRemoval(installRoot: string): Promise<boolean> {
+function confirmRemoval(
+  installRoot: string,
+  streams: {
+    input: NodeJS.ReadableStream
+    output: NodeJS.WritableStream
+  } = { input: process.stdin, output: process.stderr },
+): Promise<boolean> {
   const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stderr,
+    input: streams.input,
+    output: streams.output,
   })
 
   return new Promise((resolve) => {
+    let answered = false
+
     // A closed/EOF stdin (e.g. `uninstall < /dev/null`) resolves to abort rather
     // than hanging, so a TTY-stderr run with no readable input never deadlocks.
-    rl.on('close', () => resolve(false))
+    rl.on('close', () => {
+      if (!answered) resolve(false)
+    })
     rl.question(
       `Remove the agentplan install at ${installRoot}? [y/N] `,
       (answer) => {
-        rl.close()
+        answered = true
         const normalized = answer.trim().toLowerCase()
 
         resolve(normalized === 'y' || normalized === 'yes')
+        rl.close()
       },
     )
   })
@@ -171,4 +191,4 @@ async function runUninstall(
   return 0
 }
 
-export { runUninstall, type UninstallCommandOptions }
+export { confirmRemoval, runUninstall, type UninstallCommandOptions }
