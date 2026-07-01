@@ -79,6 +79,8 @@ type RunInstallOptions = {
   force?: boolean
   installRoot?: string
   binDir?: string
+  /** Updates reinstall in place and must never touch PATH; always passed false. */
+  modifyPath?: boolean
   log?: (message: string) => void
 }
 
@@ -609,6 +611,9 @@ async function runSelfUpdate(
         force: options.force,
         installRoot: location.installRoot,
         binDir: location.binDir,
+        // An update reinstalls in place; it must never edit the shell rc. The
+        // PATH block, if any, was written by the original install and stays.
+        modifyPath: false,
         log: (message) => guidance.push(message),
       }),
     )

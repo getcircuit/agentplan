@@ -9,6 +9,7 @@
 
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 /**
@@ -166,7 +167,11 @@ type SelectBinDirOptions = {
  * mutating the install root.
  */
 function selectBinDir(opts: SelectBinDirOptions = {}): SelectedBinDir {
-  const home = opts.home ?? process.env.HOME ?? ''
+  // Resolve home via os.homedir(), matching app-paths.ts so the bin dir and the
+  // install root never disagree about the home. os.homedir() honors $HOME on
+  // POSIX and falls back to the passwd entry when $HOME is unset, so a thin
+  // environment (no $HOME) still lands in a real home rather than at `/.local/bin`.
+  const home = opts.home ?? os.homedir()
   const { pathEnv } = opts
 
   const candidates = [path.join(home, '.local', 'bin'), path.join(home, 'bin')]

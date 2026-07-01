@@ -12,6 +12,11 @@ function stringFlag(
   return typeof value === 'string' ? value : undefined
 }
 
+/** Reads a boolean flag, defaulting to false when it is absent. */
+function boolFlag(flags: Record<string, unknown>, name: string): boolean {
+  return flags[name] === true
+}
+
 /** Installs agentplan from an extracted npm package directory (the install.sh handoff). */
 function run(ctx: CliContext): Promise<number> {
   const from = stringFlag(ctx.flags, 'from')
@@ -28,6 +33,7 @@ function run(ctx: CliContext): Promise<number> {
     binDir: stringFlag(ctx.flags, 'bin-dir'),
     installRoot: stringFlag(ctx.flags, 'install-root'),
     force: Boolean(ctx.flags.force),
+    modifyPath: !boolFlag(ctx.flags, 'no-modify-path'),
     json: Boolean(ctx.flags.json),
     tui: ctx.tui,
   })
@@ -56,6 +62,10 @@ export const installSelfCommand: CommandSpec = {
     force: {
       type: 'boolean',
       describe: 'Replace a foreign entry or reinstall/downgrade',
+    },
+    'no-modify-path': {
+      type: 'boolean',
+      describe: 'Do not edit your shell rc to put agentplan on PATH',
     },
     json: { type: 'boolean', describe: 'Emit a machine-readable JSON result' },
   },

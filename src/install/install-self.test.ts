@@ -330,3 +330,172 @@ test('without a Tui the steps stay silent (the self-update and test path)', asyn
   expect(buffered).not.toContain('Publishing')
   expect(buffered).toContain(`agentplan ${VERSION} installed`)
 })
+
+/** Restore an env var to a captured value, deleting it when it was unset. */
+function restoreEnv(key: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete process.env[key]
+  } else {
+    process.env[key] = value
+  }
+}
+
+// The tests below omit `binDir` on purpose, so the real selectBinDir() runs
+// against a controlled HOME. This exercises end to end the case a user hits on a
+// fresh machine: no ~/.local/bin, nothing on PATH. selectBinDir resolves home via
+// os.homedir(), which honors $HOME, so setting HOME to a temp dir keeps the probe
+// off the real home directory.
+test('with no user bin on PATH, the default install creates ~/.local/bin and configures PATH in the shell rc', async () => {
+  const pkg = makePackage()
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-install-home-'))
+
+  tempRoots.push(home)
+  const installRoot = path.join(home, 'install-root')
+  const guidance: string[] = []
+
+  const savedHome = process.env.HOME
+  const savedPath = process.env.PATH
+  const savedShell = process.env.SHELL
+  const savedZdotdir = process.env.ZDOTDIR
+
+  try {
+    // A fresh home with no ~/.local/bin or ~/bin, and a PATH that contains
+    // neither: the exact "user has no local bin" starting point. A zsh SHELL so
+    // configurePath targets ~/.zshrc; clear ZDOTDIR so it resolves under HOME.
+    process.env.HOME = home
+    process.env.PATH = '/usr/bin'
+    process.env.SHELL = '/bin/zsh'
+    delete process.env.ZDOTDIR
+
+    const result = await installSelf({
+      from: pkg,
+      installRoot,
+      verifyEntry: () => VERSION,
+      log: (message) => guidance.push(message),
+    })
+
+    const expectedBinDir = path.join(home, '.local', 'bin')
+    const zshrc = path.join(home, '.zshrc')
+
+    // The fallback created ~/.local/bin and wired the entry into it.
+    expect(result.binDir).toBe(expectedBinDir)
+    expect(result.onPath).toBe(false)
+    expect(fs.existsSync(expectedBinDir)).toBe(true)
+    expect(fs.existsSync(path.join(expectedBinDir, 'agentplan'))).toBe(true)
+
+    // Auto-config default-on: the installer wrote the managed block into ~/.zshrc
+    // and recorded the rc in the result so uninstall can undo it.
+    expect(result.pathConfig).toEqual({ file: zshrc })
+    const rc = fs.readFileSync(zshrc, 'utf8')
+
+    expect(rc).toContain('# >>> agentplan PATH (managed) >>>')
+    expect(rc).toContain(`export PATH="${expectedBinDir}:$PATH"`)
+
+    // install.json also records the pathConfig for uninstall.
+    const metadata = JSON.parse(
+      fs.readFileSync(path.join(installRoot, 'install.json'), 'utf8'),
+    )
+
+    expect(metadata.pathConfig).toEqual({ file: zshrc })
+
+    // The guidance says it added PATH and how to pick it up now.
+    const buffered = guidance.join('\n')
+
+    expect(buffered).toContain(
+      `Added ${expectedBinDir} to your PATH in ${zshrc}.`,
+    )
+    expect(buffered).toContain('Open a new terminal')
+    expect(buffered).not.toContain('is not on your PATH')
+  } finally {
+    restoreEnv('HOME', savedHome)
+    restoreEnv('PATH', savedPath)
+    restoreEnv('SHELL', savedShell)
+    restoreEnv('ZDOTDIR', savedZdotdir)
+  }
+})
+
+test('modifyPath: false skips editing the shell rc and prints manual PATH guidance', async () => {
+  const pkg = makePackage()
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-install-home-'))
+
+  tempRoots.push(home)
+  const installRoot = path.join(home, 'install-root')
+  const guidance: string[] = []
+
+  const savedHome = process.env.HOME
+  const savedPath = process.env.PATH
+  const savedShell = process.env.SHELL
+
+  try {
+    process.env.HOME = home
+    process.env.PATH = '/usr/bin'
+    process.env.SHELL = '/bin/zsh'
+
+    const result = await installSelf({
+      from: pkg,
+      installRoot,
+      modifyPath: false,
+      verifyEntry: () => VERSION,
+      log: (message) => guidance.push(message),
+    })
+
+    const expectedBinDir = path.join(home, '.local', 'bin')
+
+    // Opt-out: no rc was written, nothing was recorded.
+    expect(result.pathConfig).toBeUndefined()
+    expect(fs.existsSync(path.join(home, '.zshrc'))).toBe(false)
+
+    // It falls back to the printed manual guidance.
+    const buffered = guidance.join('\n')
+
+    expect(buffered).toContain(`${expectedBinDir} is not on your PATH.`)
+    expect(buffered).toContain('This session:')
+    expect(buffered).toContain('Make it permanent:')
+  } finally {
+    restoreEnv('HOME', savedHome)
+    restoreEnv('PATH', savedPath)
+    restoreEnv('SHELL', savedShell)
+  }
+})
+
+test('with ~/.local/bin already on PATH, the default install uses it and prints no PATH guidance', async () => {
+  const pkg = makePackage()
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-install-home-'))
+
+  tempRoots.push(home)
+  const localBin = path.join(home, '.local', 'bin')
+
+  fs.mkdirSync(localBin, { recursive: true })
+  const installRoot = path.join(home, 'install-root')
+  const guidance: string[] = []
+
+  const savedHome = process.env.HOME
+  const savedPath = process.env.PATH
+
+  try {
+    process.env.HOME = home
+    process.env.PATH = `${localBin}${path.delimiter}/usr/bin`
+
+    const result = await installSelf({
+      from: pkg,
+      installRoot,
+      verifyEntry: () => VERSION,
+      log: (message) => guidance.push(message),
+    })
+
+    expect(result.binDir).toBe(localBin)
+    expect(result.onPath).toBe(true)
+    // Already on PATH: no rc was edited and nothing was recorded.
+    expect(result.pathConfig).toBeUndefined()
+    expect(fs.existsSync(path.join(home, '.zshrc'))).toBe(false)
+
+    const buffered = guidance.join('\n')
+
+    expect(buffered).toContain(`agentplan ${VERSION} installed`)
+    expect(buffered).not.toContain('is not on your PATH')
+    expect(buffered).not.toContain('Added')
+  } finally {
+    restoreEnv('HOME', savedHome)
+    restoreEnv('PATH', savedPath)
+  }
+})

@@ -8,10 +8,16 @@
 # dist/cli.mjs). agentplan was never distributed via `npm install -g`, so there
 # is no global install to remove.
 #
+# When the chosen bin dir is not on PATH, the installer configures PATH
+# automatically by writing a marked block into your shell rc, so a new terminal
+# picks agentplan up without editing dotfiles. Pass `--no-modify-path` to skip
+# that and print manual PATH guidance instead.
+#
 # Usage:
 #   gh release download -R getcircuit/agentplan -p install.sh -O - | sh
 #   gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --bin-dir ~/bin
 #   gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --version 1.2.3
+#   gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --no-modify-path
 #
 # Pin a version with `--version <v>` (passed after `sh -s --`) or the
 # AGENTPLAN_VERSION env var on the `sh` that runs this script. NOTE: setting

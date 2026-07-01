@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
+import { configurePath } from './configure-path.ts'
 import { uninstall } from './uninstall.ts'
 
 const tempRoots: string[] = []
@@ -17,7 +18,9 @@ afterEach(() => {
  * compiled entry, install.json recording the bin entry, and an `agentplan`
  * symlink in a bin dir pointing into pkg/. Returns the key paths.
  */
-function makeInstall(opts: { foreignBin?: boolean } = {}) {
+function makeInstall(
+  opts: { foreignBin?: boolean; pathConfigFile?: string } = {},
+) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-uninstall-'))
 
   tempRoots.push(base)
@@ -39,9 +42,19 @@ function makeInstall(opts: { foreignBin?: boolean } = {}) {
     fs.symlinkSync(entry, binPath)
   }
 
+  const metadata: Record<string, unknown> = {
+    version: '0.1.0',
+    binDir,
+    binPath,
+  }
+
+  if (opts.pathConfigFile) {
+    metadata.pathConfig = { file: opts.pathConfigFile }
+  }
+
   fs.writeFileSync(
     path.join(installRoot, 'install.json'),
-    `${JSON.stringify({ version: '0.1.0', binDir, binPath }, null, 2)}\n`,
+    `${JSON.stringify(metadata, null, 2)}\n`,
   )
 
   return { base, installRoot, binDir, binPath, pkgDir }
@@ -134,6 +147,85 @@ test('uninstall --dry-run predicts the root survives when a sibling remains', ()
 
   expect(result.rootRemoved).toBe(false)
   expect(fs.existsSync(installRoot)).toBe(true)
+})
+
+test('uninstall removes exactly the managed PATH block configurePath wrote, leaving surrounding content intact', () => {
+  const { base, installRoot } = makeInstall({
+    // Placeholder; overwritten below once the rc path is known.
+  })
+
+  const home = path.join(base, 'home')
+
+  fs.mkdirSync(home, { recursive: true })
+  const rc = path.join(home, '.zshrc')
+  // Prior content ends in a newline; configurePath appends the block after one
+  // separating newline. Removing the block strips the block plus that one
+  // separating newline, so the prior content is restored byte-for-byte.
+  const prior = 'export EDITOR=vim\nalias ll="ls -la"\n'
+
+  fs.writeFileSync(rc, prior, 'utf8')
+
+  const binDir = path.join(home, '.local', 'bin')
+  const configured = configurePath({ binDir, home, env: {}, shell: '/bin/zsh' })
+
+  expect(configured.kind).toBe('configured')
+  // The block really was appended after the prior content.
+  expect(fs.readFileSync(rc, 'utf8')).toContain(
+    '# >>> agentplan PATH (managed)',
+  )
+
+  // Record the rc in install.json so uninstall knows to strip it.
+  const metadataPath = path.join(installRoot, 'install.json')
+  const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
+
+  metadata.pathConfig = { file: rc }
+  fs.writeFileSync(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`)
+
+  const result = uninstall({ installRoot })
+
+  expect(result.pathConfigFile).toBe(rc)
+  expect(result.pathConfigRemoved).toBe(true)
+  // The managed block is gone and the prior content, including its own trailing
+  // newline, is restored byte-for-byte.
+  expect(fs.readFileSync(rc, 'utf8')).toBe(prior)
+})
+
+test('uninstall --dry-run predicts PATH block removal without editing the rc', () => {
+  const { base, installRoot } = makeInstall()
+  const home = path.join(base, 'home')
+
+  fs.mkdirSync(home, { recursive: true })
+  const rc = path.join(home, '.zshrc')
+
+  configurePath({
+    binDir: path.join(home, '.local', 'bin'),
+    home,
+    env: {},
+    shell: '/bin/zsh',
+  })
+  const before = fs.readFileSync(rc, 'utf8')
+
+  const metadataPath = path.join(installRoot, 'install.json')
+  const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
+
+  metadata.pathConfig = { file: rc }
+  fs.writeFileSync(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`)
+
+  const result = uninstall({ installRoot, dryRun: true })
+
+  expect(result.pathConfigFile).toBe(rc)
+  expect(result.pathConfigRemoved).toBe(true)
+  // The rc is untouched by the dry run.
+  expect(fs.readFileSync(rc, 'utf8')).toBe(before)
+})
+
+test('uninstall reports no PATH block removal when none was recorded', () => {
+  const { installRoot } = makeInstall()
+
+  const result = uninstall({ installRoot })
+
+  expect(result.pathConfigFile).toBe(null)
+  expect(result.pathConfigRemoved).toBe(false)
 })
 
 test('uninstall preserves a sibling file in the install root and does not remove the root', () => {

@@ -22,6 +22,8 @@ type InstallSelfCommandOptions = {
   installRoot?: string
   /** Replace a foreign `agentplan` at the bin path. */
   force?: boolean
+  /** Edit the shell rc to put agentplan on PATH when it is not already. */
+  modifyPath?: boolean
   /** Emit the result as JSON. */
   json?: boolean
   /** Interactive status surface bound to stderr (per-step spinners). */
@@ -43,6 +45,7 @@ async function runInstallSelf(
     binDir: options.binDir,
     installRoot: options.installRoot,
     force: options.force,
+    modifyPath: options.modifyPath,
     log: (message) => lines.push(message),
     tui: options.json ? undefined : options.tui,
   })

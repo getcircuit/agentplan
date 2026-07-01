@@ -34,6 +34,8 @@ import {
   selectBinDir,
 } from './bin-dir.ts'
 import { isManagedBinEntry } from './bin-ownership.ts'
+import { configurePath } from './configure-path.ts'
+import type { ConfigurePathResult } from './configure-path.ts'
 import { CLI_ENTRY_REL, launcherScript } from './launcher-script.ts'
 import { pathInstruction } from './path-instruction.ts'
 
@@ -52,6 +54,12 @@ type InstallSelfOptions = {
   installRoot?: string
   /** Replace a foreign `agentplan` at the bin path instead of refusing. */
   force?: boolean
+  /**
+   * Write the bin dir onto PATH via the shell rc when it is not already on
+   * PATH. Defaults to true; the AGENTPLAN_NO_MODIFY_PATH env var or
+   * `--no-modify-path` sets it false.
+   */
+  modifyPath?: boolean
   /** Sink for human-facing guidance. Defaults to `console.log`. */
   log?: (message: string) => void
   /**
@@ -82,6 +90,8 @@ type InstallSelfResult = {
   binPath: string
   onPath: boolean
   binMechanism: BinMechanism
+  /** The shell rc we edited to put the bin dir on PATH, when we wrote one. */
+  pathConfig?: { file: string }
 }
 
 /** Shape of the `install.json` metadata file written into the install root. */
@@ -96,6 +106,8 @@ type InstallMetadata = {
   binPath: string
   /** How the bin entry was wired, so update/uninstall recognize and reproduce it. */
   binMechanism: BinMechanism
+  /** The shell rc we edited to put the bin dir on PATH, so uninstall can undo it. */
+  pathConfig?: { file: string }
   installedAt: string
 }
 
@@ -455,6 +467,39 @@ async function installSelf(
 
   const onPath = isOnPath(binDir)
 
+  // Step 6: put the bin dir on PATH when it is not already there, by writing a
+  // marked block into the shell rc (rustup-style), so a fresh terminal picks
+  // agentplan up without the user editing dotfiles. This is a convenience: the
+  // CLI is already installed, so a failure here (e.g. an unwritable rc) MUST NOT
+  // fail the install. On any failure, fall back to printing the manual PATH
+  // guidance. `configure` is undefined when PATH was already good, opt-out was
+  // set, or nothing was written.
+  const modifyPath = opts.modifyPath ?? !process.env.AGENTPLAN_NO_MODIFY_PATH
+
+  let configure: ConfigurePathResult | undefined
+  let pathConfig: { file: string } | undefined
+
+  if (!onPath && modifyPath) {
+    try {
+      configure = configurePath({ binDir })
+
+      if (configure.kind === 'configured' || configure.kind === 'already') {
+        pathConfig = { file: configure.file }
+      }
+    } catch {
+      // Treat a write failure like `manual`: print the manual guidance below and
+      // record no pathConfig, leaving the install fully successful.
+      configure = undefined
+    }
+  }
+
+  // Persist the final metadata so install.json reflects the true binMechanism
+  // AND the pathConfig. This is one extra atomic write on top of the
+  // publish-time and launcher-fallback writes; it never removes those, so the
+  // crash-consistency guarantee (pkg and install.json describe the same version)
+  // is preserved.
+  writeInstallMetadata(installRoot, { ...metadata, binMechanism, pathConfig })
+
   printGuidance({
     log,
     version,
@@ -462,6 +507,7 @@ async function installSelf(
     binPath,
     onPath,
     binMechanism,
+    configure,
   })
 
   return {
@@ -472,6 +518,7 @@ async function installSelf(
     binPath,
     onPath,
     binMechanism,
+    pathConfig,
   }
 }
 
@@ -537,7 +584,15 @@ function wireBinEntry(args: {
   return 'launcher'
 }
 
-/** Print non-interactive success and PATH guidance. */
+/**
+ * Print non-interactive success and PATH guidance.
+ *
+ * When the bin dir is already on PATH, only the installed/entry lines print.
+ * When we wrote (or found) a managed PATH block, the guidance says so and how to
+ * pick it up now. Otherwise (opt-out, a manual-config shell like fish/nu, or a
+ * failed write) it prints the manual `pathInstruction` block so the user can add
+ * the dir themselves.
+ */
 function printGuidance(args: {
   log: (message: string) => void
   version: string
@@ -545,13 +600,32 @@ function printGuidance(args: {
   binPath: string
   onPath: boolean
   binMechanism: BinMechanism
+  configure: ConfigurePathResult | undefined
 }): void {
-  const { log, version, binDir, onPath, binMechanism } = args
+  const { log, version, binDir, onPath, binMechanism, configure } = args
 
   log(`agentplan ${version} installed`)
   log(`Entry: ${args.binPath} (${binMechanism})`)
 
-  if (!onPath) {
+  if (onPath) {
+    log('')
+    log('Next: agentplan --help')
+
+    return
+  }
+
+  if (configure?.kind === 'configured') {
+    log('')
+    log(`Added ${binDir} to your PATH in ${configure.file}.`)
+    log(
+      `Open a new terminal (or run: source ${configure.file}) to use agentplan.`,
+    )
+  } else if (configure?.kind === 'already') {
+    log('')
+    log(`${binDir} is on your PATH via ${configure.file}.`)
+  } else {
+    // Not on PATH and nothing was written (opt-out, fish/nu, or a failed write):
+    // print the shell-correct manual instructions.
     const instruction = pathInstruction(binDir)
 
     log('')
