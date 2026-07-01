@@ -10,6 +10,7 @@ import { uninstallCommand } from './commands/uninstall.ts'
 import { installSelfCommand } from './commands/install-self.ts'
 import { versionCommand } from './commands/version.ts'
 import { helpCommand } from './commands/help.ts'
+import { updateCheckCommand } from './commands/update-check.ts'
 
 /**
  * A single declared flag: its value kind, optional short alias, one-line
@@ -71,6 +72,7 @@ export const COMMANDS: CommandSpec[] = [
   installSelfCommand,
   versionCommand,
   helpCommand,
+  updateCheckCommand,
 ]
 
 /** Finds a top-level command by exact name, or returns undefined. */

@@ -6,6 +6,52 @@ import { renderHelp } from './render-help.ts'
 import { ExitCode, translateUserFacingError } from './exit.ts'
 import type { ExitCodeValue } from './exit.ts'
 import { readPackageVersion } from '../version.ts'
+import {
+  getUpdateNotice,
+  maybeStartBackgroundCheck,
+  notifierEnabled,
+} from '../update/update-notifier.ts'
+import type { CliContext } from './context.ts'
+
+/**
+ * Commands the update notifier stays silent for: the install lifecycle (which
+ * has its own version reporting), the hidden probe (no recursion), and the help
+ * and version short-lived meta commands where a nag would be noise.
+ */
+const NO_NOTIFY_COMMANDS = new Set([
+  'update',
+  'install-self',
+  'uninstall',
+  '__update-check',
+  'help',
+  'version',
+])
+
+/**
+ * After a real command runs, print an update notice to stderr when one exists,
+ * then fire a throttled background refresh for a future run. Fully gated: never
+ * for machine output (`--json`), never on a non-TTY or CI or opted-out stderr,
+ * and never for the commands in {@link NO_NOTIFY_COMMANDS}. Both the notice and
+ * the spawn are wrapped so the notifier can never affect the command's result.
+ */
+function runNotifier(commandName: string, ctx: CliContext): void {
+  try {
+    if (NO_NOTIFY_COMMANDS.has(commandName)) return
+    if (!notifierEnabled()) return
+    if (ctx.format === 'json') return
+    if (!ctx.tui.caps.isTty) return
+
+    const notice = getUpdateNotice(readPackageVersion(), ctx.tui.style)
+
+    if (notice) ctx.tui.log(notice)
+
+    // Not awaited: the detached probe refreshes the cache for a later run
+    // without blocking this command's exit.
+    maybeStartBackgroundCheck()
+  } catch {
+    // The notifier must never turn a successful command into a failure.
+  }
+}
 
 /** Resolves the effective output format, rejecting a conflicting --json/--text pair. */
 function resolveFormat(
@@ -217,7 +263,11 @@ export async function run(argv: string[]): Promise<number> {
       format,
     })
 
-    return await command.run(ctx)
+    const code = await command.run(ctx)
+
+    runNotifier(command.name, ctx)
+
+    return code
   } catch (error) {
     const translated = translateUserFacingError(error)
 
