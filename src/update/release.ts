@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { compareSemver, isSemverString } from '../install/semver.ts'
 
 /**
@@ -17,14 +17,21 @@ type AgentplanRelease = {
   url: string | null
 }
 
-/** Overrides for reading release metadata through GitHub CLI. */
+/** Result of invoking `gh` for a release lookup. */
+type RunGhResult = {
+  status: number | null
+  stdout: string
+  stderr: string
+}
+
+/**
+ * Overrides for reading release metadata through GitHub CLI. `runGh` may return
+ * synchronously or as a promise, so test fakes can stay synchronous while the
+ * real implementation spawns `gh` asynchronously and keeps the event loop free.
+ */
 type ReleaseLookupOptions = {
   repo?: string
-  runGh?: (args: string[]) => {
-    status: number | null
-    stdout: string
-    stderr: string
-  }
+  runGh?: (args: string[]) => RunGhResult | Promise<RunGhResult>
 }
 
 /** Normalize a release target like `0.2.1` or `v0.2.1` into agentplan's release tag and version strings. */
@@ -42,28 +49,54 @@ function normalizeReleaseTarget(target: string): {
   return { tagName: `v${version}`, version }
 }
 
-function defaultRunGh(args: string[]): {
-  status: number | null
-  stdout: string
-  stderr: string
-} {
-  const result = spawnSync('gh', args, {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+/**
+ * Spawn `gh` asynchronously and resolve its exit status and captured output.
+ *
+ * Uses {@link spawn} (not `spawnSync`) so the network call never blocks the
+ * event loop; a spinner's timer keeps ticking while `gh` runs. A spawn error
+ * (e.g. `gh` missing) resolves with `status: null` and the error message as
+ * `stderr`, matching the previous synchronous error-message behavior.
+ */
+function defaultRunGh(args: string[]): Promise<RunGhResult> {
+  return new Promise((resolve) => {
+    const child = spawn('gh', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    let settled = false
 
-  return {
-    status: result.status,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? result.error?.message ?? '',
-  }
+    if (child.stdout) {
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk
+      })
+    }
+
+    if (child.stderr) {
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk
+      })
+    }
+
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      resolve({ status: null, stdout, stderr: stderr || error.message })
+    })
+
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      resolve({ status: code, stdout, stderr })
+    })
+  })
 }
 
 /** Read agentplan release metadata through GitHub CLI, preserving private-repo auth behavior. */
-function readAgentplanRelease(
+async function readAgentplanRelease(
   target?: string,
   options: ReleaseLookupOptions = {},
-): AgentplanRelease {
+): Promise<AgentplanRelease> {
   const repo = options.repo ?? DEFAULT_RELEASE_REPO
   const runGh = options.runGh ?? defaultRunGh
   const normalized = target ? normalizeReleaseTarget(target) : null
@@ -77,7 +110,7 @@ function readAgentplanRelease(
     'tagName,url',
   ]
 
-  const result = runGh(args)
+  const result = await runGh(args)
 
   if (result.status !== 0) {
     const detail =

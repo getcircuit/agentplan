@@ -234,6 +234,33 @@ test('downloads, verifies, extracts, and installs a newer release', async () => 
   expect(installArgs.from).toMatch(/package$/)
 })
 
+test('awaits an asynchronous readRelease before proceeding', async () => {
+  const fixture = buildTarball('1.3.0')
+  let resolvedRelease = false
+
+  const result = await runSelfUpdate({
+    currentVersion: '1.2.0',
+    // Resolve on a later macrotask, mirroring the async default that spawns `gh`
+    // and settles on `close`. The flow must await this before comparing versions
+    // and downloading; if it did not, the release would be undefined here.
+    readRelease: () =>
+      new Promise((resolve) => {
+        setTimeout(() => {
+          resolvedRelease = true
+          resolve(release('1.3.0'))
+        }, 5)
+      }),
+    resolveLocation: managedLocation,
+    downloadAsset: fakeDownloader('1.3.0', fixture),
+    runInstall: succeedingInstall,
+    log: () => {},
+  })
+
+  expect(resolvedRelease).toBe(true)
+  expect(result.updated).toBe(true)
+  expect(result.targetVersion).toBe('1.3.0')
+})
+
 test('threads the recorded install location into the install', async () => {
   const fixture = buildTarball('1.3.0')
   let seen: { installRoot?: string; binDir?: string } = {}

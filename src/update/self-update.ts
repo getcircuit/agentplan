@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import type { Tui } from '../cli/tui/index.ts'
 import { resolveAgentplanInstallRoot } from '../install/app-paths.ts'
 import { installSelf } from '../install/install-self.ts'
@@ -96,7 +96,9 @@ type SelfUpdateOptions = {
    * omitted, each step prints one plain line through {@link log} instead.
    */
   tui?: Tui
-  readRelease?: (target?: string) => AgentplanRelease
+  readRelease?: (
+    target?: string,
+  ) => AgentplanRelease | Promise<AgentplanRelease>
   /**
    * Fetch a release asset. May report streamed bytes through `onProgress`
    * (ignored by the synchronous test seam). Returns the local path, possibly as
@@ -170,6 +172,60 @@ async function sha256File(filePath: string): Promise<string> {
   await pipeline(fs.createReadStream(filePath), hash)
 
   return hash.digest('hex')
+}
+
+/** Exit status and captured output from an async `tar` run. */
+type TarResult = {
+  status: number | null
+  stdout: string
+  stderr: string
+}
+
+/**
+ * Run `tar` asynchronously and resolve its exit status and captured output.
+ *
+ * Uses {@link spawn} (not `spawnSync`) so the archive listing and extraction
+ * never block the event loop; the "Checking archive entries" and "Extracting"
+ * spinners keep animating while `tar` runs. A spawn error resolves with
+ * `status: null` and the error message as `stderr`, so callers can surface it
+ * the same way they surfaced the old `spawnSync` stderr.
+ */
+function runTar(args: string[], captureStdout: boolean): Promise<TarResult> {
+  return new Promise((resolve) => {
+    const child = spawn('tar', args, {
+      stdio: ['ignore', captureStdout ? 'pipe' : 'ignore', 'pipe'],
+    })
+
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+
+    if (child.stdout) {
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk
+      })
+    }
+
+    if (child.stderr) {
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk
+      })
+    }
+
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      resolve({ status: null, stdout, stderr: stderr || error.message })
+    })
+
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      resolve({ status: code, stdout, stderr })
+    })
+  })
 }
 
 /**
@@ -492,22 +548,17 @@ async function runSelfUpdate(
     // verification, the sha check is the real boundary. Two listings: names
     // (-tzf) for path safety, and the verbose listing (-tvf) for entry TYPES, so
     // a symlink, hardlink, device, or fifo entry is rejected too.
-    await runStep({ tui, log }, 'Checking archive entries', () => {
-      const listing = spawnSync('tar', ['-tzf', tarballPath], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        encoding: 'utf8',
-      })
-
-      const verboseListing = spawnSync('tar', ['-tvf', tarballPath], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        encoding: 'utf8',
-      })
+    await runStep({ tui, log }, 'Checking archive entries', async () => {
+      const [listing, verboseListing] = await Promise.all([
+        runTar(['-tzf', tarballPath], true),
+        runTar(['-tvf', tarballPath], true),
+      ])
 
       if (listing.status !== 0 || verboseListing.status !== 0) {
         throw new UpdateError(
           'extract_failed',
           `Could not list ${assetName}.`,
-          (listing.stderr || verboseListing.stderr)?.trim() ||
+          (listing.stderr || verboseListing.stderr).trim() ||
             'The downloaded archive may be corrupt. Delete it and retry later.',
         )
       }
@@ -528,18 +579,15 @@ async function runSelfUpdate(
     // dir, matching install.sh and the install-self contract.
     const pkgRoot = path.join(tempDir, 'pkg')
 
-    await runStep({ tui, log }, 'Extracting', () => {
+    await runStep({ tui, log }, 'Extracting', async () => {
       fs.mkdirSync(pkgRoot, { recursive: true })
-      const extract = spawnSync('tar', ['-xzf', tarballPath, '-C', pkgRoot], {
-        stdio: ['ignore', 'ignore', 'pipe'],
-        encoding: 'utf8',
-      })
+      const extract = await runTar(['-xzf', tarballPath, '-C', pkgRoot], false)
 
       if (extract.status !== 0) {
         throw new UpdateError(
           'extract_failed',
           `Could not extract ${assetName}.`,
-          extract.stderr?.trim() ||
+          extract.stderr.trim() ||
             'The downloaded archive may be corrupt. Delete it and retry later.',
         )
       }
