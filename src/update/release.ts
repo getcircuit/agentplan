@@ -32,6 +32,8 @@ type RunGhResult = {
 type ReleaseLookupOptions = {
   repo?: string
   runGh?: (args: string[]) => RunGhResult | Promise<RunGhResult>
+  /** Spawn seam at the OS edge, threaded into {@link defaultRunGh}. Defaults to the real spawn. */
+  spawn?: typeof spawn
 }
 
 /** Normalize a release target like `0.2.1` or `v0.2.1` into agentplan's release tag and version strings. */
@@ -57,9 +59,12 @@ function normalizeReleaseTarget(target: string): {
  * (e.g. `gh` missing) resolves with `status: null` and the error message as
  * `stderr`, matching the previous synchronous error-message behavior.
  */
-function defaultRunGh(args: string[]): Promise<RunGhResult> {
+function defaultRunGh(
+  args: string[],
+  spawnFn: typeof spawn = spawn,
+): Promise<RunGhResult> {
   return new Promise((resolve) => {
-    const child = spawn('gh', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnFn('gh', args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
     let settled = false
@@ -98,7 +103,7 @@ async function readAgentplanRelease(
   options: ReleaseLookupOptions = {},
 ): Promise<AgentplanRelease> {
   const repo = options.repo ?? DEFAULT_RELEASE_REPO
-  const runGh = options.runGh ?? defaultRunGh
+  const runGh = options.runGh ?? ((args) => defaultRunGh(args, options.spawn))
   const normalized = target ? normalizeReleaseTarget(target) : null
   const args = [
     'release',

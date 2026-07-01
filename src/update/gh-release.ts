@@ -2,6 +2,9 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+/** The `node:child_process` spawn signature, injectable at the OS edge for tests. */
+type SpawnFn = typeof spawn
+
 /** How often the download polls the on-disk size to report progress. */
 const PROGRESS_POLL_MS = 120
 
@@ -25,9 +28,12 @@ function downloadGhReleaseAsset(options: {
   destinationDir: string
   /** Reports the bytes written so far. Defaults to a no-op. */
   onProgress?: (downloaded: number) => void
+  /** Spawn seam at the OS edge; defaults to the real `gh` spawn. */
+  spawn?: SpawnFn
 }): Promise<{ localPath: string }> {
   const localPath = path.join(options.destinationDir, options.assetName)
   const onProgress = options.onProgress ?? (() => {})
+  const spawnFn = options.spawn ?? spawn
   const args = [
     'release',
     'download',
@@ -41,7 +47,7 @@ function downloadGhReleaseAsset(options: {
   ]
 
   return new Promise((resolve, reject) => {
-    const child = spawn('gh', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnFn('gh', args, { stdio: ['ignore', 'pipe', 'pipe'] })
     const fileStream = fs.createWriteStream(localPath)
     let stderr = ''
     let settled = false
@@ -124,4 +130,4 @@ function downloadGhReleaseAsset(options: {
   })
 }
 
-export { downloadGhReleaseAsset }
+export { downloadGhReleaseAsset, type SpawnFn }

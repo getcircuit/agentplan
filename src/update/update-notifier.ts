@@ -99,8 +99,8 @@ type SpawnCheck = (entry: string) => void
  * probe's output off both streams; `detached` + `unref` detach its lifetime from
  * the parent so nothing is ever awaited or blocked on.
  */
-function defaultSpawnCheck(entry: string): void {
-  spawn(process.execPath, [entry, UPDATE_CHECK_COMMAND], {
+function defaultSpawnCheck(entry: string, spawnFn: typeof spawn = spawn): void {
+  spawnFn(process.execPath, [entry, UPDATE_CHECK_COMMAND], {
     detached: true,
     stdio: 'ignore',
   }).unref()
@@ -199,6 +199,7 @@ function getUpdateNotice(
 }
 
 export {
+  defaultSpawnCheck,
   getUpdateNotice,
   maybeStartBackgroundCheck,
   notifierEnabled,

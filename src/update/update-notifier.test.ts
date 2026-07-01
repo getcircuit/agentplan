@@ -4,7 +4,10 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import type { spawn as nodeSpawn } from 'node:child_process'
+
 import {
+  defaultSpawnCheck,
   getUpdateNotice,
   maybeStartBackgroundCheck,
   runUpdateCheck,
@@ -147,6 +150,20 @@ test('runUpdateCheck swallows a release-reader error without writing a cache', a
   ).resolves.toBeUndefined()
 
   expect(fs.existsSync(cacheFile())).toBe(false)
+})
+
+test('defaultSpawnCheck spawns a detached, unref-d probe of the entry', () => {
+  const unref = vi.fn()
+  const spawnFn = vi.fn(() => ({ unref })) as unknown as typeof nodeSpawn
+
+  defaultSpawnCheck('/path/to/cli.mjs', spawnFn)
+
+  expect(spawnFn).toHaveBeenCalledWith(
+    process.execPath,
+    ['/path/to/cli.mjs', '__update-check'],
+    { detached: true, stdio: 'ignore' },
+  )
+  expect(unref).toHaveBeenCalledTimes(1)
 })
 
 test('the notice path writes nothing to stdout', () => {

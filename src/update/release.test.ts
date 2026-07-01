@@ -1,4 +1,8 @@
-import { expect, test } from 'vitest'
+import { EventEmitter } from 'node:events'
+import type { spawn as nodeSpawn } from 'node:child_process'
+import { PassThrough } from 'node:stream'
+
+import { expect, test, vi } from 'vitest'
 import { readAgentplanRelease } from './release.ts'
 
 // The default lookup spawns `gh` asynchronously so the update spinner keeps
@@ -58,4 +62,99 @@ test('surfaces an actionable error when gh exits non-zero', async () => {
       }),
     }),
   ).rejects.toThrow(/gh auth status.*gh: not authenticated/s)
+})
+
+// These exercise the REAL defaultRunGh through the public readAgentplanRelease
+// by injecting a spawn seam (not runGh), so the actual child orchestration runs:
+// stdout/stderr capture, the settle guard, and error/close resolution.
+
+type FakeChild = EventEmitter & {
+  stdout: PassThrough
+  stderr: PassThrough
+}
+
+function fakeChild(): FakeChild {
+  const child = new EventEmitter() as FakeChild
+
+  child.stdout = new PassThrough()
+  child.stderr = new PassThrough()
+
+  return child
+}
+
+function spawnReturning(child: FakeChild): typeof nodeSpawn {
+  return (() => child) as unknown as typeof nodeSpawn
+}
+
+test('parses the release when the real gh spawn closes cleanly', async () => {
+  const child = fakeChild()
+
+  const promise = readAgentplanRelease(undefined, {
+    spawn: spawnReturning(child),
+  })
+
+  child.stdout.write(
+    JSON.stringify({ tagName: 'v1.2.3', url: 'https://example.test/1.2.3' }),
+  )
+  child.emit('close', 0)
+
+  await expect(promise).resolves.toEqual({
+    tagName: 'v1.2.3',
+    version: '1.2.3',
+    url: 'https://example.test/1.2.3',
+  })
+})
+
+test('a spawn error surfaces the actionable gh auth message', async () => {
+  const child = fakeChild()
+
+  const promise = readAgentplanRelease(undefined, {
+    spawn: spawnReturning(child),
+  })
+
+  // A missing `gh` emits child 'error'; defaultRunGh resolves status:null, so
+  // readAgentplanRelease throws the actionable auth guidance.
+  child.emit('error', new Error('spawn gh ENOENT'))
+
+  await expect(promise).rejects.toThrow(/gh auth status/)
+})
+
+test('a non-zero gh exit throws with the captured stderr', async () => {
+  const child = fakeChild()
+
+  const promise = readAgentplanRelease(undefined, {
+    spawn: spawnReturning(child),
+  })
+
+  child.stderr.write('release not found')
+  child.emit('close', 1)
+
+  await expect(promise).rejects.toThrow(/release not found/)
+})
+
+test('a child error after close is a no-op single settle', async () => {
+  const child = fakeChild()
+  const unhandled = vi.fn()
+
+  process.once('unhandledRejection', unhandled)
+
+  const promise = readAgentplanRelease(undefined, {
+    spawn: spawnReturning(child),
+  })
+
+  child.stdout.write(
+    JSON.stringify({ tagName: 'v4.5.6', url: 'https://example.test/4.5.6' }),
+  )
+  child.emit('close', 0)
+
+  const release = await promise
+
+  // A late error must not re-settle the underlying runGh promise.
+  child.emit('error', new Error('late failure'))
+  await Promise.resolve()
+
+  expect(release.version).toBe('4.5.6')
+  expect(unhandled).not.toHaveBeenCalled()
+
+  process.removeListener('unhandledRejection', unhandled)
 })

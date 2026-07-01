@@ -408,10 +408,15 @@ function readBody(
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
+    // Single-settle guard: destroying the request after the too-large reject can
+    // still emit 'error'/'end', so every settle path is gated to fire once.
+    let settled = false
 
     req.on('data', (chunk: Buffer) => {
       size += chunk.length
       if (size > limitBytes) {
+        if (settled) return
+        settled = true
         reject(new Error('Request body too large'))
         req.destroy()
 
@@ -420,8 +425,16 @@ function readBody(
 
       chunks.push(chunk)
     })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
+    req.on('end', () => {
+      if (settled) return
+      settled = true
+      resolve(Buffer.concat(chunks).toString('utf8'))
+    })
+    req.on('error', (error) => {
+      if (settled) return
+      settled = true
+      reject(error)
+    })
   })
 }
 
@@ -564,12 +577,22 @@ function nativePick(root: string, kind: PickKind): Promise<string | null> {
   return new Promise((resolve) => {
     const child = spawn('osascript', ['-e', script])
     let out = ''
+    // Single-settle guard: a child can emit both 'error' and 'close', so gate
+    // the resolve to fire exactly once.
+    let settled = false
 
     child.stdout.on('data', (chunk) => {
       out += chunk
     })
-    child.on('error', () => resolve(null))
+    child.on('error', () => {
+      if (settled) return
+      settled = true
+      resolve(null)
+    })
     child.on('close', (code) => {
+      if (settled) return
+      settled = true
+
       const picked = out.trim()
 
       // A non-zero exit is the user cancelling the dialog.
