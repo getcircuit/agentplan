@@ -197,7 +197,7 @@ Because the server can trigger generation, it is locked down:
 - The `Host` header must name a loopback host, which closes the DNS-rebinding hole even though the socket is already loopback-bound.
 - Mutations additionally require a loopback `Origin`, so no cross-site page can write.
 
-The dashboard's visual design system (tokens, control heights, button and badge roles, provenance display, the row and table chassis) is documented in [the dashboard design system](../../features/agentplan/ui/DESIGN.md).
+The dashboard's visual design system (tokens, control heights, button and badge roles, provenance display, the row and table chassis) is documented in [the dashboard design system](../ui/DESIGN.md).
 
 ### update
 

@@ -4,7 +4,7 @@ description: How Agentplan agents work: registry shape, surfaces, detection, aut
 
 # Agentplan Agents
 
-Each supported AI tool is described by a single data object in `AGENTS` (`features/agentplan/src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
+Each supported AI tool is described by a single data object in `AGENTS` (`src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
 
 ## The `Agent` shape
 
@@ -93,7 +93,7 @@ A `null` `buildArtifact` marks a known-but-not-yet-built target. The generator p
 
 ### How the array projects into runtime surfaces
 
-The invariant test (`features/agentplan/src/agent-registry-invariants.test.ts`) asserts that one array drives four separate runtime projections without any manual synchronization:
+The invariant test (`src/agent-registry-invariants.test.ts`) asserts that one array drives four separate runtime projections without any manual synchronization:
 
 ```
 AGENTS

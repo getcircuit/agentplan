@@ -2789,3 +2789,152 @@ test('LIVE: a secret in a custom agent never leaks into lock, list, or doctor', 
 
   expectNoSentinels(`${doctorResult.stdout}${doctorResult.stderr}`, [secret])
 })
+
+/**
+ * A temp workspace with a fake home but NO agentplan config written, so the
+ * first `generate` exercises the silent default-config-creation path.
+ */
+function makeBareWorkspace(): string {
+  const workspaceRoot = realFs.mkdtempSync(
+    realPath.join(os.tmpdir(), 'agentplan-bare-'),
+  )
+
+  tempRoots.push(workspaceRoot)
+  setFakeHomeMarkers(workspaceRoot, ['.config/opencode'])
+
+  return workspaceRoot
+}
+
+test('generate announces the default config it silently created on stderr', () => {
+  const workspaceRoot = makeBareWorkspace()
+
+  expect(
+    realFs.existsSync(realPath.join(workspaceRoot, 'agentplan.jsonc')),
+  ).toBe(false)
+
+  const result = runGenerate(workspaceRoot, ['--text'])
+
+  expect(result.status).toBe(0)
+  expect(
+    realFs.existsSync(realPath.join(workspaceRoot, 'agentplan.jsonc')),
+  ).toBe(true)
+
+  // The notice rides the stderr status channel, never stdout, so a piped or
+  // --json consumer of the report stays clean.
+  expect(result.stderr).toContain(
+    'Created agentplan.jsonc — add instruction sources, then rerun.',
+  )
+  expect(result.stdout).not.toContain('Created agentplan.jsonc')
+
+  // A second run finds the config already present and stays silent about it.
+  const second = runGenerate(workspaceRoot, ['--text'])
+
+  expect(second.status).toBe(0)
+  expect(second.stderr).not.toContain('Created agentplan.jsonc')
+})
+
+test('doctor --json emits one machine-readable object with the expected keys', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
+
+  const result = runAgentplan(workspaceRoot, ['doctor', '--json'])
+
+  expect(result.status).toBe(0)
+
+  // stdout is exactly one JSON object; diagnostics and status stay on stderr.
+  const report = JSON.parse(result.stdout)
+
+  expect(Object.keys(report).sort()).toEqual([
+    'artifacts',
+    'configPath',
+    'harnesses',
+    'schemaVersion',
+    'sources',
+    'verdict',
+  ])
+  expect(report.schemaVersion).toBe(1)
+  expect(Array.isArray(report.sources)).toBe(true)
+  expect(Array.isArray(report.artifacts)).toBe(true)
+  // opencode is the marker harness; the lock's resolved harness map flows through.
+  expect(typeof report.harnesses).toBe('object')
+  // A healthy workspace has no errors; the verdict tracks the exit code.
+  expect(report.verdict.ok).toBe(true)
+  expect(report.verdict.errors).toBe(0)
+
+  // Every owned artifact reports its recorded proof against the on-disk proof;
+  // a healthy workspace matches on every one.
+  for (const artifact of report.artifacts) {
+    expect(typeof artifact.ownerProof).toBe('string')
+    expect(artifact.match).toBe(true)
+  }
+})
+
+test('doctor --json exit code reflects health and the verdict tracks it', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
+
+  // Corrupt the generated AGENTS.md so doctor finds drift: a managed file whose
+  // bytes no longer match what the sources produce.
+  const agentsPath = realPath.join(workspaceRoot, 'AGENTS.md')
+  const header = realFs.readFileSync(agentsPath, 'utf8').split('\n')[0]
+
+  realFs.writeFileSync(agentsPath, `${header}\nhand-edited drift\n`)
+
+  const result = runAgentplan(workspaceRoot, ['doctor', '--json'])
+
+  expect(result.status).toBe(1)
+
+  const report = JSON.parse(result.stdout)
+
+  expect(report.verdict.ok).toBe(false)
+  expect(report.verdict.errors).toBeGreaterThan(0)
+})
+
+test('doctor --json still emits one JSON object when the config went invalid after a valid lock', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  // A valid generate first, so a lock exists on disk.
+  expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
+
+  // Now invalidate the config: an explicit `type` on an MCP server is rejected
+  // by the validator, so the dry-run generate that the JSON report path runs
+  // throws. This is the exact unhealthy case the command exists for.
+  writeWorkspaceMcpConfig(workspaceRoot, {
+    docs: { type: 'local', command: 'node', args: ['docs-server.js'] },
+  })
+
+  const result = runAgentplan(workspaceRoot, ['doctor', '--json'])
+
+  // Health-appropriate exit code: the invalid config is an error.
+  expect(result.status).toBe(1)
+
+  // stdout is exactly one parseable JSON object; diagnostics/status stay on
+  // stderr and never leak into the machine payload.
+  const report = JSON.parse(result.stdout)
+
+  expect(Object.keys(report).sort()).toEqual([
+    'artifacts',
+    'configPath',
+    'harnesses',
+    'reportError',
+    'schemaVersion',
+    'sources',
+    'verdict',
+  ])
+  // The full dry-run could not run, so the failure is surfaced as structured
+  // data instead of an exception with empty stdout.
+  expect(typeof report.reportError).toBe('string')
+  expect(report.reportError).toContain('invalid MCP config')
+  // Facts derivable from the parsed lock still populate the report.
+  expect(report.schemaVersion).toBe(1)
+  expect(Array.isArray(report.sources)).toBe(true)
+  expect(typeof report.harnesses).toBe('object')
+  // The verdict tracks the exit code even though the dry-run threw.
+  expect(report.verdict.ok).toBe(false)
+  expect(report.verdict.errors).toBeGreaterThan(0)
+
+  // The human diagnostic still rides stderr; text-mode behavior is unchanged.
+  expect(result.stderr).toContain('type is inferred from command/url')
+})

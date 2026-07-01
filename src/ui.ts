@@ -28,6 +28,38 @@ type RequestLike = {
   headers: http.IncomingHttpHeaders
 }
 
+/**
+ * The serialization tail for every mutating request. Each surface that
+ * regenerates is a read-modify-write against agentplan.lock.json: read the
+ * config, regenerate artifacts, rewrite the lock. The per-file atomic write
+ * keeps any single file from tearing, but it does NOT protect the read-modify-
+ * write WINDOW: a double-clicked toggle, or two browser tabs sharing the launch
+ * token, can interleave two cycles so the second reads stale state and the
+ * lock ends up describing neither edit. Chaining all mutations through this one
+ * promise makes them run strictly one after another, so the second always reads
+ * the first's committed result. Read-only routes (/state, /pick) never touch the
+ * lock and so never join this queue. Module-level on purpose: a process serves a
+ * single workspace, so one tail covers every mutation against its lock.
+ */
+let mutationQueue: Promise<void> = Promise.resolve()
+
+/**
+ * Appends `work` to the mutation queue and resolves with its result once every
+ * earlier mutation has settled. The tail advances regardless of whether `work`
+ * resolves or rejects (a thrown handler must not wedge the queue), while the
+ * returned promise still carries `work`'s own outcome to its caller.
+ */
+function serializeMutation<T>(work: () => Promise<T>): Promise<T> {
+  const result = mutationQueue.then(work)
+
+  mutationQueue = result.then(
+    () => undefined,
+    () => undefined,
+  )
+
+  return result
+}
+
 type AuthResult = { ok: true } | { ok: false; status: number; message: string }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
@@ -463,8 +495,17 @@ async function handleConfigEdit(
     })
   }
 
+  const validOp = op
+
+  // The body is already read; only the lock-touching apply is serialized, so a
+  // slow client cannot stall the queue while its bytes arrive.
   try {
-    respondState(res, applyConfigOp({ configPath, op }))
+    respondState(
+      res,
+      await serializeMutation(() =>
+        Promise.resolve(applyConfigOp({ configPath, op: validOp })),
+      ),
+    )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
 
@@ -473,9 +514,17 @@ async function handleConfigEdit(
 }
 
 /** Runs a full regenerate over the current config and responds with fresh state. */
-function handleRegenerate(res: http.ServerResponse, configPath: string): void {
+async function handleRegenerate(
+  res: http.ServerResponse,
+  configPath: string,
+): Promise<void> {
   try {
-    respondState(res, regenerate({ configPath }))
+    respondState(
+      res,
+      await serializeMutation(() =>
+        Promise.resolve(regenerate({ configPath })),
+      ),
+    )
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
 
@@ -600,13 +649,13 @@ function createUiServer({
     }
 
     if (req.method === 'POST' && url.pathname === '/config-edit') {
-      handleConfigEdit(req, res, configPath)
+      void handleConfigEdit(req, res, configPath)
 
       return
     }
 
     if (req.method === 'POST' && url.pathname === '/regenerate') {
-      handleRegenerate(res, configPath)
+      void handleRegenerate(res, configPath)
 
       return
     }
@@ -701,6 +750,7 @@ export {
   authorizeRequest,
   createUiServer,
   renderHtml,
+  serializeMutation,
   startUi,
   workspacePath,
   type RequestLike,

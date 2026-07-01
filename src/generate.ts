@@ -39,7 +39,13 @@ import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import type { McpConfig } from './mcp/validator.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
-import { escapeRegExp, hashText, isRecord, parseJsonc } from './validation.ts'
+import {
+  escapeRegExp,
+  hashText,
+  isRecord,
+  normalizeSourceContent,
+  parseJsonc,
+} from './validation.ts'
 import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,
@@ -585,11 +591,14 @@ function checkInstructionSourcesProduceContent(
 // Content assembly
 
 /**
- * Trailing-trimmed content of each resolved source, keyed by its relative path,
- * read exactly once per run. `null` means the file was missing or unreadable.
- * Trailing whitespace is trimmed so fragments do not produce double blank lines;
- * `sourceHasContent` then reads the same value the assembler emits, so the empty
- * check and the assembled bytes can never disagree.
+ * Normalized, trailing-trimmed content of each resolved source, keyed by its
+ * relative path, read exactly once per run. `null` means the file was missing or
+ * unreadable. Each source is first normalized (a leading BOM stripped, CRLF/CR
+ * rewritten to LF) so a BOM cannot inject mid-file and teammates with different
+ * git `autocrlf` settings hash identical bytes; trailing whitespace is then
+ * trimmed so fragments do not produce double blank lines. `sourceHasContent`
+ * reads the same value the assembler emits, so the empty check and the assembled
+ * bytes can never disagree.
  */
 type SourceContentMap = Map<string, string | null>
 
@@ -611,7 +620,10 @@ function loadSourceContents(
     const absolutePath = path.resolve(ctx.rootDir, source.path)
 
     try {
-      contents.set(source.path, fs.readFileSync(absolutePath, 'utf8').trimEnd())
+      contents.set(
+        source.path,
+        normalizeSourceContent(fs.readFileSync(absolutePath, 'utf8')).trimEnd(),
+      )
     } catch {
       contents.set(source.path, null)
     }

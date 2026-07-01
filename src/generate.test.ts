@@ -183,6 +183,57 @@ test('generates lock file with schemaVersion 1', () => {
   expect(lock.instructions.sources).toEqual([])
 })
 
+test('writes the lock strictly after every artifact (non-clobber ownership invariant)', () => {
+  // The non-clobber ownership rule requires the lock to land only after every
+  // artifact it claims is on disk: a crash before the lock then leaves artifacts
+  // whose byte-identical content the next run re-adopts, never a lock claiming a
+  // file that was never written. This pins that ordering so a future apply.ts
+  // refactor cannot quietly move the lock write earlier. Every final write goes
+  // through writeAtomic's temp-file + renameSync, so the rename order is the
+  // order files become visible at their real paths.
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+      targets: { claudeCode: 'enabled' },
+      mcp: { docs: { command: 'node' } },
+    },
+    sourceFiles: { 'doc.md': '# Hello' },
+  })
+
+  const renamed: string[] = []
+  const renameSpy = vi
+    .spyOn(fs, 'renameSync')
+    .mockImplementation((from, to) => {
+      renamed.push(String(to))
+
+      return vol.renameSync(from as string, to as string)
+    })
+
+  try {
+    generateToFs(configPath)
+  } finally {
+    renameSpy.mockRestore()
+  }
+
+  const lockIndex = renamed.lastIndexOf('/workspace/agentplan.lock.json')
+  // Artifacts the lock claims, written by separate surfaces; each must land
+  // before the lock that records its ownership.
+  const artifactPaths = [
+    '/workspace/AGENTS.md',
+    '/workspace/.mcp.json',
+    '/workspace/CLAUDE.md',
+  ]
+
+  expect(lockIndex).toBeGreaterThan(-1)
+  for (const artifactPath of artifactPaths) {
+    const artifactIndex = renamed.lastIndexOf(artifactPath)
+
+    expect(artifactIndex).toBeGreaterThan(-1)
+    expect(artifactIndex).toBeLessThan(lockIndex)
+  }
+})
+
 test('generates schema file', () => {
   const { configPath } = createAgentplanWorkspace()
 
@@ -249,6 +300,31 @@ test('skips empty source files', () => {
 
   expect(content).not.toContain('<!-- Source: empty.md -->')
   expect(content).toContain('<!-- Source: real.md -->')
+})
+
+test('strips a BOM and normalizes CRLF to LF in assembled source content', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['crlf.md'] },
+    },
+    sourceFiles: {
+      // A leading UTF-8 BOM followed by CRLF line endings: the shape a Windows
+      // editor (or a CRLF git checkout) produces. Left as-is, the BOM injects a
+      // zero-width character mid-AGENTS.md and the CRLFs churn the content hash
+      // across teammates with different autocrlf settings.
+      'crlf.md': '\uFEFF# Title\r\nLine one\r\nLine two\r\n',
+    },
+  })
+
+  generateToFs(configPath)
+
+  const content = fs.readFileSync('/workspace/AGENTS.md', 'utf8')
+
+  expect(content).toContain('# Title')
+  expect(content).not.toContain('\uFEFF')
+  expect(content).not.toContain('\r')
+  expect(content).toContain('# Title\nLine one\nLine two')
 })
 
 test('warns on missing source file', () => {

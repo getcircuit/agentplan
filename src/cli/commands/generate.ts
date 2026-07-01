@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import type { CommandSpec } from '../registry.ts'
 import type { CliContext } from '../context.ts'
 import {
@@ -37,6 +39,16 @@ function run(ctx: CliContext): number {
   // list on the report; emitDiagnostics drives label, color, detail, fix, and
   // code from the structured items.
   emitDiagnostics(generated.report.diagnostics)
+
+  // A first run with no config writes a default agentplan.jsonc silently. Tell
+  // the operator it happened so they edit it instead of wondering why AGENTS.md
+  // is empty. Routed through the TUI status sink (stderr), never stdout, so the
+  // --json payload and piped text stay clean.
+  if (generated.report.result.configCreated) {
+    ctx.tui.log(
+      `Created ${path.basename(ctx.configPath)} — add instruction sources, then rerun.`,
+    )
+  }
 
   emitGenerateReport(ctx.configPath, generated.report, ctx.format)
 

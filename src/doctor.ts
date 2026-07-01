@@ -5,11 +5,17 @@ import { GENERATED_HEADER, resolveHarnesses, HARNESSES } from './harnesses.ts'
 import type { AgentId } from './agents/index.ts'
 import type { TargetPreference } from './gate.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
-import type { ArtifactLedgerRecord } from './artifacts/ledger.ts'
+import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
 import { doctorOwnedArtifactsOnDisk } from './artifacts/doctor.ts'
 import { hashText, parseJsonc } from './validation.ts'
+import { list } from './list.ts'
+import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import { loadInheritedConfig } from './declared-config.ts'
-import { error as diagError, warning as diagWarning } from './diagnostics.ts'
+import {
+  error as diagError,
+  warning as diagWarning,
+  hasErrors,
+} from './diagnostics.ts'
 import type { Diagnostic, DiagnosticFix } from './diagnostics.ts'
 import {
   UserFacingError,
@@ -727,4 +733,178 @@ function doctor(options: ValidatorOptions): DoctorResult {
   return { diagnostics }
 }
 
-export { doctor }
+/**
+ * One artifact's recorded proof versus its current on-disk proof. For files the
+ * proof is a content hash; for symlinks it is the exact link target. `disk` is
+ * null when nothing readable exists at the path. `match` is true when the disk
+ * proof equals the recorded owner proof (the artifact is intact).
+ */
+type DoctorArtifactReport = {
+  id: string
+  path: string
+  kind: 'file' | 'symlink'
+  ownerProof: string
+  diskProof: string | null
+  match: boolean
+}
+
+/**
+ * The machine-readable `doctor --json` payload: the same facts doctor already
+ * computes, shaped as one object for a no-telemetry tool's "paste your
+ * doctor --json" debugging surface. `schemaVersion` is the lock's recorded
+ * version (null when the lock is missing or unreadable); `sources` and
+ * `harnesses` come from the resolved lock; `artifacts` pairs each owned
+ * artifact's recorded proof against its current on-disk proof; `verdict`
+ * mirrors the text-mode footer and exit code. `reportError` is present only
+ * when the full dry-run (source resolution / MCP planning) could not complete
+ * because the config is invalid: the report is still emitted, deriving
+ * `sources`/`harnesses` from the parsed lock, and this field carries the
+ * failure so the JSON surface never goes silent on the exact unhealthy case
+ * the command exists for.
+ */
+type DoctorReport = {
+  configPath: string
+  schemaVersion: number | null
+  sources: ResolvedInstructionSource[]
+  harnesses: Record<string, { active: boolean; reason: string }>
+  artifacts: DoctorArtifactReport[]
+  verdict: { ok: boolean; errors: number; warnings: number }
+  reportError?: string
+}
+
+/** Computes the current on-disk proof for one owned artifact, or null when absent. */
+function readArtifactDiskProof(
+  entry: OwnedArtifact,
+  rootDir: string,
+): string | null {
+  const absolutePath = path.join(rootDir, entry.path)
+
+  if (entry.kind === 'file') {
+    try {
+      if (!fs.lstatSync(absolutePath).isFile()) return null
+
+      return hashText(fs.readFileSync(absolutePath, 'utf8'))
+    } catch {
+      return null
+    }
+  }
+
+  try {
+    return fs.readlinkSync(absolutePath)
+  } catch {
+    return null
+  }
+}
+
+/** Reads the lock's resolved `instructions.sources`, tolerating a missing/foreign shape. */
+function lockSources(
+  lock: Record<string, unknown> | null,
+): ResolvedInstructionSource[] {
+  const sources = (lock?.instructions as Lock['instructions'] | undefined)
+    ?.sources
+
+  return Array.isArray(sources) ? sources : []
+}
+
+/** Reads the lock's recorded `harnesses` map, tolerating a missing/foreign shape. */
+function lockHarnesses(
+  lock: Record<string, unknown> | null,
+): Record<string, { active: boolean; reason: string }> {
+  const harnesses = lock?.harnesses
+
+  return isPlainObject(harnesses)
+    ? (harnesses as Record<string, { active: boolean; reason: string }>)
+    : {}
+}
+
+/**
+ * Builds the {@link DoctorReport} for `doctor --json`. Reuses {@link list} for
+ * the resolved sources and harnesses and the same owned-artifact ledger the
+ * text validators read, so the JSON surface and the text diagnostics describe
+ * one underlying state. The verdict is derived from the passed diagnostics so
+ * the JSON `ok`/counts match the text footer and the command's exit code.
+ *
+ * `list()` re-runs the MCP planning dry-run, which throws a UserFacingError
+ * when the config is invalid — the exact unhealthy case doctor exists for.
+ * That throw is caught here (mirroring the tolerance `validateMcpState` uses in
+ * text mode) so the JSON surface still emits one object: `sources`/`harnesses`
+ * fall back to the already-parsed lock, and `reportError` carries the failure
+ * as structured data. Text-mode doctor already recorded the invalid-config
+ * diagnostic, so the verdict and exit code stay health-appropriate.
+ */
+function buildDoctorReport(
+  configPath: string,
+  diagnostics: Diagnostic[],
+): DoctorReport {
+  const resolved = path.resolve(configPath)
+  const rootDir = path.dirname(resolved)
+  const lockPath = siblingGeneratedPath(resolved, 'lock.json')
+
+  let lock: Record<string, unknown> | null = null
+
+  try {
+    lock = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as Record<
+      string,
+      unknown
+    >
+  } catch {
+    // A missing or unreadable lock leaves schemaVersion null and the artifact
+    // list empty; the diagnostics already carry the "run generate" finding.
+  }
+
+  let sources: ResolvedInstructionSource[]
+  let harnesses: Record<string, { active: boolean; reason: string }>
+  let reportError: string | undefined
+
+  try {
+    const listed = list({ configPath: resolved })
+
+    sources = listed?.sources ?? lockSources(lock)
+    harnesses = listed?.harnesses ?? lockHarnesses(lock)
+  } catch (error) {
+    // The dry-run generate that `list` runs threw (an invalid config raises a
+    // UserFacingError). Fall back to the lock's own resolved sources/harnesses
+    // so the report stays complete, and capture the failure rather than letting
+    // it escape and leave stdout empty.
+    sources = lockSources(lock)
+    harnesses = lockHarnesses(lock)
+    reportError = error instanceof Error ? error.message : String(error)
+  }
+
+  const artifacts = lock
+    ? parseOwnedArtifacts(lock.artifacts).map((entry) => {
+        const ownerProof =
+          entry.kind === 'file' ? entry.contentHash : entry.linkTarget
+
+        const diskProof = readArtifactDiskProof(entry, rootDir)
+
+        return {
+          id: entry.id,
+          path: entry.path,
+          kind: entry.kind,
+          ownerProof,
+          diskProof,
+          match: diskProof === ownerProof,
+        }
+      })
+    : []
+
+  const errors = diagnostics.filter((d) => d.severity === 'error').length
+  const warnings = diagnostics.filter((d) => d.severity === 'warning').length
+
+  return {
+    configPath: resolved,
+    schemaVersion:
+      lock && typeof lock.schemaVersion === 'number'
+        ? lock.schemaVersion
+        : null,
+    sources,
+    harnesses,
+    artifacts,
+    verdict: { ok: !hasErrors(diagnostics), errors, warnings },
+    ...(reportError !== undefined ? { reportError } : {}),
+  }
+}
+
+export { doctor, buildDoctorReport }
+export type { DoctorReport, DoctorArtifactReport }

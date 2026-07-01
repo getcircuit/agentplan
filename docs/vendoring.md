@@ -29,12 +29,12 @@ Almost nothing clears it. The one current case is `jsonc-parser` (Microsoft, MIT
 ## How it works
 
 - Vendored libraries are pinned **`devDependencies`**. They exist only so the bundle can be regenerated; they are never imported at runtime.
-- `scripts/vendor.mjs` bundles each library listed in `LIBS` into `features/agentplan/src/vendor/<name>.mjs` (+ `.d.mts`) using [tsdown](https://tsdown.dev). It inlines the dependency (`noExternal`), tree-shakes to what the entry re-exports, skips minification, and prepends the library's license as a banner.
+- `scripts/vendor.mjs` bundles each library listed in `LIBS` into `src/vendor/<name>.mjs` (+ `.d.mts`) using [tsdown](https://tsdown.dev). It inlines the dependency (`noExternal`), tree-shakes to what the entry re-exports, skips minification, and prepends the library's license as a banner.
 - `npm run vendor` runs it. **Maintainer-only, occasional, never in CI and never at runtime.** Re-vendoring is the only task that needs `npm install`.
 - The committed `.mjs`/`.d.mts` are what the code imports. A guard test per library (`<name>.test.ts`) fails loudly if a re-vendor breaks loading or behavior.
 
 ```
-features/agentplan/src/vendor/
+src/vendor/
   _entries/jsonc-parser.ts   authored: what agentplan re-exports (build input)
   jsonc-parser.mjs           generated bundle (committed, do not edit)
   jsonc-parser.d.mts         generated types  (committed, do not edit)
@@ -49,15 +49,15 @@ The `.mjs` extension is deliberate: it is unambiguous ESM, NodeNext resolves the
 Example: vendoring `valibot` for config validation.
 
 1. Pin it: `npm install -D -E valibot@<version>`.
-2. Add an entry shim `features/agentplan/src/vendor/_entries/valibot.ts` re-exporting **only what you use**, so the bundle stays tree-shaken:
+2. Add an entry shim `src/vendor/_entries/valibot.ts` re-exporting **only what you use**, so the bundle stays tree-shaken:
    ```ts
    export { object, string, picklist, parse, safeParse } from 'valibot'
    ```
    (For a small library like jsonc-parser, `export * from '<lib>'` is fine and means new symbols need no re-vendor. For a large one, name the exports.)
 3. Add `'valibot'` to `LIBS` in `scripts/vendor.mjs`.
 4. `npm run vendor`, then review the committed diff and commit.
-5. Add a guard test `features/agentplan/src/vendor/valibot.test.ts` exercising the API you rely on.
-6. Add a row to `features/agentplan/src/vendor/README.md`.
+5. Add a guard test `src/vendor/valibot.test.ts` exercising the API you rely on.
+6. Add a row to `src/vendor/README.md`.
 
 Import it: `import { object, parse } from '../vendor/valibot.mjs'`.
 

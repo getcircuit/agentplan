@@ -1,16 +1,16 @@
 ---
-description: Overview and architecture of Agentplan MCP, the zero-dependency workspace tool that declares MCP servers once and materializes per-tool config safely.
+description: Overview and architecture of Agentplan, the zero-dependency CLI that generates AGENTS.md, harness bridges, skills, and per-tool MCP config from one workspace config, with lock-backed ownership.
 ---
 
-# Agentplan MCP
+# Agentplan
 
-Agentplan MCP is the part of Agentplan that lets a workspace declare MCP servers once in `agentplan.jsonc` and materialize the correct per-tool config file for every agent that is enabled, using lock-backed ownership to avoid clobbering user-modified files.
+Agentplan is a zero-dependency CLI that turns a single workspace `agentplan.jsonc` into every file an AI coding tool needs: the assembled `AGENTS.md`, the per-harness instruction copies and skills bridges, the skill runtime surface, and the per-tool MCP config. One `agentplan generate` run resolves the sources, writes every surface, and records SHA-256 content hashes (or symlink targets) in `agentplan.lock.json` so later runs touch only files it can prove it owns and never clobber a file you edited. MCP config is one of those surfaces, described in detail below.
 
 ## The Problem It Solves
 
-Each agent tool (opencode, Claude Code, Codex, Cursor, Junie, Gemini, GitHub Copilot, Pi) reads MCP server config from a different file in a different format. Without coordination, a workspace that uses more than one of these tools must maintain the same server list in several places, in incompatible shapes, with no way to safely update them in sync or detect when one has drifted.
+Each agent tool (opencode, Claude Code, Codex, Cursor, Junie, Gemini, GitHub Copilot, Pi) reads its instructions, skills, and MCP server config from different files in different formats. Without coordination, a workspace that uses more than one of these tools must maintain the same content in several places, in incompatible shapes, with no way to safely update them in sync or detect when one has drifted.
 
-Agentplan solves this by treating the workspace `agentplan.jsonc` as the canonical server registry (the bare `mcp` server map) and a single root `targets` preference map (keyed by `AgentId`) as the switch for which agents to write files for. A single `agentplan generate` run validates the registry, builds each enabled artifact, computes SHA-256 content hashes, and writes only files it can prove it owns. The lock file records the previous hash so subsequent runs can distinguish "file we wrote" from "file the user edited."
+Agentplan solves this by treating the workspace `agentplan.jsonc` as the canonical declaration: instruction sources assemble into `AGENTS.md`, a root `targets` preference map (keyed by `AgentId`) switches which harness bridges to write, and the bare `mcp` server map is the canonical MCP registry. A single `agentplan generate` run validates each declaration, builds each enabled artifact, computes SHA-256 content hashes, and writes only files it can prove it owns. The lock file records the previous hash so subsequent runs can distinguish "file we wrote" from "file the user edited."
 
 ## Quickstart
 
@@ -54,7 +54,7 @@ With a server declared in your own config and no explicit targets, every tool de
 ## Module Architecture
 
 ```
-features/agentplan/
+.
   cli.ts                         # CLI frontend: arg parsing, output formatting, file I/O
   src/
     agents/                      # agents bundle: registry + per-agent adapters + output families
@@ -131,7 +131,7 @@ cli.ts
 
 ### Dashboard
 
-The browser dashboard is a separate surface over the same engine. `src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `dist/ui/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), built by vite straight into `dist/ui/` (a gitignored build artifact). Edits made in the dashboard apply immediately, so it replaces the edit-then-`generate` loop while it is open. Launch it with `agentplan ui`; for frontend work, run `yarn dev:ui` alongside to rebuild `dist/ui` on save (the server re-reads the files on the next refresh). See [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../../features/agentplan/ui/DESIGN.md) for the visual design system.
+The browser dashboard is a separate surface over the same engine. `src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `dist/ui/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), built by vite straight into `dist/ui/` (a gitignored build artifact). Edits made in the dashboard apply immediately, so it replaces the edit-then-`generate` loop while it is open. Launch it with `agentplan ui`; for frontend work, run `yarn dev:ui` alongside to rebuild `dist/ui` on save (the server re-reads the files on the next refresh). See [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../ui/DESIGN.md) for the visual design system.
 
 The engine modules (`generate.ts`, `list.ts`, `doctor.ts`) return plain data structures, and `apply.ts` owns the artifact-materialization write transaction: the order of artifact writes, the per-surface ownership-proven materialization, and the single ledger write at the end. Both frontends funnel through one engine entry: `generateWorkspace` assembles every surface (instructions, MCP, harness bridges, skills, custom agents) and applies them through that transaction, and the CLI's `generate` calls it too (passing `dryRun` for a plan), so `cli.ts` is only argv parsing, report formatting, and exit codes and never writes files itself.
 

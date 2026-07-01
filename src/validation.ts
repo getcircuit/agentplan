@@ -280,6 +280,20 @@ function finalizeArtifactContent(content: string): string {
   return body.length > 0 ? `${body}\n` : ''
 }
 
+/**
+ * Normalizes a raw source file's bytes before they are concatenated into a
+ * generated artifact: strip a leading UTF-8 BOM and rewrite every CRLF/CR line
+ * ending to a bare LF. Without this a BOM read from one fragment injects a
+ * zero-width character mid-file, and a teammate whose git `autocrlf` checks out
+ * CRLF would hash different bytes than a teammate on LF, producing perpetual
+ * false-positive doctor drift on the same logical content. Apply this at the
+ * source-read boundary so every downstream consumer (assembly, the empty-content
+ * check, the content hash) sees the same canonical LF/no-BOM bytes.
+ */
+function normalizeSourceContent(content: string): string {
+  return content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+}
+
 /** SHA-256 hex digest of a string. Used to prove lock ownership of artifacts. */
 function hashText(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex')
@@ -293,6 +307,7 @@ export {
   formatValidationIssues,
   hashText,
   isRecord,
+  normalizeSourceContent,
   ok,
   omitUndefined,
   parseJsonc,

@@ -47,6 +47,10 @@ for (const name of LIBS) {
   ].join('\n')
 
   await build({
+    // Don't load the repo's tsdown.config.ts: its `cli` entry would otherwise
+    // merge in and emit a stray cli.mjs into VENDOR_DIR, drifting the vendored
+    // output the CI sync check guards.
+    config: false,
     entry: { [name]: `${VENDOR_DIR}/_entries/${name}.ts` },
     outDir: VENDOR_DIR,
     format: 'esm',

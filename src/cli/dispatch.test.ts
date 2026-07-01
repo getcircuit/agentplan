@@ -91,10 +91,9 @@ test('an unknown flag for a command is a parse error and exits 1', async () => {
 })
 
 test('doctor accepts --json and --text without an unknown-option error', () => {
-  // The flags carry no JSON renderer; doctor accepts-and-ignores them purely so
-  // scripts that health-gate via `agentplan doctor --json` keep parsing instead
-  // of erroring on an unknown option. Asserted at the parse boundary so the test
-  // never runs the real doctor pipeline against the host workspace.
+  // --json selects the machine-readable object; --text forces the diagnostics
+  // view. Asserted at the parse boundary so the test never runs the real doctor
+  // pipeline against the host workspace.
   expect(() =>
     parseCommand(['agentplan', 'doctor', '--json'], doctorCommand.flags),
   ).not.toThrow()

@@ -8,6 +8,7 @@ import {
   authorizeRequest,
   createUiServer,
   renderHtml,
+  serializeMutation,
   workspacePath,
 } from './ui.ts'
 import type { RequestLike } from './ui.ts'
@@ -98,6 +99,47 @@ test('renderHtml returns a non-interactive stub when the dashboard is not built'
   expect(html).not.toContain('fetch(')
   expect(html).not.toContain('applyOp')
   expect(html).not.toContain(TOKEN)
+})
+
+test('serializeMutation runs queued work strictly sequentially', async () => {
+  // Two mutations enqueued before either yields. Each appends its own start and
+  // end markers around an await, the classic point a non-serialized handler
+  // would interleave at. Strict serialization means the second cannot start
+  // until the first has fully ended.
+  const order: string[] = []
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  const work = (id: string) => async () => {
+    order.push(`${id}:start`)
+    await tick()
+    order.push(`${id}:end`)
+
+    return id
+  }
+
+  const first = serializeMutation(work('A'))
+  const second = serializeMutation(work('B'))
+
+  expect(await Promise.all([first, second])).toEqual(['A', 'B'])
+  // No interleaving: A fully finishes before B begins.
+  expect(order).toEqual(['A:start', 'A:end', 'B:start', 'B:end'])
+})
+
+test('serializeMutation keeps the queue alive after a rejected link', async () => {
+  // A thrown handler must not wedge the tail: the next mutation still runs, and
+  // the rejection surfaces to its own caller rather than to the next one.
+  const ran: string[] = []
+
+  const boom = serializeMutation(() => Promise.reject(new Error('boom')))
+  const after = serializeMutation(() => {
+    ran.push('after')
+
+    return Promise.resolve('ok')
+  })
+
+  await expect(boom).rejects.toThrow('boom')
+  expect(await after).toBe('ok')
+  expect(ran).toEqual(['after'])
 })
 
 const servers: http.Server[] = []
@@ -234,6 +276,39 @@ test('POST /config-edit applies a target op', async () => {
   expect(fs.readFileSync(configPath, 'utf8')).toMatch(
     /"targets":\s*\{[\s\S]*"cursor":\s*"disabled"/,
   )
+})
+
+test('two concurrent /config-edit requests both land without a lost update', async () => {
+  // Each edit is a read-modify-write of the same config and lock. Fired
+  // concurrently and serialized, the second reads the first's committed result,
+  // so both keys survive. A lost update (interleaved read-modify-write) would
+  // drop whichever edit read the stale config and wrote last.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+
+  fs.writeFileSync(configPath, '{\n  "skills": {\n    "*": "enabled"\n  }\n}\n')
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const [first, second] = await Promise.all([
+    postConfigEdit(port, {
+      kind: 'skill.set',
+      key: 'frontend:alpha',
+      state: 'disabled',
+    }),
+    postConfigEdit(port, {
+      kind: 'skill.set',
+      key: 'frontend:beta',
+      state: 'disabled',
+    }),
+  ])
+
+  expect(first.status).toBe(200)
+  expect(second.status).toBe(200)
+
+  const onDisk = fs.readFileSync(configPath, 'utf8')
+
+  expect(onDisk).toContain('"frontend:alpha": "disabled"')
+  expect(onDisk).toContain('"frontend:beta": "disabled"')
 })
 
 test('serves a built app bundle and its assets when present', async () => {

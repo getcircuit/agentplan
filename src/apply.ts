@@ -115,7 +115,15 @@ function gitignoreDiagnosticFor(
  * unified lock, and the schema. The lock write follows every artifact write,
  * including the skills runtime, so a crash in between leaves artifacts whose
  * byte-identical content the next run re-adopts, never a ledger that claims
- * files that were not written.
+ * files that were not written. This lock-written-last ordering is load-bearing
+ * for the non-clobber ownership invariant and is pinned by a test, so do not
+ * reorder the lock write earlier in this function.
+ *
+ * Recovery from a mid-run kill (the process dies after some artifacts are
+ * written but before the lock lands) is simply to rerun `agentplan generate`:
+ * the next run re-adopts the already-written artifacts as managed (their bytes
+ * match what it would write, so they read as unchanged) and writes the lock that
+ * records them. No partial state needs manual cleanup.
  */
 function applyGenerateOutputs({
   configPath,
