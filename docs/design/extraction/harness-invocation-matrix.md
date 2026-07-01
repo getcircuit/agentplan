@@ -75,7 +75,7 @@ The file-format-only research drew four wrong conclusions on the invocation axis
 
 ## Implication for a canonical `surface` (primary/delegate) trait
 
-This implication SHIPPED. The `surface` (delegate / primary) trait now lives in the trait-translation layer; see the living docs [../design-03-agent-trait-translation.md](../design-03-agent-trait-translation.md) and [../custom-agents.md](../custom-agents.md). The analysis below is the verified research it was built on.
+This implication SHIPPED. The `surface` (delegate / primary) trait now lives in the trait-translation layer; see the living docs [../design-03-agent-trait-translation.md](../design-03-agent-trait-translation.md) and [../custom-agents.md](../../custom-agents.md). The analysis below is the verified research it was built on.
 
 A portable `surface: delegate | primary` intent translates three different ways, because primary-ness lives in three different locations across harnesses:
 

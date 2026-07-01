@@ -10,8 +10,9 @@ Guidance for agents working in the `agentplan` repository.
   - Understanding how a `generate` run resolves and writes files → [docs/lifecycle.md](docs/lifecycle.md)
   - Adding or changing harness (agent tool) support → [docs/harnesses.md](docs/harnesses.md)
   - MCP artifact shapes per harness → [docs/output-families.md](docs/output-families.md)
-  - Custom agent definitions and trait translation → [docs/custom-agents.md](docs/custom-agents.md), [docs/design-03-agent-trait-translation.md](docs/design-03-agent-trait-translation.md)
+  - Custom agent definitions and trait translation → [docs/custom-agents.md](docs/custom-agents.md), [docs/design/design-03-agent-trait-translation.md](docs/design/design-03-agent-trait-translation.md)
   - Touching `src/vendor/` → [docs/vendoring.md](docs/vendoring.md)
+  - Design specs, frozen extraction research, and planning artifacts live under [docs/design/](docs/design/)
 
 Do not assume a specific absolute filesystem path; contributors clone into different directories.
 

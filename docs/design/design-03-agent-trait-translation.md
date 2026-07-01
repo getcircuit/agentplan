@@ -4,7 +4,7 @@ description: The trait-translation layer behind the custom-agents surface. Gener
 
 # Design 03: Agent trait translation layer
 
-> The trait-table architecture and the `surface` (delegate / primary) trait have SHIPPED. The living reference for the surface as a whole is [custom-agents.md](custom-agents.md) + code; this doc records the trait-translation design and the lanes still ahead. Where it disagrees with shipped code, the code wins. Deferred lanes are marked "defer" / "future" inline.
+> The trait-table architecture and the `surface` (delegate / primary) trait have SHIPPED. The living reference for the surface as a whole is [custom-agents.md](../custom-agents.md) + code; this doc records the trait-translation design and the lanes still ahead. Where it disagrees with shipped code, the code wins. Deferred lanes are marked "defer" / "future" inline.
 
 Status: surface slice shipped; remaining lanes future. Extends [design-02](extraction/design-02-custom-agents-surface.md) (custom-agents surface) and depends on the `surfaces[]` model from [design-01](extraction/design-01-standalone-extraction.md). Grounded in [harness-capability-matrix.md](extraction/harness-capability-matrix.md) (surfaces and file format) and [harness-invocation-matrix.md](extraction/harness-invocation-matrix.md) (how agents are invoked).
 
@@ -92,7 +92,7 @@ The Afford outcome is the one extension to the output model: beyond emitting a f
 
 ## Drift discipline (for future drift-class traits)
 
-Any trait whose value space is owned by an external moving target (`reasoning` enums, a future `modelTier`) is drift-class and carries dated cells `(native, verifiedOn, source, confidence)`, mirroring [../mcp-harness-support.md](../mcp-harness-support.md), with CI gates: a staleness gate (no cell older than a budget), a confidence gate (no shipped default lands on an `uncertain` cell), and a shape gate (golden per-harness render tests, e.g. asserting Copilot `model` is a string not an array). `name`, `description`, `body`, `readonly`, `surface`, and `maxTurns` carry no living data and are exempt.
+Any trait whose value space is owned by an external moving target (`reasoning` enums, a future `modelTier`) is drift-class and carries dated cells `(native, verifiedOn, source, confidence)`, mirroring [../mcp-harness-support.md](../../mcp-harness-support.md), with CI gates: a staleness gate (no cell older than a budget), a confidence gate (no shipped default lands on an `uncertain` cell), and a shape gate (golden per-harness render tests, e.g. asserting Copilot `model` is a string not an array). `name`, `description`, `body`, `readonly`, `surface`, and `maxTurns` carry no living data and are exempt.
 
 ## What shipped, what is deferred
 

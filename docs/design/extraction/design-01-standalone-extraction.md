@@ -4,7 +4,7 @@ description: ADR for extracting agentplan into a standalone repository. Covers r
 
 # Design 01: Standalone agentplan extraction
 
-> FROZEN ADR. The living references are the docs one level up ([../harnesses.md](../harnesses.md), [../output-families.md](../output-families.md), [../lifecycle.md](../lifecycle.md), [../custom-agents.md](../custom-agents.md)); where this ADR disagrees with them or the code, the code wins.
+> FROZEN ADR. The living references are the docs one level up ([../harnesses.md](../../harnesses.md), [../output-families.md](../../output-families.md), [../lifecycle.md](../../lifecycle.md), [../custom-agents.md](../../custom-agents.md)); where this ADR disagrees with them or the code, the code wins.
 
 Status: shipped (superseded by living docs + code). Builds on [harness-capability-matrix.md](harness-capability-matrix.md) and [acme-coupling-inventory.md](acme-coupling-inventory.md).
 

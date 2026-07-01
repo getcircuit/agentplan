@@ -142,7 +142,7 @@ function mapMcpToOpencodeConfig(mcp: McpConfig): OpencodeMcpConfig {
 }
 
 // The canonical cwd field is dropped silently: opencode's config schema has no
-// working-directory key. See docs/agentplan/output-families.md.
+// working-directory key. See docs/output-families.md.
 function mapServer(server: McpConfig['servers'][string]): OpencodeMcpEntry {
   if (!server.enabled) {
     return { enabled: false }

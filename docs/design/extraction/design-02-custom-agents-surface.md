@@ -4,7 +4,7 @@ description: ADR for the custom-agents (subagent definitions) surface in agentpl
 
 # Design 02: Custom-agents surface
 
-> FROZEN ADR. The living reference for the shipped surface is [../custom-agents.md](../custom-agents.md); where this ADR disagrees with it or the code, the code wins.
+> FROZEN ADR. The living reference for the shipped surface is [../custom-agents.md](../../custom-agents.md); where this ADR disagrees with it or the code, the code wins.
 
 Status: shipped (superseded by living docs + code). Depends on the `surfaces[]` refactor in [design-01](design-01-standalone-extraction.md) and the findings in [harness-capability-matrix.md](harness-capability-matrix.md).
 

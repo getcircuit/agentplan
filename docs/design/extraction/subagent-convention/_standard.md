@@ -1,6 +1,6 @@
 # Subagent definition conventions across tools
 
-> CORRECTION: This is frozen research. The shipped canonical frontmatter is the portable core `name`, `description`, `readonly` only; `tools` and `model` are REJECTED by the parser, not mapped. See [../../custom-agents.md](../../custom-agents.md) for shipped behavior, and `_decision.md` for the authority within this subtree where these documents disagree.
+> CORRECTION: This is frozen research. The shipped canonical frontmatter is the portable core `name`, `description`, `readonly` only; `tools` and `model` are REJECTED by the parser, not mapped. See [../../custom-agents.md](../../../custom-agents.md) for shipped behavior, and `_decision.md` for the authority within this subtree where these documents disagree.
 
 Research snapshot. All access dates: 2026-06-26.
 

@@ -179,7 +179,7 @@ type CustomAgentsSurface = {
   /**
    * How this harness supports running a custom agent as the session PRIMARY (the
    * agent driving the whole session, not a delegate). Grounded in
-   * docs/agentplan/extraction/harness-invocation-matrix.md, which found primacy
+   * docs/design/extraction/harness-invocation-matrix.md, which found primacy
    * lives in three different places across harnesses:
    *   - `in-file`: opencode expresses it as a frontmatter field; the `surfacing`
    *     descriptor already emits `mode: all`, so the surface trait handles it and

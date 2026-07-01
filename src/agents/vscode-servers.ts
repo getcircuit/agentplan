@@ -86,7 +86,7 @@ function buildVscodeServersArtifact(mcp: McpConfig): VscodeServersArtifact {
 // Canonical fields without a VS Code equivalent are dropped silently:
 // timeoutMs (no timeout key), cwd (no working-directory key), and oauth
 // (Copilot authorizes remotes interactively via Auth CodeLens at runtime).
-// See docs/agentplan/output-families.md for the per-family field matrix.
+// See docs/output-families.md for the per-family field matrix.
 //
 // All remote entries are emitted as `type: "http"` because the canonical
 // McpConfig has no http/sse transport discriminant.

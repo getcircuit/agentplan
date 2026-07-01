@@ -7,7 +7,7 @@
 //
 // Add a library: pin it in devDependencies, add an `_entries/<name>.ts` shim
 // re-exporting what you use, add its name to LIBS, run `npm run vendor`, review
-// the committed diff, commit. See docs/agentplan/vendoring.md.
+// the committed diff, commit. See docs/vendoring.md.
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
