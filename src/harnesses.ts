@@ -36,6 +36,69 @@ function isAgentInstalled(detection: AgentDetection | null): boolean {
 }
 
 /**
+ * A detected harness whose primary hardcoded config location no longer exists on
+ * disk, meaning the adapter's assumption about where the vendor keeps its config
+ * looks stale (the vendor likely renamed or moved it). See
+ * {@link detectStaleHarnessConfigPaths}.
+ */
+type StaleHarnessConfigPath = {
+  agentId: AgentId
+  label: string
+  /** The home-relative config path the adapter treats as primary, now absent. */
+  expectedPath: string
+  /** The home-relative config paths that DID exist and triggered detection. */
+  presentPaths: string[]
+}
+
+/**
+ * Flags detected harnesses whose PRIMARY hardcoded config location has gone
+ * absent. Detection fires when ANY declared `globalConfigPaths` entry exists, so
+ * a harness can register as installed through a secondary signal while the first
+ * (primary) path the adapter assumes is the config home has been moved or
+ * renamed by the vendor. That mismatch is the staleness signal: the adapter's
+ * hardcoded external path no longer matches reality.
+ *
+ * Deliberately conservative. It only reports a harness that is BOTH detected AND
+ * missing its first declared path while at least one other declared path is
+ * present, so a harness detected purely through its (present) primary path never
+ * fires, and an undetected harness (nothing on disk) never fires. Today only
+ * Claude Code declares more than one path (`.claude`, `.claude.json`), so this
+ * is the sole harness that can go stale; single-path harnesses are detected
+ * exactly when their expected path exists and so are never flagged.
+ */
+function detectStaleHarnessConfigPaths(
+  detectedAgents: Set<AgentId>,
+): StaleHarnessConfigPath[] {
+  const stale: StaleHarnessConfigPath[] = []
+
+  for (const agent of AGENTS) {
+    if (!agent.detection || !detectedAgents.has(agent.id)) continue
+
+    const [expectedPath, ...secondaryPaths] = agent.detection.globalConfigPaths
+
+    // A single-path harness is detected exactly when its expected path exists,
+    // so it can never be "detected but expected-path-absent". Skip it: probing
+    // would only ever confirm the path is present.
+    if (expectedPath === undefined || secondaryPaths.length === 0) continue
+
+    if (fs.existsSync(path.join(HOME_DIR, expectedPath))) continue
+
+    const presentPaths = agent.detection.globalConfigPaths.filter((relative) =>
+      fs.existsSync(path.join(HOME_DIR, relative)),
+    )
+
+    stale.push({
+      agentId: agent.id,
+      label: agent.label,
+      expectedPath,
+      presentPaths,
+    })
+  }
+
+  return stale
+}
+
+/**
  * Known agent harness surfaces. Each harness has a fixed convention for where
  * it reads instructions and skills. The canonical surface is always `AGENTS.md`
  * and `.agents/skills/`; harness entries here describe the bridges needed for
@@ -83,7 +146,8 @@ function instructionLedgerId(surfaceId: string): string {
   return `instructions:${surfaceId}`
 }
 
-/** The ledger id for a skills bridge surface. Derived from the surface's own
+/**
+ * The ledger id for a skills bridge surface. Derived from the surface's own
  * `surfaceId`; equals the agent id for every agent today. */
 function skillsLedgerId(surfaceId: string): string {
   return `skills-bridge:${surfaceId}`
@@ -482,6 +546,8 @@ export {
   GENERATED_HEADER,
   HARNESSES,
   type HarnessResolution,
+  type StaleHarnessConfigPath,
+  detectStaleHarnessConfigPaths,
   isAgentInstalled,
   planHarnessArtifacts,
   resolveHarnesses,

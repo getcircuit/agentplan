@@ -1,7 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { GENERATED_HEADER, resolveHarnesses, HARNESSES } from './harnesses.ts'
+import {
+  GENERATED_HEADER,
+  resolveHarnesses,
+  HARNESSES,
+  detectStaleHarnessConfigPaths,
+} from './harnesses.ts'
 import type { AgentId } from './agents/index.ts'
 import type { TargetPreference } from './gate.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
@@ -605,6 +610,41 @@ function validateHarnessBridges(
   }
 }
 
+/**
+ * Warns when a DETECTED harness's primary hardcoded config location is absent on
+ * disk, i.e. the adapter's assumption about where the vendor keeps its config
+ * looks stale (moved or renamed upstream). Conservative by construction: it only
+ * fires for a harness detected through a SECONDARY signal while its primary path
+ * is gone, so a normally-installed harness never trips it, and a fresh workspace
+ * with no artifacts yet never trips it (detection reads the host home, not the
+ * repo). See {@link detectStaleHarnessConfigPaths}.
+ */
+function validateHarnessConfigPaths(
+  diagnostics: Diagnostic[],
+  detectedTargets: Set<AgentId>,
+): void {
+  for (const stale of detectStaleHarnessConfigPaths(detectedTargets)) {
+    diagnostics.push(
+      diagWarning(
+        'harness-config-path-stale',
+        `detected harness ${stale.label} is missing its expected config location ~/${stale.expectedPath}`,
+        {
+          source: `~/${stale.expectedPath}`,
+          detail: `${stale.label} was detected via ${stale.presentPaths
+            .map((relative) => `~/${relative}`)
+            .join(
+              ', ',
+            )}, but the config location agentplan assumes (~/${stale.expectedPath}) is absent. The vendor may have moved or renamed it, so this harness adapter's hardcoded path likely needs updating.`,
+          fix: {
+            kind: 'note',
+            text: `Verify where ${stale.label} now stores its config and update the adapter's globalConfigPaths in src/agents/index.ts if the vendor path changed.`,
+          },
+        },
+      ),
+    )
+  }
+}
+
 /** Verifies that generated AGENTS.md, lock, and schema match the current config and sources. */
 function doctor(options: ValidatorOptions): DoctorResult {
   const userConfigFilePath = path.resolve(options.configPath)
@@ -727,6 +767,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
     const detectedTargets = detectInstalledTargets()
 
     validateHarnessBridges(ctx, userConfig, diagnostics, detectedTargets)
+    validateHarnessConfigPaths(diagnostics, detectedTargets)
     validateMcpState(ctx, diagnostics, detectedTargets)
   }
 

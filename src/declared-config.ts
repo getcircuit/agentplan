@@ -133,7 +133,27 @@ function readConfigFile(
   }
 
   try {
-    return parseJsonc(fs.readFileSync(absolute, 'utf8'))
+    const parsed = parseJsonc(fs.readFileSync(absolute, 'utf8'))
+
+    // `extends` resolves one level only (see loadInheritedConfig): a base that
+    // itself declares `extends` has that inner chain silently dropped. Surface
+    // it so the user knows the grandparent's content was not inherited, instead
+    // of debugging a mysteriously incomplete config.
+    if (isRecord(parsed) && parsed.extends !== undefined) {
+      diagnostics?.push(
+        diagWarning(
+          'config-base-truncated-extends',
+          `extends base declares its own extends: ${displayPath}`,
+          {
+            source: displayPath,
+            detail:
+              'Resolution is one level deep, so the inner extends is ignored and the config it points to was not inherited. Inline the needed sources into this base or into the top-level config.',
+          },
+        ),
+      )
+    }
+
+    return parsed
   } catch (parseError) {
     const parseMessage =
       parseError instanceof Error ? parseError.message : String(parseError)

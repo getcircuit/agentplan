@@ -23,6 +23,8 @@ gh release download -R getcircuit/agentplan -p install.sh -O - | sh
 The shim downloads and verifies the release tarball, then hands off to
 `agentplan install-self`. Pin a version with `sh -s -- --version <v>`.
 
+Windows is not supported; run agentplan under WSL2 (which reports as Linux).
+
 ## Quickstart
 
 Create an `agentplan.jsonc` and a base instruction file, then generate:

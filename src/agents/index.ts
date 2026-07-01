@@ -963,6 +963,67 @@ function reservedInstructionBasenames(): string[] {
   return [...basenames].sort()
 }
 
+/**
+ * True when a path stays inside the Agentplan repo root when joined and written:
+ * not absolute, not `~`-home-anchored, and not escaping upward after
+ * normalization. Every harness write target is materialized by joining it onto
+ * the root, so any of those forms would clobber a file OUTSIDE the repo. Sibling
+ * of the ledger's `isContainedRelativePath`, hardened with the tilde check
+ * because a write target that reaches into the user's home is exactly the
+ * cross-repo escape this guards against.
+ */
+function isRepoContainedWritePath(value: string): boolean {
+  if (path.isAbsolute(value)) return false
+  if (value.startsWith('~')) return false
+  const normalized = path.normalize(value)
+
+  return normalized !== '..' && !normalized.startsWith(`..${path.sep}`)
+}
+
+/**
+ * Every path field on a surface that agentplan WRITES to (a file, a bridge copy,
+ * a symlink location, or a native subagent dir), joined onto the repo root at
+ * materialization. The exhaustive switch over the surface union forces a new
+ * surface kind (or a new write-path field) to be classified here rather than
+ * silently escaping the containment guard. A skills surface's `target` is
+ * excluded on purpose: it is the symlink's POINTER (legitimately `../.agents/…`),
+ * not a location agentplan writes to.
+ */
+function surfaceWritePaths(surface: Surface): string[] {
+  switch (surface.kind) {
+    case 'instruction':
+      return [surface.path]
+    case 'skills':
+      return [surface.path]
+    case 'mcp':
+      return [surface.artifactPath]
+    case 'customAgents':
+      return [surface.dir]
+  }
+}
+
+/**
+ * Asserts every write-target path in the registry stays inside the repo root.
+ * Detection only: it throws a named error the moment a surface declares an
+ * absolute, home-anchored, or `..`-escaping write path, so an unvetted
+ * cross-repo write target fails loudly at generate time instead of silently
+ * clobbering a file in another repo. All write targets are repo-relative today;
+ * a home/absolute artifact path needs the cross-repo ownership design first.
+ */
+function assertRegistryWritePathsContained(): void {
+  for (const agent of AGENTS) {
+    for (const surface of agent.surfaces) {
+      for (const writePath of surfaceWritePaths(surface)) {
+        if (!isRepoContainedWritePath(writePath)) {
+          throw new Error(
+            `${agent.id} surface declares write path '${writePath}' that escapes the repo root; a home/absolute artifact path needs the cross-repo ownership design before it can ship safely.`,
+          )
+        }
+      }
+    }
+  }
+}
+
 export {
   AGENTS,
   AGENT_IDS,
@@ -970,7 +1031,10 @@ export {
   AGENT_MCP_TARGET_IDS,
   CANONICAL_AGENTS_FILENAME,
   CAPABILITY_RESTRICTING_FIELDS,
+  assertRegistryWritePathsContained,
+  isRepoContainedWritePath,
   surfaceCanExpressField,
+  surfaceWritePaths,
   agentBridgeInstructionPaths,
   agentCustomAgentsSurface,
   agentLabel,

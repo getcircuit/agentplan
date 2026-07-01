@@ -1,6 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
+import { UserFacingError } from '../generate.ts'
 import {
   resolveAgentplanDataRoot,
   resolveAgentplanInstallRoot,
@@ -94,6 +95,26 @@ test('install root: non-darwin default nests under the data root', () => {
   expect(resolveAgentplanInstallRoot()).toBe(
     path.join(HOME, '.local', 'share', 'agentplan', 'install'),
   )
+})
+
+test('data root: native Windows is rejected with a WSL2 pointer', () => {
+  vi.spyOn(os, 'homedir').mockReturnValue(HOME)
+  setPlatform('win32')
+
+  expect(() => resolveAgentplanDataRoot()).toThrow(UserFacingError)
+  expect(() => resolveAgentplanDataRoot()).toThrow(/Windows is not supported/)
+  expect(() => resolveAgentplanDataRoot()).toThrow(/WSL2/)
+})
+
+test('install root: native Windows is rejected even with an explicit override', () => {
+  vi.spyOn(os, 'homedir').mockReturnValue(HOME)
+  // The env override must not smuggle an install onto win32: the guard runs
+  // before the override is honored.
+  vi.stubEnv('AGENTPLAN_INSTALL_ROOT', 'C:\\install')
+  setPlatform('win32')
+
+  expect(() => resolveAgentplanInstallRoot()).toThrow(UserFacingError)
+  expect(() => resolveAgentplanInstallRoot()).toThrow(/WSL2/)
 })
 
 test('install root: AGENTPLAN_DATA_HOME flows through to the install root', () => {

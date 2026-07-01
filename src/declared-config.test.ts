@@ -126,6 +126,33 @@ test('loadInheritedConfig warns and drops content when a declared base is missin
   })
 })
 
+test('loadInheritedConfig warns when a declared base itself declares extends', () => {
+  const dir = tempDir()
+  const diagnostics: Diagnostic[] = []
+
+  // A base with its own `extends` reaches only one level deep: the inner chain
+  // is silently dropped. The base's own sections still load; only its
+  // grandparent is lost, and that loss must be surfaced.
+  fs.writeFileSync(
+    path.join(dir, 'mid.json'),
+    JSON.stringify({
+      extends: 'grand.json',
+      sources: { instructions: ['Mid.md'] },
+    }),
+  )
+
+  const merged = loadInheritedConfig(dir, 'mid.json', diagnostics)
+
+  // The base's own content is inherited; only its inner extends is dropped.
+  expect(merged.instructions).toEqual(['Mid.md'])
+  expect(diagnostics).toHaveLength(1)
+  expect(diagnostics[0]).toMatchObject({
+    severity: 'warning',
+    code: 'config-base-truncated-extends',
+    source: 'mid.json',
+  })
+})
+
 test('loadInheritedConfig warns and drops content when a declared base is malformed', () => {
   const dir = tempDir()
   const diagnostics: Diagnostic[] = []

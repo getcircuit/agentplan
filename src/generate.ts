@@ -8,7 +8,12 @@ import {
   resolveHarnesses,
 } from './harnesses.ts'
 import type { HarnessResolution } from './harnesses.ts'
-import { AGENTS, AGENT_IDS, mcpSurfaces } from './agents/index.ts'
+import {
+  AGENTS,
+  AGENT_IDS,
+  assertRegistryWritePathsContained,
+  mcpSurfaces,
+} from './agents/index.ts'
 import type { AgentId } from './agents/index.ts'
 import { loadInheritedConfig } from './declared-config.ts'
 import type { ConfigLayer } from './declared-config.ts'
@@ -1305,6 +1310,12 @@ function classifySources(
  * write and materialize.
  */
 function generate(options: GeneratorOptions): GenerateResult {
+  // Tripwire: fail loudly before any materialization if a harness surface ever
+  // declares a write target that escapes the repo root. All targets are
+  // repo-relative today; this makes a future unsafe path a named error instead
+  // of a silent cross-repo clobber.
+  assertRegistryWritePathsContained()
+
   const ctx: GeneratorContext = {
     rootDir: path.dirname(path.resolve(options.configPath)),
     userConfigPath: path.resolve(options.configPath),

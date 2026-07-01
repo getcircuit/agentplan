@@ -57,6 +57,7 @@ type DiagnosticCode =
   | 'config-not-loaded'
   | 'config-base-not-found'
   | 'config-base-malformed-json'
+  | 'config-base-truncated-extends'
   | 'config-shape-extends'
   | 'config-shape-gitignore'
   | 'config-shape-target-value'
@@ -95,6 +96,8 @@ type DiagnosticCode =
   | 'bridge-instruction-missing'
   | 'bridge-preserve-drifted'
   | 'bridge-skills-missing'
+  // Harness detection drift (verify.ts, harnesses.ts)
+  | 'harness-config-path-stale'
   // Managed `.gitignore` block (apply.ts, clean.ts)
   | 'gitignore-block-malformed'
   // MCP, fixed codes (verify.ts, generate.ts)

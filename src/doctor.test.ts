@@ -1032,3 +1032,76 @@ test('doctor reports stale instruction copies when the config moved on', () => {
     ),
   ).toBeDefined()
 })
+
+test('doctor flags a detected harness whose primary config path has moved', () => {
+  // Claude Code declares two config paths: `.claude` (primary dir) and
+  // `.claude.json` (secondary settings file). Detection fires on either. Here
+  // only the secondary exists, so the harness registers as installed while the
+  // primary location agentplan assumes is gone: the adapter's hardcoded path
+  // looks stale and doctor warns without failing.
+  fs.writeFileSync('/home/agent/.claude.json', '{}')
+
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  generateToFs(configPath)
+
+  const { status, diagnostics: diags } = runVerify(configPath)
+
+  const stale = diags.find((d) => d.code === 'harness-config-path-stale')
+
+  expect(stale).toBeDefined()
+  expect(stale?.severity).toBe('warning')
+  expect(stale?.source).toBe('~/.claude')
+  // A warning, not an error: the run still succeeds.
+  expect(status).toBe(0)
+})
+
+test('doctor stays quiet when a detected harness has its primary config path', () => {
+  // With the primary `.claude` dir present, Claude Code is detected through the
+  // path agentplan assumes, so nothing is stale.
+  fs.mkdirSync('/home/agent/.claude', { recursive: true })
+  fs.writeFileSync('/home/agent/.claude.json', '{}')
+
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  generateToFs(configPath)
+
+  const { diagnostics: diags } = runVerify(configPath)
+
+  expect(
+    diags.find((d) => d.code === 'harness-config-path-stale'),
+  ).toBeUndefined()
+})
+
+test('doctor does not flag a single-config-path harness as stale', () => {
+  // A harness with one declared config path is detected exactly when that path
+  // exists, so it can never be "detected but primary-path-absent". opencode
+  // (the default-detected harness) declares only `.config/opencode`.
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  generateToFs(configPath)
+
+  const { diagnostics: diags } = runVerify(configPath)
+
+  expect(
+    diags.find((d) => d.code === 'harness-config-path-stale'),
+  ).toBeUndefined()
+})
