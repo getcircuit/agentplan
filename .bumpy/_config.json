@@ -18,9 +18,9 @@
     // every merge to main a no-op. `publishCommand` is a required escape
     // hatch here, not an actual publish step: bumpy itself creates the git
     // tag and GitHub release (with changelog notes) once a package is in the
-    // "would publish" set, and release-assets.yml (on `release: published`)
-    // attaches the built CLI assets via `release.ts --upload`. So the
-    // command only needs to succeed — it must NOT build or create a release
+    // "would publish" set, and the release workflow attaches the built CLI
+    // assets via `release.ts --upload`. So the command only needs to succeed
+    // — it must NOT build or create a release
     // itself, or it would race/collide with bumpy's own release creation.
     "agentplan": {
       "publishCommand": "true"

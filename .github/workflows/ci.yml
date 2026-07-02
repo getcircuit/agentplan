@@ -1,4 +1,4 @@
-name: ci
+name: Checks
 
 on:
   push:
@@ -15,10 +15,10 @@ concurrency:
 
 jobs:
   # Fast, dedicated job (no install) so the release-plan comment posts within
-  # seconds rather than waiting on the full Gate job, and a missing bump file
-  # doesn't eat the rest of Gate's test signal.
+  # seconds rather than waiting on the full validation job, and a missing bump file
+  # doesn't eat the rest of the validation signal.
   bumpy-check:
-    name: 🐸 Bumpy check
+    name: 🐸 Bumpy
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -34,16 +34,15 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      # Shared monorepo setup: Node (from package.json volta.node) + corepack.
+      # No project install needed — this job only shells out to `npx bumpy`.
+      - uses: example-org/monorepo/actions/setup-node@main
         with:
-          node-version-file: .node-version
-
-      - name: Enable corepack
-        run: corepack enable
+          install-project: false
 
       # Read the pinned bumpy version from package.json so a future version
       # bump only requires editing that one field, not this workflow too.
-      - name: Resolve bumpy version
+      - name: Resolve Bumpy version
         id: bumpy-version
         run: |
           VERSION=$(jq -r '.devDependencies["@varlock/bumpy"] // .dependencies["@varlock/bumpy"]' package.json | sed 's/[\^~]//')
@@ -53,29 +52,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  gate:
-    name: Gate
+  validate:
+    name: Validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      # Shared monorepo setup: Node (from package.json volta.node) + corepack +
+      # yarn install --immutable, with the private @example-org/* registry token.
+      - uses: example-org/monorepo/actions/setup-node@main
         with:
-          node-version-file: .node-version
+          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
 
-      - name: Enable corepack
-        run: corepack enable
-
-      # Yarn Berry reads .yarnrc.yml, NOT the ~/.npmrc that setup-node writes,
-      # so authenticate the private @example-org/* devDeps via yarn's own token.
-      - name: Install dependencies
-        run: yarn install --immutable
-        env:
-          YARN_NPM_AUTH_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
-
-      - name: Shellcheck installer
+      - name: ShellCheck installer
         run: shellcheck install.sh
 
       - name: Vendored deps are in sync
@@ -92,22 +83,22 @@ jobs:
       - name: Knip
         run: yarn knip
 
-      - name: Typecheck
+      - name: Type check
         run: yarn typecheck
 
       - name: Tests
         run: yarn test
 
-      - name: CLI boots
+      - name: CLI smoke test
         run: node cli.ts --help
 
-      - name: Build dist
+      - name: Build
         run: yarn build
 
-      - name: Built CLI boots
+      - name: Built CLI smoke test
         run: node dist/cli.mjs --help
 
-      - name: Built CLI generates
+      - name: Generate smoke test
         run: |
           work="$(mktemp -d)"
           cp agentplan.default.json "$work/agentplan.default.json"

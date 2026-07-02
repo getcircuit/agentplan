@@ -18,9 +18,8 @@
  *     the assets on a brand-new release, with a GitHub-generated changelog.
  *   - upload mode (--upload): `gh release upload --clobber` attaches the
  *     assets to a release that already exists (created by bumpy's `ci
- *     release` publish step). Used by the release-assets workflow, which
- *     runs on `release: published` at a detached tag commit — the release
- *     (and its tag) already exist, so preflight only needs to read the
+ *     release` publish step, or selected manually with RELEASE_TAG). The
+ *     release and tag already exist, so preflight only needs to read the
  *     version, not assert branch/clean-tree/tag-must-not-exist.
  *
  * Flags:
@@ -102,11 +101,9 @@ function shellQuote(value: string): string {
 /**
  * Derive the release tag from package.json's version (agentplan@<version>,
  * matching bumpy's tag format — see .bumpy/_config.json), unless RELEASE_TAG
- * overrides it. The override exists for the release-assets workflow: it runs
- * on `release: published` at a detached commit for the tag bumpy already
- * created, so the tag is known from the event payload (already in
- * `agentplan@<version>` form) rather than needing to be re-derived from a
- * checked-out package.json.
+ * overrides it. The override exists for upload mode: the caller may already
+ * know the release tag bumpy created, or a manual repair dispatch may target
+ * an existing tag whose version does not match the checked-out package.json.
  */
 function deriveTag(version: string): string {
   return process.env.RELEASE_TAG || `agentplan@${version}`
@@ -163,9 +160,8 @@ function preflight(): { version: string; tag: string } {
 /**
  * Skips the on-main / clean-tree / tag-must-not-exist checks that `preflight`
  * enforces for create mode. Used by --force (manual dry-runs against
- * uncommitted changes) and by --upload (the release-assets workflow runs
- * detached at the release tag's commit, where the tag already exists on
- * purpose — it's the release bumpy just created).
+ * uncommitted changes) and by --upload (the release already exists, either
+ * from bumpy or from a manual repair target).
  */
 function preflightVersionOnly(): { version: string; tag: string } {
   const version = readPackageVersion()
@@ -484,10 +480,9 @@ function publishCreate({
 }
 
 /**
- * Attaches the build assets to a release that already exists. Used by the
- * release-assets workflow: bumpy's `ci release` publish step already created
- * the GitHub release (tag, title, changelog) when it merged the Version
- * Packages PR — this just uploads the CLI tarball/sidecar/manifest/installer
+ * Attaches the build assets to a release that already exists. In the automatic
+ * workflow, bumpy's `ci release` step already created the GitHub release (tag,
+ * title, changelog); this uploads the CLI tarball/sidecar/manifest/installer
  * onto it. `--clobber` makes the upload idempotent if the workflow reruns.
  */
 function publishUpload({
@@ -523,9 +518,8 @@ function main(): void {
       'dry-run': { type: 'boolean', default: true },
       publish: { type: 'boolean', default: false },
       // Attach assets to an existing release instead of creating a new one.
-      // Used by the release-assets workflow (release: published), which runs
-      // detached at the release tag's commit after bumpy has already created
-      // the release.
+      // Used after bumpy has already created the release, and by manual repair
+      // dispatches that target an existing tag.
       upload: { type: 'boolean', default: false },
       // Skip branch and clean-tree checks. Useful when running the script
       // against uncommitted changes during development or CI dry-runs.
@@ -536,10 +530,9 @@ function main(): void {
 
   const isDryRun = values.publish !== true
   const isUpload = values.upload === true
-  // Upload mode always skips the create-mode preflight: the workflow runs
-  // detached at the release tag's commit, where the tag already exists on
-  // purpose (it's the release bumpy just created), and there is no "main
-  // branch" to be on.
+  // Upload mode always skips the create-mode preflight: the tag already exists
+  // on purpose (it's the release bumpy created, or a manually selected repair
+  // target), and repair runs may not be on the release commit.
   const skipPreflight = values.force === true || isUpload
 
   if (isDryRun) {

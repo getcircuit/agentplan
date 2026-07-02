@@ -1,4 +1,4 @@
-name: 🐸 release
+name: 🐸 Release
 
 on:
   push:
@@ -27,48 +27,54 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      # Shared monorepo setup: Node (from package.json volta.node) + corepack +
+      # yarn install --immutable, with the private @example-org/* registry token.
+      - uses: example-org/monorepo/actions/setup-node@main
         with:
-          node-version-file: .node-version
-
-      - name: Enable corepack
-        run: corepack enable
-
-      - name: Install dependencies
-        run: yarn install --immutable
-        env:
-          YARN_NPM_AUTH_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
 
       # Manual repair/test: (re)build and attach assets to an already-created
       # release. release.ts --upload builds the CLI tarball/sidecar/manifest,
       # copies install.sh, and `gh release upload --clobber`s them onto the tag.
-      - name: Attach assets to an existing tag
+      - name: Attach release assets
         if: github.event_name == 'workflow_dispatch'
         run: node scripts/release/release.ts --publish --upload
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag }}
           GH_TOKEN: ${{ github.token }}
 
-      # Auto path on merge to main. bumpy bumps the version, writes the
-      # changelog, commits + pushes, and creates the git tag + GitHub release
-      # (no npm publish — agentplan is private with a no-op publishCommand, see
-      # .bumpy/_config.json). When a new version is cut, build and attach the
-      # CLI assets IN THIS SAME JOB — so the release never depends on a
-      # `release: published` trigger, which the default GITHUB_TOKEN cannot fire.
-      # bumpy pushes the version commit with GITHUB_TOKEN, so that push does not
-      # re-trigger this workflow (no loop, no second run).
-      - name: Bumpy release, then attach assets
+      # Auto path on merge to main. Ask bumpy what release work exists before
+      # running the mutating release command. If there is work, bumpy bumps the
+      # version, writes the changelog, commits + pushes, and creates the git tag
+      # + GitHub release (no npm publish — agentplan is private with a no-op
+      # publishCommand, see .bumpy/_config.json). The CLI assets are attached in
+      # this same job because releases created with GITHUB_TOKEN do not trigger a
+      # follow-up `release: published` workflow.
+      - name: Resolve Bumpy version
+        id: bumpy-version
+        if: github.event_name == 'push'
+        run: |
+          version="$(jq -r '.devDependencies["@varlock/bumpy"] // .dependencies["@varlock/bumpy"]' package.json | sed 's/[\^~]//')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Plan release
+        id: bumpy-plan
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+        run: npx "@varlock/bumpy@${{ steps.bumpy-version.outputs.version }}" ci plan
+
+      - name: Cut release
+        if: github.event_name == 'push' && steps.bumpy-plan.outputs.mode != 'nothing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npx "@varlock/bumpy@${{ steps.bumpy-version.outputs.version }}" ci release --auto-publish
+
+      - name: Attach release assets
+        if: github.event_name == 'push' && steps.bumpy-plan.outputs.mode != 'nothing'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          before="$(jq -r .version package.json)"
-          BUMPY_VERSION="$(jq -r '.devDependencies["@varlock/bumpy"] // .dependencies["@varlock/bumpy"]' package.json | sed 's/[\^~]//')"
-          npx "@varlock/bumpy@$BUMPY_VERSION" ci release --auto-publish
-          after="$(jq -r .version package.json)"
-          if [ "$before" = "$after" ]; then
-            echo "No pending release on this push — nothing to attach."
-            exit 0
-          fi
-          echo "Released $after — building and attaching assets to agentplan@$after"
-          RELEASE_TAG="agentplan@$after" node scripts/release/release.ts --publish --upload
+          version="$(jq -r .version package.json)"
+          echo "Released $version — building and attaching assets to agentplan@$version"
+          RELEASE_TAG="agentplan@$version" node scripts/release/release.ts --publish --upload
