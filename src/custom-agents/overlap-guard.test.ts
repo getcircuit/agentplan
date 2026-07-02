@@ -48,7 +48,7 @@ test('source exactly a harness output dir is an overlap error', () => {
   })
 
   expect(diagnostics).toHaveLength(1)
-  expect(diagnostics[0].code).toBe('custom-agent-source-output-overlap')
+  expect(diagnostics[0].code).toBe('source-output-overlap')
   expect(diagnostics[0].severity).toBe('error')
   expect(diagnostics[0].detail).toContain('same directory')
 })
@@ -60,9 +60,7 @@ test('source parent dir that contains a harness output dir is an error', () => {
     sources: ['.claude'],
   })
 
-  const overlap = diagnostics.find(
-    (d) => d.code === 'custom-agent-source-output-overlap',
-  )
+  const overlap = diagnostics.find((d) => d.code === 'source-output-overlap')
 
   expect(overlap).toBeDefined()
   expect(overlap?.detail).toContain('source contains the output directory')
@@ -75,9 +73,7 @@ test('source nested under a harness output dir is an error', () => {
     sources: ['.claude/agents/mine'],
   })
 
-  const overlap = diagnostics.find(
-    (d) => d.code === 'custom-agent-source-output-overlap',
-  )
+  const overlap = diagnostics.find((d) => d.code === 'source-output-overlap')
 
   expect(overlap).toBeDefined()
   expect(overlap?.detail).toContain('output contains the source directory')
@@ -102,9 +98,7 @@ test('a global glob validates each concrete match: a colliding match errors', ()
     sources: ['.github/*'],
   })
 
-  const overlaps = diagnostics.filter(
-    (d) => d.code === 'custom-agent-source-output-overlap',
-  )
+  const overlaps = diagnostics.filter((d) => d.code === 'source-output-overlap')
 
   expect(overlaps).toHaveLength(1)
   expect(overlaps[0].source).toContain('.github/agents')
@@ -124,9 +118,7 @@ test('a symlinked ancestor pointing at an output dir is caught via realpath', ()
     sources: ['linked/agents'],
   })
 
-  const overlap = diagnostics.find(
-    (d) => d.code === 'custom-agent-source-output-overlap',
-  )
+  const overlap = diagnostics.find((d) => d.code === 'source-output-overlap')
 
   expect(overlap).toBeDefined()
 })
@@ -138,9 +130,7 @@ test('a case-variant of an output dir overlaps under case-insensitive compare', 
     sources: ['.Claude/Agents'],
   })
 
-  const overlap = diagnostics.find(
-    (d) => d.code === 'custom-agent-source-output-overlap',
-  )
+  const overlap = diagnostics.find((d) => d.code === 'source-output-overlap')
 
   expect(overlap).toBeDefined()
 })
@@ -195,7 +185,7 @@ test('a guarded generate writes nothing and removes nothing even with a prior lo
 
   // The guard fired: empty plan, an overlap error, nothing owned.
   expect(result.diagnostics.map((d) => d.code)).toContain(
-    'custom-agent-source-output-overlap',
+    'source-output-overlap',
   )
   expect(result.operations.writes).toEqual([])
   expect(result.operations.removals).toEqual([])

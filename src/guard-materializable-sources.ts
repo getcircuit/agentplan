@@ -1,0 +1,204 @@
+// Wires the generic source↔output overlap engine (source-output-guard.ts) to
+// agentplan's actual config surface: every source family a user can declare
+// (`sources.skills.global`, `sources.skills.scoped`, `sources.customAgents`,
+// `sources.instructions`) checked against every materialized output path
+// (materialized-outputs.ts). This is the ONE place that decides what counts as
+// a "declared source" for the safety check; every other caller that needs the
+// check (the full generate pipeline, doctor) calls this single function so the
+// two can never diverge on coverage.
+//
+// Only user-declared config sources are checked here. The skills SOURCE cache,
+// internal generated paths, configPath, packageRoot, and ledger artifact paths
+// are never sources — they are not something a user points agentplan's reader
+// at, so they are out of scope for this guard by construction (this module
+// never reads them).
+
+import path from 'node:path'
+
+import {
+  configLayer,
+  loadInheritedConfig,
+  mergeLayers,
+} from './declared-config.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import { materializedOutputs } from './materialized-outputs.ts'
+import { resolveUserPath } from './paths.ts'
+import { runtimeSkillsRoot } from './skills/index.ts'
+import { resolveSourcePath } from './skills/skill-helpers.ts'
+import { candidateDir, detectOverlaps } from './source-output-guard.ts'
+import type { LabeledCandidate } from './source-output-guard.ts'
+
+/**
+ * True when `candidate` is the universal skills root `.agents/skills` or a path
+ * nested under it. That root is the one materializable path that is a legitimate
+ * source (every per-harness bridge symlinks INTO it), so a source there is
+ * exempt from the overlap guard. The check is deliberately LEXICAL: a real
+ * bridge source like `.claude/skills` has a different lexical path and is NOT
+ * exempted, even though it physically resolves into `.agents/skills` once
+ * materialized — that is exactly the dangerous config the guard must still
+ * reject. Comparing physically here would wrongly exempt the bridges too.
+ */
+function isWithinUniversalSkillsRoot(candidate: string, root: string): boolean {
+  if (candidate === root) return true
+  const relative = path.relative(root, candidate)
+
+  return (
+    relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
+  )
+}
+
+/** The four declared-source families, matched to the config keys they read. */
+type SourceFamily =
+  | 'skills.global'
+  | 'skills.scoped'
+  | 'customAgents'
+  | 'instructions'
+
+/**
+ * Resolves one directory-shaped source pattern (a skills or custom-agent
+ * source root) into labeled candidates. A glob pattern resolves to its
+ * concrete existing matches, exactly as the scanner would use them, so each
+ * real repo dir is validated individually. A plain pattern resolves to its
+ * lexical absolute path even when the dir does not exist yet, so a
+ * misconfiguration is caught before the dir is ever created — mirrors the
+ * resolution `custom-agents/overlap-guard.ts` originally used.
+ */
+function directorySourceCandidates(
+  rootDir: string,
+  family: SourceFamily,
+  pattern: string,
+): LabeledCandidate[] {
+  if (pattern.includes('*')) {
+    return resolveSourcePath({ rootDir }, pattern).map((dir) => ({
+      label: `${family}: ${dir}`,
+      dir: candidateDir(dir),
+    }))
+  }
+
+  return [
+    {
+      label: `${family}: ${pattern}`,
+      dir: candidateDir(resolveUserPath(rootDir, pattern)),
+    },
+  ]
+}
+
+/**
+ * Resolves one `sources.instructions` pattern (a file, or a file glob) into a
+ * labeled candidate, compared as a LITERAL path (glob metacharacters included).
+ * Instruction sources are files, not directories: the unsafe cases are a source
+ * file equal to a managed output (e.g. sourcing the generated AGENTS.md) or a
+ * source path nested inside a managed output dir, both of which the literal
+ * comparison catches. It intentionally does NOT reduce a glob to its containing
+ * directory — a root-level file glob like `AGENTS.*.md` (declared by the default
+ * base config) would collapse to the repo root and be flagged as "containing"
+ * every output, a false positive on a valid config.
+ */
+function instructionSourceCandidate(
+  rootDir: string,
+  pattern: string,
+): LabeledCandidate {
+  // Instruction sources are files (or file globs), not directories, so compare
+  // the pattern as a LITERAL path — glob metacharacters included. This catches
+  // the real dangers: a literal source file equal to a materialized output
+  // (e.g. sourcing the generated AGENTS.md) is `same`, and a source path nested
+  // inside a managed output dir (e.g. `.claude/agents/x.md`) is `output
+  // contains source`. It deliberately does NOT reduce a glob to its containing
+  // directory: a root-level file glob like `AGENTS.*.md` (which the default
+  // base config declares) would collapse to the repo root and be reported as
+  // "containing" every output — a false positive on a valid config.
+  return {
+    label: `instructions: ${pattern}`,
+    dir: candidateDir(resolveUserPath(rootDir, pattern)),
+  }
+}
+
+/**
+ * Every declared source across all four families, resolved through the exact
+ * path resolution each surface generator uses (glob-aware for skills/custom
+ * agents, dir-portion-only for instructions), as labeled candidates ready for
+ * the overlap engine. Base (`extends`, one level deep) and user config sources
+ * are both included, mirroring how each surface generator merges them.
+ */
+function declaredSourceCandidates(
+  rootDir: string,
+  userConfig: unknown,
+): LabeledCandidate[] {
+  // The declared sources are the user config's own `sources` merged with those
+  // it inherits via `extends` (one level, same as the surface generators). The
+  // earlier version read only `loadInheritedConfig(rootDir, undefined)` — the
+  // empty base layer — so a source declared directly in the user config (the
+  // normal case, e.g. `sources.skills.global`) was never checked and the guard
+  // silently passed. Read the same merged config the generate pipeline does.
+  const extendsValue =
+    typeof userConfig === 'object' && userConfig !== null
+      ? (userConfig as Record<string, unknown>).extends
+      : undefined
+  const merged = mergeLayers(
+    loadInheritedConfig(rootDir, extendsValue),
+    configLayer(userConfig ?? {}),
+  )
+
+  return [
+    ...merged.skillSources.global.flatMap((pattern) =>
+      directorySourceCandidates(rootDir, 'skills.global', pattern),
+    ),
+    ...merged.skillSources.scoped.flatMap((pattern) =>
+      directorySourceCandidates(rootDir, 'skills.scoped', pattern),
+    ),
+    ...merged.customAgentSources.flatMap((pattern) =>
+      directorySourceCandidates(rootDir, 'customAgents', pattern),
+    ),
+    ...merged.instructions.map((pattern) =>
+      instructionSourceCandidate(rootDir, pattern),
+    ),
+  ]
+}
+
+/**
+ * Runs the source↔output overlap guard for one workspace root: every declared
+ * source (skills, custom agents, instructions — base and user, one-level
+ * `extends` resolved) against every materialized output path in the registry.
+ * Returns one error diagnostic per overlapping pair; an empty array means the
+ * configuration is safe and generation may proceed. MUST run before any scan,
+ * plan, or materialize step, in both the generate pipeline and doctor, so a
+ * dangerous config is rejected before agentplan reads (and could later write)
+ * the same location.
+ */
+function guardMaterializableSources(
+  rootDir: string,
+  userConfig: unknown,
+): Diagnostic[] {
+  const resolvedRoot = path.resolve(rootDir)
+  const universalSkillsRoot = runtimeSkillsRoot(resolvedRoot)
+
+  // Drop any source that IS the universal skills root `.agents/skills` (or nested
+  // under it) before the overlap check — it is the one materializable path that
+  // is a legitimate source. This is also what keeps generate/doctor idempotent:
+  // once the per-harness skills bridges are materialized, they symlink INTO
+  // `.agents/skills`, so a `.agents/skills` source would otherwise PHYSICALLY
+  // collide with every bridge output on the second run. The exemption is lexical
+  // (see isWithinUniversalSkillsRoot), so a bridge source like `.claude/skills`
+  // is still rejected.
+  const sources = declaredSourceCandidates(resolvedRoot, userConfig).filter(
+    (source) =>
+      !isWithinUniversalSkillsRoot(source.dir.lexical, universalSkillsRoot),
+  )
+
+  return detectOverlaps({
+    code: 'source-output-overlap',
+    sources,
+    outputs: materializedOutputs(resolvedRoot),
+    buildMessage: ({ sourceLabel, outputLabel, relation }) => ({
+      summary: `Configured source ${sourceLabel} overlaps a materialized output: ${outputLabel}`,
+      detail:
+        `A source must not be a directory agentplan materializes (${relation}). ` +
+        'agentplan reads sources and OWNS (writes and removes) materialized ' +
+        'outputs; pointing a source at one means it would read and write the ' +
+        'same location, breaking idempotency and risking data loss. Point the ' +
+        'source at your own content, outside every managed output path.',
+    }),
+  })
+}
+
+export { guardMaterializableSources }

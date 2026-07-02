@@ -206,5 +206,6 @@ export {
   configLayer,
   emptyLayer,
   loadInheritedConfig,
+  mergeLayers,
   normalizeExtends,
 }

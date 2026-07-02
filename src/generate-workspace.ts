@@ -26,6 +26,7 @@ import {
   readLockOwnedArtifacts,
 } from './apply.ts'
 import type { ApplyResult, SkillOutputs } from './apply.ts'
+import { guardMaterializableSources } from './guard-materializable-sources.ts'
 import { parseJsonc } from './validation.ts'
 import { hasErrors } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -299,6 +300,27 @@ function generateWorkspace({
     }
 
     throw error
+  }
+
+  // Safety gate (runs before any scan, plan, or materialize step, for every
+  // surface): a configured SOURCE must never overlap a MATERIALIZED OUTPUT
+  // path, or agentplan would read AND write the same location. Reads the same
+  // merged config (user + one-level extends) the surface generators do, so it
+  // can reject a dangerous config before generate(), the skill generator, or
+  // the custom-agents generator ever scan a source or plan a write.
+  if (surfaceInputs) {
+    const overlapDiagnostics = guardMaterializableSources(
+      surfaceInputs.rootDir,
+      userConfig,
+    )
+
+    if (hasErrors(overlapDiagnostics)) {
+      return {
+        ok: false,
+        error: overlapDiagnostics.map((d) => d.summary).join('\n'),
+        diagnostics: overlapDiagnostics,
+      }
+    }
   }
 
   const snapshot: UserConfigSnapshot = userConfig

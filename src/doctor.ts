@@ -30,6 +30,7 @@ import {
 } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
 import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
+import { guardMaterializableSources } from './guard-materializable-sources.ts'
 import { projectMcpDoctorState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { isPlainObject, validateUserConfig } from './config-shape.ts'
@@ -671,6 +672,13 @@ function doctor(options: ValidatorOptions): DoctorResult {
 
   if (userConfig) {
     validateUserConfig(userConfig, diagnostics)
+
+    // Safety gate, run early (before the lock/schema/AGENTS.md/bridge checks
+    // below, all of which assume sources and outputs are disjoint): a
+    // configured source must never overlap a materialized output path. Doctor
+    // must catch this exactly like generate does, or a dangerous config could
+    // sit undetected between generate runs.
+    diagnostics.push(...guardMaterializableSources(ctx.rootDir, userConfig))
   } else if (options.preloadedConfig === null) {
     diagnostics.push(
       diagWarning('config-not-loaded', 'missing agentplan config'),

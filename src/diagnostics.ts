@@ -113,6 +113,10 @@ type DiagnosticCode =
   | 'no-instruction-sources'
   | 'source-file-not-found'
   | 'source-not-a-file'
+  // Source↔output overlap guard (source-output-guard.ts,
+  // guard-materializable-sources.ts): a configured source (skills,
+  // instructions, or custom agents) overlaps a materialized output path.
+  | 'source-output-overlap'
   // Skill generate (generate-skills.ts)
   | 'skill-duplicate-name'
   | 'skill-invalid-frontmatter'
@@ -191,7 +195,6 @@ type DiagnosticCode =
   | 'custom-agent-reserved-file'
   | 'custom-agent-capability-dropped'
   | 'custom-agent-target-skipped'
-  | 'custom-agent-source-output-overlap'
   | 'custom-agent-name-filename-mismatch'
   | 'custom-agent-invalid-readonly'
   | 'custom-agent-invalid-surface'

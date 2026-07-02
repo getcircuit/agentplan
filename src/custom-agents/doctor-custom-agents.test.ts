@@ -124,7 +124,7 @@ test('reports the source-output overlap diagnostic', () => {
   })
 
   const overlap = result.diagnostics.find(
-    (d) => d.code === 'custom-agent-source-output-overlap',
+    (d) => d.code === 'source-output-overlap',
   )
 
   expect(overlap?.severity).toBe('error')

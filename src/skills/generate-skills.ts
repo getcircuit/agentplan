@@ -151,6 +151,17 @@ type GeneratorContext = SkillContext & {
   runtimeSkillsRoot: string
 }
 
+/**
+ * The skills runtime root every harness's skills bridge symlinks into:
+ * `<rootDir>/.agents/skills`. This is the single definition; every context
+ * builder below and the source↔output overlap guard (source-output-guard.ts)
+ * resolve it through this function so the materialized location can never
+ * drift between them.
+ */
+function runtimeSkillsRoot(rootDir: string): string {
+  return path.join(path.resolve(rootDir), '.agents', 'skills')
+}
+
 /** Structured output from skill generation for the CLI to write and execute. */
 type GenerateResult = {
   dryRun: boolean
@@ -1136,11 +1147,7 @@ function resolvePolicy(
 function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
   const ctx: GeneratorContext = {
     rootDir: path.resolve(options.rootDir),
-    runtimeSkillsRoot: path.join(
-      path.resolve(options.rootDir),
-      '.agents',
-      'skills',
-    ),
+    runtimeSkillsRoot: runtimeSkillsRoot(options.rootDir),
   }
 
   return allSourcePaths(resolvePolicy(ctx, options).sources)
@@ -1187,11 +1194,7 @@ type ResolvedSkills = {
 function resolveSkills(options: GeneratorOptions): ResolvedSkills {
   const ctx: GeneratorContext = {
     rootDir: path.resolve(options.rootDir),
-    runtimeSkillsRoot: path.join(
-      path.resolve(options.rootDir),
-      '.agents',
-      'skills',
-    ),
+    runtimeSkillsRoot: runtimeSkillsRoot(options.rootDir),
   }
 
   const diagnostics: Diagnostic[] = []
@@ -1321,4 +1324,5 @@ export {
   computeResolvedSkillsAndSchema,
   generateSkills,
   resolvedSourcesFromConfig,
+  runtimeSkillsRoot,
 }

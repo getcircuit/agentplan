@@ -278,9 +278,7 @@ test('the implicit source is covered by the overlap guard', () => {
   })
 
   expect(
-    clean.diagnostics.filter(
-      (d) => d.code === 'custom-agent-source-output-overlap',
-    ),
+    clean.diagnostics.filter((d) => d.code === 'source-output-overlap'),
   ).toEqual([])
 
   // A misconfigured output-as-source still trips the guard, and because the
@@ -294,7 +292,7 @@ test('the implicit source is covered by the overlap guard', () => {
   })
 
   expect(guarded.diagnostics.map((d) => d.code)).toContain(
-    'custom-agent-source-output-overlap',
+    'source-output-overlap',
   )
   expect(guarded.agentCount).toBe(0)
   expect(guarded.ledger).toEqual([])

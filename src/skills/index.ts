@@ -7,6 +7,7 @@ export {
   computeResolvedSkillsAndSchema,
   generateSkills,
   resolvedSourcesFromConfig,
+  runtimeSkillsRoot,
 } from './generate-skills.ts'
 export {
   listSkills,
