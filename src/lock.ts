@@ -20,19 +20,19 @@ type Lock = {
   instructions: InstructionsLock
   harnesses: Record<string, { active: boolean; reason: string }>
   /**
-   * The unified ownership ledger for every surface: MCP artifacts (`mcp:<id>`),
-   * harness surfaces (instruction copies, bridge symlinks), skills runtime
-   * packages (linked and proxied), and custom-agent files. Entries exist only
-   * for owned artifacts and carry only the proof read back; live state is
-   * recomputed by rerunning the plan (list and doctor already do), never read
-   * from a status snapshot.
+   * The lock's only persisted state, and the sole authority: the unified
+   * ownership ledger for every surface — MCP artifacts (`mcp:<id>`), harness
+   * surfaces (instruction copies, bridge symlinks), skills runtime packages
+   * (linked and proxied), and custom-agent files. Entries exist only for owned
+   * artifacts and carry only the proof read back. Live state (what is enabled,
+   * how it resolves) is never snapshotted here; it is recomputed by rerunning
+   * the plan, which list and doctor already do.
+   *
+   * When `github:` sourcing ships, the resolved network facts it needs (SHA
+   * pins for fetched sources) will live in a single general `resolutions` table,
+   * keyed by source reference — not in a per-surface section.
    */
   artifacts: OwnedArtifact[]
-  /**
-   * Skill lock data, merged onto the unified lock by the CLI after the skill
-   * subsystem runs. Owned by the skills subsystem; opaque here.
-   */
-  skills?: unknown
 }
 
 export type { InstructionsLock, Lock, ResolvedInstructionSource }

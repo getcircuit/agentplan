@@ -2,18 +2,22 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 import { parseJsonc } from '../validation.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
+import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
+import type { ComputeResolvedSkillsResult } from '../generate-workspace.ts'
 import {
-  bestPolicyMatch,
+  readLockForDrift,
+  staleLedgerRuntimeSkillNames,
+} from './runtime-drift.ts'
+import {
   implicitSourcePathsFromFilePreferences,
   listSkillDirectories,
   mergeSources,
   normalizeSources,
   parseSkillFile,
-  preferenceValueToBoolean,
-  publicNameForFolderScopedSkill,
   resolveSourcePath,
   runtimeDirectoryName,
   sourceKey,
@@ -21,16 +25,9 @@ import {
 } from './skill-helpers.ts'
 import type { SkillContext, SourceExposure } from './skill-helpers.ts'
 import {
-  concreteSkillSourcePattern,
-  parseSkillReference,
-  shortSkillReference,
-  skillReferenceAliases,
-} from './skill-references.ts'
-import {
   skillPreferenceKeyPatternSource,
   userConfigAllowedKeys,
 } from '../user-config-contract.ts'
-import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import {
@@ -45,13 +42,10 @@ type ValidatorOptions = {
   preloadedConfig?: Record<string, unknown> | null
   /** Pre-parsed schema (agentplan.schema.json). When provided, skips reading from disk. */
   preloadedSchema?: Record<string, unknown> | null
-  /** Pre-parsed lock (agentplan.lock.json). When provided, skips reading from disk. */
-  preloadedLock?: Record<string, unknown> | null
 }
 
 /** All file paths that participate in skill-management validation. */
 type ValidatorPaths = {
-  lock: string
   userSchema: string
   userSkills: string
 }
@@ -78,18 +72,6 @@ type WorkspacePolicy = {
   skills?: Record<string, unknown>
 }
 
-/** One entry from `agentplan.lock.json`, intentionally optional for validation. */
-type LockSkill = {
-  enabled?: boolean
-  matchedBy?: string
-  materialization?: string
-  name?: string
-  note?: string
-  skillsets?: string[]
-  source?: string
-  sourcePath?: string
-}
-
 /**
  * Output from skill verification. Every check pushes into one shared
  * `diagnostics: Diagnostic[]`; severity, code, source, and fix live on the
@@ -100,75 +82,14 @@ type DoctorSkillsResult = {
   diagnostics: Diagnostic[]
 }
 
-/** Parsed lockfile shape before per-entry validation. */
-type SkillLock = {
-  schemaVersion?: unknown
-  skills?: unknown
-}
-
-// The single owner of the exposure -> materialization mapping. The dashboard
-// explains "linked"/"proxied" and global-vs-scoped in prose (ui SkillSources
-// EXPOSURE_INFO, Badge); a third exposure mode here means revisiting that copy.
-function runtimeMaterializationForExposure(
-  exposure: SourceExposure,
-): 'linked' | 'proxied' {
-  return exposure === 'global' ? 'linked' : 'proxied'
-}
-
-/** Minimal generated JSON Schema shape needed to verify autocomplete coverage. */
-type UserSkillSchema = {
-  properties?: {
-    skills?: unknown
-  }
-}
-
-type SkillPreferencePropertiesSchema = {
-  properties?: unknown
-  propertyNames?: {
-    pattern?: unknown
-  }
-}
-
-const concreteSourcePattern = concreteSkillSourcePattern
 const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
 const defaultSkillPreferencePattern =
   /^(\*|\*:\*|skillset:[a-z0-9-]+|source:[^\s]+|[^\s:]+:[^\s:]+|[a-z0-9][a-z0-9-]*(\*)?)$/
 
 const userSkillPreferencePattern = new RegExp(skillPreferenceKeyPatternSource)
 
-function isUserPreferenceSchemaProperty(value: unknown): boolean {
-  if (!isPlainObject(value)) {
-    return false
-  }
-
-  if (Array.isArray(value.oneOf)) {
-    const enumBranch = value.oneOf.find(
-      (item: unknown) =>
-        isPlainObject(item) &&
-        Array.isArray(item.enum) &&
-        item.enum.includes('enabled') &&
-        item.enum.includes('disabled'),
-    )
-
-    const fileBranch = value.oneOf.find(
-      (item: unknown) =>
-        isPlainObject(item) &&
-        item.type === 'string' &&
-        item.pattern === '^file:',
-    )
-
-    return Boolean(enumBranch && fileBranch)
-  }
-
-  return false
-}
-
 function configLabel(ctx: ValidatorContext): string {
   return path.basename(ctx.paths.userSkills)
-}
-
-function lockLabel(ctx: ValidatorContext): string {
-  return path.basename(ctx.paths.lock)
 }
 
 function schemaLabel(ctx: ValidatorContext): string {
@@ -259,54 +180,6 @@ function readOptionalJson<T>({
   }
 }
 
-function parseSourceKey(
-  value: string,
-): { namespace: string; relativePath: string } | null {
-  const reference = parseSkillReference(value)
-
-  if (!reference) {
-    return null
-  }
-
-  return {
-    namespace: reference.repoName,
-    relativePath: reference.value,
-  }
-}
-
-function preferenceKeyForSkill({
-  namespace,
-  skillName,
-}: {
-  namespace: string
-  skillName: string
-}): string {
-  return shortSkillReference({ repoName: namespace, skillName })
-}
-
-function preferenceKeyForSource(source: SkillSource): string {
-  const parsed = parseSkillFile(
-    fs.readFileSync(path.join(source.skillDir, 'SKILL.md'), 'utf8'),
-  )
-
-  return preferenceKeyForSkill({
-    namespace: source.namespace,
-    skillName: parsed.name || path.basename(source.skillDir),
-  })
-}
-
-function preferenceKeysForSource(source: SkillSource): string[] {
-  const parsed = parseSkillFile(
-    fs.readFileSync(path.join(source.skillDir, 'SKILL.md'), 'utf8'),
-  )
-
-  return skillReferenceAliases({
-    relativePath: parseSourceKey(source.source)?.relativePath || source.source,
-    repoName: source.namespace,
-    skillName: parsed.name || path.basename(source.skillDir),
-  })
-}
-
 function skillSource({
   exposure,
   namespace,
@@ -335,48 +208,6 @@ function skillSource({
     skillDir,
     skillsets: parsed.skillsets,
     source,
-  }
-}
-
-function sourceKeysForSource(source: SkillSource): string[] {
-  return [source.sourcePath, source.resolvedSourcePath]
-}
-
-/**
- * Computes the lock decision a skill should have for the current config policy.
- * Uses a single bestPolicyMatch pass against the fully merged policy, matching
- * the generator's effectiveEntry logic. The policy already includes user
- * preferences merged by resolvePolicy, so a separate user-preference lookup
- * is unnecessary.
- */
-/** Recomputes expected enablement and match provenance for one lock entry. */
-function expectedLockDecision({
-  policy,
-  skillName,
-  skillsets,
-  preferenceKeys,
-  sourceKeys,
-}: {
-  policy: WorkspacePolicy
-  preferenceKeys: string[]
-  sourceKeys: string[]
-  skillName: string
-  skillsets: string[]
-  userSkills: Record<string, unknown> | null
-}): { enabled: unknown; matchedBy: string | null } {
-  const policyMatch = bestPolicyMatch(
-    policy.skills,
-    skillName,
-    preferenceKeys,
-    skillsets,
-    sourceKeys,
-  )
-
-  return {
-    enabled: policyMatch
-      ? preferenceValueToBoolean(policyMatch.enabled)
-      : false,
-    matchedBy: policyMatch ? `manifest:${policyMatch.pattern}` : null,
   }
 }
 
@@ -573,27 +404,6 @@ function validateStringArray({
 
     seen.add(item)
   }
-}
-
-/** Extracts skill names that have a `file:` preference from the user config. */
-function extractFilePreferences(
-  userSkills: Record<string, unknown> | null,
-): Set<string> {
-  const result = new Set<string>()
-  const skills =
-    isPlainObject(userSkills) && isPlainObject(userSkills.skills)
-      ? userSkills.skills
-      : null
-
-  if (skills) {
-    for (const [key, value] of Object.entries(skills)) {
-      if (typeof value === 'string' && value.startsWith('file:')) {
-        result.add(key)
-      }
-    }
-  }
-
-  return result
 }
 
 /** Validates a preference map and explains both bad keys and bad state values. */
@@ -937,156 +747,8 @@ function discoverSources({
 }
 
 /**
- * Checks that the generated local autocomplete schema reflects this checkout's
- * resolved skill names and namespace wildcard groups.
- */
-function validateUserSchemaAgainstLock({
-  ctx,
-  diagnostics,
-  filePreferences,
-  lock,
-  sources,
-  userSchema,
-}: {
-  ctx: ValidatorContext
-  diagnostics: Diagnostic[]
-  filePreferences: Set<string>
-  lock: SkillLock
-  sources: Map<string, SkillSource>
-  userSchema: unknown
-}): void {
-  if (!isPlainObject(userSchema) || !Array.isArray(lock.skills)) {
-    return
-  }
-
-  // A drifted or partial generated schema is a regeneration prompt, not a
-  // verification failure: the lock can still be regenerated, so these are
-  // warnings (exit 0). Pre-refactor this was encoded by aliasing the
-  // function's `errors` accumulator onto the warnings array at the call site;
-  // the unified pipeline makes the severity explicit here instead.
-  const schemaFix = {
-    kind: 'run' as const,
-    command: 'agentplan skills generate',
-  }
-
-  const schema = userSchema as UserSkillSchema
-  const skillsSchema = schema.properties?.skills
-
-  if (!isPlainObject(skillsSchema)) {
-    diagnostics.push(
-      diagWarning(
-        'skills-schema-missing-skills-property',
-        `${schemaLabel(ctx)} must define properties.skills`,
-        { fix: schemaFix },
-      ),
-    )
-
-    return
-  }
-
-  const preferenceSchema = skillsSchema as SkillPreferencePropertiesSchema
-
-  if (
-    preferenceSchema.propertyNames?.pattern !== skillPreferenceKeyPatternSource
-  ) {
-    diagnostics.push(
-      diagWarning(
-        'skills-schema-missing-constraints',
-        `${schemaLabel(ctx)} must constrain skill preference keys`,
-        { fix: schemaFix },
-      ),
-    )
-  }
-
-  const properties = preferenceSchema.properties || {}
-
-  if (!isPlainObject(properties)) {
-    diagnostics.push(
-      diagWarning(
-        'skills-schema-properties-shape',
-        `${schemaLabel(ctx)} properties.skills.properties must be an object`,
-        { fix: schemaFix },
-      ),
-    )
-
-    return
-  }
-
-  for (const skill of lock.skills) {
-    if (!isPlainObject(skill) || typeof skill.name !== 'string') {
-      continue
-    }
-
-    // Skills pinned by file: preferences use the skill name itself as the
-    // preference key and their source won't appear in discovered sources.
-    if (filePreferences.has(skill.name)) {
-      const property = properties[skill.name]
-
-      if (!isUserPreferenceSchemaProperty(property)) {
-        diagnostics.push(
-          diagWarning(
-            'skills-schema-missing-skill-autocomplete',
-            `${schemaLabel(ctx)} is missing preference autocomplete for ${skill.name}`,
-            { source: skill.name, fix: schemaFix },
-          ),
-        )
-      }
-
-      continue
-    }
-
-    const sourceKeyText =
-      typeof skill.source === 'string' ? skill.source : undefined
-
-    const source = sourceKeyText ? sources.get(sourceKeyText) : undefined
-    const preferenceKey = source ? preferenceKeyForSource(source) : null
-    const property = preferenceKey ? properties[preferenceKey] : undefined
-
-    if (!isUserPreferenceSchemaProperty(property)) {
-      const label = preferenceKey || sourceKeyText
-
-      diagnostics.push(
-        diagWarning(
-          'skills-schema-missing-preference-autocomplete',
-          `${schemaLabel(ctx)} is missing preference autocomplete for ${label}`,
-          { source: label, fix: schemaFix },
-        ),
-      )
-    }
-  }
-
-  const expectedWildcards = new Set(['*'])
-
-  for (const skill of lock.skills) {
-    if (!isPlainObject(skill) || typeof skill.source !== 'string') {
-      continue
-    }
-
-    const parsed = parseSourceKey(skill.source)
-
-    if (parsed?.namespace) {
-      expectedWildcards.add(`${parsed.namespace}:*`)
-    }
-  }
-
-  for (const wildcard of expectedWildcards) {
-    const property = properties[wildcard]
-
-    if (!isUserPreferenceSchemaProperty(property)) {
-      diagnostics.push(
-        diagWarning(
-          'skills-schema-missing-wildcard-autocomplete',
-          `${schemaLabel(ctx)} is missing wildcard preference autocomplete for ${wildcard}`,
-          { source: wildcard, fix: schemaFix },
-        ),
-      )
-    }
-  }
-}
-
-/**
- * Validates a source `SKILL.md` and returns the public name/scope expected in
- * the lock after applying any source-specific policy override.
+ * Validates a discovered source `SKILL.md`: reserved instruction files and
+ * frontmatter drift. Pushes drift as warnings; verification stays regenerable.
  */
 function validateSourceSkill({
   ctx,
@@ -1096,7 +758,7 @@ function validateSourceSkill({
   ctx: ValidatorContext
   diagnostics: Diagnostic[]
   source: SkillSource
-}): SkillSource & { name: string } {
+}): void {
   const reservedFiles = reservedInstructionFilesInPackage(source.skillDir)
 
   if (reservedFiles.length > 0) {
@@ -1113,17 +775,11 @@ function validateSourceSkill({
 
   const skillFile = path.join(source.skillDir, 'SKILL.md')
   const parsed = parseSkillFile(fs.readFileSync(skillFile, 'utf8'))
-  const sourceSkillName = parsed.name || path.basename(source.skillDir)
-  const publicName =
-    source.exposure === 'global'
-      ? sourceSkillName
-      : publicNameForFolderScopedSkill(source.namespace, sourceSkillName)
 
-  // Frontmatter problems read here are *drift warnings*: the lock was valid
-  // when written, the on-disk SKILL.md has changed since. They never block
-  // verification (the lock can still be regenerated), and reads from
-  // validateLockCoversSources rely on this severity to keep status 0 when
-  // the only finding is drifted frontmatter.
+  // Frontmatter problems read here are *drift warnings*: the SKILL.md was valid
+  // when generated, the on-disk file has changed since. They never block
+  // verification (the runtime can still be regenerated), so a checkout whose
+  // only finding is drifted frontmatter stays status 0.
   const fixHint = {
     kind: 'edit' as const,
     path: relativePath(ctx, skillFile),
@@ -1176,553 +832,275 @@ function validateSourceSkill({
       ),
     )
   }
-
-  return { ...source, name: publicName }
 }
 
-/** Validates one lock entry and returns its source key when usable for coverage checks. */
-function validateLockEntry({
+/** The recompute outcome once narrowed to a resolvable inventory. */
+type ComputedSkills = Extract<ComputeResolvedSkillsResult, { kind: 'computed' }>
+
+/**
+ * Reports skill runtime artifacts the ledger still owns but the current
+ * recompute no longer wants — a skill materialized, then made undesired (its
+ * source deleted/renamed or dropped from config) WITHOUT a regenerate. This is
+ * the doctor half of the drift check `list`'s `syncProblems` runs; both call
+ * the same {@link staleLedgerRuntimeSkillNames} helper so their verdicts cannot
+ * diverge. It covers linked (dangling managed symlink) and proxied (orphaned
+ * proxy file) uniformly, restoring the invariant that a clean doctor implies
+ * generate is a no-op. Reads only the `artifacts` ledger + recompute; never the
+ * removed `lock.skills` snapshot.
+ */
+function validateRuntimeDrift({
   ctx,
   diagnostics,
-  index,
-  policy,
-  seen,
-  skill,
-  sources,
-  userSkills,
+  computed,
 }: {
   ctx: ValidatorContext
   diagnostics: Diagnostic[]
-  index: number
-  policy: WorkspacePolicy
-  seen: { names: Set<string>; previousName: string; sources: Set<string> }
-  skill: unknown
-  sources: Map<string, SkillSource>
-  userSkills: Record<string, unknown> | null
-}): string | null {
-  const label = `${lockLabel(ctx)} skills[${index}]`
-
-  if (!isPlainObject(skill)) {
-    diagnostics.push(
-      diagError('skills-lock-entry-shape', `${label} must be an object`),
-    )
-
-    return null
-  }
-
-  validateNoExtraKeys({
-    allowedKeys: [
-      'name',
-      'namespace',
-      'source',
-      'sourcePath',
-      'enabled',
-      'materialization',
-      'matchedBy',
-      'skillsets',
-      'note',
-    ],
-    diagnostics,
-    label,
-    value: skill,
-  })
-  validateLockEntryName({ ctx, diagnostics, label, seen, skill })
-  validateLockEntrySource({ ctx, diagnostics, label, seen, skill })
-  validateLockEntryFields({ diagnostics, label, skill })
-  validateLockEntryDecision({
-    diagnostics,
-    label,
-    policy,
-    skill,
-    sources,
-    userSkills,
-  })
-
-  return typeof skill.source === 'string' &&
-    concreteSourcePattern.test(skill.source)
-    ? skill.source
-    : null
-}
-
-/** Checks public name syntax, uniqueness, and lock sorting guarantees. */
-function validateLockEntryName({
-  ctx,
-  diagnostics,
-  label,
-  seen,
-  skill,
-}: {
-  ctx: ValidatorContext
-  diagnostics: Diagnostic[]
-  label: string
-  seen: { names: Set<string>; previousName: string }
-  skill: LockSkill
+  computed: ComputedSkills
 }): void {
-  if (typeof skill.name !== 'string' || !skillNamePattern.test(skill.name)) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-invalid-name',
-        `${label}.name must be a skill name`,
-      ),
-    )
+  const configPath = ctx.paths.userSkills
 
-    return
-  }
-
-  if (seen.names.has(skill.name)) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-duplicate-name',
-        `${lockLabel(ctx)} contains duplicate skill name: ${skill.name}`,
-      ),
-    )
-  }
-
-  seen.names.add(skill.name)
-
-  if (seen.previousName && skill.name.localeCompare(seen.previousName) < 0) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-sort-order',
-        `${lockLabel(ctx)} skills must be sorted by name`,
-      ),
-    )
-  }
-
-  seen.previousName = skill.name
-}
-
-/** Checks that source identity is concrete and unique across the lock. */
-function validateLockEntrySource({
-  ctx,
-  diagnostics,
-  label,
-  seen,
-  skill,
-}: {
-  ctx: ValidatorContext
-  diagnostics: Diagnostic[]
-  label: string
-  seen: { sources: Set<string> }
-  skill: LockSkill
-}): void {
-  if (
-    typeof skill.source !== 'string' ||
-    !concreteSourcePattern.test(skill.source)
-  ) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-source-shape',
-        `${label}.source must be a concrete namespace:path string`,
-      ),
-    )
-
-    return
-  }
-
-  if (seen.sources.has(skill.source)) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-duplicate-source',
-        `${lockLabel(ctx)} contains duplicate source: ${skill.source}`,
-      ),
-    )
-  }
-
-  seen.sources.add(skill.source)
-}
-
-/** Validates simple scalar fields that should not require discovery context. */
-function validateLockEntryFields({
-  diagnostics,
-  label,
-  skill,
-}: {
-  diagnostics: Diagnostic[]
-  label: string
-  skill: LockSkill
-}): void {
-  if (typeof skill.enabled !== 'boolean') {
-    diagnostics.push(
-      diagError(
-        'skills-lock-enabled-shape',
-        `${label}.enabled must be boolean`,
-      ),
-    )
-  }
-
-  if (skill.matchedBy !== undefined && typeof skill.matchedBy !== 'string') {
-    diagnostics.push(
-      diagError(
-        'skills-lock-matched-by-shape',
-        `${label}.matchedBy must be a string`,
-      ),
-    )
-  }
-
-  if (skill.sourcePath !== undefined && typeof skill.sourcePath !== 'string') {
-    diagnostics.push(
-      diagError(
-        'skills-lock-source-path-shape',
-        `${label}.sourcePath must be a string`,
-      ),
-    )
-  }
-
-  if (
-    skill.materialization !== undefined &&
-    skill.materialization !== 'linked' &&
-    skill.materialization !== 'proxied'
-  ) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-materialization-shape',
-        `${label}.materialization must be linked or proxied`,
-      ),
-    )
-  }
-
-  if (skill.note !== undefined && typeof skill.note !== 'string') {
-    diagnostics.push(
-      diagError('skills-lock-note-shape', `${label}.note must be a string`),
-    )
-  }
-}
-
-/** Ensures lock enablement and `matchedBy` still match current policy resolution. */
-function validateLockEntryDecision({
-  diagnostics,
-  label,
-  policy,
-  skill,
-  sources,
-  userSkills,
-}: {
-  diagnostics: Diagnostic[]
-  label: string
-  policy: WorkspacePolicy
-  skill: LockSkill
-  sources: Map<string, SkillSource>
-  userSkills: Record<string, unknown> | null
-}): void {
-  if (typeof skill.name !== 'string' || !skillNamePattern.test(skill.name)) {
-    return
-  }
-
-  if (typeof skill.source !== 'string') {
-    return
-  }
-
-  const source = sources.get(skill.source)
-
-  if (!source) {
-    return
-  }
-
-  const expectedMaterialization = runtimeMaterializationForExposure(
-    source.exposure,
+  const expectedRuntimeNames = new Set(
+    computed.skills
+      .filter((skill) => skill.enabled)
+      .map((skill) => runtimeDirectoryName(String(skill.name))),
   )
 
-  if (skill.materialization !== expectedMaterialization) {
+  const lockPath = siblingGeneratedPath(configPath, 'lock.json')
+
+  if (!fs.existsSync(lockPath)) return
+
+  for (const runtimeName of staleLedgerRuntimeSkillNames({
+    expectedRuntimeNames,
+    lock: readLockForDrift(lockPath),
+    rootDir: ctx.rootDir,
+  })) {
     diagnostics.push(
       diagError(
-        'skills-lock-materialization-mismatch',
-        `${label}.materialization must be ${expectedMaterialization} for ${skill.source}`,
+        'skills-runtime-stale',
+        `stale managed runtime skill: .agents/skills/${runtimeName}`,
+        {
+          source: `.agents/skills/${runtimeName}`,
+          fix: { kind: 'run', command: 'agentplan skills generate' },
+        },
       ),
     )
-  }
-
-  const preferenceKeys = preferenceKeysForSource(source)
-  const sourceKeys = sourceKeysForSource(source)
-  const { skillsets } = source
-  const expectedDecision = expectedLockDecision({
-    policy,
-    preferenceKeys,
-    sourceKeys,
-    skillName: skill.name,
-    skillsets,
-    userSkills,
-  })
-
-  if (skill.enabled !== expectedDecision.enabled) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-decision-enabled',
-        `${label}.enabled must be ${expectedDecision.enabled}`,
-      ),
-    )
-  }
-
-  if (
-    source &&
-    expectedDecision.matchedBy &&
-    skill.matchedBy !== expectedDecision.matchedBy
-  ) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-decision-matched-by',
-        `${label}.matchedBy must be ${expectedDecision.matchedBy}`,
-      ),
-    )
-  }
-
-  if (source && !expectedDecision.matchedBy && skill.matchedBy !== undefined) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-decision-matched-by-omitted',
-        `${label}.matchedBy must be omitted`,
-      ),
-    )
-  }
-}
-
-/** Compares discovered sources against lock coverage and reports drift as warnings. */
-function validateLockCoversSources({
-  ctx,
-  diagnostics,
-  filePreferences,
-  lockBySource,
-  sources,
-}: {
-  ctx: ValidatorContext
-  diagnostics: Diagnostic[]
-  filePreferences: Set<string>
-  lockBySource: Map<string, LockSkill>
-  sources: Map<string, SkillSource>
-}): void {
-  for (const [sourceKeyValue, source] of sources.entries()) {
-    const expected = validateSourceSkill({ ctx, diagnostics, source })
-    const locked = lockBySource.get(sourceKeyValue)
-
-    if (!locked) {
-      // A file: preference intentionally replaces the discovered source in the
-      // lock, so its absence is expected rather than a drift warning.
-      if (filePreferences.has(expected.name)) continue
-      diagnostics.push(
-        diagWarning(
-          'skills-lock-source-missing',
-          `${lockLabel(ctx)} is missing discovered source: ${sourceKeyValue}`,
-        ),
-      )
-      continue
-    }
-
-    if (locked.name !== expected.name) {
-      diagnostics.push(
-        diagWarning(
-          'skills-lock-source-name-mismatch',
-          `${lockLabel(ctx)} source ${sourceKeyValue} has name ${locked.name}, expected ${expected.name}`,
-        ),
-      )
-    }
-  }
-
-  for (const [sourceKeyValue, locked] of lockBySource.entries()) {
-    if (!sources.has(sourceKeyValue)) {
-      // Lock entries from file: preferences won't appear in discovered sources.
-      if (typeof locked.name === 'string' && filePreferences.has(locked.name)) {
-        continue
-      }
-
-      diagnostics.push(
-        diagWarning(
-          'skills-lock-source-unknown',
-          `${lockLabel(ctx)} contains unknown source: ${sourceKeyValue}`,
-        ),
-      )
-    }
   }
 }
 
 /**
- * Validates `agentplan.lock.json` as both a schema and a consistency artifact. It
- * must describe exactly the discovered sources, sorted by public name, with
- * enablement decisions matching current policy and user preferences.
- */
-function validateLock({
-  ctx,
-  diagnostics,
-  filePreferences,
-  lock,
-  policy,
-  sources,
-  userSkills,
-}: {
-  ctx: ValidatorContext
-  diagnostics: Diagnostic[]
-  filePreferences: Set<string>
-  lock: unknown
-  policy: WorkspacePolicy
-  sources: Map<string, SkillSource>
-  userSkills: Record<string, unknown> | null
-}): Map<string, LockSkill> {
-  if (!isPlainObject(lock)) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-root-shape',
-        `${lockLabel(ctx)} must contain an object`,
-      ),
-    )
-
-    return new Map()
-  }
-
-  // The lock is derived, per-checkout state. Unknown top-level keys or a
-  // different schema version mean it was written by a different agentplan
-  // version (e.g. after a branch switch). That is stale state with a known
-  // remedy, so report it as a warning instead of hard-failing verify.
-  const lockAllowedKeys = [
-    'schemaVersion',
-    'instructions',
-    'harnesses',
-    'artifacts',
-    'mcp',
-    'skills',
-  ]
-
-  for (const key of Object.keys(lock)) {
-    if (!lockAllowedKeys.includes(key)) {
-      diagnostics.push(
-        diagWarning(
-          'skills-lock-unknown-key',
-          `${lockLabel(ctx)} has unknown key: ${key}; it was likely written by a different agentplan version, rerun agentplan generate`,
-        ),
-      )
-    }
-  }
-
-  if (lock.schemaVersion !== 1) {
-    diagnostics.push(
-      diagWarning(
-        'skills-lock-schema-version',
-        `${lockLabel(ctx)} schemaVersion is not 1; it was likely written by a different agentplan version, rerun agentplan generate`,
-      ),
-    )
-
-    return new Map()
-  }
-
-  if (!Array.isArray(lock.skills)) {
-    diagnostics.push(
-      diagError(
-        'skills-lock-skills-shape',
-        `${lockLabel(ctx)} skills must be an array`,
-      ),
-    )
-
-    return new Map()
-  }
-
-  const lockBySource = new Map<string, LockSkill>()
-  const seen = {
-    names: new Set<string>(),
-    sources: new Set<string>(),
-    previousName: '',
-  }
-
-  for (const [index, skill] of lock.skills.entries()) {
-    const source = validateLockEntry({
-      ctx,
-      diagnostics,
-      index,
-      policy,
-      seen,
-      skill,
-      sources,
-      userSkills,
-    })
-
-    if (!source) {
-      continue
-    }
-
-    lockBySource.set(source, skill)
-  }
-
-  validateLockCoversSources({
-    ctx,
-    diagnostics,
-    filePreferences,
-    lockBySource,
-    sources,
-  })
-
-  return lockBySource
-}
-
-/**
- * Cross-checks skill bookkeeping against the unified ownership ledger: every
- * enabled skill with a discovered source must have a `skill:` entry in the
- * lock's artifacts section. Disk state for those entries (missing, diverged,
- * retargeted) is judged once for all surfaces by the instructions verifier;
- * this validator no longer inspects the runtime directories itself.
+ * Reports files that drifted into a generated PROXY skill package. A proxied
+ * skill's runtime directory (`.agents/skills/<name>/`) is a package Agentplan
+ * writes, and the ledger proves only the generated `SKILL.md` inside it.
+ * Anything else there arrived from outside Agentplan: it is invisible to the
+ * artifact verifier, and it makes `classifyRuntimeDir` treat the directory as
+ * unmanaged, so the next generate silently stops owning the package. Flagging
+ * every non-`SKILL.md` entry keeps the runtime a faithful projection of the
+ * recompute.
+ *
+ * Only proxied skills are checked. A linked skill's runtime directory is a
+ * managed symlink into its source; reading it would list the source's sibling
+ * files (references, scripts, assets), which legitimately live beside a source
+ * `SKILL.md` and are not package drift. Proxied vs linked comes straight from
+ * the recomputed `materialization`, never a re-derived source exposure.
  */
 function validateManagedRuntimeSkills({
   ctx,
   diagnostics,
-  lock,
-  sources,
+  computed,
 }: {
   ctx: ValidatorContext
   diagnostics: Diagnostic[]
-  lock: Record<string, unknown>
-  sources: Map<string, SkillSource>
+  computed: ComputedSkills
 }): void {
-  if (!Array.isArray(lock.skills)) {
-    return
-  }
-
-  const ownedIds = new Set(
-    parseOwnedArtifacts(lock.artifacts).map((entry) => entry.id),
-  )
-
-  for (const skill of lock.skills as LockSkill[]) {
-    if (!skill.enabled || typeof skill.name !== 'string') continue
-    const source =
-      typeof skill.source === 'string' ? sources.get(skill.source) : undefined
-
-    if (!source) {
+  for (const skill of computed.skills) {
+    if (!skill.enabled || skill.materialization !== 'proxied') {
       continue
     }
 
     const runtimeName = runtimeDirectoryName(skill.name)
+    const runtimeDir = path.join(ctx.rootDir, '.agents/skills', runtimeName)
 
-    if (!ownedIds.has(`skill:${runtimeName}`)) {
-      // Pre-ledger runtimes (or a lock rewritten by an older version) lack
-      // ownership records; the next generate adopts and records them.
-      diagnostics.push(
-        diagWarning(
-          'skills-runtime-missing-ownership',
-          `${lockLabel(ctx)} has no ownership record for skill ${skill.name}; rerun agentplan generate`,
-        ),
-      )
+    let entries: string[]
+
+    try {
+      entries = fs.readdirSync(runtimeDir)
+    } catch {
+      // A missing runtime directory is reconciled by runtime-drift / the
+      // owned-artifact ledger, not here.
       continue
     }
 
-    // The ledger proves only the generated SKILL.md. Anything else inside a
-    // proxied package directory drifted in from outside Agentplan and would
-    // be invisible to the artifact verifier, so it is flagged here.
-    if (source.exposure !== 'global') {
-      const runtimeDir = path.join(ctx.rootDir, '.agents/skills', runtimeName)
-      let entries: string[]
-
-      try {
-        entries = fs.readdirSync(runtimeDir)
-      } catch {
+    for (const entry of entries) {
+      if (entry === 'SKILL.md') {
         continue
       }
 
-      for (const entry of entries) {
-        if (entry !== 'SKILL.md') {
-          diagnostics.push(
-            diagError(
-              'skills-runtime-proxy-unexpected-entry',
-              `${relativePath(ctx, path.join(runtimeDir, entry))} is not expected in a generated proxy skill package`,
-            ),
-          )
-        }
-      }
+      diagnostics.push(
+        diagError(
+          'skills-runtime-proxy-unexpected-entry',
+          `${relativePath(ctx, path.join(runtimeDir, entry))} is not expected in a generated proxy skill package`,
+          {
+            source: relativePath(ctx, path.join(runtimeDir, entry)),
+            fix: { kind: 'run', command: 'agentplan skills generate' },
+          },
+        ),
+      )
     }
+  }
+}
+
+/**
+ * Picks the granular "missing autocomplete" code from an expected preference
+ * key's shape, mirroring what the generator emits for each kind:
+ *   - wildcards (`*`, `namespace:*`, `*:name`, `skillset:*`) contain `*`.
+ *   - concrete `namespace:skill-name` source keys contain `:` but no `*`.
+ *   - a bare public skill name (used for name and file:-pinned autocomplete)
+ *     has neither.
+ */
+function missingAutocompleteCode(
+  key: string,
+): Extract<
+  Diagnostic['code'],
+  | 'skills-schema-missing-wildcard-autocomplete'
+  | 'skills-schema-missing-preference-autocomplete'
+  | 'skills-schema-missing-skill-autocomplete'
+> {
+  if (key.includes('*')) {
+    return 'skills-schema-missing-wildcard-autocomplete'
+  }
+
+  if (key.includes(':')) {
+    return 'skills-schema-missing-preference-autocomplete'
+  }
+
+  return 'skills-schema-missing-skill-autocomplete'
+}
+
+/**
+ * Validates that the generated `agentplan.schema.json` still offers preference
+ * autocomplete for every recomputed skill. The expected `properties.skills`
+ * comes verbatim from the generator (via recompute), so a stripped or stale
+ * schema is caught by comparing the on-disk schema against that canonical
+ * object — the doctor never re-derives preference keys and so cannot drift from
+ * the generator's naming rules. Reads no `lock.skills` snapshot.
+ *
+ * A drifted or partial generated schema is a regeneration prompt, not a
+ * verification failure: the schema can always be regenerated, so these findings
+ * are warnings (exit 0), matching how the generator treats them.
+ */
+function validateGeneratedSchema({
+  ctx,
+  diagnostics,
+  computed,
+  userSchema,
+}: {
+  ctx: ValidatorContext
+  diagnostics: Diagnostic[]
+  computed: ComputedSkills
+  userSchema: Record<string, unknown> | null
+}): void {
+  if (!isPlainObject(userSchema)) {
+    return
+  }
+
+  const schemaFix = {
+    kind: 'run' as const,
+    command: 'agentplan skills generate',
+  }
+
+  const properties = isPlainObject(userSchema.properties)
+    ? userSchema.properties
+    : {}
+  const onDiskSkills = properties.skills
+
+  if (!isPlainObject(onDiskSkills)) {
+    diagnostics.push(
+      diagWarning(
+        'skills-schema-missing-skills-property',
+        `${schemaLabel(ctx)} must define properties.skills`,
+        { fix: schemaFix },
+      ),
+    )
+
+    return
+  }
+
+  const expected = computed.skillsProperty
+  const expectedPropertyNames = isPlainObject(expected.propertyNames)
+    ? expected.propertyNames
+    : undefined
+  const onDiskPropertyNames = isPlainObject(onDiskSkills.propertyNames)
+    ? onDiskSkills.propertyNames
+    : undefined
+
+  if (
+    expectedPropertyNames?.pattern !== undefined &&
+    onDiskPropertyNames?.pattern !== expectedPropertyNames.pattern
+  ) {
+    diagnostics.push(
+      diagWarning(
+        'skills-schema-missing-constraints',
+        `${schemaLabel(ctx)} must constrain skill preference keys`,
+        { fix: schemaFix },
+      ),
+    )
+  }
+
+  if (!isPlainObject(onDiskSkills.properties)) {
+    diagnostics.push(
+      diagWarning(
+        'skills-schema-properties-shape',
+        `${schemaLabel(ctx)} properties.skills.properties must be an object`,
+        { fix: schemaFix },
+      ),
+    )
+
+    return
+  }
+
+  const onDiskKeys = onDiskSkills.properties
+  const expectedKeys = isPlainObject(expected.properties)
+    ? expected.properties
+    : {}
+
+  // The expected property is the generator's own output (via recompute), so a
+  // correctly generated schema deep-equals it exactly. Comparing structurally
+  // (object key order ignored, array order significant — both sides come from
+  // the same generator) is strictly stronger than the old "is it an object with
+  // a oneOf array" shape check: it also catches a present-but-corrupted key
+  // (empty oneOf, a oneOf missing the enabled/disabled enum or the file: branch)
+  // that the shape check waved through.
+  for (const key of Object.keys(expectedKeys)) {
+    if (isDeepStrictEqual(onDiskKeys[key], expectedKeys[key])) {
+      continue
+    }
+
+    diagnostics.push(
+      diagWarning(
+        missingAutocompleteCode(key),
+        `${schemaLabel(ctx)} is missing preference autocomplete for ${key}`,
+        { source: key, fix: schemaFix },
+      ),
+    )
+  }
+
+  // Reverse-check: an on-disk key the recompute no longer expects is a stale
+  // autocomplete entry (e.g. left behind for a removed skill). Because generate
+  // wholesale-replaces properties.skills with the recomputed object, keeping it
+  // is exactly a "generate would change this" drift the clean-doctor invariant
+  // must catch, so flag it as regenerable state.
+  for (const key of Object.keys(onDiskKeys)) {
+    if (key in expectedKeys) {
+      continue
+    }
+
+    diagnostics.push(
+      diagWarning(
+        'skills-schema-stale-autocomplete',
+        `${schemaLabel(ctx)} has stale preference autocomplete for ${key}`,
+        { source: key, fix: schemaFix },
+      ),
+    )
   }
 }
 
@@ -1737,7 +1115,6 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
     paths: {
       userSkills: configPath,
       userSchema: siblingGeneratedPath(configPath, 'schema.json'),
-      lock: siblingGeneratedPath(configPath, 'lock.json'),
     },
   }
 
@@ -1762,16 +1139,6 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
           label: `generated root ${schemaLabel(ctx)}`,
         })
 
-  const lock =
-    options.preloadedLock !== undefined
-      ? options.preloadedLock
-      : readOptionalJson<Record<string, unknown>>({
-          ctx,
-          diagnostics,
-          filePath: ctx.paths.lock,
-          label: lockLabel(ctx),
-        })
-
   if (userSchema) {
     validateBasicSchema({
       diagnostics,
@@ -1793,36 +1160,35 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
     ? resolvePolicy({ ctx, diagnostics, userSkills })
     : null
 
-  const sources = policy
-    ? discoverSources({ ctx, policy })
-    : new Map<string, SkillSource>()
-
-  // Collect skill names pinned by file: preferences so downstream checks can
-  // skip expected mismatches between discovered and lock sources.
-  const filePreferences = extractFilePreferences(userSkills)
-
-  if (policy && lock) {
-    validateLock({
-      ctx,
-      diagnostics,
-      filePreferences,
-      lock,
-      policy,
-      sources,
-      userSkills,
-    })
-    validateManagedRuntimeSkills({ ctx, diagnostics, lock, sources })
+  // Recompute the skill set from config + on-disk sources and validate each
+  // discovered SKILL.md. This is the doctor's source of truth: it reruns the
+  // same discovery generate uses, so it catches frontmatter drift and reserved
+  // instruction files without reading any lock snapshot. Lock-shape and
+  // artifact ownership are judged once for all surfaces by the instructions
+  // doctor against the unified `artifacts` ledger.
+  if (policy) {
+    for (const source of discoverSources({ ctx, policy }).values()) {
+      validateSourceSkill({ ctx, diagnostics, source })
+    }
   }
 
-  if (userSchema && lock) {
-    validateUserSchemaAgainstLock({
-      ctx,
-      diagnostics,
-      filePreferences,
-      lock,
-      sources,
-      userSchema,
-    })
+  // Recompute the resolved inventory + expected schema ONCE and thread it to
+  // every check that needs it, so runtime drift, proxy-package drift, and
+  // schema autocomplete all judge against the same recompute.
+  //
+  // A config problem leaves the inventory unresolved, so all three checks skip;
+  // the shape/preference errors are already reported by validateUserSkills /
+  // resolvePolicy above. `computeResolvedSkillsWorkspace` returns
+  // `invalid-config` for BOTH a shape-invalid config (the workspace
+  // UserFacingError) and a bad preference/`file:` pin (the skills
+  // UserFacingError), so neither throws here — the `kind` guard below is the
+  // only branch needed. A genuine bug still propagates.
+  const computed = computeResolvedSkillsWorkspace({ configPath })
+
+  if (computed.kind === 'computed') {
+    validateRuntimeDrift({ ctx, diagnostics, computed })
+    validateManagedRuntimeSkills({ ctx, diagnostics, computed })
+    validateGeneratedSchema({ ctx, diagnostics, computed, userSchema })
   }
 
   return { diagnostics }

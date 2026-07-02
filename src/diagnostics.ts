@@ -167,8 +167,8 @@ type DiagnosticCode =
   | 'skills-policy-string-array-shape'
   | 'skills-policy-user-shape'
   | 'skills-reserved-instruction-file'
-  | 'skills-runtime-missing-ownership'
   | 'skills-runtime-proxy-unexpected-entry'
+  | 'skills-runtime-stale'
   | 'skills-schema-draft-version'
   | 'skills-schema-missing-constraints'
   | 'skills-schema-missing-preference-autocomplete'
@@ -177,6 +177,7 @@ type DiagnosticCode =
   | 'skills-schema-missing-wildcard-autocomplete'
   | 'skills-schema-properties-shape'
   | 'skills-schema-shape-root'
+  | 'skills-schema-stale-autocomplete'
   | 'skills-schema-type-mismatch'
   // Custom agents generate + verify (custom-agents/*)
   | 'custom-agent-invalid-frontmatter'

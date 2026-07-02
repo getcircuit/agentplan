@@ -18,7 +18,8 @@ beforeEach(() => {
   fs.mkdirSync('/home/agent', { recursive: true })
 })
 
-import { generateSkills } from './generate-skills.ts'
+import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
+import type { SkillGeneratorOptions } from './generate-skills.ts'
 import { managedPackageHash } from '../managed-packages.ts'
 import {
   createSkillWorkspace,
@@ -30,6 +31,16 @@ type SkillLockEntry = {
   enabled: boolean
   name: string
   source: string
+}
+
+/**
+ * Runs generate and pairs it with the resolved skill inventory recomputed from
+ * the SAME options — the read path `list`/`doctor` use now that the persisted
+ * lock carries no skills snapshot. Exposed as `lock` so existing assertions
+ * keep reading the resolved entries.
+ */
+function generateWithInventory(options: SkillGeneratorOptions) {
+  return { ...generateSkills(options), lock: computeResolvedSkills(options) }
 }
 
 type UserPreferenceSchemaProperty = {
@@ -216,8 +227,10 @@ test('generated proxies are refreshed without package-local markers', () => {
     relativePath: 'frontend/.agents/skills/customer-facing',
     root: repoRoot,
   })
-  const generatedProxy = generateSkills(options).runtime.operations.writes.find(
-    (write) => write.rootRelativePath.endsWith('SKILL.md'),
+  const generatedProxy = generateWithInventory(
+    options,
+  ).runtime.operations.writes.find((write) =>
+    write.rootRelativePath.endsWith('SKILL.md'),
   )
 
   if (!generatedProxy) {
@@ -257,7 +270,7 @@ test('exact generated proxies are preserved on repeated generate', () => {
     root: repoRoot,
   })
 
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -271,7 +284,7 @@ test('exact generated proxies are preserved on repeated generate', () => {
   executePlans(
     generateSkills({
       ...options,
-      previousLockSkills: firstResult.lock,
+      previousArtifacts: firstResult.runtime.ledger,
     }),
   )
 
@@ -295,7 +308,7 @@ test('stale generated proxies are refreshed when source metadata changes', () =>
     root: repoRoot,
     options: { description: 'Old description.' },
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -305,9 +318,9 @@ test('stale generated proxies are refreshed when source metadata changes', () =>
     root: repoRoot,
     options: { description: 'New description.' },
   })
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -410,7 +423,7 @@ test('generated schema includes concrete skill and wildcard autocomplete', () =>
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -466,7 +479,7 @@ test('generated schema suggests cross-repo skill wildcard only when useful', () 
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -499,7 +512,7 @@ test('generated schema includes skillset keys from skill frontmatter', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -530,7 +543,7 @@ test('disabled skills stay in the lock but are not materialized', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -562,7 +575,7 @@ test('renamed source skills replace stale generated proxy surfaces', () => {
     relativePath: 'frontend/.agents/skills/old-name',
     root: repoRoot,
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -576,9 +589,9 @@ test('renamed source skills replace stale generated proxy surfaces', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -613,7 +626,7 @@ test('same-name scoped skills retarget stale generated proxies', () => {
     root: repoRoot,
     options: { body: 'Old scoped package.' },
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -630,9 +643,9 @@ test('same-name scoped skills retarget stale generated proxies', () => {
     root: repoRoot,
     options: { body: 'New scoped package.' },
   })
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -662,7 +675,7 @@ test('same-name standalone skills retarget stale managed symlinks', () => {
     root: repoRoot,
     options: { body: 'Old package body.' },
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -676,9 +689,9 @@ test('same-name standalone skills retarget stale managed symlinks', () => {
     root: repoRoot,
     options: { body: 'New package body.' },
   })
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -708,7 +721,7 @@ test('same-name managed links can become generated proxies', () => {
     root: repoRoot,
     options: { body: 'Standalone package.' },
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -722,9 +735,9 @@ test('same-name managed links can become generated proxies', () => {
     root: repoRoot,
     options: { body: 'Scoped package.' },
   })
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -754,7 +767,7 @@ test('same-name generated proxies can become managed links', () => {
     root: repoRoot,
     options: { body: 'Scoped package.' },
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -771,9 +784,9 @@ test('same-name generated proxies can become managed links', () => {
     root: repoRoot,
     options: { body: 'Standalone package.' },
   })
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -803,7 +816,7 @@ test('previously managed runtime names preserve user-owned replacement packages'
     root: repoRoot,
     options: { body: 'Managed package body.' },
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -823,9 +836,9 @@ test('previously managed runtime names preserve user-owned replacement packages'
     ].join('\n'),
   )
 
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -847,7 +860,7 @@ test('deleted source skills are removed from lock and generated runtime links', 
     relativePath: 'frontend/.agents/skills/temporary',
     root: repoRoot,
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -856,9 +869,9 @@ test('deleted source skills are removed from lock and generated runtime links', 
     force: true,
   })
 
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -884,7 +897,7 @@ test('user-owned concrete preferences are preserved after a source skill is remo
     relativePath: 'frontend/.agents/skills/temporary',
     root: repoRoot,
   })
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
@@ -893,9 +906,9 @@ test('user-owned concrete preferences are preserved after a source skill is remo
     force: true,
   })
 
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(result)
@@ -904,4 +917,157 @@ test('user-owned concrete preferences are preserved after a source skill is remo
   expect(options.skills).toMatchObject({
     'frontend:temporary': 'enabled',
   })
+})
+
+test('ledger alone removes both a linked and a proxied skill no longer desired', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: ['frontend/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  // A global source package materializes as a symlink (linked).
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+  // A folder-scoped package materializes as a generated proxy (proxied).
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+
+  const firstResult = generateWithInventory(options)
+
+  executePlans(firstResult)
+
+  const linkedDir = '/workspace/.agents/skills/workspace-meta'
+  const proxiedFile =
+    '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
+
+  expect(fs.lstatSync(linkedDir).isSymbolicLink()).toBe(true)
+  expect(fs.existsSync(proxiedFile)).toBe(true)
+
+  // The ledger from the first run carries both artifacts with their proofs.
+  const ledger = firstResult.runtime.ledger
+
+  expect(ledger.map((entry) => entry.id).sort()).toEqual([
+    'skill:frontend-customer-facing',
+    'skill:workspace-meta',
+  ])
+
+  // Neither skill is desired anymore. Reconciliation must lean solely on the
+  // ledger (no previousLockSkills reconstruction exists) to remove both.
+  const result = generateWithInventory({
+    ...options,
+    skills: { '*': 'disabled' },
+    previousArtifacts: ledger,
+  })
+
+  executePlans(result)
+
+  expect(fs.existsSync(linkedDir)).toBe(false)
+  expect(
+    fs.existsSync('/workspace/.agents/skills/frontend-customer-facing'),
+  ).toBe(false)
+})
+
+test('ledger alone flips a linked skill to a proxy in place', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: ['frontend/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  // First run: a global package linked under the runtime name.
+  writeSkill({
+    name: 'frontend-customer-facing',
+    relativePath: 'skills/frontend-customer-facing',
+    root: repoRoot,
+    options: { body: 'Standalone package.' },
+  })
+  const firstResult = generateWithInventory(options)
+
+  executePlans(firstResult)
+
+  const runtimeDir = '/workspace/.agents/skills/frontend-customer-facing'
+
+  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(true)
+
+  const ledger = firstResult.runtime.ledger
+
+  expect(ledger).toMatchObject([
+    { id: 'skill:frontend-customer-facing', kind: 'symlink' },
+  ])
+
+  // Same runtime name, now sourced from a folder-scoped package so it must be
+  // proxied instead of linked. The symlink recorded in the ledger proves the
+  // path is managed and may be replaced by the proxy.
+  fs.rmSync(path.posix.join(repoRoot, 'skills/frontend-customer-facing'), {
+    recursive: true,
+    force: true,
+  })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+    options: { body: 'Scoped package.' },
+  })
+
+  const result = generateWithInventory({
+    ...options,
+    previousArtifacts: ledger,
+  })
+
+  executePlans(result)
+
+  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(false)
+  expect(fs.lstatSync(runtimeDir).isDirectory()).toBe(true)
+  expect(
+    fs.readFileSync(path.posix.join(runtimeDir, 'SKILL.md'), 'utf8'),
+  ).toContain('frontend/.agents/skills/customer-facing/SKILL.md')
+})
+
+test('a user-owned symlink at a managed path survives ledger reconciliation', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+  const firstResult = generateWithInventory(options)
+
+  executePlans(firstResult)
+
+  const runtimeDir = '/workspace/.agents/skills/workspace-meta'
+
+  // The user repoints the managed name at their own directory. Its raw target
+  // matches neither the ledger's recorded target nor any desired source, so
+  // the ledger proof fails and the symlink must be preserved.
+  fs.mkdirSync('/workspace/user-skill', { recursive: true })
+  fs.unlinkSync(runtimeDir)
+  fs.symlinkSync('../../user-skill', runtimeDir)
+
+  const result = generateWithInventory({
+    ...options,
+    skills: { '*': 'disabled' },
+    previousArtifacts: firstResult.runtime.ledger,
+  })
+
+  executePlans(result)
+
+  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(true)
+  expect(fs.readlinkSync(runtimeDir)).toBe('../../user-skill')
 })

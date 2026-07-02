@@ -18,7 +18,8 @@ beforeEach(() => {
   fs.mkdirSync('/home/agent', { recursive: true })
 })
 
-import { generateSkills } from './generate-skills.ts'
+import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
+import type { SkillGeneratorOptions } from './generate-skills.ts'
 import {
   createSkillWorkspace,
   executePlans,
@@ -32,6 +33,17 @@ type SkillLockEntry = {
   materialization?: string
   name: string
   source: string
+}
+
+/**
+ * Runs generate for its runtime/diagnostics and pairs it with the resolved
+ * skill inventory recomputed from the SAME options. The persisted lock no
+ * longer carries a skills snapshot, so tests read the inventory `list`/`doctor`
+ * read: `computeResolvedSkills`. Exposed as `lock` so existing assertions keep
+ * reading the resolved entries.
+ */
+function generateWithInventory(options: SkillGeneratorOptions) {
+  return { ...generateSkills(options), lock: computeResolvedSkills(options) }
 }
 
 test('repo-scoped skills are proxied by convention', () => {
@@ -48,7 +60,7 @@ test('repo-scoped skills are proxied by convention', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   executePlans(result)
@@ -90,7 +102,7 @@ test('warns when a skill package ships a reserved AGENTS.md', () => {
     text: '# The whole monolith that Cursor force-loads as a rule\n',
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   const reserved = result.diagnostics.filter(
     (diagnostic) => diagnostic.code === 'skill-reserved-instruction-file',
@@ -132,7 +144,7 @@ test('folder skills sources install as standalone skills before agent wrappers',
     path.posix.join(repoRoot, 'knowledge/.agents/skills'),
   )
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   executePlans(result)
@@ -174,7 +186,7 @@ test('user preferences can disable specific discovered skills', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   executePlans(result)
@@ -222,7 +234,7 @@ test('user wildcard preferences can disable skills across repos', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   executePlans(result)
@@ -242,7 +254,7 @@ test('missing optional sources do not block generated skill state', () => {
     },
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -270,15 +282,15 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
     root: repoRoot,
   })
 
-  const firstResult = generateSkills(options)
+  const firstResult = generateWithInventory(options)
 
   executePlans(firstResult)
 
   fs.rmSync('/workspace/.agents/skills', { force: true, recursive: true })
 
-  const secondResult = generateSkills({
+  const secondResult = generateWithInventory({
     ...options,
-    previousLockSkills: firstResult.lock,
+    previousArtifacts: firstResult.runtime.ledger,
   })
 
   executePlans(secondResult)
@@ -312,7 +324,7 @@ test('worktree shadow skips surface as discovery notices', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   expect(result.diagnostics.filter((d) => d.severity === 'notice')).toEqual([
     {
@@ -345,7 +357,7 @@ test('empty sources produce no source skills', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   executePlans(result)
@@ -376,7 +388,7 @@ test('duplicate public skill names keep the first source and skip later sources'
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   executePlans(result)
@@ -416,7 +428,7 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   executePlans(result)
@@ -457,7 +469,7 @@ test('file preference selects specific source for a duplicate skill', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -547,7 +559,7 @@ test('file preference auto-discovers without a separate sources entry', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -668,7 +680,7 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
     root: '/workspace',
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -706,7 +718,7 @@ test('both duplicates enabled without from preference still warns', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -748,7 +760,7 @@ test('user sources discover skills alongside manifest sources', () => {
     ].join('\n'),
   )
 
-  const result = generateSkills({
+  const result = generateWithInventory({
     ...options,
     sources: { global: ['/home/agent/my-skills'] },
   })
@@ -794,7 +806,7 @@ test('source glob resolves matching directories', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -827,7 +839,7 @@ test('source roots discover nested skill packages recursively', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -878,7 +890,7 @@ test('user * wildcard overrides base skill preferences entirely', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(result.diagnostics.filter((d) => d.severity === 'warning')).toEqual([])
@@ -925,7 +937,7 @@ test('base skills apply when user does not declare * wildcard', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -955,7 +967,7 @@ test('runtime packages get ownership ledger entries with kind-specific proofs', 
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   // A linked (global) package proves ownership by link target; a proxied
   // (scoped) package proves it by the generated SKILL.md content hash.

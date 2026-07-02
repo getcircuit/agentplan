@@ -376,9 +376,12 @@ describe('top-level commands', () => {
       tempRoot,
     )
 
-    // The verifier should detect the parse failure rather than treating it as missing.
+    // The verifier detects the parse failure rather than treating the lock as
+    // missing. The instructions doctor owns lock reading now (the skills doctor
+    // recomputes from sources and never reads the lock), so a corrupt lock is a
+    // hard error, not a warning.
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain('Warning:')
+    expect(result.stderr).toContain('invalid JSON in agentplan.lock.json')
   })
 
   test('list returns lock contents after generate', () => {
@@ -448,7 +451,7 @@ describe('agentplan skills subcommands', () => {
     )
   })
 
-  test('skills generate produces lock and schema entries', () => {
+  test('skills generate writes the ledger and schema but no skills snapshot on the lock', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
@@ -484,8 +487,11 @@ describe('agentplan skills subcommands', () => {
       fs.readFileSync(path.join(tempRoot, 'agentplan.lock.json'), 'utf8'),
     )
 
-    expect(lock.skills).toBeDefined()
-    expect(Array.isArray(lock.skills)).toBe(true)
+    // The persisted lock's only state is the unified ownership ledger. There is
+    // no per-surface `skills` snapshot; list/doctor recompute the inventory.
+    expect(lock.skills).toBeUndefined()
+    expect(Array.isArray(lock.artifacts)).toBe(true)
+    expect(lock.schemaVersion).toBe(1)
   })
 
   test('skills doctor succeeds after full generate', () => {
@@ -592,10 +598,11 @@ describe('agentplan skills subcommands', () => {
 
     const result = runAgentplanCli(['skills', 'list'], nestedDir)
 
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain(
-      "No agentplan.lock.json found. Run 'agentplan skills generate' first.",
-    )
+    // The config is found by walking up from the nested cwd; list recomputes
+    // from it. With no declared sources it resolves an empty inventory (exit 0),
+    // not an error — "config present, zero skills" is a valid state.
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({ total: 0, enabled: 0 })
   })
 
   test('skills enable writes preference to config', () => {

@@ -285,50 +285,65 @@ test('list text surfaces a drifted MCP target as a row with a fix hint', () => {
 test('list skills summary truncates standalone names and scoped repos', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+  // Craft a real on-disk source set the summary recomputes from: more than
+  // three enabled standalone skills and more than three enabled scoped repos,
+  // plus a disabled skill that must never be named. `generate` materializes the
+  // runtime so the status reads synced; the truncation is driven by the
+  // recomputed enabled inventory, never a hand-written lock.
+  const writeSourceSkill = (relativeDir: string, name: string): void => {
+    const skillDir = realPath.join(workspaceRoot, relativeDir)
 
-  // Overwrite the lock's skill inventory with a crafted set: more than three
-  // enabled standalone skills and more than three enabled scoped repos, plus a
-  // disabled skill that must never be named. Runtime entries are absent, so the
-  // status will read out of sync; truncation rendering is driven by the lock
-  // names regardless of runtime health.
-  const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
-  const lock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
-  const standalone = ['alpha', 'bravo', 'charlie', 'delta', 'echo'].map(
-    (name) => ({
-      name,
-      source: `knowledge:skills/${name}`,
-      enabled: true,
-      materialization: 'linked',
-    }),
-  )
+    realFs.mkdirSync(skillDir, { recursive: true })
+    realFs.writeFileSync(
+      realPath.join(skillDir, 'SKILL.md'),
+      `---\nname: ${name}\ndescription: ${name} skill.\n---\n\nBody.\n`,
+    )
+  }
 
-  const scoped = [
+  for (const name of ['alpha', 'bravo', 'charlie', 'delta', 'echo']) {
+    writeSourceSkill(`knowledge/skills/${name}`, name)
+  }
+  writeSourceSkill('knowledge/skills/secret-disabled-skill', 'secret-disabled')
+
+  const scopedRepos: Array<[string, number]> = [
     ['android-client', 4],
     ['ios-client', 3],
     ['frontend', 2],
     ['web-packages', 1],
     ['domain', 1],
-  ].flatMap(([repo, count]) =>
-    Array.from({ length: Number(count) }, (_, index) => ({
-      name: `${repo}-skill-${index}`,
-      source: `${repo}:.agents/skills/skill-${index}`,
-      enabled: true,
-      materialization: 'proxied',
-    })),
+  ]
+
+  for (const [repo, count] of scopedRepos) {
+    for (let index = 0; index < count; index += 1) {
+      writeSourceSkill(
+        `${repo}/.agents/skills/skill-${index}`,
+        `skill-${index}`,
+      )
+    }
+  }
+
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, 'agentplan.jsonc'),
+    `${JSON.stringify(
+      {
+        $schema: './agentplan.schema.json',
+        sources: {
+          instructions: [],
+          skills: {
+            global: ['knowledge/skills'],
+            scoped: scopedRepos.map(([repo]) => `${repo}/.agents/skills`),
+          },
+        },
+        targets: {},
+        skills: { '*': 'enabled', 'secret-disabled': 'disabled' },
+        mcp: { docs: { command: 'node', args: ['docs.js'] } },
+      },
+      null,
+      2,
+    )}\n`,
   )
 
-  lock.skills = [
-    ...standalone,
-    ...scoped,
-    {
-      name: 'secret-disabled-skill',
-      source: 'knowledge:skills/secret-disabled-skill',
-      enabled: false,
-      materialization: 'linked',
-    },
-  ]
-  realFs.writeFileSync(lockPath, JSON.stringify(lock))
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
   const result = runAgentplan(workspaceRoot, ['list', '--text'])
 
@@ -340,7 +355,7 @@ test('list skills summary truncates standalone names and scoped repos', () => {
     /scoped: android-client \(4\), ios-client \(3\), frontend \(2\), \+2 more repos/,
   )
   // Disabled skills are counted but never named.
-  expect(result.stdout).not.toContain('secret-disabled-skill')
+  expect(result.stdout).not.toContain('secret-disabled')
 })
 
 test('list degrades to a dim note when the skills inventory cannot be read', () => {

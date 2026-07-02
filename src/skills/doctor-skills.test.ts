@@ -18,9 +18,10 @@ beforeEach(() => {
   fs.mkdirSync('/home/agent', { recursive: true })
 })
 
-import { generateSkills } from './generate-skills.ts'
+import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
 import type { SkillGeneratorOptions } from './generate-skills.ts'
 import { doctorSkills } from './doctor-skills.ts'
+import { listSkills } from './list-skills.ts'
 import {
   createSkillWorkspace,
   executePlans,
@@ -31,19 +32,6 @@ import {
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import { isRecord } from '../validation.ts'
 import { doctorOwnedArtifactsOnDisk } from '../artifacts/doctor.ts'
-
-type SkillLockEntry = {
-  enabled: boolean
-  materialization?: string
-  matchedBy?: string
-  name: string
-  source: string
-  sourcePath?: string
-}
-
-type SkillLock = {
-  skills: SkillLockEntry[]
-}
 
 type GenerateSkillOptions = SkillGeneratorOptions
 
@@ -77,18 +65,20 @@ function writeUserConfig(
   return configPath
 }
 
+/**
+ * Writes the generated sibling files the way the real apply step does: the
+ * unified ownership ledger on the lock (the only persisted skill state) and the
+ * schema. There is no `lock.skills` snapshot; doctor recomputes the inventory
+ * from config + sources instead of reading one.
+ */
 function writeGeneratedArtifacts(result: {
-  lock: unknown[]
   schema: { skillsProperty: Record<string, unknown> } | null
   runtime: { ledger: unknown[] }
 }): void {
   writeJson({
     data: {
       schemaVersion: 1,
-      // The unified ownership ledger travels with the lock exactly as the
-      // real apply step writes it.
       artifacts: result.runtime.ledger,
-      skills: result.lock,
     },
     filePath: '/workspace/agentplan.lock.json',
   })
@@ -141,8 +131,9 @@ test('validator warns about invalid source skill frontmatter', () => {
 
   const { diagnostics } = doctorSkills({ configPath })
 
-  // Bad frontmatter is reported as warnings: the lock was valid at write
-  // time, the on-disk SKILL.md has drifted. Each finding carries its own
+  // Bad frontmatter is reported as warnings: the SKILL.md on disk has drifted
+  // since generation. Doctor rediscovers sources and rereads each SKILL.md, so
+  // it catches this without any lock snapshot. Each finding carries its own
   // code so tests assert structure, not prose.
   expect(
     diagnostics.find(
@@ -194,132 +185,6 @@ test('verify warns about a reserved AGENTS.md in a skill package but stays exit 
   expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
 })
 
-test('validator warns about stale lock entries for unknown sources', () => {
-  const { options, repoRoot } = createSkillWorkspace()
-
-  writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as SkillLock
-
-  lock.skills.push({
-    name: 'frontend-removed',
-    source: 'frontend:.agents/skills/removed',
-    enabled: true,
-  })
-  lock.skills.sort((left, right) => left.name.localeCompare(right.name))
-  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
-
-  const { diagnostics } = doctorSkills({ configPath })
-
-  // Lock entries pointing at undiscovered sources are drift warnings, not
-  // hard errors: the lock can still be regenerated.
-  expect(
-    diagnostics.find(
-      (d) =>
-        d.code === 'skills-lock-source-unknown' &&
-        d.summary.includes('frontend:.agents/skills/removed'),
-    ),
-  ).toBeDefined()
-})
-
-test('a drifted generated schema warns but does not fail verification', () => {
-  // A stale/partial agentplan.schema.json (missing preference autocomplete)
-  // is regenerable state. Pre-unification these checks were aliased to the
-  // warnings accumulator (exit 0); the unified pipeline must keep them as
-  // warnings so `agentplan doctor` does not start blocking CI on schema drift.
-  const { options, repoRoot } = createSkillWorkspace()
-
-  writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  // Strip the per-skill autocomplete properties from the generated schema so
-  // the lock no longer matches it.
-  const schemaPath = '/workspace/agentplan.schema.json'
-  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
-
-  schema.properties.skills.properties = {}
-  writeJson({ data: schema, filePath: schemaPath })
-
-  const { diagnostics } = doctorSkills({ configPath })
-
-  const schemaFindings = diagnostics.filter((d) =>
-    d.code.startsWith('skills-schema-missing'),
-  )
-
-  expect(schemaFindings.length).toBeGreaterThan(0)
-  // The regression guard: every schema-drift finding is a warning, never an
-  // error, so verify still exits 0.
-  expect(schemaFindings.every((d) => d.severity === 'warning')).toBe(true)
-  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
-})
-
-test('validator treats unknown top-level lock keys as a stale lock, not an error', () => {
-  // A lock written by a newer agentplan version (e.g. after a branch switch)
-  // carries sections this version does not know. The lock is regenerable
-  // state, so verify must point at the remedy instead of hard-failing.
-  const { options, repoRoot } = createSkillWorkspace()
-
-  writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as Record<string, unknown>
-
-  // On main this scenario uses an mcp section; here mcp is a known lock key,
-  // so a synthetic future section stands in for the next schema addition.
-  lock.futureSection = { anything: true }
-  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json has unknown key: futureSection; it was likely written by a different agentplan version, rerun agentplan generate/,
-  )
-})
-
-test('validator treats a foreign lock schemaVersion as stale without cascading errors', () => {
-  const { options, repoRoot } = createSkillWorkspace()
-
-  writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  // A future schema version may reshape any part of the lock; validating the
-  // foreign shape against current rules would produce misleading errors.
-  writeJson({
-    data: { schemaVersion: 2, skills: { reshaped: true } },
-    filePath: '/workspace/agentplan.lock.json',
-  })
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json schemaVersion is not 1; it was likely written by a different agentplan version, rerun agentplan generate/,
-  )
-  expect(result.messages.join('\n')).not.toContain('skills must be an array')
-})
-
 test('validator fails malformed workspace skill manifest', () => {
   const { options } = createSkillWorkspace({
     userSkills: {},
@@ -366,27 +231,12 @@ test('skills doctor accepts a sources.customAgents key (owned by another surface
   expect(result.messages.join('\n')).not.toContain('unknown key: customAgents')
 })
 
-test('validator fails invalid user preferences and lock shape', () => {
+test('validator fails invalid user preference values', () => {
   const { options } = createSkillWorkspace({
     userSkills: { '*:*': 'yes', 'bad pattern': 'enabled' },
   })
 
   const configPath = writeUserConfig(options)
-
-  writeJson({
-    data: {
-      schemaVersion: 1,
-      skills: [
-        {
-          name: 'not-valid-name-',
-          source: 'frontend:.agents/skills/customer-facing',
-          enabled: 'yes',
-          extra: true,
-        },
-      ],
-    },
-    filePath: '/workspace/agentplan.lock.json',
-  })
 
   const result = captureValidation({ configPath })
 
@@ -397,16 +247,11 @@ test('validator fails invalid user preferences and lock shape', () => {
   expect(result.messages.join('\n')).toMatch(
     /agentplan\.jsonc skills\.bad pattern must be a skill name, namespace:skill-name key, namespace:path source key, skillset:name, or wildcard/,
   )
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json skills\[0\] has unknown key: extra/,
-  )
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json skills\[0\]\.enabled must be boolean/,
-  )
 })
 
 test('a deleted runtime package surfaces as a missing owned artifact', () => {
-  // Disk-state enforcement (missing) is now doctorOwnedArtifactsOnDisk's job.
+  // Disk-state enforcement (missing) is doctorOwnedArtifactsOnDisk's job against
+  // the unified ledger; the skills doctor no longer judges runtime disk state.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -426,7 +271,7 @@ test('a deleted runtime package surfaces as a missing owned artifact', () => {
     force: true,
   })
 
-  // doctorSkills no longer judges runtime disk state; no missing-dir error.
+  // doctorSkills does not judge runtime disk state; no missing-dir error.
   const result = captureValidation({ configPath })
 
   expect(result.messages.join('\n')).not.toMatch(
@@ -452,86 +297,8 @@ test('a deleted runtime package surfaces as a missing owned artifact', () => {
   expect(missingIssue).toBeDefined()
 })
 
-test('validator catches lock materialization drift from source exposure', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*': 'enabled' },
-  })
-
-  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
-    recursive: true,
-  })
-  writeSkill({
-    name: 'customer-facing',
-    relativePath: 'frontend/.agents/skills/customer-facing',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as SkillLock
-
-  lock.skills[0].materialization = 'linked'
-  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json skills\[0\]\.materialization must be proxied for frontend:\.agents\/skills\/customer-facing/,
-  )
-})
-
-test('a user-squatted runtime dir causes a no-ownership-record warning', () => {
-  // The generator declines ownership when a user dir is already present; the
-  // new warning lives in doctorSkills (no ledger entry for enabled skill).
-  const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*': 'enabled' },
-  })
-
-  writeSkill({
-    name: 'external',
-    relativePath: 'skills/external',
-    root: repoRoot,
-  })
-  fs.mkdirSync('/workspace/.agents/skills/external', { recursive: true })
-  fs.writeFileSync(
-    '/workspace/.agents/skills/external/SKILL.md',
-    [
-      '---',
-      'name: "external"',
-      'description: "user-installed external skill"',
-      '---',
-      '',
-      'Use the external installation.',
-    ].join('\n'),
-  )
-  const configPath = generateWorkspace(options)
-
-  // No legacy "preserving existing runtime skill" warning; generator declined ownership.
-  const result = captureValidation({ configPath })
-
-  expect(result.messages.join('\n')).not.toMatch(
-    /is not managed by agentplan; preserving existing runtime skill/,
-  )
-
-  // No ledger entry for the squatted path -> no-ownership-record warning emitted.
-  expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json has no ownership record for skill external; rerun agentplan generate/,
-  )
-
-  // User content on disk is untouched.
-  const content = fs.readFileSync(
-    '/workspace/.agents/skills/external/SKILL.md',
-    'utf8',
-  )
-
-  expect(content).toContain('user-installed external skill')
-})
-
 test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact', () => {
-  // Disk-state enforcement (diverged) is now doctorOwnedArtifactsOnDisk's job.
+  // Disk-state enforcement (diverged) is doctorOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -585,7 +352,7 @@ test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact',
 })
 
 test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => {
-  // Wrapper content enforcement is now doctorOwnedArtifactsOnDisk's job.
+  // Wrapper content enforcement is doctorOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -638,103 +405,7 @@ test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => 
   expect(divergedIssue).toBeDefined()
 })
 
-test('validator catches managed package drift from non-skill files', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*': 'enabled' },
-  })
-
-  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
-    recursive: true,
-  })
-  writeSkill({
-    name: 'customer-facing',
-    relativePath: 'frontend/.agents/skills/customer-facing',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  fs.mkdirSync('/workspace/.agents/skills/frontend-customer-facing/assets', {
-    recursive: true,
-  })
-  fs.writeFileSync(
-    '/workspace/.agents/skills/frontend-customer-facing/assets/icon.svg',
-    '<svg />\n',
-  )
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing\/assets is not expected in a generated proxy skill package/,
-  )
-})
-
-test('validator catches managed package drift from reference files', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*': 'enabled' },
-  })
-
-  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
-    recursive: true,
-  })
-  writeSkill({
-    name: 'customer-facing',
-    relativePath: 'frontend/.agents/skills/customer-facing',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  fs.mkdirSync(
-    '/workspace/.agents/skills/frontend-customer-facing/references',
-    {
-      recursive: true,
-    },
-  )
-  fs.writeFileSync(
-    '/workspace/.agents/skills/frontend-customer-facing/references/context.md',
-    'changed reference\n',
-  )
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing\/references is not expected in a generated proxy skill package/,
-  )
-})
-
-test('validator catches managed package drift from script files', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*': 'enabled' },
-  })
-
-  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
-    recursive: true,
-  })
-  writeSkill({
-    name: 'customer-facing',
-    relativePath: 'frontend/.agents/skills/customer-facing',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  fs.mkdirSync('/workspace/.agents/skills/frontend-customer-facing/scripts', {
-    recursive: true,
-  })
-  fs.writeFileSync(
-    '/workspace/.agents/skills/frontend-customer-facing/scripts/check.sh',
-    '#!/bin/sh\nexit 0\n',
-  )
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /\.agents\/skills\/frontend-customer-facing\/scripts is not expected in a generated proxy skill package/,
-  )
-})
-
-test('validator accepts generated skillset decisions from mocked sources and repos', () => {
+test('doctor stays clean and recomputes generated skillset decisions', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
       sources: {
@@ -786,12 +457,14 @@ test('validator accepts generated skillset decisions from mocked sources and rep
 
   const configPath = generateWorkspace(options)
 
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as SkillLock
-
+  // The recomputed inventory (what list/doctor read) resolves the skillset and
+  // per-repo preferences exactly.
   expect(
-    lock.skills.map((skill) => [skill.name, skill.source, skill.enabled]),
+    computeResolvedSkills(options).map((skill) => [
+      skill.name,
+      skill.source,
+      skill.enabled,
+    ]),
   ).toEqual([
     ['acme-coding', 'skills:acme-coding', true],
     [
@@ -815,73 +488,6 @@ test('validator accepts generated skillset decisions from mocked sources and rep
 
   expect(result.status).toBe(0)
   expect(result.messages).toEqual([])
-})
-
-test('validator catches stale lock decision for generated skillset preference', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    policy: {
-      sources: { global: ['skills'] },
-      skills: { '*': 'disabled', 'skillset:product-web': 'enabled' },
-    },
-  })
-
-  writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
-    root: repoRoot,
-    options: { skillsets: ['product-web'] },
-  })
-
-  const configPath = generateWorkspace(options)
-
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as SkillLock
-
-  lock.skills[0].enabled = false
-  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json skills\[0\]\.enabled must be true/,
-  )
-})
-
-test('validator catches stale lock decision for exact repo-scoped user preference', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { 'frontend:vercel-react-best-practices': 'disabled' },
-  })
-
-  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
-    recursive: true,
-  })
-  writeSkill({
-    name: 'vercel-react-best-practices',
-    relativePath: 'frontend/.agents/skills/vercel-react-best-practices',
-    root: repoRoot,
-  })
-
-  const configPath = generateWorkspace(options)
-
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as SkillLock
-
-  lock.skills[0].enabled = true
-  lock.skills[0].matchedBy = 'manifest:*'
-  writeJson({ data: lock, filePath: '/workspace/agentplan.lock.json' })
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json skills\[0\]\.enabled must be false/,
-  )
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.lock\.json skills\[0\]\.matchedBy must be manifest:frontend:vercel-react-best-practices/,
-  )
 })
 
 test('validator accepts bare public skill name overrides in user config', () => {
@@ -944,69 +550,6 @@ test('validator accepts file: preference values without errors', () => {
   expect(result.messages.join('\n')).not.toMatch(/my-knowledge/)
 })
 
-test('validator does not warn about missing discovered source when file: preference replaces it', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    policy: {
-      sources: { global: ['skills'] },
-      skills: { '*': 'enabled' },
-    },
-    userSkills: {
-      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
-    },
-  })
-
-  writeSkill({
-    name: 'my-knowledge',
-    relativePath: 'skills/my-knowledge',
-    root: repoRoot,
-  })
-  writeSkill({
-    name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(0)
-  // Should not warn about the skills:my-knowledge source being missing from lock
-  expect(result.messages.join('\n')).not.toMatch(/missing discovered source/)
-  // Should not warn about the knowledge:dist/my-knowledge source being unknown
-  expect(result.messages.join('\n')).not.toMatch(/contains unknown source/)
-})
-
-test('validator does not warn about missing schema autocomplete for file:-pinned skills', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    policy: {
-      sources: { global: ['skills'] },
-      skills: { '*': 'enabled' },
-    },
-    userSkills: {
-      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
-    },
-  })
-
-  writeSkill({
-    name: 'my-knowledge',
-    relativePath: 'skills/my-knowledge',
-    root: repoRoot,
-  })
-  writeSkill({
-    name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
-    root: repoRoot,
-  })
-  const configPath = generateWorkspace(options)
-
-  const result = captureValidation({ configPath })
-
-  expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).not.toMatch(
-    /missing preference autocomplete/,
-  )
-})
-
 test('validator passes when user * wildcard overrides base disabled patterns', () => {
   const { options, repoRoot } = createSkillWorkspace({
     repos: [
@@ -1045,13 +588,9 @@ test('validator passes when user * wildcard overrides base disabled patterns', (
 
   expect(result.status).toBe(0)
 
-  // Verify the lock shows pr enabled (base override was discarded)
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as SkillLock
-
-  const prEntry = lock.skills.find(
-    (e: SkillLockEntry) => e.name === 'frontend-pr',
+  // The recomputed inventory shows pr enabled (base override was discarded).
+  const prEntry = computeResolvedSkills(options).find(
+    (e) => e.name === 'frontend-pr',
   )
 
   expect(prEntry).toBeDefined()
@@ -1228,4 +767,656 @@ test('validator rejects file:// URL preference', () => {
 
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(/file:\/\/ URLs are not supported/)
+})
+
+test('a linked skill whose source is deleted without regenerate is stale in list and doctor', () => {
+  // The regression: after collapsing skills onto the unified ledger, list/doctor
+  // recompute the inventory from config + on-disk sources. A LINKED skill
+  // materialized as a bare managed symlink, then made undesired by deleting its
+  // source WITHOUT a regenerate, yields nothing on recompute. The dangling
+  // symlink carries no marker and recompute rebuilds no source-target set to
+  // match it against, so only the `skill:` ledger entry proves it stale.
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+  const runtimeLink = '/workspace/.agents/skills/workspace-meta'
+
+  // A bare managed symlink, exactly the shape the linked case gaps on.
+  expect(fs.lstatSync(runtimeLink).isSymbolicLink()).toBe(true)
+
+  // Make it undesired WITHOUT regenerating: delete the source dir only. The
+  // dangling symlink and the `skill:workspace-meta` ledger entry survive.
+  fs.rmSync('/workspace/skills/workspace-meta', {
+    force: true,
+    recursive: true,
+  })
+
+  const listResult = listSkills({ configPath })
+
+  expect(listResult).not.toBeNull()
+  expect(listResult!.status).toBe('out-of-sync')
+  expect(
+    listResult!.problems.some(
+      (problem) =>
+        problem.message ===
+        'stale managed runtime skill: .agents/skills/workspace-meta',
+    ),
+  ).toBe(true)
+  // Exactly one stale-runtime problem for this path: no double-report between
+  // the ledger check and the readdir sweep.
+  expect(
+    listResult!.problems.filter((problem) =>
+      problem.message.startsWith(
+        'stale managed runtime skill: .agents/skills/workspace-meta',
+      ),
+    ),
+  ).toHaveLength(1)
+
+  const doctorResult = doctorSkills({ configPath })
+
+  expect(
+    doctorResult.diagnostics.filter(
+      (d) =>
+        d.code === 'skills-runtime-stale' &&
+        d.summary ===
+          'stale managed runtime skill: .agents/skills/workspace-meta',
+    ),
+  ).toHaveLength(1)
+})
+
+test('a proxied skill whose source is deleted without regenerate is stale once, not double-reported', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: [], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+  const proxyDir = '/workspace/.agents/skills/frontend-customer-facing'
+
+  // A proxy dir with a generated SKILL.md file, exactly the proxied shape.
+  expect(fs.existsSync(path.posix.join(proxyDir, 'SKILL.md'))).toBe(true)
+
+  fs.rmSync('/workspace/frontend/.agents/skills/customer-facing', {
+    force: true,
+    recursive: true,
+  })
+
+  const listResult = listSkills({ configPath })
+
+  expect(listResult).not.toBeNull()
+  expect(listResult!.status).toBe('out-of-sync')
+  // The readdir sweep would also flag this proxy (generatedProxyShapeMatchesAny
+  // no longer matches, but the ledger check does). Assert exactly one problem
+  // for the path so the dedupe holds.
+  expect(
+    listResult!.problems.filter((problem) =>
+      problem.message.startsWith(
+        'stale managed runtime skill: .agents/skills/frontend-customer-facing',
+      ),
+    ),
+  ).toHaveLength(1)
+
+  const doctorResult = doctorSkills({ configPath })
+
+  expect(
+    doctorResult.diagnostics.filter(
+      (d) =>
+        d.code === 'skills-runtime-stale' &&
+        d.summary ===
+          'stale managed runtime skill: .agents/skills/frontend-customer-facing',
+    ),
+  ).toHaveLength(1)
+})
+
+test('a disabled-but-materialized skill is reported once in both list and doctor', () => {
+  // Generate a skill, then DISABLE it in the config without regenerating: its
+  // managed runtime entry and `skill:` ledger artifact survive. list's
+  // per-skill loop reports the specific `disabled skill still has managed
+  // runtime entry`; its ledger-drift block must NOT also report the same path
+  // as `stale managed runtime skill`. Both surfaces settle on exactly one
+  // problem for the path so their counts agree.
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+  const runtimeLink = '/workspace/.agents/skills/workspace-meta'
+
+  expect(fs.existsSync(runtimeLink)).toBe(true)
+
+  // Disable it in place. Recompute now sees it disabled (still in the inventory),
+  // so it is excluded from the enabled expected-names set.
+  writeUserConfig({ ...options, skills: { 'workspace-meta': 'disabled' } })
+
+  const listResult = listSkills({ configPath })
+
+  expect(listResult).not.toBeNull()
+  expect(listResult!.status).toBe('out-of-sync')
+
+  const runtimeProblems = listResult!.problems.filter((problem) =>
+    problem.message.includes('.agents/skills/workspace-meta'),
+  )
+
+  expect(runtimeProblems).toHaveLength(1)
+  expect(runtimeProblems[0]!.message).toBe(
+    'disabled skill still has managed runtime entry: .agents/skills/workspace-meta',
+  )
+
+  const doctorResult = doctorSkills({ configPath })
+
+  // Doctor's drift check reports the same path exactly once; the counts agree.
+  expect(
+    doctorResult.diagnostics.filter((d) =>
+      d.summary.includes('.agents/skills/workspace-meta'),
+    ),
+  ).toHaveLength(1)
+})
+
+test('a desired healthy skill produces no stale-runtime problem in list or doctor', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+
+  const listResult = listSkills({ configPath })
+
+  expect(listResult).not.toBeNull()
+  expect(
+    listResult!.problems.some((problem) =>
+      problem.message.startsWith('stale managed runtime skill:'),
+    ),
+  ).toBe(false)
+
+  const doctorResult = doctorSkills({ configPath })
+
+  expect(
+    doctorResult.diagnostics.some((d) => d.code === 'skills-runtime-stale'),
+  ).toBe(false)
+  expect(doctorResult.diagnostics.some((d) => d.severity === 'error')).toBe(
+    false,
+  )
+})
+
+test('doctor does not crash on a shape-invalid config; the drift check is skipped and shape errors still surface', () => {
+  const configPath = '/workspace/agentplan.jsonc'
+
+  // `sources` must be an object; a string is a SHAPE error. The recompute the
+  // drift check runs makes buildSurfaceInputs throw the workspace
+  // UserFacingError, which used to escape validateRuntimeDrift (it only caught
+  // the SKILLS UserFacingError) and crash doctor. The invalid-config outcome
+  // now guards it: drift is skipped without a resolvable inventory.
+  writeText({
+    filePath: configPath,
+    text: '{ "sources": "not-an-object" }\n',
+  })
+
+  let doctorResult: ReturnType<typeof doctorSkills> | undefined
+
+  expect(() => {
+    doctorResult = doctorSkills({ configPath })
+  }).not.toThrow()
+
+  // Doctor's own config-shape validators still emit the shape diagnostic, so the
+  // user is told what is wrong even though the drift check bailed.
+  expect(
+    doctorResult!.diagnostics.some(
+      (d) => d.code === 'skills-policy-sources-shape',
+    ),
+  ).toBe(true)
+  // The skipped drift check emits no stale-runtime finding of its own.
+  expect(
+    doctorResult!.diagnostics.some((d) => d.code === 'skills-runtime-stale'),
+  ).toBe(false)
+})
+
+test('doctor does not crash on an unresolvable file: pin; the drift check is skipped', () => {
+  const configPath = '/workspace/agentplan.jsonc'
+
+  // A valid-SHAPE config whose `file:` pin points at nothing. Resolution throws
+  // the SKILLS UserFacingError deep in validatePathPreferences.
+  // computeResolvedSkillsWorkspace now catches it and returns invalid-config, so
+  // doctor's recompute-backed checks skip instead of crashing. (Positively
+  // reporting the bad pin is a pre-existing gap on main and out of scope here.)
+  writeText({
+    filePath: configPath,
+    text: '{ "skills": { "ghost": "file:does/not/exist" } }\n',
+  })
+
+  let doctorResult: ReturnType<typeof doctorSkills> | undefined
+
+  expect(() => {
+    doctorResult = doctorSkills({ configPath })
+  }).not.toThrow()
+
+  // The recompute-backed drift check bailed, so it emits no finding of its own.
+  expect(
+    doctorResult!.diagnostics.some((d) => d.code === 'skills-runtime-stale'),
+  ).toBe(false)
+})
+
+test('a foreign file inside a generated proxy package is flagged as unexpected', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: [], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  // A proxied skill's runtime dir holds only the generated SKILL.md; anything
+  // else drifted in and must be flagged so the next generate keeps owning it.
+  const proxyDir = '/workspace/.agents/skills/frontend-customer-facing'
+
+  expect(fs.existsSync(path.posix.join(proxyDir, 'SKILL.md'))).toBe(true)
+  fs.mkdirSync(path.posix.join(proxyDir, 'references'), { recursive: true })
+  fs.writeFileSync(
+    path.posix.join(proxyDir, 'references/context.md'),
+    'drifted reference\n',
+  )
+
+  const result = captureValidation({ configPath })
+
+  expect(result.status).toBe(1)
+  expect(result.messages.join('\n')).toMatch(
+    /\.agents\/skills\/frontend-customer-facing\/references is not expected in a generated proxy skill package/,
+  )
+  expect(
+    doctorSkills({ configPath }).diagnostics.some(
+      (d) => d.code === 'skills-runtime-proxy-unexpected-entry',
+    ),
+  ).toBe(true)
+})
+
+test('a clean generated proxy package emits no unexpected-entry finding', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: [], scoped: ['*/.agents/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
+  writeSkill({
+    name: 'customer-facing',
+    relativePath: 'frontend/.agents/skills/customer-facing',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  // The package as generated (SKILL.md only) is not drift.
+  expect(
+    fs.existsSync(
+      '/workspace/.agents/skills/frontend-customer-facing/SKILL.md',
+    ),
+  ).toBe(true)
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  expect(
+    diagnostics.some((d) => d.code === 'skills-runtime-proxy-unexpected-entry'),
+  ).toBe(false)
+})
+
+test('sibling files beside a linked skill source are not flagged as package drift', () => {
+  // A linked (global) skill's runtime dir points at its source, which
+  // legitimately keeps references/scripts/assets beside SKILL.md. Only proxied
+  // packages are checked, so these siblings must never be flagged.
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+  writeText({
+    filePath: path.posix.join(
+      repoRoot,
+      'skills/workspace-meta/references/context.md',
+    ),
+    text: 'a real reference file beside the source SKILL.md\n',
+  })
+  const configPath = generateWorkspace(options)
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  expect(
+    diagnostics.some((d) => d.code === 'skills-runtime-proxy-unexpected-entry'),
+  ).toBe(false)
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
+})
+
+test('a drifted generated schema warns about missing autocomplete but stays exit 0', () => {
+  // A stale/partial agentplan.schema.json (stripped preference autocomplete) is
+  // regenerable state, so every finding is a warning and doctor still exits 0.
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  // Strip the per-skill autocomplete properties so the on-disk schema no longer
+  // matches the recomputed expectation.
+  const schemaPath = '/workspace/agentplan.schema.json'
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+
+  schema.properties.skills.properties = {}
+  writeJson({ data: schema, filePath: schemaPath })
+
+  const { diagnostics } = doctorSkills({ configPath })
+  const schemaFindings = diagnostics.filter((d) =>
+    d.code.startsWith('skills-schema-missing'),
+  )
+
+  expect(schemaFindings.length).toBeGreaterThan(0)
+  expect(schemaFindings.every((d) => d.severity === 'warning')).toBe(true)
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
+
+  // Emptying every expected key exercises both classification branches: the
+  // wildcard keys (`*`, `namespace:*`) and the concrete per-skill keys.
+  const codes = new Set(schemaFindings.map((d) => d.code))
+
+  expect(codes.has('skills-schema-missing-wildcard-autocomplete')).toBe(true)
+  expect(
+    codes.has('skills-schema-missing-preference-autocomplete') ||
+      codes.has('skills-schema-missing-skill-autocomplete'),
+  ).toBe(true)
+})
+
+test('a generated schema missing properties.skills warns with the skills-property code', () => {
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const schemaPath = '/workspace/agentplan.schema.json'
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+
+  delete schema.properties.skills
+  writeJson({ data: schema, filePath: schemaPath })
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  expect(
+    diagnostics.some(
+      (d) =>
+        d.code === 'skills-schema-missing-skills-property' &&
+        d.severity === 'warning',
+    ),
+  ).toBe(true)
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
+})
+
+test('a generated schema with dropped constraints and a non-object properties map warns', () => {
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const schemaPath = '/workspace/agentplan.schema.json'
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+
+  // Drop the key-pattern constraint and corrupt the properties map shape.
+  delete schema.properties.skills.propertyNames
+  schema.properties.skills.properties = 'not-an-object'
+  writeJson({ data: schema, filePath: schemaPath })
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  expect(
+    diagnostics.some((d) => d.code === 'skills-schema-missing-constraints'),
+  ).toBe(true)
+  expect(
+    diagnostics.some((d) => d.code === 'skills-schema-properties-shape'),
+  ).toBe(true)
+  // Both are regenerable drift, so still exit 0.
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
+})
+
+test('a correct generated schema produces no schema-autocomplete findings', () => {
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  expect(
+    diagnostics.some((d) => d.code.startsWith('skills-schema-missing')),
+  ).toBe(false)
+})
+
+test('a correct generated schema produces no stale-autocomplete findings', () => {
+  // The reverse-check must not fire on a freshly generated schema: every on-disk
+  // key is one the recompute expects, so there is nothing stale to flag.
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  expect(diagnostics.some((d) => d.code.startsWith('skills-schema'))).toBe(
+    false,
+  )
+})
+
+test('a stale on-disk autocomplete key warns but stays exit 0', () => {
+  // A leftover per-skill autocomplete entry for a skill the recompute no longer
+  // knows about is a "generate would change this" drift: generate wholesale
+  // replaces properties.skills, so the extra key would vanish on regenerate.
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const schemaPath = '/workspace/agentplan.schema.json'
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+
+  // Inject an autocomplete key for a skill that does not exist in the recompute.
+  const staleKey = 'ghost-skill-that-no-longer-exists'
+
+  expect(schema.properties.skills.properties[staleKey]).toBeUndefined()
+  schema.properties.skills.properties[staleKey] = {
+    oneOf: [{ enum: ['enabled', 'disabled'] }],
+  }
+  writeJson({ data: schema, filePath: schemaPath })
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  const staleFinding = diagnostics.find(
+    (d) =>
+      d.code === 'skills-schema-stale-autocomplete' && d.source === staleKey,
+  )
+
+  expect(staleFinding).toBeDefined()
+  expect(staleFinding!.severity).toBe('warning')
+  // Only the injected key is stale; the untouched expected keys stay quiet.
+  expect(
+    diagnostics.filter((d) => d.code === 'skills-schema-stale-autocomplete')
+      .length,
+  ).toBe(1)
+  // Drift is regenerable, so doctor still exits 0.
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
+})
+
+test('a present-but-corrupted autocomplete key is caught (empty oneOf)', () => {
+  // The old shape predicate (isPlainObject + Array.isArray(oneOf)) waved through
+  // any object with a oneOf array, so an empty oneOf passed as valid. The
+  // deep-equality check against the generator's own expected property rejects
+  // it: the real key carries a two-branch oneOf, not an empty one.
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const schemaPath = '/workspace/agentplan.schema.json'
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+
+  // Corrupt the always-present `*` wildcard key to a present-but-empty oneOf.
+  expect(schema.properties.skills.properties['*']).toBeDefined()
+  schema.properties.skills.properties['*'] = { oneOf: [] }
+  writeJson({ data: schema, filePath: schemaPath })
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  const wildcardFinding = diagnostics.find(
+    (d) =>
+      d.code === 'skills-schema-missing-wildcard-autocomplete' &&
+      d.source === '*',
+  )
+
+  expect(wildcardFinding).toBeDefined()
+  expect(wildcardFinding!.severity).toBe('warning')
+})
+
+test('a present-but-corrupted autocomplete key is caught (wrong enum)', () => {
+  // A oneOf whose enum branch lists the wrong values would also slip past the
+  // old shape check (it still has a oneOf array). Deep-equality against the
+  // generator output catches the wrong enum on a concrete per-skill key.
+  const { options, repoRoot } = createSkillWorkspace()
+
+  writeSkill({
+    name: 'acme-workspace-meta',
+    relativePath: 'skills/acme-workspace-meta',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const schemaPath = '/workspace/agentplan.schema.json'
+  const schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
+
+  // The public skill name is a concrete key with neither `*` nor `:`, so its
+  // finding uses the skill-autocomplete code. Keep the oneOf shape but swap the
+  // enum for wrong values.
+  const skillKey = 'acme-workspace-meta'
+  const original = schema.properties.skills.properties[skillKey]
+
+  expect(Array.isArray(original?.oneOf)).toBe(true)
+  schema.properties.skills.properties[skillKey] = {
+    ...original,
+    oneOf: [{ enum: ['on', 'off'] }, ...original.oneOf.slice(1)],
+  }
+  writeJson({ data: schema, filePath: schemaPath })
+
+  const { diagnostics } = doctorSkills({ configPath })
+
+  const skillFinding = diagnostics.find(
+    (d) =>
+      d.code === 'skills-schema-missing-skill-autocomplete' &&
+      d.source === skillKey,
+  )
+
+  expect(skillFinding).toBeDefined()
+  expect(skillFinding!.severity).toBe('warning')
+  // No error: a drifted schema is regenerable, so this stays exit 0.
+  expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
+})
+
+test('a file:-pinned skill with correct autocomplete draws no preference-autocomplete warning', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: {
+      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+    },
+  })
+
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'skills/my-knowledge',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'my-knowledge',
+    relativePath: 'knowledge/dist/my-knowledge',
+    root: repoRoot,
+  })
+  const configPath = generateWorkspace(options)
+
+  const result = captureValidation({ configPath })
+
+  expect(result.status).toBe(0)
+  expect(result.messages.join('\n')).not.toMatch(
+    /missing preference autocomplete/,
+  )
 })

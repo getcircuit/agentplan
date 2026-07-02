@@ -26,7 +26,17 @@ test('degrades to empty sections when nothing is generated', () => {
   expect(state.config.mcp).toEqual([])
   expect(state.config.sources).toEqual({ skills: [], instructions: [] })
   expect(state.config.preferences).toEqual([])
-  expect(state.plan.skills).toBeNull()
+  // A present-but-empty config recomputes an empty inventory (not null, which is
+  // reserved for a missing config). With no sources and no generated lock there
+  // is nothing to be out of sync against, so it degrades to a clean empty plan.
+  expect(state.plan.skills).toMatchObject({
+    total: 0,
+    enabled: 0,
+    disabled: 0,
+    skills: [],
+    problems: [],
+    status: 'synced',
+  })
   expect(state.disk.mcp).toBeNull()
   expect(state.issues).toEqual([])
   expect(state.environment.agents).toEqual([])
@@ -326,29 +336,26 @@ test('projects each skill reason with the rule kind and label classified in core
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
 
-  fs.writeFileSync(configPath, '{ "skills": {} }\n')
-  // A lock is the read source for the skills plan; its `matchedBy` carries the
-  // winning rule, which resolve-state classifies (no UI re-parsing).
+  // Real on-disk scoped sources: the skills plan is recomputed from them, and
+  // each entry's `matchedBy` carries the winning preference key that
+  // resolve-state classifies (no UI re-parsing).
+  for (const skillName of ['coding', 'pr']) {
+    const skillDir = path.join(dir, 'frontend/.agents/skills', skillName)
+
+    fs.mkdirSync(skillDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(skillDir, 'SKILL.md'),
+      `---\nname: ${skillName}\ndescription: ${skillName} skill.\n---\n\nBody.\n`,
+    )
+  }
+
   fs.writeFileSync(
-    path.join(dir, 'agentplan.lock.json'),
+    configPath,
     `${JSON.stringify({
-      schemaVersion: 1,
-      skills: [
-        {
-          name: 'frontend-coding',
-          source: 'frontend:coding',
-          enabled: true,
-          materialization: 'proxied',
-          matchedBy: 'manifest:frontend:*',
-        },
-        {
-          name: 'frontend-pr',
-          source: 'frontend:pr',
-          enabled: false,
-          materialization: 'proxied',
-          matchedBy: 'manifest:*:.agents/skills/pr',
-        },
-      ],
+      sources: { skills: { scoped: ['frontend/.agents/skills'] } },
+      // `frontend:*` is a group default; `*:pr` is a more-specific cross-cutting
+      // rule, so `pr` resolves disabled and `matchedBy: manifest:*:pr`.
+      skills: { 'frontend:*': 'enabled', '*:pr': 'disabled' },
     })}\n`,
   )
 
@@ -370,39 +377,33 @@ test('projects each skill reason with the rule kind and label classified in core
 test('tags each skill with its source root and surfaces its namespace', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
 
-  // A declared root that resolves to a real dir on disk, so a skill under it is
-  // claimed; a skill outside any declared root stays unclaimed.
-  fs.mkdirSync(path.join(dir, 'repo', '.agents', 'skills', 'pr'), {
-    recursive: true,
-  })
+  // A declared scoped root claims the skill discovered under it. A second skill
+  // is pinned by `file:` to a package outside every declared root: `file:` pins
+  // inject an implicit source that never appears in the declared `sources.skills`
+  // list, so that skill stays unclaimed (sourceRoot null).
+  const repoSkillDir = path.join(dir, 'repo', '.agents', 'skills', 'pr')
+
+  fs.mkdirSync(repoSkillDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(repoSkillDir, 'SKILL.md'),
+    '---\nname: pr\ndescription: PR skill.\n---\n\nBody.\n',
+  )
+
+  const looseSkillDir = path.join(dir, 'elsewhere', 'loose')
+
+  fs.mkdirSync(looseSkillDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(looseSkillDir, 'SKILL.md'),
+    '---\nname: loose\ndescription: Loose skill.\n---\n\nBody.\n',
+  )
+
   const configPath = path.join(dir, 'agentplan.jsonc')
 
   fs.writeFileSync(
     configPath,
-    '{\n  "sources": {\n    "skills": {\n      "scoped": ["repo/.agents/skills"]\n    }\n  },\n  "skills": {}\n}\n',
-  )
-  fs.writeFileSync(
-    path.join(dir, 'agentplan.lock.json'),
     `${JSON.stringify({
-      schemaVersion: 1,
-      skills: [
-        {
-          name: 'repo-pr',
-          namespace: 'repo',
-          source: 'repo:pr',
-          sourcePath: 'repo/.agents/skills/pr',
-          enabled: true,
-          materialization: 'proxied',
-        },
-        {
-          name: 'loose',
-          namespace: 'loose',
-          source: 'loose:loose',
-          sourcePath: 'elsewhere/loose',
-          enabled: true,
-          materialization: 'proxied',
-        },
-      ],
+      sources: { skills: { scoped: ['repo/.agents/skills'] } },
+      skills: { '*': 'enabled', loose: 'file:elsewhere/loose' },
     })}\n`,
   )
 
@@ -410,7 +411,7 @@ test('tags each skill with its source root and surfaces its namespace', () => {
   const byName = new Map(skills.map((skill) => [skill.name, skill]))
 
   // The skill under the declared root is tagged with that root's path; the one
-  // outside every root is null. Namespace is carried straight through.
+  // pinned outside every declared root is null. Namespace is carried through.
   expect(byName.get('repo-pr')?.sourceRoot).toBe('repo/.agents/skills')
   expect(byName.get('repo-pr')?.namespace).toBe('repo')
   expect(byName.get('loose')?.sourceRoot).toBeNull()

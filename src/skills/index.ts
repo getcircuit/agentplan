@@ -2,6 +2,9 @@ export {
   UserFacingError,
   type GenerateResult,
   type SkillGeneratorOptions,
+  type SkillLockEntry,
+  type ResolvedSkillsAndSchema,
+  computeResolvedSkillsAndSchema,
   generateSkills,
   resolvedSourcesFromConfig,
 } from './generate-skills.ts'

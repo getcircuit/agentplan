@@ -4,7 +4,11 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
-import { removeLegacySkillPackages } from './runtime-artifacts.ts'
+import {
+  planSkillRuntimeArtifacts,
+  removeLegacySkillPackages,
+} from './runtime-artifacts.ts'
+import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
 
 let rootDir = ''
@@ -78,6 +82,77 @@ test('leaves a directory whose marker disappeared since planning untouched', () 
 
   expect(removed).toEqual([])
   expect(fs.existsSync(path.join(packageDir, 'SKILL.md'))).toBe(true)
+})
+
+test('skips a traversing skill: ledger id, sparing a directory outside the runtime root', () => {
+  // Reviewer repro: a forged lock artifact whose `skill:` id path-traverses out
+  // of the runtime root. The reconciler derives a filesystem path from the id
+  // and, for a legacy-dir, routes it to `legacyRemovals`, which is deleted with
+  // a direct recursive `fs.rmSync` that bypasses the executor's within-root
+  // guard. A traversing id must be skipped entirely: no operation, no legacy
+  // removal, so a real sibling directory outside the workspace stays untouched.
+  const runtimeSkillsRoot = path.join(rootDir, '.agents/skills')
+
+  fs.mkdirSync(runtimeSkillsRoot, { recursive: true })
+
+  // The traversal target: a legit-looking managed package OUTSIDE rootDir that a
+  // naive `path.join(runtimeSkillsRoot, '../../../victim-pkg')` would resolve to.
+  const victimName = '../../../victim-pkg'
+  const victimDir = path.join(runtimeSkillsRoot, victimName)
+  const resolvedVictimDir = path.resolve(victimDir)
+
+  fs.mkdirSync(resolvedVictimDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(resolvedVictimDir, 'important.txt'),
+    'not agentplan-owned, do not delete\n',
+  )
+  // Make it classify as a legacy-dir so, unguarded, it would land in
+  // `legacyRemovals` and be recursively removed.
+  fs.writeFileSync(
+    path.join(resolvedVictimDir, MANAGED_MARKER),
+    `${JSON.stringify({ schemaVersion: 1, packageSha256: 'forged' })}\n`,
+  )
+
+  const forgedLedger: OwnedArtifact[] = [
+    {
+      id: `skill:${victimName}`,
+      path: '.agents/skills/decoy',
+      kind: 'symlink',
+      linkTarget: '../decoy-source',
+    },
+  ]
+
+  const plan = planSkillRuntimeArtifacts({
+    rootDir,
+    runtimeSkillsRoot,
+    desired: [],
+    previousArtifacts: forgedLedger,
+  })
+
+  // The malicious entry is never discovered as stale: no legacy removal, no
+  // removal/link operation references it.
+  expect(plan.legacyRemovals).toEqual([])
+  const allRemovalPaths = [
+    ...plan.operations.removals.map((op) => op.rootRelativePath),
+    ...plan.operations.linkRemovals.map((op) => op.rootRelativePath),
+  ]
+
+  for (const removalPath of allRemovalPaths) {
+    expect(path.resolve(rootDir, removalPath)).not.toBe(resolvedVictimDir)
+  }
+
+  // Even if the (empty) legacyRemovals were somehow executed, the guarded
+  // remover must leave the outside-root directory and its file intact.
+  removeLegacySkillPackages(rootDir, plan.legacyRemovals)
+
+  expect(fs.existsSync(resolvedVictimDir)).toBe(true)
+  expect(
+    fs.readFileSync(path.join(resolvedVictimDir, 'important.txt'), 'utf8'),
+  ).toBe('not agentplan-owned, do not delete\n')
+
+  // The victim lives outside rootDir, so the afterEach rootDir cleanup misses
+  // it; remove it here.
+  fs.rmSync(resolvedVictimDir, { force: true, recursive: true })
 })
 
 test('warns when it preserves a drifted legacy package', () => {

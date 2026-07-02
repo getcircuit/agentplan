@@ -18,19 +18,16 @@ export function readAgentplanConfig(configPath: string): UserConfig | null {
   return parseJsonc<UserConfig>(fs.readFileSync(configPath, 'utf8'))
 }
 
-/** Preloads config, schema, and lock artifacts for doctor commands. Missing files resolve to null; parse failures resolve to undefined so the verifier reads and reports them. */
+/** Preloads config and schema artifacts for the skills doctor. Missing files resolve to null; parse failures resolve to undefined so the verifier reads and reports them. The skills doctor recomputes from sources and no longer reads the lock snapshot. */
 export function readDoctorInputs(configPath: string): {
   preloadedConfig: Record<string, unknown> | null | undefined
   preloadedSchema: Record<string, unknown> | null | undefined
-  preloadedLock: Record<string, unknown> | null | undefined
 } {
   const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
-  const lockPath = siblingGeneratedPath(configPath, 'lock.json')
 
   return {
     preloadedConfig: tryReadJsonc(configPath),
     preloadedSchema: tryReadJson(schemaPath),
-    preloadedLock: tryReadJson(lockPath),
   }
 }
 

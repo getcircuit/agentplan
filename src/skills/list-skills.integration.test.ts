@@ -19,6 +19,14 @@ afterEach(() => {
   }
 })
 
+/**
+ * Builds a workspace whose config declares real skill sources so `list`
+ * recomputes the same inventory it used to read from a hand-built `lock.skills`
+ * snapshot: `acme-coding` (global/linked, enabled) and
+ * `frontend-vercel-react-best-practices` (scoped/proxied, disabled). The lock is
+ * still written — `generate` writes it and `list` uses its mtime for staleness —
+ * but nothing here reads `lock.skills`.
+ */
 function makeTempWorkspace(): string {
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'acme-skills-'),
@@ -30,37 +38,40 @@ function makeTempWorkspace(): string {
   const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
 
   realFs.writeFileSync(
-    lockPath,
+    configPath,
     `${JSON.stringify(
       {
-        schemaVersion: 1,
-        skills: [
-          {
-            name: 'acme-coding',
-            source: 'knowledge:skills/acme-coding',
-            sourcePath: 'knowledge/skills/acme-coding',
-            enabled: true,
-            materialization: 'linked',
-            matchedBy: 'manifest:*',
+        sources: {
+          skills: {
+            global: ['knowledge/skills'],
+            scoped: ['frontend/.agents/skills'],
           },
-          {
-            name: 'frontend-vercel-react-best-practices',
-            source: 'frontend:.agents/skills/vercel-react-best-practices',
-            enabled: false,
-            materialization: 'proxied',
-            matchedBy: 'manifest:frontend:vercel-react-best-practices',
-          },
-        ],
+        },
+        skills: {
+          '*': 'enabled',
+          'frontend:vercel-react-best-practices': 'disabled',
+        },
       },
       null,
       2,
     )}\n`,
   )
-  realFs.writeFileSync(configPath, '{ "skills": {} }\n')
+  // The lock is still generated state; its only role for `list` now is the
+  // staleness mtime baseline. Its `skills` array is deliberately absent so the
+  // test proves list recomputes rather than reading a snapshot.
+  realFs.writeFileSync(
+    lockPath,
+    `${JSON.stringify({ schemaVersion: 1, artifacts: [] }, null, 2)}\n`,
+  )
   writeStandaloneSourceSkill(
     workspaceRoot,
     'knowledge/skills/acme-coding',
-    '# acme-coding\n',
+    skillPackageFile('acme-coding'),
+  )
+  writeStandaloneSourceSkill(
+    workspaceRoot,
+    'frontend/.agents/skills/vercel-react-best-practices',
+    skillPackageFile('vercel-react-best-practices'),
   )
   writeManagedStandaloneRuntimeSkill(
     workspaceRoot,
@@ -73,6 +84,11 @@ function makeTempWorkspace(): string {
   realFs.utimesSync(lockPath, syncedTime, syncedTime)
 
   return workspaceRoot
+}
+
+/** A minimal valid SKILL.md package body for the given source skill name. */
+function skillPackageFile(name: string): string {
+  return `---\nname: ${name}\ndescription: ${name} skill package.\n---\n\n# ${name}\n\nBody instructions.\n`
 }
 
 function packageSha256(packageDir: string): string {
@@ -196,14 +212,11 @@ test('skills command renders colored status and scope columns', () => {
   expect(result.stdout).toMatch(/Skills status: \u001B\[32msynced\u001B\[39m/)
 })
 
-test('skills command colors matched-by values from older locks', () => {
+test('skills command colors the recomputed matched-by selector', () => {
   const workspaceRoot = makeTempWorkspace()
-  const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
-  const lock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
 
-  lock.skills[0].matchedBy = 'skill:*'
-  realFs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
-
+  // `acme-coding` matches the `*` preference, so recompute yields
+  // `matchedBy: manifest:*`; the list surface colors the `*` selector cyan.
   const result = runTextListSkills(workspaceRoot)
 
   expect(result.status).toBe(0)
@@ -246,6 +259,212 @@ test('module-level filter "disabled" returns only disabled skills', () => {
       (skill) => skill.name === 'frontend-vercel-react-best-practices',
     ),
   ).toBe(true)
+})
+
+test('recomputes the full inventory from sources with no lock.skills present', () => {
+  const workspaceRoot = makeTempWorkspace()
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+  const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
+
+  // The lock deliberately carries no `skills` array; recompute must still report
+  // the correct counts and per-skill fields purely from config + sources.
+  const lock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
+
+  expect(lock.skills).toBeUndefined()
+
+  const result = listSkills({ configPath })
+
+  expect(result).not.toBeNull()
+  expect(result).toMatchObject({ total: 2, enabled: 1, disabled: 1 })
+
+  const byName = new Map(result!.skills.map((skill) => [skill.name, skill]))
+
+  expect(byName.get('acme-coding')).toMatchObject({
+    name: 'acme-coding',
+    namespace: 'knowledge',
+    source: 'knowledge:skills/acme-coding',
+    sourcePath: 'knowledge/skills/acme-coding',
+    materialization: 'linked',
+    enabled: true,
+    matchedBy: 'manifest:*',
+  })
+  expect(byName.get('frontend-vercel-react-best-practices')).toMatchObject({
+    name: 'frontend-vercel-react-best-practices',
+    namespace: 'frontend',
+    source: 'frontend:.agents/skills/vercel-react-best-practices',
+    materialization: 'proxied',
+    enabled: false,
+    matchedBy: 'manifest:frontend:vercel-react-best-practices',
+  })
+})
+
+test('reports a disabled-but-materialized skill exactly once', () => {
+  // A skill generated then DISABLED without regenerating still has its managed
+  // runtime entry AND its `skill:` ledger artifact. The per-skill loop reports
+  // the specific `disabled skill still has managed runtime entry`; the
+  // ledger-drift block would also read it as stale (it is not among the enabled
+  // expected names). Exactly one problem must be emitted for the path.
+  const workspaceRoot = makeTempWorkspace()
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+  const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
+  const runtimeName = 'frontend-vercel-react-best-practices'
+  const runtimeSkillPath = `.agents/skills/${runtimeName}/SKILL.md`
+
+  // Materialize the disabled proxied skill: a managed runtime package (the
+  // `.agentplan-owned` marker makes the per-skill disabled branch fire).
+  const body = '# generated proxy body\n'
+
+  writeManagedRuntimeSkill(workspaceRoot, runtimeName, body)
+
+  // Record its `skill:` ledger artifact so the ledger-drift block sees an intact
+  // proof it would otherwise re-report as stale.
+  const contentHash = crypto.createHash('sha256').update(body).digest('hex')
+
+  realFs.writeFileSync(
+    lockPath,
+    `${JSON.stringify(
+      {
+        schemaVersion: 1,
+        artifacts: [
+          {
+            id: `skill:${runtimeName}`,
+            path: runtimeSkillPath,
+            kind: 'file',
+            contentHash,
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  const result = listSkills({ configPath })
+
+  expect(result).not.toBeNull()
+
+  const runtimeProblems = result!.problems.filter((problem) =>
+    problem.message.includes(runtimeName),
+  )
+
+  expect(runtimeProblems).toHaveLength(1)
+  expect(runtimeProblems[0]!.message).toBe(
+    `disabled skill still has managed runtime entry: .agents/skills/${runtimeName}`,
+  )
+})
+
+test('degrades to an explicit empty inventory when sources are absent', () => {
+  const workspaceRoot = realFs.mkdtempSync(
+    realPath.join(os.tmpdir(), 'acme-skills-empty-'),
+  )
+
+  tempRoots.push(workspaceRoot)
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+
+  // A present config with no declared skill sources and nothing on disk: this is
+  // the fresh-clone case. It must degrade to a clear empty result, not crash and
+  // not return null (which is reserved for a missing config).
+  realFs.writeFileSync(configPath, '{ "skills": {} }\n')
+
+  const result = listSkills({ configPath })
+
+  expect(result).not.toBeNull()
+  expect(result).toMatchObject({
+    total: 0,
+    enabled: 0,
+    disabled: 0,
+    skills: [],
+    problems: [],
+    status: 'synced',
+  })
+})
+
+test('degrades to null on a shape-invalid config instead of throwing', () => {
+  const workspaceRoot = realFs.mkdtempSync(
+    realPath.join(os.tmpdir(), 'acme-skills-badshape-'),
+  )
+
+  tempRoots.push(workspaceRoot)
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+
+  // `sources` must be an object; a string is a SHAPE error that
+  // validateUserConfigShape rejects, making buildSurfaceInputs throw the
+  // workspace UserFacingError. `list` must not crash on user input: it degrades
+  // like the no-config path (null). The shape error itself is surfaced by
+  // doctor's dedicated config-shape validators, so list need not re-report it.
+  realFs.writeFileSync(configPath, '{ "sources": "not-an-object" }\n')
+
+  expect(() => listSkills({ configPath })).not.toThrow()
+  expect(listSkills({ configPath })).toBeNull()
+})
+
+test('degrades on an unresolvable file: pin instead of throwing', () => {
+  const workspaceRoot = realFs.mkdtempSync(
+    realPath.join(os.tmpdir(), 'acme-skills-badpin-'),
+  )
+
+  tempRoots.push(workspaceRoot)
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+
+  // A valid-SHAPE config whose `file:` pin points nowhere. Resolution throws the
+  // SKILLS UserFacingError deep in validatePathPreferences; on main that error
+  // escaped computeResolvedSkillsWorkspace and crashed list. It must now degrade
+  // like the no-config / shape-invalid path (null), matching main's behavior.
+  realFs.writeFileSync(
+    configPath,
+    `${JSON.stringify(
+      { skills: { ghost: 'file:does/not/exist' } },
+      null,
+      2,
+    )}\n`,
+  )
+
+  expect(() => listSkills({ configPath })).not.toThrow()
+  expect(listSkills({ configPath })).toBeNull()
+})
+
+test('returns null only when the config file itself is absent', () => {
+  const workspaceRoot = realFs.mkdtempSync(
+    realPath.join(os.tmpdir(), 'acme-skills-noconfig-'),
+  )
+
+  tempRoots.push(workspaceRoot)
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+
+  expect(listSkills({ configPath })).toBeNull()
+})
+
+test('list performs no filesystem writes or runtime materialization', () => {
+  const workspaceRoot = makeTempWorkspace()
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+
+  const snapshot = (): Record<string, number> => {
+    const entries: Record<string, number> = {}
+    const walk = (dir: string, prefix: string): void => {
+      for (const entry of realFs.readdirSync(dir, { withFileTypes: true })) {
+        const abs = realPath.join(dir, entry.name)
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+
+        if (entry.isDirectory()) {
+          entries[`${rel}/`] = 0
+          walk(abs, rel)
+        } else {
+          entries[rel] = realFs.lstatSync(abs).mtimeMs
+        }
+      }
+    }
+
+    walk(workspaceRoot, '')
+
+    return entries
+  }
+
+  const before = snapshot()
+
+  listSkills({ configPath })
+  listSkills({ configPath, filter: 'enabled' })
+
+  expect(snapshot()).toEqual(before)
 })
 
 test('skills command can render JSON for scripts', () => {
@@ -356,13 +575,24 @@ test('skills command reports out of sync when user config is newer than the lock
   const oldLockTime = new Date('2024-01-01T00:00:00Z')
 
   realFs.utimesSync(lockFile, oldLockTime, oldLockTime)
+  // Rewrite the config (bumping its mtime past the old lock) while keeping the
+  // real sources so recompute still resolves the inventory; the edit is what
+  // makes the config newer than the lock.
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
-    `{
-  "skills": {
-    "acme-coding": "disabled"
-  }
-}\n`,
+    `${JSON.stringify(
+      {
+        sources: {
+          skills: {
+            global: ['knowledge/skills'],
+            scoped: ['frontend/.agents/skills'],
+          },
+        },
+        skills: { 'acme-coding': 'disabled' },
+      },
+      null,
+      2,
+    )}\n`,
   )
 
   const result = runTextListSkills(workspaceRoot)
@@ -390,9 +620,28 @@ test('skills command reports out of sync when extended base config is newer than
   const oldLockTime = new Date('2024-01-01T00:00:00Z')
 
   realFs.mkdirSync(realPath.dirname(baseConfigPath), { recursive: true })
+  // Keep the real sources so recompute still resolves the same inventory; add an
+  // extends base so the staleness check has a second dependency (the base) newer
+  // than the lock, surfacing the "Also: N more issue(s)" summary line.
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
-    '{ "extends": ".acme-workspace/agentplan.base.json", "skills": {} }\n',
+    `${JSON.stringify(
+      {
+        extends: '.acme-workspace/agentplan.base.json',
+        sources: {
+          skills: {
+            global: ['knowledge/skills'],
+            scoped: ['frontend/.agents/skills'],
+          },
+        },
+        skills: {
+          '*': 'enabled',
+          'frontend:vercel-react-best-practices': 'disabled',
+        },
+      },
+      null,
+      2,
+    )}\n`,
   )
   realFs.writeFileSync(baseConfigPath, '{ "skills": { "*": "enabled" } }\n')
   realFs.utimesSync(lockFile, oldLockTime, oldLockTime)

@@ -11,10 +11,7 @@ import {
   emptySkillRuntimePlan,
   planSkillRuntimeArtifacts,
 } from './runtime-artifacts.ts'
-import type {
-  PreviousSkillRuntimeIdentity,
-  SkillRuntimePlan,
-} from './runtime-artifacts.ts'
+import type { SkillRuntimePlan } from './runtime-artifacts.ts'
 import {
   bestPolicyMatch,
   implicitSourcePathsFromFilePreferences,
@@ -63,18 +60,10 @@ type GeneratorOptions = {
   /** Base config paths to resolve (extends chain). */
   extends?: string | string[]
   /**
-   * Previous lock skill entries, used to determine which managed runtime
-   * directories existed before this run so stale ones can be cleaned up.
-   * The orchestrator reads the unified lock and passes this in.
+   * Previous ownership ledger entries from the lock's artifacts section. This
+   * is the sole source of truth for discovering and reconciling stale runtime
+   * artifacts: skill entries land here as `skill:`-prefixed ledger records.
    */
-  previousLockSkills?: Array<{
-    enabled?: boolean
-    materialization?: unknown
-    name?: unknown
-    source?: unknown
-    sourcePath?: unknown
-  }>
-  /** Previous ownership ledger entries from the lock's artifacts section. */
   previousArtifacts?: OwnedArtifact[]
   dryRun?: boolean
 }
@@ -172,8 +161,6 @@ type GenerateResult = {
    * shape; the CLI renders via `emitDiagnostics`.
    */
   diagnostics: Diagnostic[]
-  /** Structured lock entries for the orchestrator to write. Empty on dry run. */
-  lock: SkillLockEntry[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
   schema: SkillSchemaData | null
   /** Runtime reconciliation plans for the CLI to execute. Empty on dry run. */
@@ -875,18 +862,6 @@ function effectiveEntries({
   return entries.map((entry) => effectiveEntry({ entry, policy }))
 }
 
-type PreviousRuntimeEntry =
-  | {
-      identity: Extract<PreviousSkillRuntimeIdentity, { kind: 'proxy' }>
-      materialization: 'proxied'
-      runtimeName: string
-    }
-  | {
-      identity: Extract<PreviousSkillRuntimeIdentity, { kind: 'link' }>
-      materialization: 'linked'
-      runtimeName: string
-    }
-
 type DesiredRuntimeEntry =
   | {
       materialization: 'linked'
@@ -903,93 +878,6 @@ type DesiredRuntimeEntry =
       runtimeDir: string
       skillFile: string
     }
-
-function expectedPreviousProxySkillFile({
-  ctx,
-  skill,
-}: {
-  ctx: GeneratorContext
-  skill: NonNullable<GeneratorOptions['previousLockSkills']>[number]
-}): string | undefined {
-  if (
-    skill.materialization !== 'proxied' ||
-    typeof skill.name !== 'string' ||
-    typeof skill.source !== 'string' ||
-    typeof skill.sourcePath !== 'string'
-  ) {
-    return undefined
-  }
-
-  const sourceSkillPath = path.join(ctx.rootDir, skill.sourcePath, 'SKILL.md')
-
-  if (!fs.existsSync(sourceSkillPath)) {
-    return undefined
-  }
-
-  const parsed = parseSkillFile(fs.readFileSync(sourceSkillPath, 'utf8'))
-
-  if (typeof parsed.description !== 'string') {
-    return undefined
-  }
-
-  return generatedProxySkillFile({
-    description: parsed.description,
-    name: skill.name,
-    namespace: skill.source.split(':')[0] || '',
-    sourcePath: normalizedRelativePath(skill.sourcePath),
-  })
-}
-
-/** Extracts previous lock entries so stale managed runtime paths can be removed safely. */
-function previousManagedRuntimeEntries(
-  ctx: GeneratorContext,
-  previousLockSkills: GeneratorOptions['previousLockSkills'],
-): PreviousRuntimeEntry[] {
-  const entries: PreviousRuntimeEntry[] = []
-
-  for (const skill of previousLockSkills || []) {
-    if (skill.enabled && typeof skill.name === 'string') {
-      if (skill.materialization === 'linked') {
-        if (typeof skill.sourcePath !== 'string') {
-          continue
-        }
-
-        entries.push({
-          identity: {
-            kind: 'link',
-            sourceDir: path.join(ctx.rootDir, skill.sourcePath),
-          },
-          materialization: 'linked',
-          runtimeName: runtimeDirectoryName(skill.name),
-        })
-        continue
-      }
-
-      if (skill.materialization === 'proxied') {
-        if (
-          typeof skill.source !== 'string' ||
-          typeof skill.sourcePath !== 'string'
-        ) {
-          continue
-        }
-
-        entries.push({
-          identity: {
-            kind: 'proxy',
-            name: skill.name,
-            namespace: skill.source.split(':')[0] || '',
-            sourcePath: normalizedRelativePath(skill.sourcePath),
-            skillFile: expectedPreviousProxySkillFile({ ctx, skill }),
-          },
-          materialization: 'proxied',
-          runtimeName: runtimeDirectoryName(skill.name),
-        })
-      }
-    }
-  }
-
-  return entries
-}
 
 function desiredRuntimeEntry(
   ctx: GeneratorContext,
@@ -1258,14 +1146,45 @@ function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
   return allSourcePaths(resolvePolicy(ctx, options).sources)
 }
 
+/** Maps one resolved entry to its lock/inventory shape. Pure. */
+function skillLockEntry(
+  ctx: GeneratorContext,
+  entry: ResolvedSkillEntry,
+): SkillLockEntry {
+  return {
+    name: entry.publicName,
+    namespace: entry.namespace,
+    source: sourceKey(entry.namespace, entry.relativePath),
+    sourcePath: normalizedRelativePath(
+      path.relative(ctx.rootDir, entry.sourcePath),
+    ),
+    enabled: entry.enabled,
+    materialization:
+      entry.exposure === 'global' ? ('linked' as const) : ('proxied' as const),
+    matchedBy: entry.matchedBy || undefined,
+    skillsets: entry.skillsets.length > 0 ? entry.skillsets : undefined,
+    note: entry.note || undefined,
+  }
+}
+
+/** The resolved skill set plus the entries and diagnostics the pipeline produced. */
+type ResolvedSkills = {
+  ctx: GeneratorContext
+  diagnostics: Diagnostic[]
+  entries: SkillEntry[]
+  resolvedEntries: ResolvedSkillEntry[]
+}
+
 /**
- * Runs the skill resolution pipeline for one workspace root.
- *
- * Returns structured lock/schema data and a list of runtime plans for the
- * CLI to execute. The CLI is responsible for materializing the
- * `.agents/skills/` runtime surface.
+ * The shared discovery+policy pipeline: `resolvePolicy → discoverSkills →
+ * resolveSkillEntries → filterUniqueSkillNames → effectiveEntries`, run as a
+ * pure function of config + on-disk sources. It only reads the filesystem
+ * (source SKILL.md files) and writes nothing. Both `generate` (which then
+ * plans runtime artifacts and writes the lock) and the read-only
+ * `list`/`doctor` surfaces resolve skills through this one seam, so their
+ * per-skill facts and counts cannot diverge.
  */
-function generateSkills(options: GeneratorOptions): GenerateResult {
+function resolveSkills(options: GeneratorOptions): ResolvedSkills {
   const ctx: GeneratorContext = {
     rootDir: path.resolve(options.rootDir),
     runtimeSkillsRoot: path.join(
@@ -1280,10 +1199,6 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
   validateSkillPreferences(options.skills)
   appendFilePreferenceSelectorWarnings(options.skills, diagnostics)
   const policy = resolvePolicy(ctx, options)
-  const previousRuntimeEntries = previousManagedRuntimeEntries(
-    ctx,
-    options.previousLockSkills,
-  )
 
   const discovered = discoverSkills({ ctx, policy, diagnostics })
   const sourceEntries = resolveSkillEntries({ ctx, discovered, diagnostics })
@@ -1298,11 +1213,78 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
 
   const resolvedEntries = effectiveEntries({ entries, policy })
 
+  return { ctx, diagnostics, entries, resolvedEntries }
+}
+
+/**
+ * Recomputes the resolved skill inventory (the per-skill entry shape) purely
+ * from config + on-disk sources, performing NO filesystem writes and NO runtime
+ * materialization. The lock persists no skills snapshot, so this is the sole
+ * source of truth `list` and `doctor` read: it runs the same discovery+policy
+ * pipeline `generate` uses to decide enablement and materialization.
+ */
+function computeResolvedSkills(options: GeneratorOptions): SkillLockEntry[] {
+  const { ctx, resolvedEntries } = resolveSkills(options)
+
+  return resolvedEntries.map((entry) => skillLockEntry(ctx, entry))
+}
+
+/** Derives the canonical `properties.skills` schema fragment from resolved entries. */
+function skillsSchemaPropertyFromEntries(
+  entries: SkillEntry[],
+): Record<string, unknown> {
+  const concreteProperties = userSchemaSkillProperties(entries)
+  const wildcardProperties = userSchemaWildcardProperties(
+    entries,
+    concreteProperties,
+  )
+
+  return buildSkillsSchemaProperty(wildcardProperties, concreteProperties)
+}
+
+/** The read-only recompute both `list` and `doctor` consume: the resolved
+ * inventory plus the canonical schema fragment. */
+type ResolvedSkillsAndSchema = {
+  skills: SkillLockEntry[]
+  skillsProperty: Record<string, unknown>
+}
+
+/**
+ * Recomputes BOTH the resolved skill inventory (`skills`) and the canonical
+ * `properties.skills` schema fragment (`skillsProperty`) from ONE `resolveSkills`
+ * pass over config + on-disk sources — no filesystem writes, no runtime
+ * materialization, no lock snapshot. The workspace read path (`list`/`doctor`)
+ * routes through here so a single discovery+policy run backs both facts; two
+ * separate passes could disagree if sources changed mid-run. The `skillsProperty`
+ * is the exact object `generate` merges into `agentplan.schema.json`, so the
+ * schema doctor compares the on-disk schema against the generator's own output
+ * rather than re-deriving preference keys.
+ */
+function computeResolvedSkillsAndSchema(
+  options: GeneratorOptions,
+): ResolvedSkillsAndSchema {
+  const { ctx, entries, resolvedEntries } = resolveSkills(options)
+
+  return {
+    skills: resolvedEntries.map((entry) => skillLockEntry(ctx, entry)),
+    skillsProperty: skillsSchemaPropertyFromEntries(entries),
+  }
+}
+
+/**
+ * Runs the skill resolution pipeline for one workspace root.
+ *
+ * Returns structured lock/schema data and a list of runtime plans for the
+ * CLI to execute. The CLI is responsible for materializing the
+ * `.agents/skills/` runtime surface.
+ */
+function generateSkills(options: GeneratorOptions): GenerateResult {
+  const { ctx, diagnostics, entries, resolvedEntries } = resolveSkills(options)
+
   if (options.dryRun) {
     return {
       dryRun: true,
       diagnostics,
-      lock: [],
       schema: null,
       runtime: emptySkillRuntimePlan(),
     }
@@ -1314,42 +1296,16 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     desired: resolvedEntries
       .filter((candidate) => candidate.enabled)
       .map((candidate) => desiredRuntimeEntry(ctx, candidate)),
-    previous: previousRuntimeEntries,
     previousArtifacts: options.previousArtifacts ?? [],
   })
 
-  const lockEntries: SkillLockEntry[] = resolvedEntries.map((entry) => ({
-    name: entry.publicName,
-    namespace: entry.namespace,
-    source: sourceKey(entry.namespace, entry.relativePath),
-    sourcePath: normalizedRelativePath(
-      path.relative(ctx.rootDir, entry.sourcePath),
-    ),
-    enabled: entry.enabled,
-    materialization:
-      entry.exposure === 'global' ? ('linked' as const) : ('proxied' as const),
-    matchedBy: entry.matchedBy || undefined,
-    skillsets: entry.skillsets.length > 0 ? entry.skillsets : undefined,
-    note: entry.note || undefined,
-  }))
-
-  const concreteProperties = userSchemaSkillProperties(entries)
-  const wildcardProperties = userSchemaWildcardProperties(
-    entries,
-    concreteProperties,
-  )
-
   const schema: SkillSchemaData = {
-    skillsProperty: buildSkillsSchemaProperty(
-      wildcardProperties,
-      concreteProperties,
-    ),
+    skillsProperty: skillsSchemaPropertyFromEntries(entries),
   }
 
   return {
     dryRun: false,
     diagnostics,
-    lock: lockEntries,
     schema,
     runtime,
   }
@@ -1358,7 +1314,11 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
 export {
   type GeneratorOptions as SkillGeneratorOptions,
   type GenerateResult,
+  type SkillLockEntry,
+  type ResolvedSkillsAndSchema,
   UserFacingError,
+  computeResolvedSkills,
+  computeResolvedSkillsAndSchema,
   generateSkills,
   resolvedSourcesFromConfig,
 }

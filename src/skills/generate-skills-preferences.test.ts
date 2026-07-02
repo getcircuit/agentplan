@@ -18,7 +18,8 @@ beforeEach(() => {
   fs.mkdirSync('/home/agent', { recursive: true })
 })
 
-import { generateSkills } from './generate-skills.ts'
+import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
+import type { SkillGeneratorOptions } from './generate-skills.ts'
 import {
   createSkillWorkspace,
   executePlans,
@@ -30,6 +31,16 @@ type SkillLockEntry = {
   matchedBy?: string
   name: string
   source: string
+}
+
+/**
+ * Runs generate and pairs it with the resolved skill inventory recomputed from
+ * the SAME options — the read path `list`/`doctor` use now that the persisted
+ * lock carries no skills snapshot. Exposed as `lock` so existing assertions
+ * keep reading the resolved entries.
+ */
+function generateWithInventory(options: SkillGeneratorOptions) {
+  return { ...generateSkills(options), lock: computeResolvedSkills(options) }
 }
 
 test('user wildcard opt-out keeps concrete entries out and disables materialization', () => {
@@ -46,7 +57,7 @@ test('user wildcard opt-out keeps concrete entries out and disables materializat
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -96,7 +107,7 @@ test('exact user preference beats matching wildcard preference', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -123,7 +134,7 @@ test('exact repo-scoped user preference can disable a default-enabled generated 
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(result.lock).toEqual([
@@ -160,7 +171,7 @@ test('namespaceless user preference matches a public skill name', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -198,7 +209,7 @@ test('longer user wildcard beats broader wildcard preference', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -232,7 +243,7 @@ test('workspace skills apply when no user preference matches', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
 
@@ -302,7 +313,7 @@ test('user preference wildcards can match either repo or skill name', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -346,7 +357,7 @@ test('user preferences can match source paths with or without leading dot slash'
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -378,7 +389,7 @@ test('skillset keys in skills enable matching skills', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -411,7 +422,7 @@ test('extends resolves policy from pointed base file', () => {
     relativePath: 'skills/acme-coding',
     root: repoRoot,
   })
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
@@ -452,7 +463,7 @@ test('extends array merges multiple base configs left-to-right', () => {
     relativePath: 'skills/acme-debug',
     root: repoRoot,
   })
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
@@ -477,7 +488,7 @@ test('user skillset preference overrides base skills', () => {
     options: { skillsets: ['product-web'] },
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -506,7 +517,7 @@ test('exact skill key beats skillset key in user preferences', () => {
     options: { skillsets: ['product-web'] },
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -534,7 +545,7 @@ test('skillset key beats repo:* wildcard in user preferences', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -566,7 +577,7 @@ test('skillset key in skills enables matching skills', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -601,7 +612,7 @@ test('source preference can disable scoped sources while keeping global sources 
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -640,7 +651,7 @@ test('namespace path preference can target one folder source', () => {
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   executePlans(result)
   expect(
@@ -672,7 +683,7 @@ test('source prefix remains a compatibility alias for source preferences', () =>
     root: repoRoot,
   })
 
-  const result = generateSkills(options)
+  const result = generateWithInventory(options)
 
   expect(
     result.lock.map((skill: SkillLockEntry) => [

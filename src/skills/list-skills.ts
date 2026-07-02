@@ -11,13 +11,24 @@ import {
   generatedProxyShapeMatches,
   generatedProxySkillFile,
 } from './runtime-skill-state.ts'
+import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
+import {
+  readLockForDrift,
+  staleLedgerRuntimeSkillNames,
+} from './runtime-drift.ts'
 
 type ListSkillsOptions = {
   configPath: string
   filter?: 'disabled' | 'enabled'
-  lock?: { skills?: LockSkill[] } | null
 }
 
+/**
+ * The per-skill inventory shape the list surface renders. It is the recomputed
+ * `SkillLockEntry` (name, namespace, source, materialization, enabled,
+ * matchedBy, skillsets) derived from config + on-disk sources. The lock persists
+ * no skills snapshot to read. Fields are optional because the shape must still
+ * describe partially-resolvable runtime entries the health checks inspect.
+ */
 type LockSkill = {
   enabled?: boolean
   matchedBy?: string
@@ -218,20 +229,6 @@ function runtimeEntryIsHealthy({
   )
 }
 
-function readLockFile(lockFile: string): { skills?: LockSkill[] } | null {
-  if (!fs.existsSync(lockFile)) {
-    return null
-  }
-
-  try {
-    return JSON.parse(fs.readFileSync(lockFile, 'utf8')) as {
-      skills?: LockSkill[]
-    }
-  } catch {
-    return null
-  }
-}
-
 function readJsoncFile<T>(filePath: string): T | null {
   try {
     return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
@@ -284,20 +281,35 @@ function configDependencyLabel({
 function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
   const problems: SkillProblem[] = []
   const expectedRuntimeNames = new Set<string>()
+  // Runtime names the per-skill disabled branch already reported (a skill that
+  // is in the recomputed inventory but disabled, whose managed runtime entry
+  // lingers). The ledger-drift block below must not re-report these: it covers
+  // only names the recompute no longer knows about (source gone).
+  const disabledRuntimeNames = new Set<string>()
   const lockSourceTargets = new Set<string>()
   const repoRoot = path.dirname(path.resolve(configPath))
   const lockFile = siblingGeneratedPath(configPath, 'lock.json')
   const runtimeDir = path.join(repoRoot, '.agents/skills')
 
-  for (const dependencyPath of configDependencyPaths(configPath)) {
-    if (
-      fs.existsSync(dependencyPath) &&
-      fs.statSync(dependencyPath).mtimeMs > fs.statSync(lockFile).mtimeMs
-    ) {
-      problems.push({
-        code: 'external-staleness',
-        message: `${configDependencyLabel({ configPath, dependencyPath })} changed after ${path.basename(lockFile)}`,
-      })
+  // Compare the config + extends chain against the generated lock's mtime. The
+  // lock is still written by `generate`; its timestamp is the "last materialized"
+  // marker. When the lock is absent (a fresh clone, nothing generated yet) there
+  // is no baseline to compare against, so the staleness check is skipped: the
+  // "nothing generated" state is already conveyed by an empty inventory and by
+  // any runtime checks below, not by a synthetic staleness error.
+  if (fs.existsSync(lockFile)) {
+    const lockMtime = fs.statSync(lockFile).mtimeMs
+
+    for (const dependencyPath of configDependencyPaths(configPath)) {
+      if (
+        fs.existsSync(dependencyPath) &&
+        fs.statSync(dependencyPath).mtimeMs > lockMtime
+      ) {
+        problems.push({
+          code: 'external-staleness',
+          message: `${configDependencyLabel({ configPath, dependencyPath })} changed after ${path.basename(lockFile)}`,
+        })
+      }
     }
   }
 
@@ -337,6 +349,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
             path.join(repoRoot, skill.sourcePath),
           )))
     ) {
+      disabledRuntimeNames.add(runtime)
       problems.push({
         code: 'error',
         message: `disabled skill still has managed runtime entry: ${runtimeLink}`,
@@ -344,8 +357,41 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
     }
   }
 
+  // Ledger-first stale detection: a skill materialized then made undesired
+  // (its source deleted/renamed or dropped from config) WITHOUT a regenerate
+  // leaves a `skill:` ledger entry and an intact runtime artifact that recompute
+  // no longer wants. This covers the linked case (a dangling managed symlink)
+  // that the source-target/marker sweep below cannot, since recompute yields no
+  // `sourcePath` to rebuild `lockSourceTargets` from and a bare symlink carries
+  // no marker. These names suppress the readdir sweep so a proxied stale
+  // artifact is never double-reported.
+  const staleLedgerNames = new Set(
+    staleLedgerRuntimeSkillNames({
+      expectedRuntimeNames,
+      lock: fs.existsSync(lockFile) ? readLockForDrift(lockFile) : {},
+      rootDir: repoRoot,
+    }),
+  )
+
+  // A disabled-but-materialized skill is still in the recomputed inventory, so
+  // it is NOT in `expectedRuntimeNames` (only enabled names are) and its ledger
+  // entry reads as stale here. The per-skill loop already reported it with the
+  // more specific `disabled skill still has managed runtime entry` message, so
+  // emit the ledger-drift `stale managed runtime skill` only for names the
+  // recompute no longer knows about (its source is gone). Each runtime path
+  // yields exactly one problem, and `list` agrees with `doctor`.
+  for (const runtimeName of [...staleLedgerNames].sort()) {
+    if (disabledRuntimeNames.has(runtimeName)) continue
+    problems.push({
+      code: 'error',
+      message: `stale managed runtime skill: .agents/skills/${runtimeName}`,
+    })
+  }
+
   if (fs.existsSync(runtimeDir)) {
     for (const entryName of fs.readdirSync(runtimeDir)) {
+      if (staleLedgerNames.has(entryName)) continue
+
       const entryPath = path.join(runtimeDir, entryName)
       const symlinkTarget = (() => {
         try {
@@ -447,26 +493,36 @@ function readUnmanagedRuntimeSkills(
     .sort()
 }
 
-/** Returns the read-only skill inventory. */
+/**
+ * Returns the read-only skill inventory, recomputed purely from config +
+ * on-disk sources through the shared discovery+policy pipeline. It reads no
+ * `lock.skills` snapshot and performs no writes or runtime materialization.
+ *
+ * Returns null when there is nothing to list: the config file is absent, or it
+ * is present but unresolvable — a shape-invalid config, or a valid-shape config
+ * whose resolution fails on a bad preference or an unresolvable `file:` pin.
+ * Both are surfaced by doctor's dedicated config validators, so `list` degrades
+ * instead of re-reporting or crashing. A present, valid config that discovers
+ * no skill sources returns a valid empty inventory (`total: 0`), not null: "no
+ * skills discovered" is a real state distinct from "no config".
+ */
 function listSkills({
   configPath,
   filter,
-  lock: preloadedLock,
 }: ListSkillsOptions): ListSkillsResult | null {
-  const lockFile = siblingGeneratedPath(configPath, 'lock.json')
+  const computed = computeResolvedSkillsWorkspace({ configPath })
 
-  if (preloadedLock === null) {
+  // No config, or an unresolvable one (bad shape, bad preference, or an
+  // unresolvable `file:` pin), both mean there is nothing to list. Those errors
+  // are surfaced by doctor's dedicated config validators, so `list` degrades to
+  // the empty path rather than crashing or re-reporting.
+  if (computed.kind === 'no-config' || computed.kind === 'invalid-config') {
     return null
   }
 
-  const lock = preloadedLock ?? readLockFile(lockFile)
+  const allSkills: LockSkill[] = computed.skills
 
-  if (!lock) {
-    return null
-  }
-
-  let skills = lock.skills || []
-  const allSkills = skills
+  let skills = allSkills
 
   if (filter === 'enabled') skills = skills.filter((skill) => skill.enabled)
   if (filter === 'disabled') skills = skills.filter((skill) => !skill.enabled)

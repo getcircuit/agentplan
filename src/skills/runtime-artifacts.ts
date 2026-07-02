@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import { isSafeRuntimeName } from '../artifacts/ledger.ts'
 import { emptyOperations } from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
 import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
@@ -32,22 +33,6 @@ type DesiredSkillRuntimeEntry =
       skillFile: string
     }
 
-/** A package identity reconstructed from the previous lock's skill entries. */
-type PreviousSkillRuntimeIdentity =
-  | { kind: 'link'; sourceDir: string }
-  | {
-      kind: 'proxy'
-      name: string
-      namespace: string
-      sourcePath: string
-      skillFile?: string
-    }
-
-type PreviousSkillRuntimeEntry = {
-  runtimeName: string
-  identity: PreviousSkillRuntimeIdentity
-}
-
 type SkillRuntimePlan = {
   operations: ArtifactOperations
   ledger: OwnedArtifact[]
@@ -72,13 +57,11 @@ function planSkillRuntimeArtifacts({
   rootDir,
   runtimeSkillsRoot,
   desired,
-  previous,
   previousArtifacts,
 }: {
   rootDir: string
   runtimeSkillsRoot: string
   desired: DesiredSkillRuntimeEntry[]
-  previous: PreviousSkillRuntimeEntry[]
   previousArtifacts: OwnedArtifact[]
 }): SkillRuntimePlan {
   const operations = emptyOperations()
@@ -88,24 +71,33 @@ function planSkillRuntimeArtifacts({
 
   operations.ensureDirs.push(runtimeRootRelative)
 
-  const previousByName = new Map(
-    previous.map((entry) => [entry.runtimeName, entry]),
-  )
-
   const ledgerById = new Map(
     previousArtifacts.map((entry) => [entry.id, entry]),
   )
 
   const desiredNames = new Set(desired.map((entry) => entry.runtimeName))
 
-  for (const previousEntry of previous) {
-    if (desiredNames.has(previousEntry.runtimeName)) continue
+  // Discover stale runtime artifacts from the unified ledger alone: every
+  // `skill:`-prefixed entry the previous run recorded whose runtime name this
+  // run no longer wants. Ownership is re-proven from the ledger entry itself.
+  for (const previousEntry of previousArtifacts) {
+    if (!previousEntry.id.startsWith('skill:')) continue
+    const runtimeName = previousEntry.id.slice('skill:'.length)
+
+    // A `skill:` id becomes a filesystem path under the runtime root
+    // (`planStaleEntry` joins it and may `fs.rmSync` it). A forged, traversing
+    // id (`skill:../../victim`) must never reach that join: skip it entirely so
+    // it is neither discovered as stale nor acted on. A legitimate runtime name
+    // is always a safe single segment.
+    if (!isSafeRuntimeName(runtimeName)) continue
+
+    if (desiredNames.has(runtimeName)) continue
     planStaleEntry({
-      entry: previousEntry,
-      ledgerById,
+      ledgerEntry: previousEntry,
       legacyRemovals,
       operations,
       rootDir,
+      runtimeName,
       runtimeSkillsRoot,
     })
   }
@@ -117,7 +109,6 @@ function planSkillRuntimeArtifacts({
       ledgerById,
       legacyRemovals,
       operations,
-      previous: previousByName.get(entry.runtimeName),
       rootDir,
     })
   }
@@ -131,7 +122,6 @@ function planDesiredEntry({
   ledgerById,
   legacyRemovals,
   operations,
-  previous,
   rootDir,
 }: {
   entry: DesiredSkillRuntimeEntry
@@ -139,7 +129,6 @@ function planDesiredEntry({
   ledgerById: Map<string, OwnedArtifact>
   legacyRemovals: string[]
   operations: ArtifactOperations
-  previous: PreviousSkillRuntimeEntry | undefined
   rootDir: string
 }): void {
   const state = classifyRuntimeDir(entry.runtimeDir)
@@ -170,7 +159,6 @@ function planDesiredEntry({
         current: state,
         entry,
         ledgerEntry,
-        previous,
         runtimeDir: entry.runtimeDir,
       })
 
@@ -217,7 +205,6 @@ function planDesiredEntry({
         content: state.skillFileContent,
         entry,
         ledgerEntry,
-        previous,
       })
 
       if (proof === null) return
@@ -272,7 +259,6 @@ function planDesiredEntry({
       content: state.skillFileContent,
       entry,
       ledgerEntry,
-      previous,
     })
 
     if (proof === null) {
@@ -296,7 +282,6 @@ function planDesiredEntry({
       current: state,
       entry,
       ledgerEntry,
-      previous,
       runtimeDir: entry.runtimeDir,
     })
 
@@ -329,25 +314,42 @@ function planDesiredEntry({
   }
 }
 
+/** True when `candidate` is `base` itself or a path nested under it. */
+function pathContainedUnder(base: string, candidate: string): boolean {
+  const relative = path.relative(base, candidate)
+
+  return (
+    relative === '' ||
+    (!path.isAbsolute(relative) &&
+      relative !== '..' &&
+      !relative.startsWith(`..${path.sep}`))
+  )
+}
+
 function planStaleEntry({
-  entry,
-  ledgerById,
+  ledgerEntry,
   legacyRemovals,
   operations,
   rootDir,
+  runtimeName,
   runtimeSkillsRoot,
 }: {
-  entry: PreviousSkillRuntimeEntry
-  ledgerById: Map<string, OwnedArtifact>
+  ledgerEntry: OwnedArtifact
   legacyRemovals: string[]
   operations: ArtifactOperations
   rootDir: string
+  runtimeName: string
   runtimeSkillsRoot: string
 }): void {
-  const runtimeDir = path.join(runtimeSkillsRoot, entry.runtimeName)
+  const runtimeDir = path.join(runtimeSkillsRoot, runtimeName)
+
+  // Defensive: `runtimeName` is already validated as a safe segment before this
+  // is called, so `runtimeDir` stays under the runtime root. Re-prove it here
+  // because everything below derives removals from this directory.
+  if (!pathContainedUnder(runtimeSkillsRoot, runtimeDir)) return
+
   const packageRelative = path.relative(rootDir, runtimeDir)
   const state = classifyRuntimeDir(runtimeDir)
-  const ledgerEntry = ledgerById.get(`skill:${entry.runtimeName}`)
 
   if (state.type === 'absent' || state.type === 'unmanaged') {
     return
@@ -364,7 +366,6 @@ function planStaleEntry({
       current: state,
       entry: null,
       ledgerEntry,
-      previous: entry,
       runtimeDir,
     })
 
@@ -381,7 +382,6 @@ function planStaleEntry({
     content: state.skillFileContent,
     entry: null,
     ledgerEntry,
-    previous: entry,
   })
 
   if (proof === null) return
@@ -395,22 +395,20 @@ function planStaleEntry({
 
 /**
  * The raw link targets that prove a symlink at this package path is managed:
- * the ledger-recorded target, the spelling the previous run's source would
- * have produced, and the current raw value when it resolves to a known
- * managed source directory (links written before the ledger existed may use
- * an equivalent spelling of the same destination).
+ * the ledger-recorded target and, for a desired linked entry, the spelling its
+ * source would produce plus the current raw value when it resolves to that
+ * managed source directory (the desired-identity shape is the first-run
+ * adoption marker for links written before the ledger existed).
  */
 function managedLinkTargets({
   current,
   entry,
   ledgerEntry,
-  previous,
   runtimeDir,
 }: {
   current: Extract<RuntimeDirState, { type: 'symlink' }>
   entry: DesiredSkillRuntimeEntry | null
   ledgerEntry: OwnedArtifact | undefined
-  previous: PreviousSkillRuntimeEntry | undefined
   runtimeDir: string
 }): string[] {
   const accepted: string[] = []
@@ -419,17 +417,9 @@ function managedLinkTargets({
     accepted.push(ledgerEntry.linkTarget)
   }
 
-  const sourceDirs: string[] = []
-
   if (entry && entry.materialization === 'linked') {
-    sourceDirs.push(entry.sourceDir)
-  }
+    const sourceDir = entry.sourceDir
 
-  if (previous?.identity.kind === 'link') {
-    sourceDirs.push(previous.identity.sourceDir)
-  }
-
-  for (const sourceDir of sourceDirs) {
     accepted.push(path.relative(path.dirname(runtimeDir), sourceDir))
     // Adopt an equivalent spelling that resolves to the managed source.
     if (current.resolvedTarget === path.resolve(sourceDir)) {
@@ -442,30 +432,20 @@ function managedLinkTargets({
 
 /**
  * The hash proof for removing or replacing a proxy SKILL.md, or null when the
- * file cannot be proven managed. Proof sources, in order: content identical
- * to what the previous run generated, the ledger hash, and the generated
- * proxy shape for the desired or previous identity (the shape acts as the
- * adoption marker for proxies written before the ledger existed).
+ * file cannot be proven managed. Proof sources, in order: the ledger hash, and
+ * the generated proxy shape for the desired identity (the shape acts as the
+ * first-run adoption marker for proxies written before the ledger existed).
  */
 function proxyRemovalProof({
   content,
   entry,
   ledgerEntry,
-  previous,
 }: {
   content: string
   entry: DesiredSkillRuntimeEntry | null
   ledgerEntry: OwnedArtifact | undefined
-  previous: PreviousSkillRuntimeEntry | undefined
 }): string | null {
   const contentHash = hashText(content)
-
-  if (
-    previous?.identity.kind === 'proxy' &&
-    previous.identity.skillFile === content
-  ) {
-    return contentHash
-  }
 
   if (ledgerEntry?.kind === 'file' && ledgerEntry.contentHash === contentHash) {
     return contentHash
@@ -479,18 +459,6 @@ function proxyRemovalProof({
       expectedName: entry.proxyName,
       expectedNamespace: entry.proxyNamespace,
       expectedSourcePath: entry.proxySourcePath,
-    })
-  ) {
-    return contentHash
-  }
-
-  if (
-    previous?.identity.kind === 'proxy' &&
-    generatedProxyShapeMatches({
-      content,
-      expectedName: previous.identity.name,
-      expectedNamespace: previous.identity.namespace,
-      expectedSourcePath: previous.identity.sourcePath,
     })
   ) {
     return contentHash
@@ -571,6 +539,14 @@ function removeLegacySkillPackages(
   for (const relativePath of legacyRemovals) {
     const absolutePath = path.join(rootDir, relativePath)
 
+    // Belt-and-suspenders: a traversing `skill:` id is already skipped before
+    // planning, so `relativePath` should always stay under root. Re-prove it
+    // here anyway, because this is the one place that `fs.rmSync`s recursively:
+    // a path that resolves outside root is never removed.
+    if (!pathContainedUnder(rootDir, absolutePath)) {
+      continue
+    }
+
     if (!legacyPackageOwnershipProven(absolutePath)) {
       if (fs.existsSync(path.join(absolutePath, MANAGED_MARKER))) {
         process.stderr.write(
@@ -628,9 +604,4 @@ export {
   planSkillRuntimeArtifacts,
   removeLegacySkillPackages,
 }
-export type {
-  DesiredSkillRuntimeEntry,
-  PreviousSkillRuntimeEntry,
-  PreviousSkillRuntimeIdentity,
-  SkillRuntimePlan,
-}
+export type { DesiredSkillRuntimeEntry, SkillRuntimePlan }

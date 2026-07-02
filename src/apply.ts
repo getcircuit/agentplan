@@ -35,7 +35,6 @@ import { writeAtomic, writeIfChanged } from './write-atomic.ts'
  * generator produces them.
  */
 type SkillOutputs = {
-  lock: unknown[]
   schema: { skillsProperty: Record<string, unknown> } | null
   runtime: SkillRuntimePlan
   dryRun?: boolean
@@ -228,7 +227,6 @@ function applyGenerateOutputs({
     const lock = {
       ...result.lock,
       artifacts: ledgerArtifacts,
-      ...(skillOutputs ? { skills: skillOutputs.lock } : {}),
     }
 
     // Skip the write when the lock bytes are unchanged so a no-op generate (one
@@ -336,8 +334,9 @@ function surfacePaths(operations: ArtifactOperations): string[] {
 
 /**
  * The skills-only transaction, used by `agentplan skills generate`: execute
- * the runtime plans, then merge the skill outputs into the already-written
- * lock and schema files without disturbing the rest of the generated files.
+ * the runtime plans, refresh the skill-owned ledger entries in the
+ * already-written lock, and merge the skill schema property, without disturbing
+ * the rest of the generated files.
  */
 function applySkillOutputs(
   configPath: string,
@@ -374,7 +373,6 @@ function applySkillOutputs(
           {
             ...lock,
             artifacts: [...keptArtifacts, ...skillOutputs.runtime.ledger],
-            skills: skillOutputs.lock,
           },
           null,
           2,
@@ -398,27 +396,6 @@ function applySkillOutputs(
         )}\n`,
       )
     }
-  }
-}
-
-/**
- * Reads the previous lock's skill entries so the skills generator can see
- * which managed runtime directories existed before this run. Best-effort by
- * design: a missing or unreadable lock means no prior knowledge, not an error.
- */
-function readLockSkills(
-  configPath: string,
-): Array<{ enabled?: boolean; name?: unknown }> | undefined {
-  const lockPath = siblingGeneratedPath(configPath, 'lock.json')
-
-  if (!fs.existsSync(lockPath)) return undefined
-  try {
-    const lock: unknown = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
-
-    if (!isRecord(lock) || !Array.isArray(lock.skills)) return undefined
-    return lock.skills
-  } catch {
-    return undefined
   }
 }
 
@@ -497,6 +474,5 @@ export {
   applySkillOutputs,
   assertSurfacesDisjoint,
   readLockOwnedArtifacts,
-  readLockSkills,
 }
 export type { ApplyResult, CustomAgentsOutputs, SkillOutputs }

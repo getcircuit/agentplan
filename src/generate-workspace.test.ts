@@ -8,6 +8,7 @@ import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
 import {
+  computeResolvedSkillsWorkspace,
   generateSkillsWorkspace,
   generateWorkspace,
 } from './generate-workspace.ts'
@@ -430,4 +431,44 @@ test('gitignore:false strips an existing managed block and writes none', () => {
   expect(after).not.toContain('# BEGIN agentplan')
   expect(after).not.toContain('CLAUDE.md')
   expect(after).toContain('node_modules/')
+})
+
+test('the read recompute exposes skills and schema from a single consistent resolve', () => {
+  // computeResolvedSkillsWorkspace backs both the inventory (skills) and the
+  // schema fragment (skillsProperty) from ONE resolveSkills pass. Two separate
+  // passes could disagree; this asserts they cannot, by proving every resolved
+  // skill has a matching autocomplete key in the schema (the schema is derived
+  // from the same resolved entry set the inventory is).
+  const root = tempWorkspace()
+  const configPath = path.join(root, 'agentplan.jsonc')
+
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      sources: { instructions: [], skills: { global: ['skills'] } },
+      targets: { claudeCode: 'enabled' },
+      skills: { '*': 'enabled' },
+    }),
+  )
+  writeSkill(root, 'skills/alpha-skill', 'alpha-skill')
+  writeSkill(root, 'skills/beta-skill', 'beta-skill')
+
+  const computed = computeResolvedSkillsWorkspace({ configPath })
+
+  expect(computed.kind).toBe('computed')
+  if (computed.kind !== 'computed') return
+
+  // Both facts are present.
+  expect(computed.skills.length).toBe(2)
+  expect(computed.skillsProperty.properties).toBeDefined()
+
+  const schemaKeys = new Set(
+    Object.keys(computed.skillsProperty.properties as Record<string, unknown>),
+  )
+
+  // Every resolved skill's public name is an autocomplete key in the schema, so
+  // the two outputs share one resolved entry set — a single resolve backs both.
+  for (const skill of computed.skills) {
+    expect(schemaKeys.has(skill.name)).toBe(true)
+  }
 })

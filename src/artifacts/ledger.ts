@@ -40,6 +40,22 @@ function isContainedRelativePath(value: string): boolean {
 }
 
 /**
+ * True when a value is a safe single runtime directory segment: a non-empty
+ * name with no path separators and not `.`/`..`. A runtime name is derived from
+ * a `skill:`-prefixed ledger id and later joined to the runtime root to build a
+ * filesystem path that may be removed, so anything that could escape the root
+ * (a separator, an `..` component, an absolute path) must never reach that join.
+ * Skill names are `[a-z0-9][a-z0-9-]*`, so a legitimate runtime name always
+ * clears this; a forged, traversing id does not.
+ */
+function isSafeRuntimeName(value: string): boolean {
+  if (value === '' || value === '.' || value === '..') return false
+  if (value.includes('/') || value.includes('\\')) return false
+  // A single, non-traversing segment normalizes back to itself.
+  return path.normalize(value) === value
+}
+
+/**
  * Parses the lock's unified artifacts section structurally. Entries missing
  * their proof field, malformed entries, and entries whose path escapes the
  * root are dropped: they carry no authority.
@@ -75,5 +91,5 @@ function parseOwnedArtifacts(value: unknown): OwnedArtifact[] {
   return entries
 }
 
-export { isContainedRelativePath, parseOwnedArtifacts }
+export { isContainedRelativePath, isSafeRuntimeName, parseOwnedArtifacts }
 export type { ArtifactLedgerRecord, OwnedArtifact }
