@@ -170,3 +170,46 @@ test('a literal single-file source resolves to that agent', () => {
   expect(result.diagnostics).toEqual([])
   expect(result.agents.map((a) => a.name)).toEqual(['reviewer'])
 })
+
+// Guard-bypass regression: a wildcard directory segment must not descend into a
+// dot-dir, so a file glob like `*/agents/*.md` cannot reach a managed output such
+// as `.claude/agents` and re-ingest a generated agent. Resolution shares its
+// resolver with the guard, so "reads nothing here" is what keeps them consistent.
+test('a wildcard directory segment does not descend into a dot-dir output', () => {
+  const root = tempRoot()
+
+  writeAgent(root, '.claude/agents/evil.md', 'name: evil\ndescription: d')
+
+  const result = resolveCustomAgents({
+    rootDir: root,
+    sources: ['*/agents/*.md'],
+  })
+
+  expect(result.agents).toEqual([])
+})
+
+// Regression: a fanning file glob must inherit the worktree-shadow skipping that
+// directory sources get, or a `<repo>.worktrees-*` shadow copy leaks in and (when
+// names collide) aborts generation with a spurious duplicate-name error.
+test('a fanning file glob skips worktree-shadow copies', () => {
+  const root = tempRoot()
+
+  writeAgent(
+    root,
+    'frontend/.agentplan/agents/reviewer.md',
+    'name: reviewer\ndescription: d',
+  )
+  writeAgent(
+    root,
+    'frontend.worktrees-foo/.agentplan/agents/reviewer.md',
+    'name: reviewer\ndescription: d',
+  )
+
+  const result = resolveCustomAgents({
+    rootDir: root,
+    sources: ['*/.agentplan/agents/*.md'],
+  })
+
+  expect(result.diagnostics).toEqual([])
+  expect(result.agents.map((a) => a.name)).toEqual(['reviewer'])
+})

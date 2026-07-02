@@ -53,6 +53,18 @@ test('source exactly a harness output dir is an overlap error', () => {
   expect(diagnostics[0].detail).toContain('same directory')
 })
 
+test('a file-glob source into a harness output dir is an overlap error', () => {
+  // Regression: this standalone guard (hit by `doctor` via generateCustomAgents)
+  // was directory-only and missed file-glob overlaps. It now shares the resolver
+  // with agent resolution, so a file glob reaching INTO a managed output dir is
+  // caught here too, not only at the top-level gate.
+  const root = tempRoot()
+
+  expect(overlapCodes(root, ['.claude/agents/*.md'])).toContain(
+    'source-output-overlap',
+  )
+})
+
 test('source parent dir that contains a harness output dir is an error', () => {
   const root = tempRoot()
   const diagnostics = detectSourceOutputOverlaps({

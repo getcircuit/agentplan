@@ -13,42 +13,34 @@
 // regardless of entry point.
 
 import { materializedOutputs } from '../materialized-outputs.ts'
-import { resolveUserPath } from '../paths.ts'
-import { resolveSourcePath } from '../skills/skill-helpers.ts'
 import { candidateDir, detectOverlaps } from '../source-output-guard.ts'
+import { customAgentSourceGuardTargets } from './sources.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import type { LabeledCandidate } from '../source-output-guard.ts'
 import type { CustomAgentSources } from './sources.ts'
 
 /**
- * Resolves every configured custom-agent source pattern into labeled
- * candidates. A plain (non-glob) pattern resolves to its lexical absolute path
- * even when the dir does not exist yet, so a misconfiguration is caught before
- * the dir is created. A glob pattern resolves to the concrete existing matches
- * the scanner would use, so each real repo dir is validated individually.
+ * Resolves every configured custom-agent source pattern into labeled candidates
+ * through the SAME resolver agent resolution uses (customAgentSourceGuardTargets):
+ * every resolved source dir, every resolved agent file (so a file glob that
+ * resolves INTO a managed output dir is caught — a literal-string comparison of
+ * the pattern would miss it), and each pattern's literal path (so a source
+ * pointing at an output that does not exist yet is still caught). Sharing the
+ * resolver keeps this standalone guard from drifting from the top-level one.
+ *
+ * Each target is labeled by its concrete resolved path so a diagnostic names the
+ * exact colliding dir/file (a glob source validates each concrete match). A file
+ * glob into an output can therefore surface both its resolved file and its
+ * literal pattern as separate findings; that is informative, not a bug.
  */
 function sourceCandidates(
   rootDir: string,
   sources: CustomAgentSources | undefined,
 ): LabeledCandidate[] {
-  const patterns = sources ?? []
-  const candidates: LabeledCandidate[] = []
-
-  for (const pattern of patterns) {
-    if (pattern.includes('*')) {
-      for (const dir of resolveSourcePath({ rootDir }, pattern)) {
-        candidates.push({ label: dir, dir: candidateDir(dir) })
-      }
-
-      continue
-    }
-
-    const absolute = resolveUserPath(rootDir, pattern)
-
-    candidates.push({ label: absolute, dir: candidateDir(absolute) })
-  }
-
-  return candidates
+  return customAgentSourceGuardTargets(rootDir, sources).map((target) => ({
+    label: target,
+    dir: candidateDir(target),
+  }))
 }
 
 /**

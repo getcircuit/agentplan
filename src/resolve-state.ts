@@ -12,7 +12,10 @@ import {
 import type { ConfigLayer } from './declared-config.ts'
 import { listCustomAgents } from './custom-agents/list-custom-agents.ts'
 import type { CustomAgentRow } from './custom-agents/list-custom-agents.ts'
-import { IMPLICIT_CUSTOM_AGENT_SOURCE } from './custom-agents/sources.ts'
+import {
+  IMPLICIT_CUSTOM_AGENT_SOURCE,
+  resolveCustomAgentSourcePaths,
+} from './custom-agents/sources.ts'
 import { resolveAgentGate } from './gate.ts'
 import type { TargetPreference } from './gate.ts'
 import { projectIssues, serverForArtifact } from './issues.ts'
@@ -865,7 +868,7 @@ function resolveCustomAgentSources(
     repoRoot,
   })
 
-  return [
+  const rows = [
     { ...implicit, implicit: true },
     ...resolveSourceBucket({
       inheritedRoots: inherited.customAgentSources,
@@ -877,6 +880,18 @@ function resolveCustomAgentSources(
       skip: (root) => root === IMPLICIT_CUSTOM_AGENT_SOURCE,
     }),
   ]
+
+  // resolveSourceBucket's `matched` is dir-only (right for skills, whose sources
+  // ARE directories), but a custom-agent source can be a file or file glob whose
+  // matches are FILES. Recompute `matched` through the same resolver generation
+  // reads with, so a `.agents/*.md` source reports its agent files instead of an
+  // empty match while generate materializes them.
+  return rows.map((row) => ({
+    ...row,
+    matched: resolveCustomAgentSourcePaths(repoRoot, [row.path])
+      .map((file) => path.relative(repoRoot, file))
+      .sort((left, right) => left.localeCompare(right)),
+  }))
 }
 
 /** Composes the authority-tiered read state from the existing projections plus the config. */

@@ -20,6 +20,7 @@ import {
   loadInheritedConfig,
   mergeLayers,
 } from './declared-config.ts'
+import { customAgentSourceGuardTargets } from './custom-agents/sources.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
 import { resolveUserPath } from './paths.ts'
@@ -139,16 +140,20 @@ function declaredSourceCandidates(
     ...merged.skillSources.scoped.flatMap((pattern) =>
       directorySourceCandidates(rootDir, 'skills.scoped', pattern),
     ),
-    // Custom-agent sources are checked BOTH ways, because one pattern can be a
-    // directory OR a file/glob: the directory candidates catch a dir/dir-glob
-    // source that overlaps an output, and the literal candidate catches a
-    // file/file-glob source reaching INTO a managed output dir (e.g.
-    // `.claude/agents/*.md`), which the directory resolution alone would miss
-    // (it filters glob matches to directories).
-    ...merged.customAgentSources.flatMap((pattern) => [
-      ...directorySourceCandidates(rootDir, 'customAgents', pattern),
-      literalSourceCandidate(rootDir, 'customAgents', pattern),
-    ]),
+    // Custom-agent sources resolve through the SAME resolver agent resolution
+    // uses (customAgentSourceGuardTargets): resolved source dirs, resolved agent
+    // FILES, and each pattern's literal path. Guarding the resolved files (not
+    // just the pattern string) is what catches a glob that resolves INTO a
+    // managed output dir — a literal-string comparison of `*/agents/*.md` does
+    // not contain `.claude/agents`, but the resolved file `.claude/agents/x.md`
+    // is caught as "output contains source". Sharing the resolver keeps the
+    // guard matched to exactly what generation reads.
+    ...merged.customAgentSources.flatMap((pattern) =>
+      customAgentSourceGuardTargets(rootDir, [pattern]).map((target) => ({
+        label: `customAgents: ${pattern}`,
+        dir: candidateDir(target),
+      })),
+    ),
     ...merged.instructions.map((pattern) =>
       literalSourceCandidate(rootDir, 'instructions', pattern),
     ),

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -73,6 +73,16 @@ test('a custom-agent file glob into an output dir (.claude/agents/*.md) is rejec
 
 test('a custom-agent file glob outside every output (.agents/*.md) is not a false positive', () => {
   expect(guard({ customAgents: ['.agents/*.md'] })).toEqual([])
+})
+
+// HIGH regression: the guard compares a glob source's RESOLVED matches, not the
+// literal pattern string, so a wildcard that resolves onto a managed output file
+// (here CLAUDE.md, an instruction bridge output) is caught even though the
+// pattern `*.md` does not lexically contain `CLAUDE.md`.
+test('a custom-agent glob resolving onto a managed output file is rejected', () => {
+  writeFileSync(path.join(root, 'CLAUDE.md'), '# managed\n')
+
+  expect(hasOverlap(guard({ customAgents: ['*.md'] }))).toBe(true)
 })
 
 test('sourcing the generated AGENTS.md as an instruction is rejected', () => {

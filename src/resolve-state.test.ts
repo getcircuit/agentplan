@@ -74,8 +74,9 @@ test('surfaces custom-agent sources and resolved agents with per-harness status'
 
   const { customAgents } = resolveState({ configPath })
 
-  // The implicit built-in root leads, then the declared source root with its
-  // resolved directory.
+  // The implicit built-in root leads, then the declared source root. `matched`
+  // reports the agent FILES each source resolves to (what generation reads), not
+  // the containing directory, so a file/file-glob source is not shown as empty.
   expect(customAgents.sources).toEqual([
     {
       path: '.agentplan/agents',
@@ -90,7 +91,7 @@ test('surfaces custom-agent sources and resolved agents with per-harness status'
       provenance: 'user',
       exposure: 'global',
       isGlob: false,
-      matched: ['agents'],
+      matched: ['agents/reviewer.md'],
     },
   ])
 

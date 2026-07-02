@@ -17,8 +17,9 @@ import { reservedInstructionBasenames } from '../agents/index.ts'
 import { error as diagError } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
-import { isGlobPattern, resolveGlobFiles } from '../source-glob.ts'
+import { isGlobPattern } from '../source-glob.ts'
 import { resolveSourcePath } from '../skills/skill-helpers.ts'
+import { escapeRegExp } from '../validation.ts'
 import { parseCanonicalAgent } from './parse.ts'
 import type { CanonicalAgent } from './parse.ts'
 
@@ -75,22 +76,108 @@ function isAgentFileOnDisk(absolutePath: string): boolean {
 }
 
 /**
- * The agent files a pattern matches DIRECTLY (its file half): a file glob
- * (`.agents/*.md`) resolves to each matched file, and a literal file source to
- * itself. Directory matches are handled separately by resolveSourcePath +
- * listAgentFiles, so this returns only files. Absolute paths, so the caller can
- * relativize them the same way it does the directory-derived files.
+ * The agent files the FILE half of a source pattern matches. A literal (no-glob)
+ * pattern that names a file resolves to itself. A file glob whose LAST segment is
+ * the wildcard resolves its directory prefix through resolveSourcePath — so the
+ * fan-out inherits the SAME single-segment, dotdir-skipping,
+ * worktree-shadow-aware semantics a directory source gets — then matches the
+ * leaf against the plain files in each resolved dir. A glob confined to the
+ * directory prefix is a directory source, resolved by the caller via
+ * resolveSourcePath, so its file half is empty. Resolving the fan-out this way
+ * (rather than a raw filesystem glob) is what keeps a wildcard directory segment
+ * from descending into a managed output under a dot-dir like the harness agents
+ * output, and keeps the guard, which shares this resolver, matched to what
+ * generation actually reads.
  */
-function resolveAgentFileMatches(rootDir: string, pattern: string): string[] {
-  if (isGlobPattern(pattern)) {
-    return resolveGlobFiles(rootDir, pattern)
-      .map((match) => path.resolve(rootDir, match))
-      .filter((absolute) => isAgentFile(path.basename(absolute)))
+function matchLeafFiles(rootDir: string, pattern: string): string[] {
+  if (!isGlobPattern(pattern)) {
+    const absolute = resolveUserPath(rootDir, pattern)
+
+    return isAgentFileOnDisk(absolute) ? [absolute] : []
   }
 
-  const absolute = resolveUserPath(rootDir, pattern)
+  const segments = pattern.split('/')
+  const leaf = segments.at(-1) ?? ''
 
-  return isAgentFileOnDisk(absolute) ? [absolute] : []
+  if (!isGlobPattern(leaf)) return []
+
+  const prefix = segments.slice(0, -1).join('/') || '.'
+  const leafRegex = new RegExp(
+    `^${leaf.split('*').map(escapeRegExp).join('[^/]*')}$`,
+  )
+
+  const files: string[] = []
+
+  for (const dir of resolveSourcePath({ rootDir }, prefix)) {
+    let entries: fs.Dirent[]
+
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+
+    for (const entry of entries) {
+      // Skip dot entries, matching resolveSourcePath's fan-out policy, so a
+      // wildcard leaf never picks up a hidden managed file that the shared guard
+      // would then have to special-case.
+      if (entry.name.startsWith('.')) continue
+      if (!entry.isFile() || !isAgentFile(entry.name)) continue
+      if (!leafRegex.test(entry.name)) continue
+      files.push(path.join(dir, entry.name))
+    }
+  }
+
+  return files
+}
+
+/**
+ * Every agent FILE the configured sources read, deduplicated with first-seen
+ * order preserved. A directory (or directory glob) contributes its agent files;
+ * a file or file glob contributes its matched files. This is the ONE resolver
+ * behind agent resolution, the source↔output guards, and the read-only state
+ * projection, so what the guard protects and what the UI reports can never drift
+ * from what generation actually reads.
+ */
+function resolveCustomAgentSourcePaths(
+  rootDir: string,
+  sources: CustomAgentSources | undefined,
+): string[] {
+  const files: string[] = []
+
+  for (const pattern of sources ?? []) {
+    for (const dir of resolveSourcePath({ rootDir }, pattern)) {
+      files.push(...listAgentFiles(dir))
+    }
+
+    files.push(...matchLeafFiles(rootDir, pattern))
+  }
+
+  return [...new Set(files)]
+}
+
+/**
+ * The paths the source↔output overlap guards must compare against materialized
+ * outputs for a set of custom-agent sources: every resolved source dir, every
+ * resolved agent file, and each pattern's literal path (so a source pointing at
+ * an output that does not exist yet is still caught). Deduplicated. Both guard
+ * entry points build their candidates from this, so they cannot diverge on
+ * coverage, and the file entries close the bypass where a glob resolves INTO a
+ * managed output that a literal-string comparison of the pattern would miss.
+ */
+function customAgentSourceGuardTargets(
+  rootDir: string,
+  sources: CustomAgentSources | undefined,
+): string[] {
+  const targets = new Set<string>()
+
+  for (const pattern of sources ?? []) {
+    for (const dir of resolveSourcePath({ rootDir }, pattern)) targets.add(dir)
+    for (const file of matchLeafFiles(rootDir, pattern)) targets.add(file)
+    targets.add(resolveUserPath(rootDir, pattern))
+  }
+
+  return [...targets]
 }
 
 /**
@@ -116,22 +203,7 @@ function resolveCustomAgents({
     reservedInstructionBasenames().map((name) => name.toLowerCase()),
   )
 
-  const patterns = sources ?? []
-
-  // Each pattern's agent files, in a stable order: directory matches (a folder's
-  // contents, with dir-glob fan-out and worktree-shadow skipping via
-  // resolveSourcePath) first, then its direct file matches (a file glob or a
-  // literal file). Later dedup by path keeps the first occurrence, so a file
-  // reachable both ways is counted once.
-  const agentFilePaths: string[] = []
-
-  for (const pattern of patterns) {
-    for (const dir of resolveSourcePath({ rootDir }, pattern)) {
-      agentFilePaths.push(...listAgentFiles(dir))
-    }
-
-    agentFilePaths.push(...resolveAgentFileMatches(rootDir, pattern))
-  }
+  const agentFilePaths = resolveCustomAgentSourcePaths(rootDir, sources)
 
   for (const filePath of agentFilePaths) {
     const relativePath = normalizedRelativePath(
@@ -194,5 +266,10 @@ function resolveCustomAgents({
   return { agents, diagnostics }
 }
 
-export { IMPLICIT_CUSTOM_AGENT_SOURCE, resolveCustomAgents }
+export {
+  customAgentSourceGuardTargets,
+  IMPLICIT_CUSTOM_AGENT_SOURCE,
+  resolveCustomAgents,
+  resolveCustomAgentSourcePaths,
+}
 export type { CustomAgentSources, ResolveCustomAgentsResult }
