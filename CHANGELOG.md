@@ -2,6 +2,13 @@
 
 
 
+
+## 0.5.1
+<sub>2026-07-02</sub>
+
+- *(patch)*
+  Harden skills materialization and source resolution: gate proxy writes on declined foreign symlinks, surface unresolvable file: pins in doctor, support wildcard directory segments in source patterns, and add registry surface invariants
+
 ## 0.5.0
 <sub>2026-07-02</sub>
 
