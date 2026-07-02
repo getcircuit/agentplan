@@ -48,12 +48,20 @@ jobs:
           VERSION=$(jq -r '.devDependencies["@varlock/bumpy"] // .dependencies["@varlock/bumpy"]' package.json | sed 's/[\^~]//')
           echo "BUMPY_VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      # --no-fail: post the release-plan comment as a nudge, but never block a
-      # PR for lacking a bump file. Bump files are opt-in — a change that needs
-      # no release just merges; add one (or `bumpy add --empty`) when you do.
-      - run: npx "@varlock/bumpy@$BUMPY_VERSION" ci check --no-fail
-        env:
+      # Require a bump file only for PRs into the default branch — that's where
+      # a merge cuts a release, so a real or empty bump file must declare intent
+      # there. PRs onto any other base (stacked / intermediate work) are
+      # advisory: --no-fail still posts the release-plan comment but never blocks.
+      - env:
           GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+            npx "@varlock/bumpy@$BUMPY_VERSION" ci check
+          else
+            npx "@varlock/bumpy@$BUMPY_VERSION" ci check --no-fail
+          fi
 
   validate:
     name: Validate
