@@ -341,6 +341,50 @@ test('declines a removal whose artifact ancestor is a symlink escaping the root,
   }
 })
 
+test('declines a link removal whose ancestor is a symlink escaping the root, leaving the outside symlink untouched', () => {
+  // The link-removal twin of the file-removal ancestor guard. A managed skill
+  // link home (`.agents/skills`) is a symlink pointing OUTSIDE the root. A
+  // planned unlink of `.agents/skills/victim` is lexically under root and the
+  // outside symlink's target matches an accepted managed spelling, so both the
+  // lexical guard and the target proof pass. readlink at the artifact path
+  // follows the symlinked ANCESTOR and resolves an outside symlink that, without
+  // the ancestor guard, would be unlinked. The removal must be declined and the
+  // outside symlink preserved.
+  const outsideDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-linkrm-ancestor-'),
+  )
+  const outsideSkillsDir = path.join(outsideDir, 'skills')
+  fs.mkdirSync(outsideSkillsDir, { recursive: true })
+  const victimLink = path.join(outsideSkillsDir, 'victim')
+  const managedTarget = '../../sources/victim'
+  fs.symlinkSync(managedTarget, victimLink)
+  try {
+    fs.mkdirSync(path.join(rootDir, '.agents'), { recursive: true })
+    fs.symlinkSync(outsideSkillsDir, path.join(rootDir, '.agents/skills'))
+
+    const operations = emptyOperations()
+    operations.linkRemovals.push({
+      rootRelativePath: '.agents/skills/victim',
+      acceptedTargets: [managedTarget],
+    })
+
+    const outcomes = materializeArtifacts({ operations, rootDir })
+
+    expect(outcomes).toEqual([
+      {
+        rootRelativePath: '.agents/skills/victim',
+        operation: 'unlink',
+        result: 'declined',
+      },
+    ])
+    // The symlink outside the root survives the would-be unlink.
+    expect(fs.lstatSync(victimLink).isSymbolicLink()).toBe(true)
+    expect(fs.readlinkSync(victimLink)).toBe(managedTarget)
+  } finally {
+    fs.rmSync(outsideDir, { force: true, recursive: true })
+  }
+})
+
 test('declines an ensureDirs entry under a symlinked ancestor escaping the root, creating nothing outside', () => {
   // `.agents -> /outside` makes ensureDirs(['.agents/skills']) lexically land
   // under the root while physically creating `/outside/skills`. The realpath

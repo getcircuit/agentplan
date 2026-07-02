@@ -8,7 +8,10 @@ import path from 'node:path'
 
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { isSafeRuntimeName } from '../artifacts/ledger.ts'
-import { emptyOperations } from '../artifacts/materialize.ts'
+import {
+  emptyOperations,
+  parentRealpathWithinRoot,
+} from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
 import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
 import type { ManagedRuntimeMarker } from '../managed-packages.ts'
@@ -544,6 +547,16 @@ function removeLegacySkillPackages(
     // here anyway, because this is the one place that `fs.rmSync`s recursively:
     // a path that resolves outside root is never removed.
     if (!pathContainedUnder(rootDir, absolutePath)) {
+      continue
+    }
+
+    // The lexical check above closes `../../victim` ids but not a symlinked
+    // ANCESTOR (e.g. a pulled branch commits `.agents/skills -> /outside`): a
+    // lexically-safe `.agents/skills/victim` then PHYSICALLY resolves outside
+    // root, and the recursive rmSync below would delete the outside directory.
+    // Walk the existing ancestor chain to its realpath and refuse anything that
+    // escapes root. Kept alongside the cheap lexical guard as defense in depth.
+    if (!parentRealpathWithinRoot(rootDir, absolutePath)) {
       continue
     }
 

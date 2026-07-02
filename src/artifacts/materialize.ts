@@ -385,6 +385,14 @@ function planLinkRemovalResult(
     return 'declined'
   }
   const absolutePath = path.join(rootDir, removal.rootRelativePath)
+  // A symlinked ANCESTOR lexically under the root (e.g. `.agents/skills ->
+  // /outside`) would let the unlink below delete an outside file even though
+  // the id stays lexically within root. lstat/readlink only spare the FINAL
+  // component from being followed, not an ancestor; this mirrors the physical
+  // backstop planRemovalResult already applies for file removals.
+  if (!parentRealpathWithinRoot(rootDir, absolutePath)) {
+    return 'declined'
+  }
   const currentTarget = readLinkTarget(absolutePath)
   if (currentTarget === null) {
     // Either nothing there (the desired end state) or a non-symlink the user
@@ -504,6 +512,7 @@ function canModifyArtifact(
 export {
   emptyOperations,
   materializeArtifacts,
+  parentRealpathWithinRoot,
   planLinkRemovalResult,
   planRemovalResult,
 }

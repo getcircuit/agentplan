@@ -155,6 +155,61 @@ test('skips a traversing skill: ledger id, sparing a directory outside the runti
   fs.rmSync(resolvedVictimDir, { force: true, recursive: true })
 })
 
+test('spares an outside directory when a symlinked runtime-root ancestor redirects a legacy removal', () => {
+  // The symlinked-ancestor threat the lexical guard alone cannot close. A pulled
+  // branch commits `.agents/skills` as a SYMLINK pointing OUTSIDE the workspace.
+  // A ledger id like `skill:victim` is lexically inside root, so
+  // `pathContainedUnder` passes, yet `<root>/.agents/skills/victim` PHYSICALLY
+  // resolves to the outside directory. To isolate the physical guard as the only
+  // thing preventing deletion, the outside package carries a marker whose hash
+  // genuinely MATCHES its content, so ownership "proves" and only
+  // `parentRealpathWithinRoot` stands between the recursive rmSync and the
+  // outside data.
+  const outsideBase = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-outside-'),
+  )
+  const outsideSkillsDir = path.join(outsideBase, 'skills')
+  fs.mkdirSync(outsideSkillsDir, { recursive: true })
+
+  // Plant an outside "victim" package that would pass ownership: a real content
+  // hash recorded in a well-formed marker.
+  const victimDir = path.join(outsideSkillsDir, 'victim')
+  fs.mkdirSync(victimDir, { recursive: true })
+  fs.writeFileSync(path.join(victimDir, 'SKILL.md'), 'outside data\n')
+  fs.writeFileSync(
+    path.join(victimDir, MANAGED_MARKER),
+    `${JSON.stringify({
+      schemaVersion: 1,
+      packageSha256: managedPackageHash(victimDir),
+    })}\n`,
+  )
+
+  // Sanity: without any physical guard, ownership DOES prove, so nothing but the
+  // realpath check protects the outside directory.
+  expect(
+    fs.existsSync(path.join(victimDir, MANAGED_MARKER)) &&
+      JSON.parse(fs.readFileSync(path.join(victimDir, MANAGED_MARKER), 'utf8'))
+        .packageSha256 === managedPackageHash(victimDir),
+  ).toBe(true)
+
+  // The malicious ancestor symlink: `<root>/.agents/skills -> <outside>/skills`.
+  fs.mkdirSync(path.join(rootDir, '.agents'), { recursive: true })
+  fs.symlinkSync(outsideSkillsDir, path.join(rootDir, '.agents/skills'))
+
+  // A lexically-safe removal id: `.agents/skills/victim` stays under root by
+  // path math, but resolves through the symlink to the outside victim package.
+  removeLegacySkillPackages(rootDir, ['.agents/skills/victim'])
+
+  // The physical guard must have refused: the outside package and its file live.
+  expect(fs.existsSync(victimDir)).toBe(true)
+  expect(fs.readFileSync(path.join(victimDir, 'SKILL.md'), 'utf8')).toBe(
+    'outside data\n',
+  )
+
+  // The outside tree lives beyond rootDir, so afterEach misses it; clean up here.
+  fs.rmSync(outsideBase, { force: true, recursive: true })
+})
+
 test('warns when it preserves a drifted legacy package', () => {
   const relativePath = '.agents/skills/workspace-meta'
   const packageDir = writeLegacyPackage(relativePath, 'generated body\n')
