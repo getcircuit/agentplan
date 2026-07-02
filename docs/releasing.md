@@ -12,21 +12,21 @@ Merging to `main` releases directly — there is no intermediate "Version Packag
 
 1. A contributor runs `bumpy add` (or `npx @varlock/bumpy add`) to describe their change. This creates a bump file under `.bumpy/`, which must be committed with the PR. The `bumpy-check` job in [`ci.yml`](../.github/workflows/ci.yml) enforces this on every pull request.
 2. Merging that PR to `main` triggers [`release.yml`](../.github/workflows/release.yml), which runs `bumpy ci release --auto-publish`. In one run, this bumps `package.json`'s version and `CHANGELOG.md`, commits and pushes that version bump straight to `main`, then creates the git tag and the GitHub release with changelog-based notes. No Version Packages PR, no separate merge step.
-3. That release's `published` event triggers [`release-assets.yml`](../.github/workflows/release-assets.yml), which checks out the release tag and runs `release.ts --upload` to build the tarball/sha256/manifest/`install.sh` and attach them onto the release bumpy just created (`gh release upload --clobber`).
+3. When that run cut a new version, the **same `release.yml` job** then runs `release.ts --publish --upload` to build the tarball/sha256/manifest/`install.sh` and attach them onto the release bumpy just created (`gh release upload --clobber`). Building the assets in the same job avoids depending on a `release: published` trigger — the default `GITHUB_TOKEN` cannot fire downstream workflows, so a separate assets workflow would silently never run.
 
 No npm publish happens anywhere in this pipeline — agentplan is not an npm package.
 
 ### The `private` + `publishCommand` nuance
 
-agentplan's `package.json` has `"private": true`, and bumpy normally skips private packages entirely: no version-driven tag push, no GitHub release. `.bumpy/_config.json` gives the `agentplan` package a `publishCommand: "true"` — a no-op shell command — purely to opt it into bumpy's tag/release path. bumpy itself still creates the tag and the GitHub release; the no-op command never builds anything or touches GitHub, so it can't race bumpy's own release creation. Assets are attached separately by `release-assets.yml`, as described above.
+agentplan's `package.json` has `"private": true`, and bumpy normally skips private packages entirely: no version-driven tag push, no GitHub release. `.bumpy/_config.json` gives the `agentplan` package a `publishCommand: "true"` — a no-op shell command — purely to opt it into bumpy's tag/release path. bumpy itself still creates the tag and the GitHub release; the no-op command never builds anything or touches GitHub. The CLI assets are then attached by the same `release.yml` job (step 3 above).
 
-## Manual prerequisite: `BUMPY_GH_TOKEN`
+## No secret required
 
-A human must create a `BUMPY_GH_TOKEN` repository secret before the automated flow works end to end. `ci release --auto-publish` pushes the version-bump commit straight to `main` and then creates a release; without a token that bypasses GitHub's default-token restrictions, that push can still fail to trigger downstream automation that depends on non-default-token pushes.
+The whole flow runs on the workflow's default `GITHUB_TOKEN` (`contents: write`): bumpy pushes the version commit, tags, and creates the release with it, and the same job attaches the assets. No `BUMPY_GH_TOKEN`, PAT, npm token, npm trusted publisher, or OIDC setup is needed. (A `BUMPY_GH_TOKEN` PAT would only be needed if the release had to fire _other_ `release: published` workflows, which this pipeline deliberately avoids.)
 
-Use a fine-grained PAT scoped to this repo only, with Contents (read/write) and Pull requests (read/write) permissions, or a GitHub App installation token. See bumpy's own [GitHub Actions setup guide](https://github.com/dmno-dev/bumpy/blob/main/docs/github-actions.md) for the full walkthrough, or run `npx @varlock/bumpy ci setup` for interactive guidance.
+## Repairing a release's assets
 
-No npm token, npm trusted publisher, or OIDC setup is needed anywhere in this pipeline.
+If a release ever lands without its assets (or they need rebuilding), run the `🐸 release` workflow manually: Actions → 🐸 release → Run workflow, with the release tag (e.g. `agentplan@0.4.0`) as the `tag` input. The `workflow_dispatch` path skips bumpy and only builds + uploads assets onto that existing release.
 
 ## Local commands
 
