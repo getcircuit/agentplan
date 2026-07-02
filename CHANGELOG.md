@@ -4,6 +4,13 @@
 
 
 
+
+## 0.6.1
+<sub>2026-07-02</sub>
+
+- *(patch)*
+  Custom-agent file-glob sources resolve through one shared resolver used by agent resolution, both source-output guards, and the state projection, so a wildcard can no longer reach a materialized output past the guard, worktree-shadow copies are dropped, and list/doctor report the files a source actually reads.
+
 ## 0.6.0
 <sub>2026-07-02</sub>
 
