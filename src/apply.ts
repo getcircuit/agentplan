@@ -217,7 +217,9 @@ function applyGenerateOutputs({
   const ledgerArtifacts = result.lock
     ? [
         ...result.lock.artifacts,
-        ...(skillOutputs ? skillOutputs.runtime.ledger : []),
+        ...(skillOutputs
+          ? ownedSkillLedger(skillOutputs.runtime.ledger, skillOutcomes)
+          : []),
         ...(customAgentsOutputs ? customAgentsOutputs.ledger : []),
       ]
     : []
@@ -344,9 +346,9 @@ function applySkillOutputs(
 ): void {
   const rootDir = path.dirname(path.resolve(configPath))
 
-  if (!skillOutputs.dryRun) {
-    applySkillRuntime(rootDir, skillOutputs.runtime)
-  }
+  const skillOutcomes = skillOutputs.dryRun
+    ? []
+    : applySkillRuntime(rootDir, skillOutputs.runtime)
 
   const lockPath = siblingGeneratedPath(configPath, 'lock.json')
 
@@ -372,7 +374,10 @@ function applySkillOutputs(
         `${JSON.stringify(
           {
             ...lock,
-            artifacts: [...keptArtifacts, ...skillOutputs.runtime.ledger],
+            artifacts: [
+              ...keptArtifacts,
+              ...ownedSkillLedger(skillOutputs.runtime.ledger, skillOutcomes),
+            ],
           },
           null,
           2,
@@ -415,6 +420,27 @@ function withSkillsSchemaProperty(
       skills: skillOutputs.schema.skillsProperty,
     },
   }
+}
+
+/**
+ * The skill ledger entries agentplan actually owns after apply: an entry is
+ * kept only when its runtime operation did not DECLINE. A declined op means a
+ * user-owned file, dir, or symlink blocked the write, so recording the entry
+ * would make the lock falsely claim ownership of the user's path — which a
+ * later doctor or clean run would then act on. Correlated by root-relative path
+ * (`OwnedArtifact.path` === `ArtifactOutcome.rootRelativePath`).
+ */
+function ownedSkillLedger(
+  ledger: OwnedArtifact[],
+  outcomes: ArtifactOutcome[],
+): OwnedArtifact[] {
+  const declined = new Set(
+    outcomes
+      .filter((outcome) => outcome.result === 'declined')
+      .map((outcome) => outcome.rootRelativePath),
+  )
+
+  return ledger.filter((entry) => !declined.has(entry.path))
 }
 
 /**
@@ -473,6 +499,7 @@ export {
   applyGenerateOutputs,
   applySkillOutputs,
   assertSurfacesDisjoint,
+  ownedSkillLedger,
   readLockOwnedArtifacts,
 }
 export type { ApplyResult, CustomAgentsOutputs, SkillOutputs }

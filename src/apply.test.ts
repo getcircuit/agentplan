@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
-import { assertSurfacesDisjoint } from './apply.ts'
+import { assertSurfacesDisjoint, ownedSkillLedger } from './apply.ts'
 import {
   emptyOperations,
   materializeArtifacts,
@@ -163,4 +163,75 @@ test('disjoint surfaces pass the assertion', () => {
   ]
 
   expect(() => assertSurfacesDisjoint(surfaces)).not.toThrow()
+})
+
+// Regression: a declined skill runtime op (a user-owned blocker at the runtime
+// path) must NOT leave a ledger entry claiming agentplan owns that path — else
+// the lock falsely claims ownership and a later doctor/clean acts on the user's
+// file. ownedSkillLedger drops entries whose op declined, keyed by path.
+test('ownedSkillLedger drops entries whose runtime op declined', () => {
+  const ledger = [
+    {
+      id: 'skill:kept',
+      path: '.agents/skills/kept',
+      kind: 'symlink' as const,
+      linkTarget: '../src/kept',
+    },
+    {
+      id: 'skill:blocked',
+      path: '.agents/skills/blocked',
+      kind: 'symlink' as const,
+      linkTarget: '../src/blocked',
+    },
+  ]
+  const outcomes = [
+    {
+      rootRelativePath: '.agents/skills/kept',
+      operation: 'link' as const,
+      result: 'applied' as const,
+    },
+    {
+      rootRelativePath: '.agents/skills/blocked',
+      operation: 'link' as const,
+      result: 'declined' as const,
+    },
+  ]
+
+  const owned = ownedSkillLedger(ledger, outcomes)
+
+  expect(owned.map((e) => e.id)).toEqual(['skill:kept'])
+})
+
+test('ownedSkillLedger keeps applied and unchanged entries', () => {
+  const ledger = [
+    {
+      id: 'skill:a',
+      path: '.agents/skills/a',
+      kind: 'file' as const,
+      contentHash: 'h1',
+    },
+    {
+      id: 'skill:b',
+      path: '.agents/skills/b',
+      kind: 'file' as const,
+      contentHash: 'h2',
+    },
+  ]
+  const outcomes = [
+    {
+      rootRelativePath: '.agents/skills/a',
+      operation: 'write' as const,
+      result: 'applied' as const,
+    },
+    {
+      rootRelativePath: '.agents/skills/b',
+      operation: 'write' as const,
+      result: 'unchanged' as const,
+    },
+  ]
+
+  expect(ownedSkillLedger(ledger, outcomes).map((e) => e.id)).toEqual([
+    'skill:a',
+    'skill:b',
+  ])
 })
