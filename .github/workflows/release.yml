@@ -26,6 +26,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
+          # On a manual repair (workflow_dispatch), build from the tag being
+          # repaired so the tarball contents match that version, not whatever
+          # main is now. On push, the empty ref falls back to the default (main).
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
 
       # Shared monorepo setup: Node (from package.json volta.node) + corepack +
       # yarn install --immutable, with the private @example-org/* registry token.

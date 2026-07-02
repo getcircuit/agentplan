@@ -47,6 +47,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, styleText } from 'node:util'
 import { parseNpmPackReport } from './npm-pack-report.ts'
+import { deriveTag, versionFromTag } from './release-target.ts'
 import { remoteTagExists } from './remote-tags.ts'
 import { parseReleaseManifest } from '../../src/install/release-manifest.ts'
 import { assertSafeTarEntries } from '../../src/update/tar-safety.ts'
@@ -96,17 +97,6 @@ function readPackageVersion(): string {
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`
-}
-
-/**
- * Derive the release tag from package.json's version (agentplan@<version>,
- * matching bumpy's tag format — see .bumpy/_config.json), unless RELEASE_TAG
- * overrides it. The override exists for upload mode: the caller may already
- * know the release tag bumpy created, or a manual repair dispatch may target
- * an existing tag whose version does not match the checked-out package.json.
- */
-function deriveTag(version: string): string {
-  return process.env.RELEASE_TAG || `agentplan@${version}`
 }
 
 function sha256File(filePath: string): string {
@@ -164,8 +154,15 @@ function preflight(): { version: string; tag: string } {
  * from bumpy or from a manual repair target).
  */
 function preflightVersionOnly(): { version: string; tag: string } {
-  const version = readPackageVersion()
-  const tag = deriveTag(version)
+  // Derive the tag first (RELEASE_TAG wins over the package version), then take
+  // the version FROM that tag. This is what makes a repair/upload correct: with
+  // RELEASE_TAG=agentplan@0.4.0 the built and uploaded assets are named
+  // agentplan-0.4.0.* even if the checked-out package.json is a newer version —
+  // otherwise the tag and the asset names disagree and `agentplan update 0.4.0`
+  // never finds them. With no RELEASE_TAG, the tag is agentplan@<package
+  // version>, so the version is unchanged.
+  const tag = deriveTag(readPackageVersion())
+  const version = versionFromTag(tag)
 
   logSuccess(`version ${version} (tag ${tag}) [preflight skipped]`)
 
