@@ -118,3 +118,55 @@ test('no source configured resolves to no agents', () => {
 
   expect(result.agents).toEqual([])
 })
+
+// A file glob is a first-class source shape: "a glob means the files it matches".
+// It used to resolve to nothing (the dir-only resolver filtered glob matches to
+// directories, of which a `*.md` glob has none).
+test('a file glob source resolves the matched agent files', () => {
+  const root = tempRoot()
+
+  writeAgent(root, '.agents/reviewer.md', 'name: reviewer\ndescription: d')
+  writeAgent(root, '.agents/planner.md', 'name: planner\ndescription: d')
+  // A non-agent file the glob would also match is ignored (not a .md agent).
+  fs.writeFileSync(path.join(root, '.agents/notes.txt'), 'x')
+
+  const result = resolveCustomAgents({
+    rootDir: root,
+    sources: ['.agents/*.md'],
+  })
+
+  expect(result.diagnostics).toEqual([])
+  expect(result.agents.map((a) => a.name)).toEqual(['planner', 'reviewer'])
+})
+
+// "A folder means everything in it": a plain directory source keeps resolving to
+// every agent file inside, and a file glob composes with it without double
+// counting a file reachable both ways.
+test('a directory source and a file glob compose without duplicates', () => {
+  const root = tempRoot()
+
+  writeAgent(root, '.agents/agents/dir.md', 'name: dir\ndescription: d')
+  writeAgent(root, '.agents/loose.md', 'name: loose\ndescription: d')
+
+  const result = resolveCustomAgents({
+    rootDir: root,
+    sources: ['.agents/agents', '.agents/*.md'],
+  })
+
+  expect(result.diagnostics).toEqual([])
+  expect(result.agents.map((a) => a.name)).toEqual(['dir', 'loose'])
+})
+
+test('a literal single-file source resolves to that agent', () => {
+  const root = tempRoot()
+
+  writeAgent(root, 'shared/reviewer.md', 'name: reviewer\ndescription: d')
+
+  const result = resolveCustomAgents({
+    rootDir: root,
+    sources: ['shared/reviewer.md'],
+  })
+
+  expect(result.diagnostics).toEqual([])
+  expect(result.agents.map((a) => a.name)).toEqual(['reviewer'])
+})

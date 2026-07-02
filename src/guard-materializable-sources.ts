@@ -84,31 +84,24 @@ function directorySourceCandidates(
 }
 
 /**
- * Resolves one `sources.instructions` pattern (a file, or a file glob) into a
- * labeled candidate, compared as a LITERAL path (glob metacharacters included).
- * Instruction sources are files, not directories: the unsafe cases are a source
- * file equal to a managed output (e.g. sourcing the generated AGENTS.md) or a
- * source path nested inside a managed output dir, both of which the literal
- * comparison catches. It intentionally does NOT reduce a glob to its containing
- * directory — a root-level file glob like `AGENTS.*.md` (declared by the default
- * base config) would collapse to the repo root and be flagged as "containing"
- * every output, a false positive on a valid config.
+ * Resolves one FILE-shaped source pattern (an instruction file/glob, or a
+ * custom-agent file/glob) into a labeled candidate, compared as a LITERAL path
+ * (glob metacharacters included). File sources are not directories: the unsafe
+ * cases are a source file equal to a managed output (e.g. sourcing the generated
+ * AGENTS.md) or a source path nested inside a managed output dir (e.g.
+ * `.claude/agents/*.md`), both of which the literal comparison catches. It
+ * intentionally does NOT reduce a glob to its containing directory — a root-level
+ * file glob like `AGENTS.*.md` (declared by the default base config) would
+ * collapse to the repo root and be flagged as "containing" every output, a false
+ * positive on a valid config.
  */
-function instructionSourceCandidate(
+function literalSourceCandidate(
   rootDir: string,
+  family: SourceFamily,
   pattern: string,
 ): LabeledCandidate {
-  // Instruction sources are files (or file globs), not directories, so compare
-  // the pattern as a LITERAL path — glob metacharacters included. This catches
-  // the real dangers: a literal source file equal to a materialized output
-  // (e.g. sourcing the generated AGENTS.md) is `same`, and a source path nested
-  // inside a managed output dir (e.g. `.claude/agents/x.md`) is `output
-  // contains source`. It deliberately does NOT reduce a glob to its containing
-  // directory: a root-level file glob like `AGENTS.*.md` (which the default
-  // base config declares) would collapse to the repo root and be reported as
-  // "containing" every output — a false positive on a valid config.
   return {
-    label: `instructions: ${pattern}`,
+    label: `${family}: ${pattern}`,
     dir: candidateDir(resolveUserPath(rootDir, pattern)),
   }
 }
@@ -146,11 +139,18 @@ function declaredSourceCandidates(
     ...merged.skillSources.scoped.flatMap((pattern) =>
       directorySourceCandidates(rootDir, 'skills.scoped', pattern),
     ),
-    ...merged.customAgentSources.flatMap((pattern) =>
-      directorySourceCandidates(rootDir, 'customAgents', pattern),
-    ),
+    // Custom-agent sources are checked BOTH ways, because one pattern can be a
+    // directory OR a file/glob: the directory candidates catch a dir/dir-glob
+    // source that overlaps an output, and the literal candidate catches a
+    // file/file-glob source reaching INTO a managed output dir (e.g.
+    // `.claude/agents/*.md`), which the directory resolution alone would miss
+    // (it filters glob matches to directories).
+    ...merged.customAgentSources.flatMap((pattern) => [
+      ...directorySourceCandidates(rootDir, 'customAgents', pattern),
+      literalSourceCandidate(rootDir, 'customAgents', pattern),
+    ]),
     ...merged.instructions.map((pattern) =>
-      instructionSourceCandidate(rootDir, pattern),
+      literalSourceCandidate(rootDir, 'instructions', pattern),
     ),
   ]
 }

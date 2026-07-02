@@ -61,6 +61,20 @@ test('a custom-agent output dir (.claude/agents) as a custom-agent source is rej
   expect(hasOverlap(guard({ customAgents: ['.claude/agents'] }))).toBe(true)
 })
 
+// Custom-agent sources can now be a file glob. A file glob reaching INTO a
+// managed output dir must still be caught — the dir-only candidate misses it
+// (it filters glob matches to directories), so a literal-path candidate covers
+// it as "output contains source".
+test('a custom-agent file glob into an output dir (.claude/agents/*.md) is rejected', () => {
+  expect(hasOverlap(guard({ customAgents: ['.claude/agents/*.md'] }))).toBe(
+    true,
+  )
+})
+
+test('a custom-agent file glob outside every output (.agents/*.md) is not a false positive', () => {
+  expect(guard({ customAgents: ['.agents/*.md'] })).toEqual([])
+})
+
 test('sourcing the generated AGENTS.md as an instruction is rejected', () => {
   expect(hasOverlap(guard({ instructions: ['AGENTS.md'] }))).toBe(true)
 })
