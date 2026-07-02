@@ -48,7 +48,10 @@ jobs:
           VERSION=$(jq -r '.devDependencies["@varlock/bumpy"] // .dependencies["@varlock/bumpy"]' package.json | sed 's/[\^~]//')
           echo "BUMPY_VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - run: npx "@varlock/bumpy@$BUMPY_VERSION" ci check
+      # --no-fail: post the release-plan comment as a nudge, but never block a
+      # PR for lacking a bump file. Bump files are opt-in — a change that needs
+      # no release just merges; add one (or `bumpy add --empty`) when you do.
+      - run: npx "@varlock/bumpy@$BUMPY_VERSION" ci check --no-fail
         env:
           GH_TOKEN: ${{ github.token }}
 
