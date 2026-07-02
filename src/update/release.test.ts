@@ -3,7 +3,11 @@ import type { spawn as nodeSpawn } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 
 import { expect, test, vi } from 'vitest'
-import { readAgentplanRelease, stripReleaseTagPrefix } from './release.ts'
+import {
+  normalizeReleaseTarget,
+  readAgentplanRelease,
+  stripReleaseTagPrefix,
+} from './release.ts'
 
 // The default lookup spawns `gh` asynchronously so the update spinner keeps
 // animating during the network call; readAgentplanRelease is therefore async and
@@ -182,4 +186,41 @@ test('stripReleaseTagPrefix strips the agentplan@ prefix', () => {
 test('stripReleaseTagPrefix tolerates a tag missing the prefix instead of corrupting it', () => {
   expect(stripReleaseTagPrefix('1.2.3')).toBe('1.2.3')
   expect(stripReleaseTagPrefix('v1.2.3')).toBe('v1.2.3')
+})
+
+// Regression: an installed binary from before the `agentplan@<version>` tag
+// format could not parse the new tags, so `agentplan update` failed with
+// "invalid agentplan version: agentplan@0.4.1". normalizeReleaseTarget must
+// accept every form a user or the release API can hand it.
+test('normalizeReleaseTarget accepts bare, v-prefixed, and agentplan@ tag forms', () => {
+  expect(normalizeReleaseTarget('1.2.3')).toEqual({
+    tagName: 'agentplan@1.2.3',
+    version: '1.2.3',
+  })
+  expect(normalizeReleaseTarget('v1.2.3')).toEqual({
+    tagName: 'agentplan@1.2.3',
+    version: '1.2.3',
+  })
+  expect(normalizeReleaseTarget('agentplan@1.2.3')).toEqual({
+    tagName: 'agentplan@1.2.3',
+    version: '1.2.3',
+  })
+})
+
+test('normalizeReleaseTarget rejects a non-version target', () => {
+  expect(() => normalizeReleaseTarget('agentplan@not-a-version')).toThrow(
+    /invalid agentplan version/,
+  )
+})
+
+// Regression: `agentplan update agentplan@1.2.3` (a user copying the tag they
+// saw) must resolve, not throw. readAgentplanRelease(target) runs the target
+// through normalizeReleaseTarget before touching the network.
+test('readAgentplanRelease accepts an agentplan@ tag as the update target', async () => {
+  const release = await readAgentplanRelease('agentplan@1.2.3', {
+    runGh: () => ghJson('agentplan@1.2.3', 'https://example.test/1.2.3'),
+  })
+
+  expect(release.version).toBe('1.2.3')
+  expect(release.tagName).toBe('agentplan@1.2.3')
 })

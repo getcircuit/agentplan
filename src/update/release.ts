@@ -43,13 +43,22 @@ type ReleaseLookupOptions = {
  */
 const RELEASE_TAG_PREFIX = 'agentplan@'
 
-/** Normalize a release target like `0.2.1` or `v0.2.1` into agentplan's release tag and version strings. */
+/**
+ * Normalize a release target into agentplan's release tag and version strings.
+ * Accepts a bare version (`0.2.1`), a `v`-prefixed version (`v0.2.1`), and the
+ * raw `agentplan@0.2.1` release tag — the last so a user copying the tag they
+ * see (e.g. from `agentplan update`'s output or a release page) still resolves,
+ * instead of failing with "invalid agentplan version".
+ */
 function normalizeReleaseTarget(target: string): {
   tagName: string
   version: string
 } {
   const trimmed = target.trim()
-  const version = trimmed.replace(/^v/, '')
+  const withoutTagPrefix = trimmed.startsWith(RELEASE_TAG_PREFIX)
+    ? trimmed.slice(RELEASE_TAG_PREFIX.length)
+    : trimmed
+  const version = withoutTagPrefix.replace(/^v/, '')
 
   if (!isSemverString(version)) {
     throw new Error(`invalid agentplan version: ${target}`)
