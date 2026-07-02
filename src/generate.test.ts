@@ -376,6 +376,49 @@ test('merges base and user sources with deduplication', () => {
   expect(paths).toEqual(['base.md', 'shared.md', 'user.md'])
 })
 
+test('a ~-based instruction source is read from the fake home', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['~/notes/AGENTS.md'] },
+    },
+  })
+
+  fs.mkdirSync('/home/agent/notes', { recursive: true })
+  fs.writeFileSync('/home/agent/notes/AGENTS.md', '# Home instructions')
+
+  generateToFs(configPath)
+
+  const content = fs.readFileSync('/workspace/AGENTS.md', 'utf8')
+
+  expect(content).toContain('# Home instructions')
+})
+
+test('a ~-based extends base is read from the fake home', () => {
+  fs.mkdirSync('/home/agent/shared', { recursive: true })
+  fs.writeFileSync(
+    '/home/agent/shared/agentplan.base.json',
+    JSON.stringify({ sources: { instructions: ['base.md'] } }),
+  )
+
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      extends: '~/shared/agentplan.base.json',
+      sources: { instructions: [] },
+    },
+    sourceFiles: {
+      'base.md': '# Base from home extends',
+    },
+  })
+
+  generateToFs(configPath)
+
+  const content = fs.readFileSync('/workspace/AGENTS.md', 'utf8')
+
+  expect(content).toContain('# Base from home extends')
+})
+
 test('classifies source origins correctly', () => {
   const { configPath } = createAgentplanWorkspace({
     baseConfig: {

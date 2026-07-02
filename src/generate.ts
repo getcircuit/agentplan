@@ -42,7 +42,7 @@ import { isContainedRelativePath } from './artifacts/ledger.ts'
 import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import type { McpConfig } from './mcp/validator.ts'
-import { siblingGeneratedPath } from './paths.ts'
+import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import {
   escapeRegExp,
@@ -217,9 +217,7 @@ type UserConfig = {
 class UserFacingError extends Error {}
 
 function resolveContextPath(ctx: GeneratorContext, filePath: string): string {
-  return path.isAbsolute(filePath)
-    ? filePath
-    : path.resolve(ctx.rootDir, filePath)
+  return resolveUserPath(ctx.rootDir, filePath)
 }
 
 function readJsonc<T>(ctx: GeneratorContext, filePath: string): T | null {
@@ -414,7 +412,7 @@ function resolveSourcePattern(
 ): Array<{ path: string; matchedBy?: string }> {
   if (!pattern.includes('*')) {
     // Literal path — resolve directly.
-    const absolutePath = path.resolve(ctx.rootDir, pattern)
+    const absolutePath = resolveUserPath(ctx.rootDir, pattern)
 
     if (!fs.existsSync(absolutePath)) {
       return []
@@ -430,7 +428,7 @@ function resolveSourcePattern(
   // Glob pattern — split into directory and file pattern.
   const patternDir = path.dirname(pattern)
   const fileGlob = path.basename(pattern)
-  const absoluteDir = path.resolve(ctx.rootDir, patternDir)
+  const absoluteDir = resolveUserPath(ctx.rootDir, patternDir)
 
   if (!fs.existsSync(absoluteDir) || !fs.statSync(absoluteDir).isDirectory()) {
     return []
@@ -496,7 +494,7 @@ function resolveAllSources(
     const resolved = resolveSourcePattern(ctx, pattern)
 
     if (resolved.length === 0 && !pattern.includes('*')) {
-      const absolutePath = path.resolve(ctx.rootDir, pattern)
+      const absolutePath = resolveUserPath(ctx.rootDir, pattern)
 
       if (!fs.existsSync(absolutePath)) {
         missingLiteralPatterns.push(pattern)
@@ -622,7 +620,7 @@ function loadSourceContents(
 
   for (const source of resolvedSources) {
     if (contents.has(source.path)) continue
-    const absolutePath = path.resolve(ctx.rootDir, source.path)
+    const absolutePath = resolveUserPath(ctx.rootDir, source.path)
 
     try {
       contents.set(

@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { normalizedRelativePath } from '../paths.ts'
+import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { warning as diagWarning, notice as diagNotice } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
@@ -541,7 +541,7 @@ function normalizedPreferencePath(
   preferencePath: string,
 ): string {
   return normalizedRelativePath(
-    path.relative(ctx.rootDir, path.resolve(ctx.rootDir, preferencePath)),
+    path.relative(ctx.rootDir, resolveUserPath(ctx.rootDir, preferencePath)),
   )
 }
 
@@ -1095,7 +1095,7 @@ function resolvePolicy(
   let mergedSources: ResolvedSources = { ...emptySources }
 
   for (const extendsPath of extendsPaths) {
-    const absolutePath = path.resolve(ctx.rootDir, extendsPath)
+    const absolutePath = resolveUserPath(ctx.rootDir, extendsPath)
     const base = readJson<WorkspacePolicy>(absolutePath, null)
 
     if (!base) continue

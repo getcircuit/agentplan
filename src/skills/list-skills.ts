@@ -3,7 +3,11 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { parseJsonc } from '../validation.ts'
-import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
+import {
+  normalizedRelativePath,
+  resolveUserPath,
+  siblingGeneratedPath,
+} from '../paths.ts'
 import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
 import type { ManagedRuntimeMarker } from '../managed-packages.ts'
 import { parseSkillFile, runtimeDirectoryName } from './skill-helpers.ts'
@@ -254,7 +258,7 @@ function configDependencyPaths(configPath: string): string[] {
       .filter(
         (extendsPath): extendsPath is string => typeof extendsPath === 'string',
       )
-      .map((extendsPath) => path.resolve(repoRoot, extendsPath)),
+      .map((extendsPath) => resolveUserPath(repoRoot, extendsPath)),
   ]
 }
 

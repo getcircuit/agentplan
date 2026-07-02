@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import type { SourceBucket } from '../declared-config.ts'
-import { expandHome, normalizedRelativePath } from '../paths.ts'
+import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
 import { escapeRegExp } from '../validation.ts'
 import {
   skillReference,
@@ -197,10 +197,9 @@ function resolveSourcePath(
 ): string[] {
   // A leading `~` is the home directory, so a personal skills folder can be
   // declared as `~/Projects/skills` rather than a brittle `../../` chain.
-  const expandedPath = expandHome(sourcePath)
-  const absolutePath = path.resolve(ctx.rootDir, expandedPath)
+  const absolutePath = resolveUserPath(ctx.rootDir, sourcePath)
 
-  if (!expandedPath.includes('*')) {
+  if (!sourcePath.includes('*')) {
     if (
       fs.existsSync(absolutePath) &&
       fs.statSync(absolutePath).isDirectory() &&
@@ -212,14 +211,14 @@ function resolveSourcePath(
     return []
   }
 
-  const segments = expandedPath.split('/')
+  const segments = sourcePath.split('/')
   const globIndex = segments.findIndex((segment) => segment.includes('*'))
 
   if (globIndex === -1) {
     return []
   }
 
-  const parentPath = path.resolve(
+  const parentPath = resolveUserPath(
     ctx.rootDir,
     segments.slice(0, globIndex).join('/') || '.',
   )

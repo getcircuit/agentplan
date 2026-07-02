@@ -56,6 +56,21 @@ function expandHome(filePath: string): string {
 }
 
 /**
+ * The single resolver for every user-supplied config path (instruction
+ * sources, `extends`, skill sources, file-preference patterns, custom-agent
+ * sources, and any other path a user writes into their config): expands a
+ * leading `~` to the home directory, then resolves the result against
+ * `rootDir` unless it is already absolute. Every user-config path must go
+ * through this function so `~/...` behaves identically everywhere, instead of
+ * only where a call site remembered to expand it.
+ */
+function resolveUserPath(rootDir: string, inputPath: string): string {
+  const expanded = expandHome(inputPath)
+
+  return path.isAbsolute(expanded) ? expanded : path.resolve(rootDir, expanded)
+}
+
+/**
  * Returns the path to a generated sibling file by replacing the source
  * file's extension with the given suffix. For example,
  * `siblingGeneratedPath('/root/agentplan.jsonc', 'lock.json')` returns
@@ -78,4 +93,10 @@ function normalizedRelativePath(value: string): string {
   return value.split(path.sep).join('/')
 }
 
-export { expandHome, normalizedRelativePath, packageRoot, siblingGeneratedPath }
+export {
+  expandHome,
+  normalizedRelativePath,
+  packageRoot,
+  resolveUserPath,
+  siblingGeneratedPath,
+}

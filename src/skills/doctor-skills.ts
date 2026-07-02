@@ -5,7 +5,11 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
 import { parseJsonc } from '../validation.ts'
-import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
+import {
+  normalizedRelativePath,
+  resolveUserPath,
+  siblingGeneratedPath,
+} from '../paths.ts'
 import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
 import type { ComputeResolvedSkillsResult } from '../generate-workspace.ts'
 import {
@@ -595,7 +599,7 @@ function resolvePolicy({
       continue
     }
 
-    const absolutePath = path.resolve(ctx.rootDir, extendsPath)
+    const absolutePath = resolveUserPath(ctx.rootDir, extendsPath)
     const base = readOptionalJson<WorkspacePolicy>({
       ctx,
       diagnostics,

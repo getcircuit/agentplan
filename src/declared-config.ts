@@ -1,8 +1,8 @@
 import fs from 'node:fs'
-import path from 'node:path'
 
 import type { Diagnostic } from './diagnostics.ts'
 import { warning as diagWarning } from './diagnostics.ts'
+import { resolveUserPath } from './paths.ts'
 import { isRecord, parseJsonc } from './validation.ts'
 
 // The single reader of what an agentplan config declares. Generation (strict,
@@ -189,9 +189,7 @@ function loadInheritedConfig(
   let merged = emptyLayer()
 
   for (const relative of normalizeExtends(extendsValue)) {
-    const absolute = path.isAbsolute(relative)
-      ? relative
-      : path.resolve(rootDir, relative)
+    const absolute = resolveUserPath(rootDir, relative)
 
     merged = mergeLayers(
       merged,

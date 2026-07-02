@@ -12,7 +12,7 @@ import path from 'node:path'
 import { customAgentsSurfaces } from '../agents/index.ts'
 import { error as diagError } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
-import { expandHome } from '../paths.ts'
+import { resolveUserPath } from '../paths.ts'
 import { resolveSourcePath } from '../skills/skill-helpers.ts'
 import type { CustomAgentSources } from './sources.ts'
 
@@ -143,9 +143,7 @@ function sourceCandidates(
   const candidates: Array<{ pattern: string; dir: CandidateDir }> = []
 
   for (const pattern of patterns) {
-    const expanded = expandHome(pattern)
-
-    if (expanded.includes('*')) {
+    if (pattern.includes('*')) {
       for (const dir of resolveSourcePath({ rootDir }, pattern)) {
         candidates.push({ pattern, dir: candidateDir(dir) })
       }
@@ -155,7 +153,7 @@ function sourceCandidates(
 
     candidates.push({
       pattern,
-      dir: candidateDir(path.resolve(rootDir, expanded)),
+      dir: candidateDir(resolveUserPath(rootDir, pattern)),
     })
   }
 

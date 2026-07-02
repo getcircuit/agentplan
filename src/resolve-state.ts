@@ -30,6 +30,7 @@ import {
 import type { RuleKind } from './skills/skill-helpers.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import type { McpServer } from './mcp/validator.ts'
+import { resolveUserPath } from './paths.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
 import { escapeRegExp, isRecord } from './validation.ts'
 
@@ -489,7 +490,7 @@ function resolveMcpServers(
 /** Every real file a glob pattern matches on disk, in sorted order, ignoring dedup. */
 function globMatchedFiles(repoRoot: string, pattern: string): string[] {
   const patternDir = path.dirname(pattern)
-  const dir = path.resolve(repoRoot, patternDir)
+  const dir = resolveUserPath(repoRoot, patternDir)
   const fileGlob = path.basename(pattern)
   const regex = new RegExp(
     `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
@@ -523,7 +524,7 @@ function instructionContents(
 
   for (const file of files) {
     try {
-      const text = fs.readFileSync(path.resolve(repoRoot, file), 'utf8')
+      const text = fs.readFileSync(resolveUserPath(repoRoot, file), 'utf8')
 
       out[file] =
         text.length > MAX_INSTRUCTION_CHARS
