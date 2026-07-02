@@ -3,6 +3,13 @@
 
 
 
+
+## 0.6.0
+<sub>2026-07-02</sub>
+
+- *(minor)*
+  Custom-agent sources accept file globs and single files, not just directories: a folder contributes its agent files, a glob or file contributes the files it matches. The source↔output guard now also catches a file/file-glob source reaching into a materialized output dir.
+
 ## 0.5.1
 <sub>2026-07-02</sub>
 
