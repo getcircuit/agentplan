@@ -31,8 +31,9 @@ import type { RuleKind } from './skills/skill-helpers.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import type { McpServer } from './mcp/validator.ts'
 import { resolveUserPath } from './paths.ts'
+import { resolveGlobFiles } from './source-glob.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
-import { escapeRegExp, isRecord } from './validation.ts'
+import { isRecord } from './validation.ts'
 
 /**
  * Where a declaration comes from. `user` means it is in this workspace's own
@@ -487,28 +488,6 @@ function resolveMcpServers(
   }))
 }
 
-/** Every real file a glob pattern matches on disk, in sorted order, ignoring dedup. */
-function globMatchedFiles(repoRoot: string, pattern: string): string[] {
-  const patternDir = path.dirname(pattern)
-  const dir = resolveUserPath(repoRoot, patternDir)
-  const fileGlob = path.basename(pattern)
-  const regex = new RegExp(
-    `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
-  )
-
-  try {
-    return fs
-      .readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && regex.test(entry.name))
-      .map((entry) =>
-        patternDir === '.' ? entry.name : `${patternDir}/${entry.name}`,
-      )
-      .sort((a, b) => a.localeCompare(b))
-  } catch {
-    return []
-  }
-}
-
 /** A read cap so a large or binary instruction file cannot bloat the projection. */
 const MAX_INSTRUCTION_CHARS = 64 * 1024
 
@@ -576,7 +555,7 @@ function instructionMatch(
     )
     .map((source) => source.path)
 
-  const matched = isGlob ? globMatchedFiles(repoRoot, pattern) : files
+  const matched = isGlob ? resolveGlobFiles(repoRoot, pattern) : files
   const covered = isGlob && files.length === 0 && matched.length > 0
 
   return {

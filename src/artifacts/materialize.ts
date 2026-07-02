@@ -167,6 +167,11 @@ function parentRealpathWithinRoot(
   }
 }
 
+/** Whether a root-relative path is the given ancestor or nested inside it. */
+function isAtOrUnder(relativePath: string, ancestor: string): boolean {
+  return relativePath === ancestor || relativePath.startsWith(`${ancestor}/`)
+}
+
 function materializeArtifacts({
   operations,
   rootDir,
@@ -176,8 +181,26 @@ function materializeArtifacts({
 }): ArtifactOutcome[] {
   const outcomes: ArtifactOutcome[] = []
 
+  // A linked→proxied flip removes the old skill symlink, then writes the proxy
+  // package files under that same path. When the removal DECLINES — the symlink
+  // is foreign (points somewhere we don't manage), so we leave it — every later
+  // op under that path would act THROUGH the surviving symlink, mutating the
+  // user's target directory. parentRealpathWithinRoot only refuses a symlink that
+  // escapes the root; one aimed at another in-root directory slips past it.
+  // planLinkRemovalResult is side-effect free, so predict the declines up front
+  // (from the same initial disk state executeLinkRemoval will see — nothing below
+  // touches these symlink paths) and gate every nested write, link, and dir
+  // creation on them, turning a would-be write-through into an honest decline.
+  const declinedLinkPaths = operations.linkRemovals
+    .filter((removal) => planLinkRemovalResult(removal, rootDir) === 'declined')
+    .map((removal) => removal.rootRelativePath)
+
+  const isUnderDeclinedLink = (relativePath: string): boolean =>
+    declinedLinkPaths.some((declined) => isAtOrUnder(relativePath, declined))
+
   for (const dir of operations.ensureDirs) {
     if (!staysWithinRoot(rootDir, dir)) continue
+    if (isUnderDeclinedLink(dir)) continue
     const absoluteDir = path.join(rootDir, dir)
     // A symlinked ancestor lexically under the root can redirect the mkdir
     // outside the workspace (e.g. `.agents -> /outside` would make
@@ -193,9 +216,25 @@ function materializeArtifacts({
     outcomes.push(executeLinkRemoval(removal, rootDir))
   }
   for (const write of operations.writes) {
+    if (isUnderDeclinedLink(write.rootRelativePath)) {
+      outcomes.push({
+        rootRelativePath: write.rootRelativePath,
+        operation: 'write',
+        result: 'declined',
+      })
+      continue
+    }
     outcomes.push(executeWrite(write, rootDir))
   }
   for (const write of operations.linkWrites) {
+    if (isUnderDeclinedLink(write.rootRelativePath)) {
+      outcomes.push({
+        rootRelativePath: write.rootRelativePath,
+        operation: 'link',
+        result: 'declined',
+      })
+      continue
+    }
     outcomes.push(executeLinkWrite(write, rootDir))
   }
 

@@ -43,9 +43,13 @@ import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import type { McpConfig } from './mcp/validator.ts'
 import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
+import {
+  isGlobPattern,
+  patternMatchesPath,
+  resolveGlobFiles,
+} from './source-glob.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import {
-  escapeRegExp,
   hashText,
   isRecord,
   normalizeSourceContent,
@@ -402,15 +406,17 @@ function detectInstalledTargets(): Set<AgentId> {
 // Source resolution (globs)
 
 /**
- * Resolves a source path pattern into concrete file paths. Supports glob
- * patterns like `agents.*.md`. Missing non-glob sources produce warnings
- * rather than errors to allow optional files like AGENTS.user.md.
+ * Resolves a source path pattern into concrete file paths. Supports a wildcard
+ * segment anywhere in the path, so a directory wildcard (one `*` standing in for
+ * each child directory before an `AGENTS.md`) resolves, not just a basename
+ * wildcard like `agents.*.md`. Missing non-glob sources produce warnings rather
+ * than errors to allow optional files like AGENTS.user.md.
  */
 function resolveSourcePattern(
   ctx: GeneratorContext,
   pattern: string,
 ): Array<{ path: string; matchedBy?: string }> {
-  if (!pattern.includes('*')) {
+  if (!isGlobPattern(pattern)) {
     // Literal path — resolve directly.
     const absolutePath = resolveUserPath(ctx.rootDir, pattern)
 
@@ -425,50 +431,10 @@ function resolveSourcePattern(
     return [{ path: pattern }]
   }
 
-  // Glob pattern — split into directory and file pattern.
-  const patternDir = path.dirname(pattern)
-  const fileGlob = path.basename(pattern)
-  const absoluteDir = resolveUserPath(ctx.rootDir, patternDir)
-
-  if (!fs.existsSync(absoluteDir) || !fs.statSync(absoluteDir).isDirectory()) {
-    return []
-  }
-
-  const globRegex = new RegExp(
-    `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
-  )
-
-  const matches: Array<{ path: string; matchedBy: string }> = []
-
-  for (const entry of fs.readdirSync(absoluteDir, { withFileTypes: true })) {
-    if (!entry.isFile() || !globRegex.test(entry.name)) continue
-    const relativePath =
-      patternDir === '.' ? entry.name : `${patternDir}/${entry.name}`
-
-    matches.push({ path: relativePath, matchedBy: pattern })
-  }
-
-  return matches.sort((a, b) => a.path.localeCompare(b.path))
-}
-
-function patternMatchesPath(pattern: string, filePath: string): boolean {
-  if (!pattern.includes('*')) {
-    return pattern === filePath
-  }
-
-  const patternDir = path.dirname(pattern)
-  const fileDir = path.dirname(filePath)
-
-  if (patternDir !== fileDir) {
-    return false
-  }
-
-  const fileGlob = path.basename(pattern)
-  const globRegex = new RegExp(
-    `^${fileGlob.split('*').map(escapeRegExp).join('.*')}$`,
-  )
-
-  return globRegex.test(path.basename(filePath))
+  return resolveGlobFiles(ctx.rootDir, pattern).map((match) => ({
+    path: match,
+    matchedBy: pattern,
+  }))
 }
 
 function isOptionalAgentsOverlay(pathValue: string): boolean {

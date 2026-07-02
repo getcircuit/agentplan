@@ -170,6 +170,7 @@ type DiagnosticCode =
   | 'skills-policy-string-array-item'
   | 'skills-policy-string-array-shape'
   | 'skills-policy-user-shape'
+  | 'skills-config-unresolved'
   | 'skills-reserved-instruction-file'
   | 'skills-runtime-proxy-unexpected-entry'
   | 'skills-runtime-stale'

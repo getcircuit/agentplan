@@ -300,6 +300,50 @@ test('writes normally through a contained (within-root) symlinked ancestor', () 
   expect(fs.readFileSync(path.join(realHome, 'note.md'), 'utf8')).toBe('ok\n')
 })
 
+test('a linked→proxied flip never writes through a declined foreign symlink', () => {
+  // The flip plan removes the old skill symlink, then writes the proxy package
+  // files under that same path. Here the symlink is FOREIGN — the user pointed
+  // it at another in-root directory — so the removal declines and the symlink
+  // survives. Without the gate, the nested writes would land THROUGH the surviving
+  // symlink into the user's target (parentRealpathWithinRoot lets an in-root
+  // symlink pass). The writes must be declined and the user's directory untouched.
+  const userTarget = path.join(rootDir, 'user-target')
+  fs.mkdirSync(userTarget, { recursive: true })
+  fs.writeFileSync(path.join(userTarget, 'keep.md'), 'user file\n')
+
+  const skillDir = path.join(rootDir, '.agents/skills')
+  fs.mkdirSync(skillDir, { recursive: true })
+  // Foreign symlink: points at the user's in-root directory, not a managed target.
+  fs.symlinkSync('../../user-target', path.join(skillDir, 'foo'))
+
+  const operations = emptyOperations()
+  operations.ensureDirs.push('.agents/skills/foo')
+  operations.linkRemovals.push({
+    rootRelativePath: '.agents/skills/foo',
+    // The managed spelling we would have written; the foreign target is not here,
+    // so the removal declines and the symlink stays the user's.
+    acceptedTargets: ['../../sources/foo'],
+  })
+  operations.writes.push({
+    rootRelativePath: '.agents/skills/foo/SKILL.md',
+    content: 'proxy package\n',
+  })
+
+  const outcomes = materializeArtifacts({ operations, rootDir })
+
+  const unlink = outcomes.find((o) => o.operation === 'unlink')
+  const write = outcomes.find((o) => o.operation === 'write')
+  expect(unlink?.result).toBe('declined')
+  expect(write?.result).toBe('declined')
+
+  // Nothing was written through the surviving symlink into the user's directory.
+  expect(fs.existsSync(path.join(userTarget, 'SKILL.md'))).toBe(false)
+  expect(fs.readdirSync(userTarget)).toEqual(['keep.md'])
+
+  // The foreign symlink is left exactly as the user had it.
+  expect(fs.readlinkSync(path.join(skillDir, 'foo'))).toBe('../../user-target')
+})
+
 test('declines a removal whose artifact ancestor is a symlink escaping the root, leaving the outside file untouched', () => {
   // A managed artifact whose HOME directory is a symlink pointing outside the
   // root (e.g. `.claude -> ~/.claude`). The artifact path is lexically under the

@@ -4,7 +4,11 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
-import { assertSurfacesDisjoint, ownedSkillLedger } from './apply.ts'
+import {
+  assertSurfacesDisjoint,
+  collisionCheckSurfaces,
+  ownedSkillLedger,
+} from './apply.ts'
 import {
   emptyOperations,
   materializeArtifacts,
@@ -154,6 +158,44 @@ test('a collision on a removal path is also rejected', () => {
   expect(() => assertSurfacesDisjoint([writer, remover])).toThrow(
     /Surface path collision/,
   )
+})
+
+// Regression: the skills runtime materializes through its own executor pass, so
+// it used to bypass the disjointness gate entirely. A harness bridge (or custom
+// agent) that writes where a skill symlink lands would then clobber it with no
+// error. collisionCheckSurfaces folds the skills plan into the checked set, so a
+// collision is caught before any surface writes.
+test('a skills-runtime path colliding with a surface is rejected', () => {
+  const collidingPath = '.agents/skills/pinned'
+  const harness = writeSurface('harness', collidingPath)
+
+  const skillOutputs = {
+    schema: null,
+    runtime: {
+      operations: {
+        ...emptyOperations(),
+        linkWrites: [
+          {
+            rootRelativePath: collidingPath,
+            target: '../../src/pinned',
+            acceptedTargets: ['../../src/pinned'],
+          },
+        ],
+      },
+      ledger: [],
+      legacyRemovals: [],
+    },
+  }
+
+  expect(() =>
+    assertSurfacesDisjoint(collisionCheckSurfaces([harness], skillOutputs)),
+  ).toThrow(/Surface path collision.*\.agents\/skills\/pinned/)
+})
+
+test('collisionCheckSurfaces omits the skills plan when there are no skill outputs', () => {
+  const surfaces = [writeSurface('harness', 'CLAUDE.md')]
+
+  expect(collisionCheckSurfaces(surfaces, null)).toBe(surfaces)
 })
 
 test('disjoint surfaces pass the assertion', () => {

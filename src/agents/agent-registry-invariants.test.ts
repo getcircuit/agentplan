@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   AGENTS,
+  CANONICAL_AGENTS_FILENAME,
   assertRegistryWritePathsContained,
   isRepoContainedWritePath,
   surfaceWritePaths,
@@ -35,5 +36,57 @@ describe('Agentplan registry invariants', () => {
 
   test('the runtime tripwire passes for the current registry', () => {
     expect(() => assertRegistryWritePathsContained()).not.toThrow()
+  })
+
+  test('every surfaceId is unique within its kind', () => {
+    // Capability seams (generate, lock, doctor) filter surfaces by kind and then
+    // key by surfaceId, so identity only has to be unique per kind — one agent
+    // legitimately reuses its id across an instruction and a skills surface. A
+    // collision WITHIN a kind would let one surface's plan silently shadow
+    // another's. Nothing enforced it.
+    const seen = new Map<string, string>()
+
+    for (const agent of AGENTS) {
+      for (const surface of agent.surfaces) {
+        const key = `${surface.kind}:${surface.surfaceId}`
+        const prior = seen.get(key)
+        expect(
+          prior,
+          `${surface.kind} surfaceId '${surface.surfaceId}' is declared by both '${prior}' and '${agent.id}'; per-kind surface identity must be unique so locks and outcomes never collide.`,
+        ).toBeUndefined()
+        seen.set(key, agent.id)
+      }
+    }
+  })
+
+  test('no two surfaces of the same kind materialize to the same path', () => {
+    // Two agents writing the same file (a bridge copy, a skills symlink, an mcp
+    // artifact, a custom-agents dir) would clobber each other and corrupt the
+    // ownership ledger. The one legitimate shared target is the canonical
+    // AGENTS.md instruction pointer: the base generator writes it once and every
+    // AGENTS-convention harness merely reads it, so it is excluded here.
+    const byKind = new Map<string, Map<string, string>>()
+
+    for (const agent of AGENTS) {
+      for (const surface of agent.surfaces) {
+        const isSharedCanonical =
+          surface.kind === 'instruction' &&
+          surface.path === CANONICAL_AGENTS_FILENAME
+
+        if (isSharedCanonical) continue
+
+        const paths = byKind.get(surface.kind) ?? new Map<string, string>()
+        byKind.set(surface.kind, paths)
+
+        for (const writePath of surfaceWritePaths(surface)) {
+          const prior = paths.get(writePath)
+          expect(
+            prior,
+            `${surface.kind} surfaces from '${prior}' and '${agent.id}' both materialize to '${writePath}'; per-kind write targets must be unique so agents never clobber each other.`,
+          ).toBeUndefined()
+          paths.set(writePath, agent.id)
+        }
+      }
+    }
   })
 })

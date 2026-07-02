@@ -274,7 +274,11 @@ function validatePolicy({
   })
   validateSkillPreferenceObject({
     diagnostics,
-    allowedValues: ['state'],
+    // Base/extends policy may pin a skill with a `file:` preference, and
+    // generate honors it (it merges base skills and injects the file: paths).
+    // Doctor must accept the same values it does — matching the user-skills
+    // validation below — or it flags a base file: pin that generate uses fine.
+    allowedValues: ['state', 'file'],
     keyPattern: defaultSkillPreferencePattern,
     keyPatternDescription:
       'a skill name, skillset:name, namespace:skill-name key, or wildcard',
@@ -1193,6 +1197,16 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
     validateRuntimeDrift({ ctx, diagnostics, computed })
     validateManagedRuntimeSkills({ ctx, diagnostics, computed })
     validateGeneratedSchema({ ctx, diagnostics, computed, userSchema })
+  } else if (
+    computed.kind === 'invalid-config' &&
+    computed.reason === 'skills-config'
+  ) {
+    // A bad skills preference — e.g. an unresolvable `file:` pin — passes the
+    // shape/value checks above (a `file:<path>` string is a valid value) but
+    // fails when compute resolves it. Only compute sees it, so surface the
+    // message here or doctor stays silent while generate errors. `config-shape`
+    // failures are already reported by validateUserSkills, so they skip.
+    diagnostics.push(diagError('skills-config-unresolved', computed.message))
   }
 
   return { diagnostics }

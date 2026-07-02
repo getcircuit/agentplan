@@ -183,7 +183,7 @@ function applyGenerateOutputs({
       : []),
   ]
 
-  assertSurfacesDisjoint(preLockSurfaces)
+  assertSurfacesDisjoint(collisionCheckSurfaces(preLockSurfaces, skillOutputs))
 
   // Execute one surface at a time, in array order, collecting each surface's
   // outcomes directly from its own executor call.
@@ -300,6 +300,32 @@ function applyGenerateOutputs({
  * spaces by design, so a collision means a planning mistake, not a tolerable
  * case.
  */
+/**
+ * The surface set the collision check must cover. The skills runtime
+ * materializes through its own executor pass (applySkillRuntime), not the
+ * preLockSurfaces loop, so it never rode along in the disjointness check even
+ * though its artifact paths must be disjoint from every other surface: a harness
+ * bridge or custom-agent file that writes where a skill symlink lands would
+ * clobber it and corrupt the ownership ledger. Fold its plan in here so the
+ * check sees it — the runtime is still materialized separately.
+ */
+function collisionCheckSurfaces(
+  preLockSurfaces: SurfacePlan[],
+  skillOutputs: SkillOutputs | null,
+): SurfacePlan[] {
+  if (!skillOutputs) return preLockSurfaces
+
+  return [
+    ...preLockSurfaces,
+    {
+      surfaceId: 'skills',
+      operations: skillOutputs.runtime.operations,
+      ledger: skillOutputs.runtime.ledger,
+      diagnostics: [],
+    },
+  ]
+}
+
 function assertSurfacesDisjoint(surfaces: SurfacePlan[]): void {
   const ownerByPath = new Map<string, string>()
 
@@ -499,6 +525,7 @@ export {
   applyGenerateOutputs,
   applySkillOutputs,
   assertSurfacesDisjoint,
+  collisionCheckSurfaces,
   ownedSkillLedger,
   readLockOwnedArtifacts,
 }

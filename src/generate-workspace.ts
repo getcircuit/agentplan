@@ -498,7 +498,16 @@ function generateSkillsWorkspace({
  */
 type ComputeResolvedSkillsResult =
   | { kind: 'no-config' }
-  | { kind: 'invalid-config'; message: string }
+  | {
+      kind: 'invalid-config'
+      message: string
+      // `config-shape`: a shape-invalid config (the workspace UserFacingError).
+      // Doctor already reports these via validateUserSkills, so it skips them.
+      // `skills-config`: a resolvable-shape config with a bad skills preference
+      // such as an unresolvable `file:` pin (the skills UserFacingError). Only
+      // compute/generate surfaces it, so doctor must emit it or it stays silent.
+      reason: 'config-shape' | 'skills-config'
+    }
   | {
       kind: 'computed'
       skills: SkillLockEntry[]
@@ -532,11 +541,20 @@ function computeResolvedSkillsWorkspace({
     //     (deep in `resolveSkills` -> `validatePathPreferences`) — an
     //     unresolvable `file:` pin.
     // Anything else is a real bug and rethrows.
-    if (
-      error instanceof UserFacingError ||
-      error instanceof SkillUserFacingError
-    ) {
-      return { kind: 'invalid-config', message: error.message }
+    if (error instanceof UserFacingError) {
+      return {
+        kind: 'invalid-config',
+        message: error.message,
+        reason: 'config-shape',
+      }
+    }
+
+    if (error instanceof SkillUserFacingError) {
+      return {
+        kind: 'invalid-config',
+        message: error.message,
+        reason: 'skills-config',
+      }
     }
 
     throw error

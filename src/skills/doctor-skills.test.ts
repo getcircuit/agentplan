@@ -709,6 +709,39 @@ test('doctor passes when skills are inherited via extends and absent from user c
   )
 })
 
+test('doctor accepts a file: pin in an extends base policy', () => {
+  // Regression: generate honors a `file:` preference declared in an `extends`
+  // base, but doctor's base-policy validator only allowed "enabled"/"disabled"
+  // and flagged the base pin as an invalid value. The base and user validators
+  // must accept the same set.
+  const repoRoot = '/workspace'
+
+  writeJson({
+    data: {
+      sources: { global: ['skills'] },
+      skills: { pinned: 'file:knowledge/skills/pinned' },
+    },
+    filePath: path.posix.join(repoRoot, 'agentplan.default.json'),
+  })
+
+  const configPath = path.posix.join(repoRoot, 'agentplan.jsonc')
+
+  writeJson({
+    data: {
+      $schema: './agentplan.schema.json',
+      extends: './agentplan.default.json',
+    },
+    filePath: configPath,
+  })
+
+  const result = doctorSkills({ configPath })
+
+  // The base file: pin must not be rejected as an invalid preference value.
+  expect(
+    result.diagnostics.some((d) => d.code === 'skills-policy-preference-value'),
+  ).toBe(false)
+})
+
 test('doctor still rejects a malformed skills value even when extends is present', () => {
   // A non-object `skills` value (e.g. a string) must remain an error
   // regardless of whether the config uses `extends`.
@@ -1008,14 +1041,15 @@ test('doctor does not crash on a shape-invalid config; the drift check is skippe
   ).toBe(false)
 })
 
-test('doctor does not crash on an unresolvable file: pin; the drift check is skipped', () => {
+test('doctor surfaces an unresolvable file: pin instead of silently skipping', () => {
   const configPath = '/workspace/agentplan.jsonc'
 
-  // A valid-SHAPE config whose `file:` pin points at nothing. Resolution throws
-  // the SKILLS UserFacingError deep in validatePathPreferences.
-  // computeResolvedSkillsWorkspace now catches it and returns invalid-config, so
-  // doctor's recompute-backed checks skip instead of crashing. (Positively
-  // reporting the bad pin is a pre-existing gap on main and out of scope here.)
+  // A valid-SHAPE config whose `file:` pin points at nothing. The value passes
+  // the shape/preference checks (a `file:<path>` string is a valid value), so
+  // only resolution catches it: it throws the SKILLS UserFacingError deep in
+  // validatePathPreferences. computeResolvedSkillsWorkspace catches that and
+  // returns invalid-config with reason 'skills-config'. Doctor must emit it, or
+  // it stays silent while generate errors on the same config.
   writeText({
     filePath: configPath,
     text: '{ "skills": { "ghost": "file:does/not/exist" } }\n',
@@ -1027,7 +1061,15 @@ test('doctor does not crash on an unresolvable file: pin; the drift check is ski
     doctorResult = doctorSkills({ configPath })
   }).not.toThrow()
 
-  // The recompute-backed drift check bailed, so it emits no finding of its own.
+  // The bad pin is now reported, with the failing path in the message.
+  const unresolved = doctorResult!.diagnostics.find(
+    (d) => d.code === 'skills-config-unresolved',
+  )
+  expect(unresolved).toBeDefined()
+  expect(unresolved!.summary).toContain('does/not/exist')
+
+  // The recompute-backed drift check still bailed, so it emits no finding of its
+  // own — the config error is the only diagnostic about this state.
   expect(
     doctorResult!.diagnostics.some((d) => d.code === 'skills-runtime-stale'),
   ).toBe(false)
