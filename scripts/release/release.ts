@@ -384,14 +384,12 @@ function validate({
 }
 
 function printDryRunReport({
-  version,
   tag,
   sha256,
   manifestPath,
   releaseDir: dir,
   isUpload,
 }: {
-  version: string
   tag: string
   sha256: string
   manifestPath: string
@@ -589,7 +587,6 @@ function main(): void {
 
   if (isDryRun) {
     printDryRunReport({
-      version,
       tag,
       sha256: computedSha256,
       manifestPath,
