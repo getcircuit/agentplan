@@ -36,6 +36,13 @@ type ReleaseLookupOptions = {
   spawn?: typeof spawn
 }
 
+/**
+ * Tag prefix bumpy hardcodes for agentplan releases (`agentplan@<version>`,
+ * e.g. `agentplan@0.4.0`) — see .bumpy/_config.json. Not configurable there,
+ * so it is mirrored here for tag construction and parsing.
+ */
+const RELEASE_TAG_PREFIX = 'agentplan@'
+
 /** Normalize a release target like `0.2.1` or `v0.2.1` into agentplan's release tag and version strings. */
 function normalizeReleaseTarget(target: string): {
   tagName: string
@@ -48,7 +55,20 @@ function normalizeReleaseTarget(target: string): {
     throw new Error(`invalid agentplan version: ${target}`)
   }
 
-  return { tagName: `v${version}`, version }
+  return { tagName: `${RELEASE_TAG_PREFIX}${version}`, version }
+}
+
+/**
+ * Strip the `agentplan@` tag prefix a GitHub release's `tagName` carries, so
+ * the version stays clean (never leaks the prefix). Tolerant of a tag that
+ * somehow lacks the prefix: falls back to the raw value instead of corrupting
+ * it, then lets {@link isSemverString} validation (via
+ * {@link normalizeReleaseTarget}) reject anything that still isn't a version.
+ */
+function stripReleaseTagPrefix(tagName: string): string {
+  return tagName.startsWith(RELEASE_TAG_PREFIX)
+    ? tagName.slice(RELEASE_TAG_PREFIX.length)
+    : tagName
 }
 
 /**
@@ -135,7 +155,11 @@ async function readAgentplanRelease(
     throw new Error('GitHub release response did not include tagName')
   }
 
-  const release = normalizeReleaseTarget(parsed.tagName)
+  // The release's tagName is bumpy's `agentplan@<version>` tag, not a bare
+  // version or a `v<version>` update target, so strip its prefix (not
+  // normalizeReleaseTarget's leading-`v` handling) before deriving the clean
+  // version and re-deriving a canonical tagName.
+  const release = normalizeReleaseTarget(stripReleaseTagPrefix(parsed.tagName))
 
   return {
     tagName: release.tagName,
@@ -169,7 +193,9 @@ export {
   DEFAULT_RELEASE_REPO,
   normalizeReleaseTarget,
   readAgentplanRelease,
+  RELEASE_TAG_PREFIX,
   type ReleaseLookupOptions,
   releaseManifestName,
   releaseTarballName,
+  stripReleaseTagPrefix,
 }

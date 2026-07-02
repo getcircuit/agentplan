@@ -2115,6 +2115,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@varlock/bumpy@npm:1.17.0":
+  version: 1.17.0
+  resolution: "@varlock/bumpy@npm:1.17.0"
+  bin:
+    bumpy: dist/cli.mjs
+  checksum: 10c0/81bcab3c4868c598156ccaf239468a64fd992071251fda1170a561dca019f65e6ca414d9ec479e0bcb11243a3fd6dcef82e594d413444597ee6d64e9a7425996
+  languageName: node
+  linkType: hard
+
 "@vitest/browser@npm:^3.2.6":
   version: 3.2.6
   resolution: "@vitest/browser@npm:3.2.6"
@@ -2257,6 +2266,7 @@ __metadata:
     "@example-org/oxlint-config": "npm:^0.3.3"
     "@sveltejs/vite-plugin-svelte": "npm:^6.2.4"
     "@types/node": "npm:^24.13.2"
+    "@varlock/bumpy": "npm:1.17.0"
     "@vitest/browser": "npm:^3.2.6"
     husky: "npm:^9.1.7"
     jsonc-parser: "npm:3.3.1"

@@ -14,6 +14,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Fast, dedicated job (no install) so the release-plan comment posts within
+  # seconds rather than waiting on the full Gate job, and a missing bump file
+  # doesn't eat the rest of Gate's test signal.
+  bumpy-check:
+    name: 🐸 Bumpy check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # `checkout` needs read access; a job-level `permissions` block replaces
+      # the workflow default, so `contents: read` must be restated here or the
+      # private-repo checkout 404s.
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+
+      - name: Enable corepack
+        run: corepack enable
+
+      # Read the pinned bumpy version from package.json so a future version
+      # bump only requires editing that one field, not this workflow too.
+      - name: Resolve bumpy version
+        id: bumpy-version
+        run: |
+          VERSION=$(jq -r '.devDependencies["@varlock/bumpy"] // .dependencies["@varlock/bumpy"]' package.json | sed 's/[\^~]//')
+          echo "BUMPY_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - run: npx "@varlock/bumpy@$BUMPY_VERSION" ci check
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   gate:
     name: Gate
     runs-on: ubuntu-latest

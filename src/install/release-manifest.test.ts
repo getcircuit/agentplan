@@ -5,7 +5,7 @@ test('parses a well-formed manifest with cli asset and sha256', () => {
   const manifest = parseReleaseManifestJson(
     JSON.stringify({
       version: '1.2.3',
-      tag: 'v1.2.3',
+      tag: 'agentplan@1.2.3',
       commit: 'abc123',
       cli: {
         asset: 'agentplan-1.2.3.tgz',
@@ -15,8 +15,11 @@ test('parses a well-formed manifest with cli asset and sha256', () => {
     }),
   )
 
+  // The manifest's `tag` carries bumpy's full `agentplan@<version>` release
+  // tag, but `version` must stay the clean, prefix-free string used in asset
+  // names and install paths.
   expect(manifest.version).toBe('1.2.3')
-  expect(manifest.tag).toBe('v1.2.3')
+  expect(manifest.tag).toBe('agentplan@1.2.3')
   expect(manifest.commit).toBe('abc123')
   expect(manifest.cli?.asset).toBe('agentplan-1.2.3.tgz')
   expect(manifest.cli?.sha256).toBe('a'.repeat(64))
@@ -24,7 +27,7 @@ test('parses a well-formed manifest with cli asset and sha256', () => {
 
 test('accepts a manifest without optional commit or cli fields', () => {
   const manifest = parseReleaseManifestJson(
-    JSON.stringify({ version: '0.1.0', tag: 'v0.1.0' }),
+    JSON.stringify({ version: '0.1.0', tag: 'agentplan@0.1.0' }),
   )
 
   expect(manifest.version).toBe('0.1.0')
@@ -34,7 +37,7 @@ test('accepts a manifest without optional commit or cli fields', () => {
 
 test('rejects a manifest missing the required version', () => {
   expect(() =>
-    parseReleaseManifestJson(JSON.stringify({ tag: 'v1.0.0' })),
+    parseReleaseManifestJson(JSON.stringify({ tag: 'agentplan@1.0.0' })),
   ).toThrow(/version/)
 })
 
@@ -47,7 +50,11 @@ test('rejects a non-object manifest', () => {
 test('rejects an empty cli.asset string', () => {
   expect(() =>
     parseReleaseManifestJson(
-      JSON.stringify({ version: '1.0.0', tag: 'v1.0.0', cli: { asset: '' } }),
+      JSON.stringify({
+        version: '1.0.0',
+        tag: 'agentplan@1.0.0',
+        cli: { asset: '' },
+      }),
     ),
   ).toThrow(/cli\.asset/)
 })

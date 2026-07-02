@@ -89,15 +89,25 @@ if [ "$node_major" -lt 24 ]; then
 fi
 
 # Resolve the target tag and version. Precedence: --version, then
-# AGENTPLAN_VERSION, then the latest release.
+# AGENTPLAN_VERSION, then the latest release. --version/AGENTPLAN_VERSION take
+# a bare version (e.g. "1.2.3"); bumpy's release tags are "agentplan@<version>"
+# (see .bumpy/_config.json), so a pinned version is prefixed to build the tag.
+# A stray leading "v" on the pinned input (e.g. --version v1.2.3) is stripped
+# first so the tag is never "agentplan@v1.2.3".
 if [ -n "$pinned_version" ]; then
-  tag="v${pinned_version#v}"
+  tag="agentplan@${pinned_version#v}"
 elif [ -n "${AGENTPLAN_VERSION:-}" ]; then
-  tag="v${AGENTPLAN_VERSION#v}"
+  tag="agentplan@${AGENTPLAN_VERSION#v}"
 else
   tag="$(gh release view -R "$REPO" --json tagName --jq .tagName)"
 fi
-version="${tag#v}"
+# Strip the "agentplan@" tag prefix to recover the bare version used in asset
+# names and manifest checks. Tolerate a tag that somehow lacks the prefix
+# (e.g. an old pre-bumpy tag) by leaving it untouched instead of corrupting it.
+case "$tag" in
+  agentplan@*) version="${tag#agentplan@}" ;;
+  *) version="$tag" ;;
+esac
 
 # Work in a temp directory; clean it up on any exit (do not exec, so the trap runs).
 work="$(mktemp -d)"

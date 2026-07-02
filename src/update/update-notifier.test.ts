@@ -128,7 +128,7 @@ test('getUpdateNotice returns null when no cache exists', () => {
 
 test('runUpdateCheck writes the cache from the injected release reader', async () => {
   await runUpdateCheck(async () => ({
-    tagName: 'v3.1.4',
+    tagName: 'agentplan@3.1.4',
     version: '3.1.4',
     url: null,
   }))

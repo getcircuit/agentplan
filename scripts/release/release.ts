@@ -1,9 +1,10 @@
 /**
  * agentplan release script.
  *
- * Steps:
- *   1. Preflight: assert main branch + clean working tree; read version from
- *      package.json; derive tag; fail fast if the tag already exists on origin.
+ * Steps 1-7 (build/pack/sign/validate) are shared by both modes:
+ *   1. Preflight: derive the tag. In create mode this also asserts main
+ *      branch + clean working tree and fails fast if the tag already exists
+ *      on origin. In upload mode (see below) that preflight is skipped.
  *   2. `yarn build` (produces dist/cli.mjs + dist/ui).
  *   3. `npm pack --json --ignore-scripts` -> agentplan-<version>.tgz.
  *   4. Compute sha256 sidecar (format: `<hash>  <filename>`).
@@ -11,16 +12,33 @@
  *   6. Copy install.sh into the release dir.
  *   7. 3-way validation: computed == sidecar == manifest.cli.sha256,
  *      manifest.cli.asset == tarball name, tarball contains package/dist/cli.mjs.
- *   8. (non-dry-run only) `gh release create --generate-notes` to publish
- *      assets with a GitHub-generated changelog.
+ *
+ * Step 8 branches on mode:
+ *   - create mode (default): `gh release create --generate-notes` publishes
+ *     the assets on a brand-new release, with a GitHub-generated changelog.
+ *   - upload mode (--upload): `gh release upload --clobber` attaches the
+ *     assets to a release that already exists (created by bumpy's `ci
+ *     release` publish step). Used by the release-assets workflow, which
+ *     runs on `release: published` at a detached tag commit — the release
+ *     (and its tag) already exist, so preflight only needs to read the
+ *     version, not assert branch/clean-tree/tag-must-not-exist.
  *
  * Flags:
  *   --dry-run   stop after step 7, print asset list + sha + manifest (default)
- *   --publish   run step 8 (requires explicit opt-in)
+ *   --publish   run step 8 in create mode (requires explicit opt-in)
+ *   --upload    run step 8 in upload mode instead of create mode; combine
+ *               with --publish to actually upload, or leave --dry-run (the
+ *               default) to print the upload plan without calling gh
+ *
+ * Tag derivation: read from package.json version (agentplan@<version>,
+ * matching bumpy's tag format), unless the RELEASE_TAG env var is set, which
+ * overrides it.
  *
  * Usage:
  *   node scripts/release/release.ts
  *   node scripts/release/release.ts --publish
+ *   node scripts/release/release.ts --dry-run --upload
+ *   RELEASE_TAG=agentplan@1.2.3 node scripts/release/release.ts --upload --publish
  */
 
 import crypto from 'node:crypto'
@@ -81,6 +99,19 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`
 }
 
+/**
+ * Derive the release tag from package.json's version (agentplan@<version>,
+ * matching bumpy's tag format — see .bumpy/_config.json), unless RELEASE_TAG
+ * overrides it. The override exists for the release-assets workflow: it runs
+ * on `release: published` at a detached commit for the tag bumpy already
+ * created, so the tag is known from the event payload (already in
+ * `agentplan@<version>` form) rather than needing to be re-derived from a
+ * checked-out package.json.
+ */
+function deriveTag(version: string): string {
+  return process.env.RELEASE_TAG || `agentplan@${version}`
+}
+
 function sha256File(filePath: string): string {
   const hash = crypto.createHash('sha256')
 
@@ -109,7 +140,7 @@ function preflight(): { version: string; tag: string } {
   }
 
   const version = readPackageVersion()
-  const tag = `v${version}`
+  const tag = deriveTag(version)
 
   // Fail fast on a duplicate tag, before any build/pack/upload work. Otherwise
   // the first signal of a collision is `gh release create` rejecting the tag
@@ -129,9 +160,16 @@ function preflight(): { version: string; tag: string } {
   return { version, tag }
 }
 
+/**
+ * Skips the on-main / clean-tree / tag-must-not-exist checks that `preflight`
+ * enforces for create mode. Used by --force (manual dry-runs against
+ * uncommitted changes) and by --upload (the release-assets workflow runs
+ * detached at the release tag's commit, where the tag already exists on
+ * purpose — it's the release bumpy just created).
+ */
 function preflightVersionOnly(): { version: string; tag: string } {
   const version = readPackageVersion()
-  const tag = `v${version}`
+  const tag = deriveTag(version)
 
   logSuccess(`version ${version} (tag ${tag}) [preflight skipped]`)
 
@@ -358,12 +396,14 @@ function printDryRunReport({
   sha256,
   manifestPath,
   releaseDir: dir,
+  isUpload,
 }: {
   version: string
   tag: string
   sha256: string
   manifestPath: string
   releaseDir: string
+  isUpload: boolean
 }): void {
   const assets = fs.readdirSync(dir).sort()
 
@@ -384,12 +424,33 @@ function printDryRunReport({
   console.log('')
   console.log('Manifest:')
   console.log(fs.readFileSync(manifestPath, 'utf8'))
+
+  if (isUpload) {
+    console.log(
+      styleText(
+        'bold',
+        `Upload plan: gh release upload ${tag} <${assets.length} assets> --clobber`,
+      ),
+    )
+    console.log(
+      styleText(
+        'yellow',
+        'Stopping here (dry-run). Pass --publish --upload to attach these assets to the existing release.',
+      ),
+    )
+
+    return
+  }
+
   console.log(
-    styleText('yellow', 'Stopping here (dry-run). Pass --publish to upload.'),
+    styleText(
+      'yellow',
+      'Stopping here (dry-run). Pass --publish to create the release.',
+    ),
   )
 }
 
-function publish({
+function publishCreate({
   tag,
   tarballPath,
   sidecarPath,
@@ -422,11 +483,50 @@ function publish({
   logSuccess(`GitHub release ${tag} published`)
 }
 
+/**
+ * Attaches the build assets to a release that already exists. Used by the
+ * release-assets workflow: bumpy's `ci release` publish step already created
+ * the GitHub release (tag, title, changelog) when it merged the Version
+ * Packages PR — this just uploads the CLI tarball/sidecar/manifest/installer
+ * onto it. `--clobber` makes the upload idempotent if the workflow reruns.
+ */
+function publishUpload({
+  tag,
+  tarballPath,
+  sidecarPath,
+  manifestPath,
+  installScriptPath,
+}: {
+  tag: string
+  tarballPath: string
+  sidecarPath: string
+  manifestPath: string
+  installScriptPath: string
+}): void {
+  logStep(`Uploading assets to GitHub release ${tag}`)
+  const assets = [tarballPath, sidecarPath, manifestPath, installScriptPath]
+    .map(shellQuote)
+    .join(' ')
+
+  run(
+    `gh release upload ${shellQuote(tag)} ${assets}` +
+      ` --repo getcircuit/agentplan` +
+      ` --clobber`,
+    { stdio: 'inherit' },
+  )
+  logSuccess(`Assets uploaded to GitHub release ${tag}`)
+}
+
 function main(): void {
   const { values } = parseArgs({
     options: {
       'dry-run': { type: 'boolean', default: true },
       publish: { type: 'boolean', default: false },
+      // Attach assets to an existing release instead of creating a new one.
+      // Used by the release-assets workflow (release: published), which runs
+      // detached at the release tag's commit after bumpy has already created
+      // the release.
+      upload: { type: 'boolean', default: false },
       // Skip branch and clean-tree checks. Useful when running the script
       // against uncommitted changes during development or CI dry-runs.
       force: { type: 'boolean', default: false },
@@ -435,10 +535,22 @@ function main(): void {
   })
 
   const isDryRun = values.publish !== true
-  const skipPreflight = values.force === true
+  const isUpload = values.upload === true
+  // Upload mode always skips the create-mode preflight: the workflow runs
+  // detached at the release tag's commit, where the tag already exists on
+  // purpose (it's the release bumpy just created), and there is no "main
+  // branch" to be on.
+  const skipPreflight = values.force === true || isUpload
 
   if (isDryRun) {
     console.log(styleText('yellow', 'Running in dry-run mode (steps 1-7 only)'))
+  } else if (isUpload) {
+    console.log(
+      styleText(
+        'cyan',
+        'Running with --publish --upload: will attach assets to an existing GitHub release',
+      ),
+    )
   } else {
     console.log(
       styleText('cyan', 'Running with --publish: will create a GitHub release'),
@@ -446,7 +558,12 @@ function main(): void {
   }
 
   if (skipPreflight) {
-    console.log(styleText('yellow', 'Skipping preflight checks (--force)'))
+    console.log(
+      styleText(
+        'yellow',
+        `Skipping preflight checks (${isUpload ? '--upload' : '--force'})`,
+      ),
+    )
   }
 
   console.log('')
@@ -487,12 +604,15 @@ function main(): void {
       sha256: computedSha256,
       manifestPath,
       releaseDir,
+      isUpload,
     })
 
     return
   }
 
-  publish({
+  const publishStep = isUpload ? publishUpload : publishCreate
+
+  publishStep({
     tag,
     tarballPath,
     sidecarPath,

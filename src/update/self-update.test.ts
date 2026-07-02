@@ -26,7 +26,7 @@ afterEach(() => {
 
 function release(version: string): AgentplanRelease {
   return {
-    tagName: `v${version}`,
+    tagName: `agentplan@${version}`,
     version,
     url: `https://example.test/${version}`,
   }
@@ -143,7 +143,7 @@ function fakeDownloader(
         dest,
         JSON.stringify({
           version,
-          tag: `v${version}`,
+          tag: `agentplan@${version}`,
           cli: {
             asset: opts.manifestAsset ?? tarballName,
             sha256: opts.manifestSha ?? fixture.sha256,
@@ -483,7 +483,7 @@ function progressDownloader(
         dest,
         JSON.stringify({
           version,
-          tag: `v${version}`,
+          tag: `agentplan@${version}`,
           cli: { asset: tarballName, sha256: fixture.sha256, size },
         }),
       )

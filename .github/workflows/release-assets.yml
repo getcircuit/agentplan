@@ -1,0 +1,41 @@
+name: release-assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    name: Upload assets
+    runs-on: ubuntu-latest
+    steps:
+      # Detached checkout at the release's tag — release.ts --upload only
+      # needs the version-only preflight (see scripts/release/release.ts),
+      # since this tag already exists and there's no "main branch" here.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+        env:
+          YARN_NPM_AUTH_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
+
+      # Builds + packs the CLI tarball/sidecar/manifest/installer, then
+      # `gh release upload --clobber`s them onto the release bumpy already
+      # created (tag, title, changelog) when the Version Packages PR merged.
+      - name: Build and upload release assets
+        run: node scripts/release/release.ts --publish --upload
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}

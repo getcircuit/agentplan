@@ -92,6 +92,7 @@ Start from what you are trying to do:
 | Change how a tool's config is rendered               | [output-families.md](output-families.md)               |
 | Add or edit a subagent definition                    | [custom-agents.md](custom-agents.md)                   |
 | Read the design decisions and failure model          | [usage.md](usage.md#decisions-and-failure-model)       |
+| Cut a release or set up release CI                   | [releasing.md](releasing.md)                           |
 
 Or by document:
 
@@ -103,6 +104,7 @@ Or by document:
 | [output-families.md](output-families.md) | The four output families (`opencode`, `mcpServers`, `codexToml`, `vscodeServers`), how per-agent adapters map `McpConfig` to artifact content, and output validation |
 | [custom-agents.md](custom-agents.md)     | The custom-agents (subagent) surface: canonical frontmatter, per-harness translation, and the express/afford/drop/skip gate                                          |
 | [vendoring.md](vendoring.md)             | The zero-npm-install policy and how to vendor a dependency when one clears the bar                                                                                   |
+| [releasing.md](releasing.md)             | The bumpy-driven version/tag/release flow, `release.ts`'s create vs. upload asset modes, and the `BUMPY_GH_TOKEN` setup prerequisite                                 |
 
 The two top-level contract docs sit beside the codebase:
 

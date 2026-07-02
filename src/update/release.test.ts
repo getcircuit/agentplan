@@ -3,7 +3,7 @@ import type { spawn as nodeSpawn } from 'node:child_process'
 import { PassThrough } from 'node:stream'
 
 import { expect, test, vi } from 'vitest'
-import { readAgentplanRelease } from './release.ts'
+import { readAgentplanRelease, stripReleaseTagPrefix } from './release.ts'
 
 // The default lookup spawns `gh` asynchronously so the update spinner keeps
 // animating during the network call; readAgentplanRelease is therefore async and
@@ -20,7 +20,7 @@ function ghJson(tagName: string, url: string) {
 
 test('readAgentplanRelease returns a promise even for a synchronous runGh', () => {
   const result = readAgentplanRelease(undefined, {
-    runGh: () => ghJson('v1.2.3', 'https://example.test/1.2.3'),
+    runGh: () => ghJson('agentplan@1.2.3', 'https://example.test/1.2.3'),
   })
 
   // A promise is the observable proof that the lookup is async: the default seam
@@ -39,14 +39,14 @@ test('awaits a runGh that resolves asynchronously and uses its result', async ()
       new Promise((resolve) => {
         setTimeout(() => {
           resolvedBeforeAwait = true
-          resolve(ghJson('v2.5.0', 'https://example.test/2.5.0'))
+          resolve(ghJson('agentplan@2.5.0', 'https://example.test/2.5.0'))
         }, 5)
       }),
   })
 
   expect(resolvedBeforeAwait).toBe(true)
   expect(release).toEqual({
-    tagName: 'v2.5.0',
+    tagName: 'agentplan@2.5.0',
     version: '2.5.0',
     url: 'https://example.test/2.5.0',
   })
@@ -94,12 +94,15 @@ test('parses the release when the real gh spawn closes cleanly', async () => {
   })
 
   child.stdout.write(
-    JSON.stringify({ tagName: 'v1.2.3', url: 'https://example.test/1.2.3' }),
+    JSON.stringify({
+      tagName: 'agentplan@1.2.3',
+      url: 'https://example.test/1.2.3',
+    }),
   )
   child.emit('close', 0)
 
   await expect(promise).resolves.toEqual({
-    tagName: 'v1.2.3',
+    tagName: 'agentplan@1.2.3',
     version: '1.2.3',
     url: 'https://example.test/1.2.3',
   })
@@ -143,7 +146,10 @@ test('a child error after close is a no-op single settle', async () => {
   })
 
   child.stdout.write(
-    JSON.stringify({ tagName: 'v4.5.6', url: 'https://example.test/4.5.6' }),
+    JSON.stringify({
+      tagName: 'agentplan@4.5.6',
+      url: 'https://example.test/4.5.6',
+    }),
   )
   child.emit('close', 0)
 
@@ -157,4 +163,23 @@ test('a child error after close is a no-op single settle', async () => {
   expect(unhandled).not.toHaveBeenCalled()
 
   process.removeListener('unhandledRejection', unhandled)
+})
+
+test('readAgentplanRelease strips the agentplan@ tag prefix so the version stays clean', async () => {
+  const release = await readAgentplanRelease(undefined, {
+    runGh: () => ghJson('agentplan@1.2.3', 'https://example.test/1.2.3'),
+  })
+
+  expect(release.version).toBe('1.2.3')
+  expect(release.version).not.toContain('agentplan@')
+  expect(release.tagName).toBe('agentplan@1.2.3')
+})
+
+test('stripReleaseTagPrefix strips the agentplan@ prefix', () => {
+  expect(stripReleaseTagPrefix('agentplan@1.2.3')).toBe('1.2.3')
+})
+
+test('stripReleaseTagPrefix tolerates a tag missing the prefix instead of corrupting it', () => {
+  expect(stripReleaseTagPrefix('1.2.3')).toBe('1.2.3')
+  expect(stripReleaseTagPrefix('v1.2.3')).toBe('v1.2.3')
 })
