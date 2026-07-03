@@ -6,6 +6,13 @@
 
 
 
+
+## 0.6.3
+<sub>2026-07-03</sub>
+
+- *(patch)*
+  Tighten the update-available notice: "Run `agentplan update` to upgrade." → "Run `agentplan update`." (the heading and command already say it).
+
 ## 0.6.2
 <sub>2026-07-03</sub>
 
