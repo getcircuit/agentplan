@@ -7,6 +7,13 @@
 
 
 
+
+## 0.7.0
+<sub>2026-07-03</sub>
+
+- *(minor)*
+  `agentplan doctor --json` is now self-contained: the diagnostics are included in the JSON payload (each with severity, code, message, and fix), and under `--json` nothing is written to stderr — so stdout is exactly the JSON object, with no human-readable findings printed before it.
+
 ## 0.6.3
 <sub>2026-07-03</sub>
 
