@@ -5,6 +5,13 @@
 
 
 
+
+## 0.6.2
+<sub>2026-07-03</sub>
+
+- *(patch)*
+  The custom-agent source↔output guard now flags a glob source that WOULD read a managed output before that output exists (decided by resolution's own rules, so no false positives), and reports one overlap per config entry instead of doubling a resolved file with its literal pattern.
+
 ## 0.6.1
 <sub>2026-07-02</sub>
 
