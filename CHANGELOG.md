@@ -8,6 +8,13 @@
 
 
 
+
+## 0.7.1
+<sub>2026-07-03</sub>
+
+- *(patch)*
+  README: add Contributing (dev setup, `yarn check`, the required bump-file step) and Releasing (merge-to-main bumpy flow, GitHub-release distribution) sections, and link the docs index and per-topic docs.
+
 ## 0.7.0
 <sub>2026-07-03</sub>
 
