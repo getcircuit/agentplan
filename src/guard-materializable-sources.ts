@@ -133,6 +133,10 @@ function declaredSourceCandidates(
     configLayer(userConfig ?? {}),
   )
 
+  // The managed output paths, passed to the custom-agent resolver so it can also
+  // flag an output a glob source WOULD read before that output exists.
+  const outputRelativePaths = materializedOutputs(rootDir).map((o) => o.label)
+
   return [
     ...merged.skillSources.global.flatMap((pattern) =>
       directorySourceCandidates(rootDir, 'skills.global', pattern),
@@ -142,14 +146,16 @@ function declaredSourceCandidates(
     ),
     // Custom-agent sources resolve through the SAME resolver agent resolution
     // uses (customAgentSourceGuardTargets): resolved source dirs, resolved agent
-    // FILES, and each pattern's literal path. Guarding the resolved files (not
-    // just the pattern string) is what catches a glob that resolves INTO a
-    // managed output dir — a literal-string comparison of `*/agents/*.md` does
-    // not contain `.claude/agents`, but the resolved file `.claude/agents/x.md`
-    // is caught as "output contains source". Sharing the resolver keeps the
-    // guard matched to exactly what generation reads.
+    // FILES, managed outputs the pattern would read (present or future), and a
+    // literal fallback. Guarding the resolved/would-read paths (not the pattern
+    // string) is what catches a glob that lands INTO a managed output — including
+    // one not yet materialized — while staying matched to what generation reads.
     ...merged.customAgentSources.flatMap((pattern) =>
-      customAgentSourceGuardTargets(rootDir, [pattern]).map((target) => ({
+      customAgentSourceGuardTargets(
+        rootDir,
+        [pattern],
+        outputRelativePaths,
+      ).map((target) => ({
         label: `customAgents: ${pattern}`,
         dir: candidateDir(target),
       })),

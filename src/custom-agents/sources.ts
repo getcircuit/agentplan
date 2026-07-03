@@ -75,19 +75,38 @@ function isAgentFileOnDisk(absolutePath: string): boolean {
   }
 }
 
+/** Anchored regex for a single glob segment, `*` matching within the segment. */
+function leafRegExp(leaf: string): RegExp {
+  return new RegExp(`^${leaf.split('*').map(escapeRegExp).join('[^/]*')}$`)
+}
+
+/**
+ * Splits a glob pattern whose LAST segment is the wildcard into its directory
+ * prefix and that leaf, or null when the pattern is not a glob or the wildcard
+ * is confined to the prefix (a directory source, no file half). The prefix is
+ * resolved by the caller through resolveSourcePath, so a file glob inherits the
+ * SAME single-segment, dotdir-skipping, worktree-shadow-aware fan-out a directory
+ * source gets — which is what keeps a wildcard directory segment from descending
+ * into a managed output under a dot-dir.
+ */
+function fileGlobParts(
+  pattern: string,
+): { prefix: string; leaf: string } | null {
+  if (!isGlobPattern(pattern)) return null
+
+  const segments = pattern.split('/')
+  const leaf = segments.at(-1) ?? ''
+
+  if (!isGlobPattern(leaf)) return null
+
+  return { prefix: segments.slice(0, -1).join('/') || '.', leaf }
+}
+
 /**
  * The agent files the FILE half of a source pattern matches. A literal (no-glob)
- * pattern that names a file resolves to itself. A file glob whose LAST segment is
- * the wildcard resolves its directory prefix through resolveSourcePath — so the
- * fan-out inherits the SAME single-segment, dotdir-skipping,
- * worktree-shadow-aware semantics a directory source gets — then matches the
- * leaf against the plain files in each resolved dir. A glob confined to the
- * directory prefix is a directory source, resolved by the caller via
- * resolveSourcePath, so its file half is empty. Resolving the fan-out this way
- * (rather than a raw filesystem glob) is what keeps a wildcard directory segment
- * from descending into a managed output under a dot-dir like the harness agents
- * output, and keeps the guard, which shares this resolver, matched to what
- * generation actually reads.
+ * pattern that names a file resolves to itself; a file glob matches its leaf
+ * against the plain (non-dot) files in each resolved prefix dir. Keeps the guard,
+ * which shares this resolver, matched to what generation actually reads.
  */
 function matchLeafFiles(rootDir: string, pattern: string): string[] {
   if (!isGlobPattern(pattern)) {
@@ -96,19 +115,14 @@ function matchLeafFiles(rootDir: string, pattern: string): string[] {
     return isAgentFileOnDisk(absolute) ? [absolute] : []
   }
 
-  const segments = pattern.split('/')
-  const leaf = segments.at(-1) ?? ''
+  const parts = fileGlobParts(pattern)
 
-  if (!isGlobPattern(leaf)) return []
+  if (!parts) return []
 
-  const prefix = segments.slice(0, -1).join('/') || '.'
-  const leafRegex = new RegExp(
-    `^${leaf.split('*').map(escapeRegExp).join('[^/]*')}$`,
-  )
-
+  const leafRegex = leafRegExp(parts.leaf)
   const files: string[] = []
 
-  for (const dir of resolveSourcePath({ rootDir }, prefix)) {
+  for (const dir of resolveSourcePath({ rootDir }, parts.prefix)) {
     let entries: fs.Dirent[]
 
     try {
@@ -129,6 +143,42 @@ function matchLeafFiles(rootDir: string, pattern: string): string[] {
   }
 
   return files
+}
+
+/**
+ * Whether a source pattern WOULD read a file at `relativePath` (root-relative)
+ * under its normal resolution rules, whether or not that file exists yet. The
+ * guard uses this to compare a source against a materialized OUTPUT path the file
+ * does not (yet) occupy: a literal-string comparison of a glob pattern misses a
+ * sibling-file match like `*.md` onto a generated `AGENTS.md`, while collapsing
+ * the glob lexically would over-match. Deciding it through the SAME rules
+ * matchLeafFiles uses — dot-skip, isAgentFile leaf, prefix via resolveSourcePath —
+ * keeps the guard flagging exactly the outputs resolution would read, no more.
+ */
+function customAgentSourceWouldRead(
+  rootDir: string,
+  pattern: string,
+  relativePath: string,
+): boolean {
+  const base = path.basename(relativePath)
+
+  if (base.startsWith('.') || !isAgentFile(base)) return false
+
+  if (!isGlobPattern(pattern)) {
+    return (
+      resolveUserPath(rootDir, pattern) === path.resolve(rootDir, relativePath)
+    )
+  }
+
+  const parts = fileGlobParts(pattern)
+
+  if (!parts || !leafRegExp(parts.leaf).test(base)) return false
+
+  const dirAbsolute = path.resolve(rootDir, path.dirname(relativePath))
+
+  return resolveSourcePath({ rootDir }, parts.prefix).some(
+    (dir) => path.resolve(dir) === dirAbsolute,
+  )
 }
 
 /**
@@ -158,23 +208,50 @@ function resolveCustomAgentSourcePaths(
 
 /**
  * The paths the source↔output overlap guards must compare against materialized
- * outputs for a set of custom-agent sources: every resolved source dir, every
- * resolved agent file, and each pattern's literal path (so a source pointing at
- * an output that does not exist yet is still caught). Deduplicated. Both guard
- * entry points build their candidates from this, so they cannot diverge on
- * coverage, and the file entries close the bypass where a glob resolves INTO a
- * managed output that a literal-string comparison of the pattern would miss.
+ * outputs for a set of custom-agent sources. For each pattern:
+ *
+ * - every resolved source dir and every resolved agent file — exactly what
+ *   resolution reads today, so an existing overlap is caught with the concrete
+ *   colliding path as its label;
+ * - every managed OUTPUT path (from `outputRelativePaths`) the pattern WOULD read
+ *   even though the file is not there yet — so a glob that will land on a
+ *   freshly generated output (e.g. `*.md` onto `AGENTS.md`) is caught on the
+ *   FIRST run, not only after generation creates the file. Decided by
+ *   customAgentSourceWouldRead, i.e. resolution's own rules, so it never flags an
+ *   output resolution would not read;
+ * - the pattern's literal path ONLY when nothing concrete resolved, as the
+ *   fallback that catches a source aimed at a not-yet-existing output DIRECTORY
+ *   (e.g. `.claude/agents/*.md` under an empty `.claude/agents`). Skipping it
+ *   when resolved files exist avoids double-reporting one config entry as both
+ *   its resolved file and its literal glob.
+ *
+ * Deduplicated. Both guard entry points build candidates from this, so they
+ * cannot diverge, and the guard flags exactly the owned paths — present or
+ * future — that resolution reads.
  */
 function customAgentSourceGuardTargets(
   rootDir: string,
   sources: CustomAgentSources | undefined,
+  outputRelativePaths: string[] = [],
 ): string[] {
   const targets = new Set<string>()
 
   for (const pattern of sources ?? []) {
-    for (const dir of resolveSourcePath({ rootDir }, pattern)) targets.add(dir)
-    for (const file of matchLeafFiles(rootDir, pattern)) targets.add(file)
-    targets.add(resolveUserPath(rootDir, pattern))
+    const dirs = resolveSourcePath({ rootDir }, pattern)
+    const files = matchLeafFiles(rootDir, pattern)
+
+    for (const dir of dirs) targets.add(dir)
+    for (const file of files) targets.add(file)
+
+    for (const relativePath of outputRelativePaths) {
+      if (customAgentSourceWouldRead(rootDir, pattern, relativePath)) {
+        targets.add(resolveUserPath(rootDir, relativePath))
+      }
+    }
+
+    if (dirs.length === 0 && files.length === 0) {
+      targets.add(resolveUserPath(rootDir, pattern))
+    }
   }
 
   return [...targets]

@@ -85,6 +85,22 @@ test('a custom-agent glob resolving onto a managed output file is rejected', () 
   expect(hasOverlap(guard({ customAgents: ['*.md'] }))).toBe(true)
 })
 
+// Holistic regression: the guard flags an output a glob source WOULD read even
+// before that output exists (here no CLAUDE.md/AGENTS.md on disk yet), so a
+// `*.md` custom-agent source is rejected on the FIRST run — not silently passed
+// until generation materializes AGENTS.md and the next run trips over it.
+test('a custom-agent glob that would read a not-yet-created output is rejected', () => {
+  // No managed output files on disk; `*.md` still matches the AGENTS.md /
+  // CLAUDE.md / GEMINI.md paths agentplan will materialize.
+  expect(hasOverlap(guard({ customAgents: ['*.md'] }))).toBe(true)
+})
+
+// The pre-emptive check uses resolution rules, so a wildcard that skips dot-dirs
+// (and therefore never reads a bridge output under one) is NOT a false positive.
+test('a **/*.md custom-agent source is not a false positive', () => {
+  expect(guard({ customAgents: ['**/*.md'] })).toEqual([])
+})
+
 test('sourcing the generated AGENTS.md as an instruction is rejected', () => {
   expect(hasOverlap(guard({ instructions: ['AGENTS.md'] }))).toBe(true)
 })

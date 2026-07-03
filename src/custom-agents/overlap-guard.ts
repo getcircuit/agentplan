@@ -21,23 +21,23 @@ import type { CustomAgentSources } from './sources.ts'
 
 /**
  * Resolves every configured custom-agent source pattern into labeled candidates
- * through the SAME resolver agent resolution uses (customAgentSourceGuardTargets):
- * every resolved source dir, every resolved agent file (so a file glob that
- * resolves INTO a managed output dir is caught — a literal-string comparison of
- * the pattern would miss it), and each pattern's literal path (so a source
- * pointing at an output that does not exist yet is still caught). Sharing the
- * resolver keeps this standalone guard from drifting from the top-level one.
- *
- * Each target is labeled by its concrete resolved path so a diagnostic names the
- * exact colliding dir/file (a glob source validates each concrete match). A file
- * glob into an output can therefore surface both its resolved file and its
- * literal pattern as separate findings; that is informative, not a bug.
+ * through the SAME resolver agent resolution uses (customAgentSourceGuardTargets),
+ * given the managed output paths so it can also flag an output a glob source WOULD
+ * read before it exists. Each target is labeled by its concrete resolved path so a
+ * diagnostic names the exact colliding dir/file (a glob source validates each
+ * concrete match). Sharing the resolver keeps this standalone guard from drifting
+ * from the top-level one.
  */
 function sourceCandidates(
   rootDir: string,
   sources: CustomAgentSources | undefined,
+  outputRelativePaths: string[],
 ): LabeledCandidate[] {
-  return customAgentSourceGuardTargets(rootDir, sources).map((target) => ({
+  return customAgentSourceGuardTargets(
+    rootDir,
+    sources,
+    outputRelativePaths,
+  ).map((target) => ({
     label: target,
     dir: candidateDir(target),
   }))
@@ -56,10 +56,16 @@ function detectSourceOutputOverlaps({
   rootDir: string
   sources: CustomAgentSources | undefined
 }): Diagnostic[] {
+  const outputs = materializedOutputs(rootDir)
+
   return detectOverlaps({
     code: 'source-output-overlap',
-    sources: sourceCandidates(rootDir, sources),
-    outputs: materializedOutputs(rootDir),
+    sources: sourceCandidates(
+      rootDir,
+      sources,
+      outputs.map((o) => o.label),
+    ),
+    outputs,
     buildMessage: ({ sourceLabel, outputLabel, relation }) => ({
       summary: `Custom agent source ${sourceLabel} overlaps managed output ${outputLabel}`,
       detail:

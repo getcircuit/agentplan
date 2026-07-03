@@ -65,6 +65,25 @@ test('a file-glob source into a harness output dir is an overlap error', () => {
   )
 })
 
+test('a file-glob into an output dir reports one overlap per config entry, not one per resolved file plus the literal', () => {
+  // Regression: the literal candidate is only added when nothing concrete
+  // resolves, so a file glob with real matches reports just its resolved file(s),
+  // not also its literal pattern — one finding for the one config entry.
+  const root = tempRoot()
+
+  fs.mkdirSync(path.join(root, '.claude/agents'), { recursive: true })
+  fs.writeFileSync(
+    path.join(root, '.claude/agents/reviewer.md'),
+    '---\nname: reviewer\ndescription: d\n---\nb\n',
+  )
+
+  const overlaps = overlapCodes(root, ['.claude/agents/*.md']).filter(
+    (code) => code === 'source-output-overlap',
+  )
+
+  expect(overlaps).toHaveLength(1)
+})
+
 test('source parent dir that contains a harness output dir is an error', () => {
   const root = tempRoot()
   const diagnostics = detectSourceOutputOverlaps({
