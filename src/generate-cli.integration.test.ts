@@ -2842,12 +2842,15 @@ test('doctor --json emits one machine-readable object with the expected keys', (
 
   expect(result.status).toBe(0)
 
-  // stdout is exactly one JSON object; diagnostics and status stay on stderr.
+  // stdout is exactly one self-contained JSON object; under --json nothing is
+  // written to stderr (the findings are carried inside the report).
   const report = JSON.parse(result.stdout)
 
+  expect(result.stderr).toBe('')
   expect(Object.keys(report).sort()).toEqual([
     'artifacts',
     'configPath',
+    'diagnostics',
     'harnesses',
     'schemaVersion',
     'sources',
@@ -2856,6 +2859,7 @@ test('doctor --json emits one machine-readable object with the expected keys', (
   expect(report.schemaVersion).toBe(1)
   expect(Array.isArray(report.sources)).toBe(true)
   expect(Array.isArray(report.artifacts)).toBe(true)
+  expect(Array.isArray(report.diagnostics)).toBe(true)
   // opencode is the marker harness; the lock's resolved harness map flows through.
   expect(typeof report.harnesses).toBe('object')
   // A healthy workspace has no errors; the verdict tracks the exit code.
@@ -2910,13 +2914,15 @@ test('doctor --json still emits one JSON object when the config went invalid aft
   // Health-appropriate exit code: the invalid config is an error.
   expect(result.status).toBe(1)
 
-  // stdout is exactly one parseable JSON object; diagnostics/status stay on
-  // stderr and never leak into the machine payload.
+  // stdout is exactly one self-contained parseable JSON object; under --json
+  // nothing is written to stderr.
   const report = JSON.parse(result.stdout)
 
+  expect(result.stderr).toBe('')
   expect(Object.keys(report).sort()).toEqual([
     'artifacts',
     'configPath',
+    'diagnostics',
     'harnesses',
     'reportError',
     'schemaVersion',
@@ -2935,6 +2941,10 @@ test('doctor --json still emits one JSON object when the config went invalid aft
   expect(report.verdict.ok).toBe(false)
   expect(report.verdict.errors).toBeGreaterThan(0)
 
-  // The human diagnostic still rides stderr; text-mode behavior is unchanged.
-  expect(result.stderr).toContain('type is inferred from command/url')
+  // The finding is carried inside the JSON payload (not on stderr), so a --json
+  // consumer gets the message and its fix from stdout alone.
+  expect(Array.isArray(report.diagnostics)).toBe(true)
+  expect(JSON.stringify(report.diagnostics)).toContain(
+    'type is inferred from command/url',
+  )
 })

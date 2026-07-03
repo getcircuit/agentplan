@@ -20,16 +20,14 @@ function run(ctx: CliContext): number {
     ...doctorCustomAgentsForConfig(ctx.configPath).diagnostics,
   ]
 
-  // Diagnostics always go to stderr (human-readable findings), so stdout stays
-  // free for the machine payload under --json. The exit code is the single
-  // health signal in both modes.
-  emitDiagnostics(diagnostics)
-
   if (ctx.format === 'json') {
     // The debuggability surface for a no-telemetry, gh-distributed tool: one
     // JSON object on stdout pairing the resolved sources, owned-artifact proofs,
-    // lock schemaVersion, and harnesses with the verdict. stdout carries exactly
-    // this object; status and diagnostics stay on stderr.
+    // lock schemaVersion, and harnesses with the verdict AND the diagnostics
+    // themselves. The payload is self-contained, so under --json nothing is
+    // written to stderr: a `doctor --json` run emits exactly the JSON, with the
+    // findings carried inside it rather than as separate human text printed
+    // before it.
     const report = buildDoctorReport(ctx.configPath, diagnostics)
 
     console.log(JSON.stringify(report, null, 2))
@@ -37,6 +35,9 @@ function run(ctx: CliContext): number {
     return report.verdict.ok ? 0 : 1
   }
 
+  // Text mode streams the human-readable findings and a verdict to stderr; the
+  // exit code is the single health signal in both modes.
+  emitDiagnostics(diagnostics)
   console.error(formatVerdict(diagnostics, ctx.tui.style))
 
   return hasErrors(diagnostics) ? 1 : 0

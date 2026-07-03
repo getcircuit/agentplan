@@ -817,6 +817,13 @@ type DoctorReport = {
   sources: ResolvedInstructionSource[]
   harnesses: Record<string, { active: boolean; reason: string }>
   artifacts: DoctorArtifactReport[]
+  /**
+   * The findings behind the verdict counts, so a `--json` consumer gets the full
+   * story from stdout alone: each diagnostic's severity, stable code, message,
+   * and fix. Without this the JSON reported only `verdict.warnings: N` and the
+   * actual warnings lived only in the human stderr stream.
+   */
+  diagnostics: Diagnostic[]
   verdict: { ok: boolean; errors: number; warnings: number }
   reportError?: string
 }
@@ -950,6 +957,7 @@ function buildDoctorReport(
     sources,
     harnesses,
     artifacts,
+    diagnostics,
     verdict: { ok: !hasErrors(diagnostics), errors, warnings },
     ...(reportError !== undefined ? { reportError } : {}),
   }
