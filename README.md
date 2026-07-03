@@ -281,6 +281,29 @@ CLI to `dist/cli.mjs`, vite builds the Svelte dashboard straight into `dist/ui`
 in one terminal and `yarn dev:ui` in another: vite rebuilds `dist/ui` on every
 save and the server serves the fresh files on the next refresh.
 
+## Contributing
+
+1. Branch, make your change, and keep `yarn check` green (it runs
+   format:check + lint + knip + typecheck + test).
+2. Add a bump file describing the change: `npx @varlock/bumpy add`. It writes a
+   file under `.bumpy/` — commit it with your PR. CI requires one on every PR
+   into `main`; it is what drives the version bump and changelog on merge.
+3. Open the PR. Merging to `main` releases automatically (see below).
+
 See [AGENTS.md](AGENTS.md) for contributor guidance and [docs/](docs/) for
-architecture, the generate lifecycle, harness support, output families, and the
-vendoring policy.
+architecture, the [generate lifecycle](docs/lifecycle.md),
+[harness support](docs/harnesses.md), [output families](docs/output-families.md),
+and the [vendoring policy](docs/vendoring.md). Start at
+[docs/README.md](docs/README.md) for the full map.
+
+## Releasing
+
+agentplan is not published to npm; it ships as a GitHub release (tarball +
+sha256 + manifest + `install.sh`), installed and updated gh-natively.
+
+Merging to `main` releases directly, with no intermediate version PR:
+[`bumpy`](https://github.com/dmno-dev/bumpy) consumes the committed bump files
+to bump the version and `CHANGELOG.md`, tag, and cut the GitHub release, then the
+same workflow attaches the CLI assets. The full flow — the `private` +
+`publishCommand` nuance, repairing a release's assets, and the local
+`release.ts` commands — is in [docs/releasing.md](docs/releasing.md).
