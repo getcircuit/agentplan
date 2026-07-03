@@ -193,7 +193,10 @@ function getUpdateNotice(
     'cyan',
   )
 
-  const action = `Run ${style('agentplan update', 'bold')} to upgrade.`
+  // The heading already says an update is available and the command is named
+  // `update`, so a trailing "to upgrade"/"to update" only stutters. Just the
+  // command.
+  const action = `Run ${style('agentplan update', 'bold')}.`
 
   return `${heading}\n${action}`
 }
