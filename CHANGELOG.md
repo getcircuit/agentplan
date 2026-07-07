@@ -12,6 +12,12 @@
 
 
 
+
+## 0.8.3
+<sub>2026-07-07</sub>
+
+- *(patch)* Group repeated doctor diagnostics in text output so related warnings share one affected list.
+
 ## 0.8.2
 <sub>2026-07-07</sub>
 
