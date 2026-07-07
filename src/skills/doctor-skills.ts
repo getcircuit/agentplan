@@ -528,12 +528,10 @@ function validateSkillPreferenceObject({
 
 /** Validates the root config against the shared contract. */
 function validateUserSkills({
-  ctx,
   diagnostics,
   label,
   value,
 }: {
-  ctx: ValidatorContext
   diagnostics: Diagnostic[]
   label: string
   value: unknown
@@ -965,14 +963,14 @@ function validateManagedRuntimeSkills({
  *   - a bare public skill name (used for name and file:-pinned autocomplete)
  *     has neither.
  */
-function missingAutocompleteCode(
-  key: string,
-): Extract<
+type MissingAutocompleteCode = Extract<
   Diagnostic['code'],
   | 'skills-schema-missing-wildcard-autocomplete'
   | 'skills-schema-missing-preference-autocomplete'
   | 'skills-schema-missing-skill-autocomplete'
-> {
+>
+
+function missingAutocompleteCode(key: string): MissingAutocompleteCode {
   if (key.includes('*')) {
     return 'skills-schema-missing-wildcard-autocomplete'
   }
@@ -982,6 +980,18 @@ function missingAutocompleteCode(
   }
 
   return 'skills-schema-missing-skill-autocomplete'
+}
+
+function missingAutocompleteKind(code: MissingAutocompleteCode): string {
+  if (code === 'skills-schema-missing-wildcard-autocomplete') {
+    return 'wildcard preference autocomplete'
+  }
+
+  if (code === 'skills-schema-missing-preference-autocomplete') {
+    return 'scoped preference autocomplete'
+  }
+
+  return 'skill preference autocomplete'
 }
 
 /**
@@ -1019,6 +1029,7 @@ function validateGeneratedSchema({
   const properties = isPlainObject(userSchema.properties)
     ? userSchema.properties
     : {}
+
   const onDiskSkills = properties.skills
 
   if (!isPlainObject(onDiskSkills)) {
@@ -1037,6 +1048,7 @@ function validateGeneratedSchema({
   const expectedPropertyNames = isPlainObject(expected.propertyNames)
     ? expected.propertyNames
     : undefined
+
   const onDiskPropertyNames = isPlainObject(onDiskSkills.propertyNames)
     ? onDiskSkills.propertyNames
     : undefined
@@ -1083,10 +1095,12 @@ function validateGeneratedSchema({
       continue
     }
 
+    const code = missingAutocompleteCode(key)
+
     diagnostics.push(
       diagWarning(
-        missingAutocompleteCode(key),
-        `${schemaLabel(ctx)} is missing preference autocomplete for ${key}`,
+        code,
+        `${schemaLabel(ctx)} is missing ${missingAutocompleteKind(code)}`,
         { source: key, fix: schemaFix },
       ),
     )
@@ -1157,7 +1171,6 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
 
   if (userSkills) {
     validateUserSkills({
-      ctx,
       diagnostics,
       label: configLabel(ctx),
       value: userSkills,

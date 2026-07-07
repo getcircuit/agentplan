@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { error, hasErrors, warning } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { makeStyler } from '../cli/tui/style.ts'
-import { formatVerdict } from './diagnostics.ts'
+import { formatDiagnostics, formatVerdict } from './diagnostics.ts'
 
 // A no-color styler resolves to identity, so the footer asserts as plain text;
 // a color-on styler proves severity drives the ANSI color the operator sees.
@@ -51,4 +51,49 @@ test('warnings alone report a yellow footer without an error count', () => {
   expect(formatVerdict(diagnostics, colored)).toContain('[33m')
   // Warnings never flip the exit code; the verdict is informational only.
   expect(hasErrors(diagnostics)).toBe(false)
+})
+
+test('repeated diagnostics with different sources render as one affected list', () => {
+  const diagnostics = [
+    warning(
+      'skills-schema-missing-skill-autocomplete',
+      'agentplan.schema.json is missing skill preference autocomplete',
+      {
+        source: 'architectural-governor',
+        fix: { kind: 'run', command: 'agentplan skills generate' },
+      },
+    ),
+    warning(
+      'skills-schema-missing-preference-autocomplete',
+      'agentplan.schema.json is missing scoped preference autocomplete',
+      {
+        source: 'skills:architectural-governor',
+        fix: { kind: 'run', command: 'agentplan skills generate' },
+      },
+    ),
+    warning(
+      'skills-schema-missing-skill-autocomplete',
+      'agentplan.schema.json is missing skill preference autocomplete',
+      {
+        source: 'acme-pickup-task',
+        fix: { kind: 'run', command: 'agentplan skills generate' },
+      },
+    ),
+  ]
+
+  expect(formatDiagnostics(diagnostics)).toEqual([
+    [
+      'Warning: agentplan.schema.json is missing skill preference autocomplete',
+      '  Affected:',
+      '  - architectural-governor',
+      '  - acme-pickup-task',
+      '  Fix: agentplan skills generate',
+      '  Code: skills-schema-missing-skill-autocomplete',
+    ].join('\n'),
+    [
+      'Warning: agentplan.schema.json is missing scoped preference autocomplete (skills:architectural-governor)',
+      '  Fix: agentplan skills generate',
+      '  Code: skills-schema-missing-preference-autocomplete',
+    ].join('\n'),
+  ])
 })

@@ -50,11 +50,42 @@ function formatDiagnostic(diagnostic: Diagnostic): string {
     return stderrColor(`${label}: ${summary}${sourceTail}`, style)
   }
 
+  return formatDiagnosticBlock({
+    code,
+    detail,
+    fix,
+    severity,
+    sources: source ? [source] : [],
+    summary,
+  })
+}
+
+type DiagnosticBlock = {
+  severity: Exclude<DiagnosticSeverity, 'notice'>
+  summary: string
+  detail?: string
+  fix?: DiagnosticFix
+  code: Diagnostic['code']
+  sources: string[]
+}
+
+function formatDiagnosticBlock(block: DiagnosticBlock): string {
+  const { code, detail, fix, severity, sources, summary } = block
+  const label = SEVERITY_LABEL[severity]
+  const style = SEVERITY_STYLE[severity]
+  const sourceTail =
+    sources.length === 1 ? ` ${stderrColor(`(${sources[0]})`, 'dim')}` : ''
+
   const lines = [
-    `${stderrColor(`${label}:`, style)} ${stderrColor(summary, 'bold')}${
-      source ? ` ${stderrColor(`(${source})`, 'dim')}` : ''
-    }`,
+    `${stderrColor(`${label}:`, style)} ${stderrColor(summary, 'bold')}${sourceTail}`,
   ]
+
+  if (sources.length > 1) {
+    lines.push(`  ${stderrColor('Affected:', ['bold', 'cyan'])}`)
+    for (const source of sources) {
+      lines.push(`  - ${source}`)
+    }
+  }
 
   if (detail) {
     for (const detailLine of detail.split('\n')) {
@@ -85,10 +116,76 @@ function formatDiagnosticFix(fix: DiagnosticFix): string {
   return `${label} ${fix.text}`
 }
 
-/** Prints every diagnostic to stderr through the shared single-diagnostic renderer. */
-export function emitDiagnostics(diagnostics: Diagnostic[]): void {
+function fixKey(fix: DiagnosticFix | undefined): string {
+  return fix ? JSON.stringify(fix) : ''
+}
+
+type GroupableDiagnostic = Diagnostic & {
+  severity: Exclude<DiagnosticSeverity, 'notice'>
+  source: string
+}
+
+function isGroupableDiagnostic(
+  diagnostic: Diagnostic,
+): diagnostic is GroupableDiagnostic {
+  return diagnostic.severity !== 'notice' && Boolean(diagnostic.source)
+}
+
+function groupedDiagnosticKey(diagnostic: GroupableDiagnostic): string {
+  return JSON.stringify({
+    code: diagnostic.code,
+    detail: diagnostic.detail ?? '',
+    fix: fixKey(diagnostic.fix),
+    severity: diagnostic.severity,
+    summary: diagnostic.summary,
+  })
+}
+
+/**
+ * Renders diagnostics for human text output. Diagnostics with the same message
+ * and fix collapse into one block with an `Affected:` list, which keeps
+ * generated-file drift readable without changing the structured diagnostics.
+ */
+export function formatDiagnostics(diagnostics: Diagnostic[]): string[] {
+  const entries: Array<Diagnostic | DiagnosticBlock> = []
+  const grouped = new Map<string, DiagnosticBlock>()
+
   for (const diagnostic of diagnostics) {
-    console.error(formatDiagnostic(diagnostic))
+    if (!isGroupableDiagnostic(diagnostic)) {
+      entries.push(diagnostic)
+      continue
+    }
+
+    const key = groupedDiagnosticKey(diagnostic)
+    const existing = grouped.get(key)
+
+    if (existing) {
+      existing.sources.push(diagnostic.source)
+      continue
+    }
+
+    const block: DiagnosticBlock = {
+      code: diagnostic.code,
+      detail: diagnostic.detail,
+      fix: diagnostic.fix,
+      severity: diagnostic.severity,
+      sources: [diagnostic.source],
+      summary: diagnostic.summary,
+    }
+
+    grouped.set(key, block)
+    entries.push(block)
+  }
+
+  return entries.map((entry) =>
+    'sources' in entry ? formatDiagnosticBlock(entry) : formatDiagnostic(entry),
+  )
+}
+
+/** Prints every diagnostic to stderr through the shared human renderer. */
+export function emitDiagnostics(diagnostics: Diagnostic[]): void {
+  for (const block of formatDiagnostics(diagnostics)) {
+    console.error(block)
   }
 }
 
