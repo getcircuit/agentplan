@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AgentplanRelease } from './release.ts'
 import { runSelfUpdate } from './self-update.ts'
 import { createTui } from '../cli/tui/index.ts'
@@ -18,7 +18,25 @@ import type { ResolvedInstallLocation } from '../install/locate-install.ts'
 
 const tempRoots: string[] = []
 
+// A successful update now refreshes the notifier cache under the agentplan data
+// root. Redirect that root at a temp dir for every test so the write lands in an
+// isolated location instead of the real user cache.
+let dataHome: string
+
+/** The notifier cache path under the stubbed data home. */
+function cacheFile(): string {
+  return path.join(dataHome, 'agentplan', 'update-check.json')
+}
+
+beforeEach(() => {
+  dataHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-su-data-'))
+  tempRoots.push(dataHome)
+  vi.stubEnv('AGENTPLAN_DATA_HOME', dataHome)
+})
+
 afterEach(() => {
+  vi.unstubAllEnvs()
+
   for (const root of tempRoots.splice(0)) {
     fs.rmSync(root, { force: true, recursive: true })
   }
@@ -598,4 +616,79 @@ test('frames a Checking archive entries step', async () => {
   })
   // The archive-safety check is now a visible step, closing the silent gap.
   expect(stream.written.join('')).toContain('Checking archive entries')
+})
+
+test('a successful update refreshes the notifier cache with the installed version', async () => {
+  const fixture = buildTarball('1.3.0')
+  const before = Date.now()
+
+  const result = await runSelfUpdate({
+    currentVersion: '1.2.0',
+    readRelease: () => release('1.3.0'),
+    resolveLocation: managedLocation,
+    downloadAsset: fakeDownloader('1.3.0', fixture),
+    runInstall: succeedingInstall,
+    log: () => {},
+  })
+
+  expect(result.updated).toBe(true)
+
+  const cache = JSON.parse(fs.readFileSync(cacheFile(), 'utf8')) as {
+    lastCheckAt: number
+    latestVersion: string
+  }
+
+  // The next run builds its notice from this cache, so the recorded version is
+  // the one the installer reported, and the timestamp is fresh.
+  expect(cache.latestVersion).toBe(result.installedVersion)
+  expect(cache.latestVersion).toBe('1.3.0')
+  expect(cache.lastCheckAt).toBeGreaterThanOrEqual(before)
+})
+
+test('a failed update leaves the notifier cache untouched', async () => {
+  const fixture = buildTarball('1.3.0')
+
+  await expect(
+    runSelfUpdate({
+      currentVersion: '1.2.0',
+      readRelease: () => release('1.3.0'),
+      resolveLocation: managedLocation,
+      // Sidecar and manifest agree with each other but not with the real bytes,
+      // so verification aborts before anything is installed.
+      downloadAsset: fakeDownloader('1.3.0', fixture, {
+        sidecarSha: 'd'.repeat(64),
+        manifestSha: 'd'.repeat(64),
+      }),
+      runInstall: succeedingInstall,
+      log: () => {},
+    }),
+  ).rejects.toMatchObject({ code: 'checksum_mismatch' })
+
+  // No install happened, so no version should have been recorded.
+  expect(fs.existsSync(cacheFile())).toBe(false)
+})
+
+test('a cache-write failure does not fail the update', async () => {
+  const fixture = buildTarball('1.3.0')
+  // Point the data home under a regular file so the cache write's mkdir throws
+  // ENOTDIR. recordInstalledVersion must swallow it and leave the update intact.
+  const blocker = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-su-block-'))
+
+  tempRoots.push(blocker)
+  const filePath = path.join(blocker, 'not-a-dir')
+
+  fs.writeFileSync(filePath, 'x')
+  vi.stubEnv('AGENTPLAN_DATA_HOME', path.join(filePath, 'nested'))
+
+  const result = await runSelfUpdate({
+    currentVersion: '1.2.0',
+    readRelease: () => release('1.3.0'),
+    resolveLocation: managedLocation,
+    downloadAsset: fakeDownloader('1.3.0', fixture),
+    runInstall: succeedingInstall,
+    log: () => {},
+  })
+
+  expect(result.updated).toBe(true)
+  expect(result.installedVersion).toBe('1.3.0')
 })

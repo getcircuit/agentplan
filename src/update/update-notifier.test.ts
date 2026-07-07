@@ -104,6 +104,15 @@ test('getUpdateNotice returns a notice when latest is newer', () => {
   expect(notice).toContain('2.0.0')
 })
 
+test('getUpdateNotice qualifies the target with "(or newer)"', () => {
+  writeCacheFile({ lastCheckAt: Date.now(), latestVersion: '2.0.0' })
+
+  // The cached version is only what the last probe saw; `agentplan update`
+  // fetches live and may install something newer, so the notice must not
+  // promise 2.0.0 is THE latest.
+  expect(getUpdateNotice('1.0.0')).toContain('1.0.0 → 2.0.0 (or newer)')
+})
+
 test('getUpdateNotice returns null when versions are equal', () => {
   writeCacheFile({ lastCheckAt: Date.now(), latestVersion: '1.0.0' })
 

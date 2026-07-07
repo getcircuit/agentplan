@@ -21,6 +21,7 @@ import {
   releaseTarballName,
 } from './release.ts'
 import type { AgentplanRelease } from './release.ts'
+import { recordInstalledVersion } from './update-notifier.ts'
 
 /** User-facing update failure with a stable code and actionable recommendation. */
 class UpdateError extends Error {
@@ -619,6 +620,12 @@ async function runSelfUpdate(
     )
 
     for (const message of guidance) log(message)
+
+    // The install succeeded and the installed version is known: refresh the
+    // notifier cache so the next run's "update available" notice reflects what
+    // was actually installed, not an older background probe. The write swallows
+    // its own errors, so it can never fail the update that just completed.
+    recordInstalledVersion(installed.version)
 
     return {
       currentVersion,

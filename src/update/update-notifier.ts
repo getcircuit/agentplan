@@ -160,6 +160,18 @@ async function runUpdateCheck(
   }
 }
 
+/**
+ * Refresh the notifier cache with a version `agentplan update` just installed,
+ * so the next run's notice reflects the real install instead of a possibly
+ * older background probe. Reuses {@link writeCache}, which swallows write errors,
+ * so a failed refresh can never fail the update that called it.
+ *
+ * @param version - The version that was just installed.
+ */
+function recordInstalledVersion(version: string): void {
+  writeCache({ lastCheckAt: Date.now(), latestVersion: version })
+}
+
 /** Styler shape borrowed from the TUI so the notice can color itself when supported. */
 type Styler = (
   text: string,
@@ -187,8 +199,11 @@ function getUpdateNotice(
   if (!latestVersion || !isSemverString(latestVersion)) return null
   if ((compareSemver(latestVersion, currentVersion) ?? 0) <= 0) return null
 
+  // "(or newer)" because the cached version is the latest a background probe
+  // last saw; `agentplan update` fetches live and may install something newer.
+  // The notice must not promise the named version is THE latest.
   const heading = style(
-    `Update available: ${currentVersion} → ${latestVersion}`,
+    `Update available: ${currentVersion} → ${latestVersion} (or newer)`,
     'bold',
     'cyan',
   )
@@ -206,6 +221,7 @@ export {
   getUpdateNotice,
   maybeStartBackgroundCheck,
   notifierEnabled,
+  recordInstalledVersion,
   runUpdateCheck,
   type UpdateCheckCache,
   UPDATE_CHECK_INTERVAL_MS,
