@@ -10,6 +10,13 @@
 
 
 
+
+## 0.8.1
+<sub>2026-07-07</sub>
+
+- *(patch)*
+  Update notice no longer names a fixed target: it now reads "Update available: X → Y (or newer)", and a successful `agentplan update` refreshes the notice cache with the installed version.
+
 ## 0.8.0
 <sub>2026-07-07</sub>
 
