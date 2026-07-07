@@ -411,10 +411,26 @@ function validateTimeout(
   validateOptionalPositiveNumber(value, path, errors)
 }
 
+/**
+ * The per-server value opencode writes for one canonical MCP server: exactly the
+ * shape {@link mapMcpToOpencodeConfig} places under each `mcp.<name>` key. Exposed
+ * so the owned-entry planner can build one managed entry per server with the SAME
+ * harness-visible shape the whole-file renderer emitted — the ownership model
+ * changed (per-entry instead of whole-file), the output schema did not. A disabled
+ * server maps to `{ enabled: false }` here, matching the whole-file path, because
+ * opencode persists disablement in the config (supportsDisabledEntries).
+ */
+function mapOpencodeServerEntry(
+  server: McpConfig['servers'][string],
+): OpencodeMcpEntry {
+  return mapServer(server)
+}
+
 export {
   buildOpencodeMcpArtifact,
   collectOpencodeMcpDiagnostics,
   mapMcpToOpencodeConfig,
+  mapOpencodeServerEntry,
   OPENCODE_SCHEMA_URL,
   validateOpencodeMcpOutput,
 }

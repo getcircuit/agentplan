@@ -61,7 +61,14 @@ function generatedWorkspace(): { configPath: string; root: string } {
         customAgents: ['.agents/agents'],
         skills: { global: ['skills'] },
       },
-      targets: { claudeCode: 'enabled' },
+      // Every MCP surface owns its entries inside a user-owned file now
+      // (design-04): claudeCode and cursor are enabled here only to exercise
+      // the owned-entry MCP splice/preserve path alongside the whole-file
+      // instruction/skill/custom-agent artifacts this suite is really about.
+      // Codex is explicitly disabled so the fixture's non-MCP whole-file
+      // assertions ("everything removed, lock deleted") stay deterministic
+      // regardless of the developer's real `~/.codex` detection.
+      targets: { claudeCode: 'enabled', cursor: 'enabled', codex: 'disabled' },
       skills: { '*': 'enabled' },
       mcp: { 'demo-server': { command: 'node', args: ['x.js'] } },
     }),
@@ -76,11 +83,19 @@ function generatedWorkspace(): { configPath: string; root: string } {
   return { configPath, root }
 }
 
-/** Every owned artifact path from the lock, absolute. */
+/**
+ * Every whole-file owned artifact path from the lock, absolute. Owned-entry
+ * records are excluded: every MCP surface (opencode.json, .gemini/settings.json,
+ * .mcp.json, .cursor/mcp.json, .junie/mcp/mcp.json, .vscode/mcp.json) owns only
+ * its server entries inside a user-owned file, never the whole file (design-04),
+ * so none of them are part of the "every owned artifact is gone" removal set.
+ * What remains whole-file-owned here is the instruction copies, skill symlinks,
+ * and custom-agent files the fixture also generates.
+ */
 function ownedAbsolutePaths(configPath: string, root: string): string[] {
-  return readLockOwnedArtifacts(configPath).map((artifact) =>
-    path.join(root, artifact.path),
-  )
+  return readLockOwnedArtifacts(configPath)
+    .filter((artifact) => artifact.kind !== 'owned-entries')
+    .map((artifact) => path.join(root, artifact.path))
 }
 
 /** lstat-based existence so a removed symlink reads as gone (existsSync follows it). */
@@ -145,8 +160,23 @@ test('clean preserves a drifted artifact and retains the lock', () => {
   expect(claudeReport?.state).toBe('preserved')
   expect(fs.readFileSync(driftedPath, 'utf8')).toBe(driftedBytes)
 
-  // A different owned artifact (untouched) was still removed.
-  expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(false)
+  // A different owned artifact (untouched) was still removed: the custom-agent
+  // file is a genuine whole-file artifact, unlike the MCP surfaces below.
+  expect(fs.existsSync(path.join(root, '.claude', 'agents', 'scout.md'))).toBe(
+    false,
+  )
+
+  // Every MCP surface owns only its entries (design-04): both claudeCode's
+  // `.mcp.json` and cursor's `.cursor/mcp.json` survive clean, with the managed
+  // `demo-server` entry spliced out rather than the file deleted.
+  expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true)
+  expect(
+    JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8')),
+  ).toEqual({})
+  expect(fs.existsSync(path.join(root, '.cursor', 'mcp.json'))).toBe(true)
+  expect(
+    JSON.parse(fs.readFileSync(path.join(root, '.cursor', 'mcp.json'), 'utf8')),
+  ).toEqual({})
 
   // The lock is retained so a future run still owns the survivor; schema too.
   expect(result.meta.state).toBe('retained')
@@ -371,20 +401,34 @@ test('clean preserves a managed file replaced by a symlink, even at matching byt
 })
 
 test('clean honors the shared-parent prune model: skills prune, shared dirs do not', () => {
-  // Two file artifacts: an MCP file under the shared .vscode dir (prune:false,
-  // because agentplan did not create .vscode) and a skill SKILL.md under the
-  // agentplan-owned .agents/skills subtree (prune:true within .agents/skills).
-  // After clean, both files are gone, the skill's now-empty package dir is
-  // pruned, but the shared .vscode dir is left standing.
+  // Two file artifacts: a custom-agent file under the shared .github/agents dir
+  // (prune:false, because agentplan did not create .github) and a skill
+  // SKILL.md under the agentplan-owned .agents/skills subtree (prune:true
+  // within .agents/skills). After clean, both files are gone, the skill's
+  // now-empty package dir is pruned, but the shared .github dir is left
+  // standing.
+  //
+  // This used to fixture a whole-file `mcp:copilot` record at `.vscode/mcp.json`
+  // to exercise the same "shared, non-agentplan dir" prune:false behavior, but
+  // every MCP surface (including copilot) is owned-entries now (design-04):
+  // `.vscode/mcp.json` is a path clean will NEVER whole-file-remove regardless
+  // of what a lock record's id says (see isOwnedEntrySurfaceFilePath in
+  // clean.ts), so it can no longer stand in as a plain whole-file, shared-dir
+  // fixture. `custom-agent:` is still a genuine whole-file id under a shared
+  // (non-agentplan-owned) directory, so it exercises the identical prune:false
+  // path without depending on stale MCP ownership.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-clean-prune-'))
 
   tempDirs.push(root)
 
-  const mcpContent = '{ "servers": {} }\n'
+  const agentContent = '---\nname: scout\ndescription: recon\n---\nBody.\n'
   const skillContent = '---\nname: pkg\ndescription: x\n---\nBody.\n'
 
-  fs.mkdirSync(path.join(root, '.vscode'), { recursive: true })
-  fs.writeFileSync(path.join(root, '.vscode/mcp.json'), mcpContent)
+  fs.mkdirSync(path.join(root, '.github/agents'), { recursive: true })
+  fs.writeFileSync(
+    path.join(root, '.github/agents/scout.agent.md'),
+    agentContent,
+  )
   fs.mkdirSync(path.join(root, '.agents/skills/pkg'), { recursive: true })
   fs.writeFileSync(path.join(root, '.agents/skills/pkg/SKILL.md'), skillContent)
 
@@ -400,10 +444,10 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
     version: 1,
     artifacts: [
       {
-        id: 'mcp:copilot',
-        path: '.vscode/mcp.json',
+        id: 'custom-agent:copilot:scout',
+        path: '.github/agents/scout.agent.md',
         kind: 'file',
-        contentHash: hashText(mcpContent),
+        contentHash: hashText(agentContent),
       },
       {
         id: 'skill:pkg',
@@ -426,7 +470,9 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
   if (result.status !== 'cleaned') return
 
   // Both managed files were removed.
-  expect(fs.existsSync(path.join(root, '.vscode/mcp.json'))).toBe(false)
+  expect(fs.existsSync(path.join(root, '.github/agents/scout.agent.md'))).toBe(
+    false,
+  )
   expect(fs.existsSync(path.join(root, '.agents/skills/pkg/SKILL.md'))).toBe(
     false,
   )
@@ -434,8 +480,8 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
   // subtree); .agents/skills itself is the prune floor and stays.
   expect(fs.existsSync(path.join(root, '.agents/skills/pkg'))).toBe(false)
   expect(fs.existsSync(path.join(root, '.agents/skills'))).toBe(true)
-  // The shared .vscode dir is NOT pruned even though it is now empty.
-  expect(fs.existsSync(path.join(root, '.vscode'))).toBe(true)
+  // The shared .github/agents dir is NOT pruned even though it is now empty.
+  expect(fs.existsSync(path.join(root, '.github/agents'))).toBe(true)
   // Nothing preserved, all accounted: the manifest is deleted.
   expect(result.meta.state).toBe('deleted')
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(false)

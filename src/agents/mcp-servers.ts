@@ -205,6 +205,7 @@ function validateMcpServersOutput(
 
 export {
   buildMcpServersArtifact,
+  mapMcpServersEntry,
   mapMcpToMcpServersConfig,
   validateMcpServersOutput,
 }

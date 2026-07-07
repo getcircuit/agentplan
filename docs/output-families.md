@@ -17,7 +17,7 @@ The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists four entries:
 
 `vscodeServers` is the VS Code MCP shape GitHub Copilot reads from `.vscode/mcp.json`. Its root key is `servers` instead of `mcpServers`, and VS Code requires an explicit transport `type` on every entry: `"stdio"` for local servers and `"http"` (or `"sse"`) for remote servers. The canonical McpConfig has no http/sse discriminant, so all remote entries default to `type: "http"`. The family owns its own mapper and its own `validateVscodeServersOutput` validator, which accepts and requires `type` on all entries. It cannot reuse `validateMcpServersOutput`, which rejects `type` on local entries.
 
-`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is separate because it uses TOML, has no shared serializer with the JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The only difference within the family is the remote transport marker: Claude Code emits `type: "http"` on remote entries; Cursor, Junie, and Gemini omit it. A per-build option selects which shape to render, so the family stays one builder.
+`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is separate because it uses TOML, has no shared serializer with the JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The only difference within the family is the remote transport marker: Claude Code and Gemini emit `type: "http"` on remote entries; Cursor and Junie omit it. A per-build option selects which shape to render, so the family stays one builder.
 
 Each family entry holds:
 
@@ -26,6 +26,10 @@ Each family entry holds:
 - `validateContent`: validates the serialized content string (used by `codexToml`, which has a hand-rolled TOML parser)
 
 Validation belongs to the family registry. The `doctor` command calls `validateMcpOutputFamilyContent` from `output-families.ts` for on-disk files; there are no per-agent surface validators.
+
+### Ownership: whole-file vs owned-entry
+
+A family renders the per-server value; it does not decide who owns the containing file. After the design-04 ownership audit, **every** MCP target is an owned-entry surface — each MCP config file is also written by the harness's own tooling, so Agentplan splices each managed server as an entry into a user-owned file rather than generating the whole file. The seven surfaces are `opencode` (`opencode.json`), `gemini` (`.gemini/settings.json`), `codex` (`.codex/config.toml`), `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), and `copilot`/VS Code (`.vscode/mcp.json`). No family serves a whole-file target any more. The per-server value shape shown in each family section below is unchanged — the harness-visible schema is identical, byte-for-byte, to what the old whole-file renderer emitted — and only the ownership and write mechanism differ. The owned-entry planner reuses each family's per-server mapper (`mapOpencodeServerEntry`, `mapGeminiServerEntry`, the harness `mapClaudeCodeServerEntry`/`mapCursorServerEntry`/`mapJunieServerEntry`/`mapCopilotServerEntry` wrappers over `mapMcpServersEntry`/`mapVscodeServersEntry`, and Codex's `mapMcpToCodexEntries`) to produce entry values. Each surface's container key is registered alongside its mapper: `mcpServers` for Claude Code / Cursor / Junie / Gemini, `mcp` for opencode, and `servers` for Copilot/VS Code. `.vscode/mcp.json` also legitimately carries top-level user content (an `inputs` array, a `sandbox` key) that the owned-entry post-edit invariant preserves verbatim. See [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership) for the ownership model.
 
 ## The `mcpServers` family
 
@@ -107,7 +111,7 @@ Generated artifact (Cursor and Junie, url-only):
 }
 ```
 
-Generated artifact (Claude Code, with the http transport type):
+Generated artifact (Claude Code and Gemini, with the http transport type):
 
 ```json
 {
@@ -123,7 +127,7 @@ Generated artifact (Claude Code, with the http transport type):
 }
 ```
 
-Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `buildClaudeCodeMcpArtifact` builds with `remoteTransportType: 'http'`. The `type` field is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. In both cases the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
+Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `buildClaudeCodeMcpArtifact` builds with `remoteTransportType: 'http'`. Gemini also builds with `remoteTransportType: 'http'`: its modern Streamable HTTP remote is `url` + `type` (the legacy `httpUrl` key is deprecated upstream), so `buildGeminiMcpArtifact` emits the same with-type shape. The `type` field is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. In every case the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
 
 ### Disabled servers
 
@@ -141,10 +145,10 @@ Disabled servers are filtered out before mapping in `mapMcpToMcpServersConfig`:
 
 - Root is an object with an `mcpServers` object.
 - Each entry is an object.
-- Remote entries: `url` must be an `http(s)` string; `headers` when present must be a string record; `type` when present must be `"http"` (the Claude Code shape). A remote entry with no `type` is also valid (the Cursor and Junie shape).
+- Remote entries: `url` must be an `http(s)` string; `headers` when present must be a string record; `type` when present must be `"http"` (the Claude Code and Gemini shape). A remote entry with no `type` is also valid (the Cursor and Junie shape).
 - Local entries: `command` must be a non-empty string; `args` when present must be a string array; `env` when present must be a string record. A `type` is rejected on local entries.
 
-Verify runs this validator against artifacts from all four `mcpServers` harnesses, so it must accept both the with-type (Claude Code) and without-type (Cursor, Junie, and Gemini) remote shapes.
+Verify runs this validator against artifacts from all four `mcpServers` harnesses, so it must accept both the with-type (Claude Code and Gemini) and without-type (Cursor and Junie) remote shapes.
 
 The same function is re-run after serialization so mapper drift between the two hand-rolled schemas is caught immediately.
 
@@ -393,11 +397,11 @@ Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested
 
 `McpOAuthConfig` is typed at the config boundary as `boolean | { resource?: string; scopes?: string[] }`. `validateOptionalOAuth` in `validator.ts` parses the raw input, rejects unknown keys (such as `clientSecret`), and type-checks `resource` and `scopes` before the value reaches any family. Families receive a typed value and do not re-validate it.
 
-| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport                                          |
-| ------------ | --------------------------------------------- | ------------------------- | --------------------------------------------------------------------- |
-| `mcpServers` | Dropped entirely                              | Written as-is             | `type: "http"` for Claude Code; omitted for Cursor, Junie, and Gemini |
-| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                                   |
-| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                                   |
+| Family       | Remote OAuth object                           | Remote url/headers        | Claude Code remote transport                                            |
+| ------------ | --------------------------------------------- | ------------------------- | ----------------------------------------------------------------------- |
+| `mcpServers` | Dropped entirely                              | Written as-is             | `type: "http"` for Claude Code and Gemini; omitted for Cursor and Junie |
+| `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                                     |
+| `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                                     |
 
 Within the `mcpServers` family, Claude Code is the only harness that tags remote entries with a transport type. `buildClaudeCodeMcpArtifact` (`claude-code.ts`) opts in by passing the build option:
 

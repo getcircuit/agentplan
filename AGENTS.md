@@ -10,6 +10,7 @@ Guidance for agents working in the `agentplan` repository.
   - Understanding how a `generate` run resolves and writes files → [docs/lifecycle.md](docs/lifecycle.md)
   - Adding or changing harness (agent tool) support → [docs/harnesses.md](docs/harnesses.md)
   - MCP artifact shapes per harness → [docs/output-families.md](docs/output-families.md)
+  - How opencode/gemini/codex own MCP entries inside their user-owned config files → [docs/lifecycle.md](docs/lifecycle.md#owned-entry-per-entry-ownership), [docs/design/design-04-native-config-owned-entries.md](docs/design/design-04-native-config-owned-entries.md)
   - Custom agent definitions and trait translation → [docs/custom-agents.md](docs/custom-agents.md), [docs/design/design-03-agent-trait-translation.md](docs/design/design-03-agent-trait-translation.md)
   - Touching `src/vendor/` → [docs/vendoring.md](docs/vendoring.md)
   - Design specs, frozen extraction research, and planning artifacts live under [docs/design/](docs/design/)

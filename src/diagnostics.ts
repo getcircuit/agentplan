@@ -92,6 +92,18 @@ type DiagnosticCode =
   | 'owned-artifact-missing'
   | 'owned-artifact-stale'
   | 'owned-symlink-retargeted'
+  // Owned-entry ledger (per-server ownership in user-owned native config files)
+  | 'owned-entry-drifted'
+  | 'owned-entry-absent'
+  | 'owned-entry-unreadable'
+  | 'owned-entry-strategy-unresolvable'
+  // Owned-entry migration (owned-entry-migration.ts): a whole-file lock claim
+  // could not be split into per-entry records because the file did not parse, so
+  // migration was deferred for that surface this run.
+  | 'mcp-owned-entry-migration-deferred'
+  // Owned-entry secrets gate (doctor): a secret-looking literal in a managed
+  // entry of a git-tracked user-owned config file.
+  | 'mcp-owned-entry-secret-literal'
   // Harness bridges (verify.ts, harnesses.ts, generate.ts)
   | 'bridge-instruction-missing'
   | 'bridge-preserve-drifted'
@@ -206,6 +218,11 @@ type DiagnosticCode =
   // diagnostic's message/source, so the code names the condition, not the harness.
   | 'mcp-remote-oauth-runtime'
   | 'mcp-pending-approval'
+  // Codex owned-entry MCP surface (agents/codex/*, design-04). Trust, blocked
+  // top-level keys, and secret literals.
+  | 'codex-project-untrusted'
+  | 'codex-blocked-key'
+  | 'codex-secret-literal'
 
 /**
  * One emitted diagnostic. `code` is the stable identifier (a member of the

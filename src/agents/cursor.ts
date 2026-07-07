@@ -1,5 +1,5 @@
-import { buildMcpServersArtifact } from './mcp-servers.ts'
-import type { McpServersArtifact } from './mcp-servers.ts'
+import { buildMcpServersArtifact, mapMcpServersEntry } from './mcp-servers.ts'
+import type { McpServersArtifact, McpServersEntry } from './mcp-servers.ts'
 import type { McpConfig } from '../mcp/validator.ts'
 
 // Cursor reads the common mcpServers JSON shape. Remote servers that require
@@ -12,4 +12,21 @@ function buildCursorMcpArtifact(mcp: McpConfig): McpServersArtifact {
   return buildMcpServersArtifact(mcp)
 }
 
-export { buildCursorMcpArtifact }
+/**
+ * The per-server value Cursor writes under `mcpServers.<name>` in its project
+ * `.cursor/mcp.json`, or `undefined` to OMIT the server — byte-identical to what
+ * {@link buildCursorMcpArtifact} places there. Exposed for the owned-entry
+ * planner (design-04): Cursor's UI writes project-scope servers into the same
+ * `.cursor/mcp.json`, so agentplan owns only its own server entries, not the
+ * whole file. Cursor omits the remote transport `type` (unlike Claude Code), so
+ * no options are passed. A disabled server maps to `undefined` (omitted),
+ * matching the whole-file renderer (supportsDisabledEntries is false).
+ */
+function mapCursorServerEntry(
+  server: McpConfig['servers'][string],
+): McpServersEntry | undefined {
+  if (!server.enabled) return undefined
+  return mapMcpServersEntry(server, {})
+}
+
+export { buildCursorMcpArtifact, mapCursorServerEntry }

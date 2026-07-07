@@ -4,7 +4,7 @@ description: How Agentplan agents work: registry shape, surfaces, detection, aut
 
 # Agentplan Agents
 
-Each supported AI tool is described by a single data object in `AGENTS` (`features/agentplan/src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
+Each supported AI tool is described by a single data object in `AGENTS` (`src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
 
 ## The `Agent` shape
 
@@ -83,17 +83,25 @@ type McpSurface = {
   outputFamily: AgentMcpOutputFamily
   // Whether the artifact may contain disabled server stubs (e.g., {enabled: false}).
   supportsDisabledEntries: boolean
+  // Absent (default): whole-file ownership; Agentplan owns the entire artifact.
+  // 'owned-entries': the file is user-owned and Agentplan owns only the MCP
+  //   server entries it splices in (opencode, gemini, codex; see below). These
+  //   surfaces set buildArtifact: null (the whole-file write path is off).
+  ownershipMode?: 'owned-entries'
   // Returns the serialized artifact content from the canonical McpConfig.
-  // Null marks a known-but-not-yet-materialized target (skipped, never written).
+  // Null marks a known-but-not-yet-materialized target (skipped, never written),
+  // and also every owned-entry surface (whose whole-file write path is off).
   buildArtifact: ((mcp: McpConfig) => AgentMcpArtifact) | null
 }
 ```
 
-A `null` `buildArtifact` marks a known-but-not-yet-built target: the generator plans it, so it appears in schema, lock, list, and verify projections, but never calls the builder or writes a file. Per-surface validation lives in the `MCP_OUTPUT_FAMILIES` registry (`agents/output-families.ts`), not on the surface itself.
+`ownershipMode: 'owned-entries'` marks a target whose MCP file is also written by the harness's own tooling. After the design-04 ownership audit **every** MCP target carries it: `opencode` (`opencode.json`), `gemini` (`.gemini/settings.json`), `codex` (`.codex/config.toml`), `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), and `copilot`/VS Code (`.vscode/mcp.json`). For each, Agentplan owns only the individual MCP server entries it spliced in; the file is user-owned. `MCP_TARGETS` (and `WHOLE_FILE_MCP_SURFACE_IDS`) are therefore now empty — no surface runs through the whole-file MCP planner; the owned-entry planner, executor, resolver, and migration handle every MCP surface, keyed off `OWNED_ENTRY_MCP_SURFACES`. The per-server value each family renders is unchanged, so the harness-visible schema is identical to the former whole-file mode. See [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership) for the ownership model and [design/design-04-native-config-owned-entries.md](design/design-04-native-config-owned-entries.md) for the design record.
+
+A `null` `buildArtifact` marks either a known-but-not-yet-built target (the generator plans it, so it appears in schema, lock, list, and verify projections, but never calls the builder or writes a whole file) or an owned-entry surface (`ownershipMode: 'owned-entries'`), whose whole-file write path is intentionally off because the owned-entry planner materializes it per entry instead. Per-surface validation lives in the `MCP_OUTPUT_FAMILIES` registry (`agents/output-families.ts`), not on the surface itself.
 
 ### How the array projects into runtime surfaces
 
-The invariant test (`features/agentplan/src/agent-registry-invariants.test.ts`) asserts that one array drives four separate runtime projections without any manual synchronization:
+The invariant test (`src/agent-registry-invariants.test.ts`) asserts that one array drives four separate runtime projections without any manual synchronization:
 
 ```
 AGENTS
@@ -138,6 +146,24 @@ Adding an agent to the array is sufficient to register it in the schema, lock, l
 `opencode`, `codex`, `cursor`, `copilot`, and `pi` read `AGENTS.md` natively and have no instruction or skill bridge surfaces; their declared `globalConfigPaths` only signal whether the tool is installed. `gemini` is a partial case: it reads its ambient `GEMINI.md`, which agentplan writes as an instruction bridge from the same assembled content as `CLAUDE.md`, but it declares no skills bridge. Every agent, bridged or native, also declares a `customAgents` surface, so each materializes per-harness subagent definition files. `pi` has no MCP surface at all: MCP reaches Pi only through the `pi-subagents` extension (the `mcp:` tool prefix), not a core file, so Pi declares no MCP surface and materializes no MCP artifact.
 
 Note on Junie's instruction path: the code writes `.junie/guidelines.md` (the legacy path the tool currently reads). The preferred future path is `.junie/AGENTS.md`, but that has not yet been adopted in the registry.
+
+### Owned-entry surfaces: user-owned files, secrets, and Codex trust
+
+Every MCP surface writes into a file also written by the harness's own tooling, so all carry `ownershipMode: 'owned-entries'` and Agentplan owns only the server entries it splices in. The file is user-owned: Agentplan never generates it whole, never rewrites content outside its entries, and never deletes it. Because these files can be committed, they get extra doctor coverage:
+
+- **Secrets.** A managed entry lands in a file the user may commit, so doctor errors on a secret-looking literal inside a managed entry of a git-tracked file (`checkOwnedEntrySecrets` in `doctor.ts`, scanning via `scanManagedEntryForSecrets`). Only managed entries are scanned, and only when the file is git-tracked (a secret cannot leak into history otherwise) and the entry is still Agentplan's (a drifted entry is the user's, out of scope). Env-indirection is recognized per harness, and one harness's syntax is a literal for another. Each surface's own documented env-reference syntax passes the gate; the others read it as a literal:
+  - **opencode** substitutes `{env:VAR}`, so `$VAR` there is a literal.
+  - **Gemini** substitutes `$VAR` / `${VAR}`, so `{env:VAR}` there is a literal.
+  - **Claude Code** substitutes `${VAR}` / `${VAR:-default}` in `.mcp.json` ([docs](https://code.claude.com/docs/en/mcp)).
+  - **Cursor** substitutes `${env:VAR}` in `.cursor/mcp.json` (Cursor community docs).
+  - **Junie** substitutes `$VAR` (env map) and `${env:VAR}` (remote headers) in `.junie/mcp/mcp.json` ([docs](https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html)).
+  - **Copilot/VS Code** resolves `${input:id}` (from the top-level `inputs` array) and `${env:VAR}` in `.vscode/mcp.json` ([MCP config](https://code.visualstudio.com/docs/agents/reference/mcp-configuration), [variables](https://code.visualstudio.com/docs/reference/variables-reference)).
+  - **Codex** has no value-substitution syntax (its env indirection is via config fields, so `env`/`http_headers` reference environment variables at the field level); its owned-entry secrets are checked by a TOML-specific gate rather than the generic scanner.
+
+  A reference never exempts the rest of the value: a mixed value like `"Bearer sk-secret123 ${TOKEN}"` has its references stripped and the residual literal text is judged on its own, so a literal credential cannot ride a reference through the gate. Only benign glue may remain around references — auth-scheme words (Bearer/Basic/Token/OAuth) and bare punctuation; anything else in the residual flags exactly as a plain literal would.
+
+- **Codex trust.** Codex reads project-local `.codex/config.toml` only in a trusted project (`trust_level` under `[projects."<projectDir>"]` in the user's `~/.codex/config.toml`). Doctor warns (`codex-project-untrusted`) when the project is not Codex-trusted, because generate then writes into a file Codex will ignore (`resolveCodexProjectTrust` in `agents/codex/checks.ts`).
+- **Codex blocked keys.** Codex ignores the `provider`, `auth`, `profile`, `notify`, and `otel` top-level key families in project config with a startup warning, so canonical MCP config that would emit one of those keys is a validation error for the codex target (`collectCodexBlockedKeyDiagnostics`).
 
 Every agent is gated by its `AgentId` under root `targets`: `opencode`, `claudeCode`, `codex`, `cursor`, `junie`, `gemini`, `copilot`, `pi`. There is no separate `harnessConfigId` and no `claude` alias. The bridge registry, the MCP planner, and the lock ledger all key by `AgentId`, so a single `targets.claudeCode` entry gates Claude Code's instruction bridge, skills bridge, and `.mcp.json` together.
 

@@ -3,10 +3,12 @@ import path from 'node:path'
 
 import { AGENTS, agentNeedsBridge } from './agents/index.ts'
 import type { AgentId } from './agents/index.ts'
+import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { detectInstalledTargets, planMcpCapabilities } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
+import type { McpTargetPlan } from './mcp/targets.ts'
 import {
   isMcpListManagedArtifactState,
   projectMcpListArtifactState,
@@ -84,6 +86,18 @@ type UniversalAgentListEntry = {
   detected: boolean
 }
 
+/**
+ * One managed server entry agentplan owns inside a user-owned native config
+ * file, read from the lock's owned-entry records. `file` is the containing
+ * config file; `name` is the managed server entry. Reporting-only (the lock's
+ * recorded ownership), so no disk proof is carried here — doctor judges disk
+ * state. opencode and Gemini write these records in production.
+ */
+type ManagedEntryListEntry = {
+  file: string
+  name: string
+}
+
 /** Resolved instruction sources and harness status from the lock file. */
 type ListResult = {
   configPath: string
@@ -92,6 +106,12 @@ type ListResult = {
   /** Agents that read AGENTS.md natively (no bridge generated). */
   universalAgents: UniversalAgentListEntry[]
   mcp: McpListResult
+  /**
+   * Managed server entries agentplan owns inside user-owned native config files,
+   * one row per entry, sorted by file then name. Read from the lock's
+   * owned-entry records (opencode, Gemini).
+   */
+  managedEntries: ManagedEntryListEntry[]
   skills: ListSkillsSummary
 }
 
@@ -158,7 +178,10 @@ function buildMcpListResult(
   // these display arrays and the UI labels must move to `surfaceId` to keep the
   // two surfaces distinct (tracked task); until then keying by
   // targetId is correct and avoids leaking surface ids into agent-id labels.
-  const targetById = new Map(
+  // Keyed as plain strings: the merged desired-target lists below also carry
+  // owned-entry surface ids, which are never in this whole-file map (lookups
+  // for them return undefined by design).
+  const targetById = new Map<string, McpTargetPlan>(
     result.mcpPlan.targets.map((target) => [target.targetId, target]),
   )
 
@@ -166,39 +189,64 @@ function buildMcpListResult(
     .filter((target) => isMcpListManagedArtifactState(target.artifactState))
     .map((target) => target.targetId)
 
-  const materializedTargetIdSet = new Set(materializedTargetIds)
+  const materializedTargetIdSet = new Set<string>(materializedTargetIds)
+
+  // Owned-entry surfaces (opencode, Gemini) left the whole-file plan, so their
+  // desired/materialized presence comes from their own projection: an enabled
+  // surface is desired; one with at least one emitted managed entry is
+  // materialized. Without this, a server managed purely via entries would list
+  // an empty materialized-targets set while its file plainly carries the entry.
+  const enabledOwnedEntryTargets = result.ownedEntryTargets.filter(
+    (target) => target.enabled,
+  )
+  const materializedOwnedEntryIds = enabledOwnedEntryTargets
+    .filter((target) => target.emittedServers.length > 0)
+    .map((target) => target.targetId)
 
   return {
     configPath: path.resolve(configPath),
     servers: Object.entries(result.mcp.servers)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([name, server]) => {
-        const desiredTargets = result.mcpPlan.targets
-          .filter((target) => target.preference === 'enabled')
-          .map((target) => target.targetId)
+        const desiredTargets = [
+          ...result.mcpPlan.targets
+            .filter((target) => target.preference === 'enabled')
+            .map((target) => target.targetId),
+          ...enabledOwnedEntryTargets.map((target) => target.targetId),
+        ]
 
-        const materializedTargets = desiredTargets.filter((targetId) => {
-          const target = targetById.get(targetId)
+        const materializedTargets = [
+          ...desiredTargets.filter((targetId) => {
+            const target = targetById.get(targetId)
 
-          if (!materializedTargetIdSet.has(targetId)) {
-            return false
-          }
+            if (!materializedTargetIdSet.has(targetId)) {
+              return false
+            }
 
-          return target?.serverPlans.some(
-            (serverPlan) =>
-              serverPlan.serverName === name && serverPlan.status === 'emit',
-          )
-        })
+            return target?.serverPlans.some(
+              (serverPlan) =>
+                serverPlan.serverName === name && serverPlan.status === 'emit',
+            )
+          }),
+          ...enabledOwnedEntryTargets
+            .filter((target) => target.emittedServers.includes(name))
+            .map((target) => target.targetId),
+        ]
 
-        const omittedTargets = desiredTargets.filter((targetId) => {
-          const target = targetById.get(targetId)
+        const omittedTargets = [
+          ...desiredTargets.filter((targetId) => {
+            const target = targetById.get(targetId)
 
-          return target?.serverPlans.some(
-            (serverPlan) =>
-              serverPlan.serverName === name &&
-              serverPlan.status === 'omit-disabled',
-          )
-        })
+            return target?.serverPlans.some(
+              (serverPlan) =>
+                serverPlan.serverName === name &&
+                serverPlan.status === 'omit-disabled',
+            )
+          }),
+          ...enabledOwnedEntryTargets
+            .filter((target) => target.omittedServers.includes(name))
+            .map((target) => target.targetId),
+        ]
 
         return {
           name,
@@ -210,10 +258,16 @@ function buildMcpListResult(
         }
       }),
     targets: targetEntries,
-    desiredTargets: targetEntries
-      .filter((target) => target.preference === 'enabled')
-      .map((target) => target.targetId),
-    materializedTargets: materializedTargetIds,
+    desiredTargets: [
+      ...targetEntries
+        .filter((target) => target.preference === 'enabled')
+        .map((target) => target.targetId),
+      ...enabledOwnedEntryTargets.map((target) => target.targetId),
+    ],
+    materializedTargets: [
+      ...materializedTargetIds,
+      ...materializedOwnedEntryIds,
+    ],
     skippedUserOwnedArtifacts: targetEntries
       .filter((target) => target.artifactState === 'user-owned-preserved')
       .map((target) => target.targetId),
@@ -225,6 +279,30 @@ function buildMcpListResult(
       .map((target) => target.targetId),
     diagnostics: result.diagnostics,
   }
+}
+
+/**
+ * Flattens the lock's owned-entry records into one sorted row per managed
+ * server entry (file then name). Reads through `parseOwnedArtifacts`, so a
+ * malformed record carries no rows, matching every other lock reader.
+ */
+function buildManagedEntries(lock: Lock): ManagedEntryListEntry[] {
+  const rows: ManagedEntryListEntry[] = []
+
+  for (const record of parseOwnedArtifacts(
+    (lock as { artifacts?: unknown }).artifacts,
+  )) {
+    if (record.kind !== 'owned-entries') continue
+    for (const name of Object.keys(record.entries)) {
+      rows.push({ file: record.path, name })
+    }
+  }
+
+  return rows.sort(
+    (left, right) =>
+      left.file.localeCompare(right.file) ||
+      left.name.localeCompare(right.name),
+  )
 }
 
 function readLockFile(lockFile: string): Lock | null {
@@ -272,6 +350,7 @@ function list({
         detectedTargets,
       }),
     ),
+    managedEntries: buildManagedEntries(lock),
     skills: buildSkillsSummary(configPath),
   }
 }
@@ -280,5 +359,6 @@ export {
   list,
   type ListResult,
   type ListSkillsSummary,
+  type ManagedEntryListEntry,
   type UniversalAgentListEntry,
 }

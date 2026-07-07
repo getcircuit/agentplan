@@ -206,5 +206,9 @@ function validateVscodeServersOutput(
   return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [] }
 }
 
-export { buildVscodeServersArtifact, validateVscodeServersOutput }
+export {
+  buildVscodeServersArtifact,
+  mapVscodeServersEntry,
+  validateVscodeServersOutput,
+}
 export type { VscodeServersArtifact, VscodeServersConfig, VscodeServersEntry }

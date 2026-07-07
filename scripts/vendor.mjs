@@ -15,9 +15,27 @@ import { build } from 'tsdown'
 
 const require = createRequire(import.meta.url)
 const VENDOR_DIR = 'src/vendor'
-const LIBS = ['jsonc-parser']
+const LIBS = ['jsonc-parser', 'smol-toml']
 
 const LICENSE_NAMES = ['LICENSE.md', 'LICENSE', 'LICENSE.txt', 'license']
+
+/**
+ * The package's install directory, resolved without requiring `./package.json`
+ * to be in the package's `exports` map. jsonc-parser exposes `package.json`;
+ * smol-toml does not, so resolving the package's own entry point and walking up
+ * to the dir holding its `package.json` works for both.
+ */
+function resolvePackageDir(name) {
+  let dir = path.dirname(require.resolve(name))
+  while (!fs.existsSync(path.join(dir, 'package.json'))) {
+    const parent = path.dirname(dir)
+    if (parent === dir) {
+      throw new Error(`Could not locate package.json for ${name}`)
+    }
+    dir = parent
+  }
+  return dir
+}
 
 function readLicense(pkgDir) {
   for (const name of LICENSE_NAMES) {
@@ -32,8 +50,8 @@ function readLicense(pkgDir) {
 }
 
 for (const name of LIBS) {
-  const pkgDir = path.dirname(require.resolve(`${name}/package.json`))
-  const { version } = require(`${name}/package.json`)
+  const pkgDir = resolvePackageDir(name)
+  const { version } = require(path.join(pkgDir, 'package.json'))
   const license = readLicense(pkgDir)
 
   const banner = [

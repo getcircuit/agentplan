@@ -11,6 +11,14 @@ import type {
   ArtifactOperations,
   ArtifactOutcome,
 } from './artifacts/materialize.ts'
+import {
+  buildOwnedEntryLedgerRecord,
+  executeOwnedEntryOperation,
+} from './artifacts/owned-entry.ts'
+import type {
+  OwnedEntryOperation,
+  OwnedEntryOutcome,
+} from './artifacts/owned-entry.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import { removeLegacySkillPackages } from './skills/runtime-artifacts.ts'
 import type { SkillRuntimePlan } from './skills/runtime-artifacts.ts'
@@ -59,6 +67,13 @@ type ApplyResult = {
   skillOutcomes: ArtifactOutcome[]
   /** Outcomes for the custom-agent files (per-harness writes, stale removals). */
   customAgentOutcomes: ArtifactOutcome[]
+  /**
+   * Per-file outcomes for grouped owned-entry operations (per-entry splices into
+   * user-owned native config files). Empty for every run today: no production
+   * surface emits owned-entry operations yet. Carried so a report can describe
+   * per-entry results once a strategy-backed surface lands.
+   */
+  ownedEntryOutcomes: OwnedEntryOutcome[]
   /**
    * What happened to AGENTS.md: 'updated' when written or rewritten,
    * 'unchanged' when the desired content was already on disk, null when this
@@ -186,14 +201,30 @@ function applyGenerateOutputs({
   assertSurfacesDisjoint(collisionCheckSurfaces(preLockSurfaces, skillOutputs))
 
   // Execute one surface at a time, in array order, collecting each surface's
-  // outcomes directly from its own executor call.
+  // outcomes directly from its own executor call. A surface's whole-file
+  // operations run first, then its grouped owned-entry operations (per-entry
+  // splices into user-owned native config files); both share the surface's
+  // transaction slot, so the surface-major ordering holds for both kinds. The
+  // owned-entry ledger records are built here, AFTER execution, from the
+  // per-entry outcomes (only applied/unchanged entries are claimed), never
+  // plan-derived like the whole-file ledger.
   const outcomesBySurface = new Map<string, ArtifactOutcome[]>()
+  const ownedEntryOutcomes: OwnedEntryOutcome[] = []
+  const ownedEntryLedger: OwnedArtifact[] = []
 
   for (const surface of preLockSurfaces) {
     outcomesBySurface.set(
       surface.surfaceId,
       materializeArtifacts({ operations: surface.operations, rootDir }),
     )
+
+    for (const operation of surface.ownedEntryOperations ?? []) {
+      const outcome = executeOwnedEntryOperation(operation, rootDir)
+      ownedEntryOutcomes.push(outcome)
+
+      const record = buildOwnedEntryLedgerRecord(operation, outcome)
+      if (record) ownedEntryLedger.push(record)
+    }
   }
 
   const mcpOutcomes = outcomesBySurface.get('mcp') ?? []
@@ -221,6 +252,10 @@ function applyGenerateOutputs({
           ? ownedSkillLedger(skillOutputs.runtime.ledger, skillOutcomes)
           : []),
         ...(customAgentsOutputs ? customAgentsOutputs.ledger : []),
+        // Owned-entry records are built from post-execution outcomes above, so
+        // they are appended here rather than sourced from result.lock.artifacts
+        // (which is plan-derived and carries no owned-entry records).
+        ...ownedEntryLedger,
       ]
     : []
 
@@ -287,6 +322,7 @@ function applyGenerateOutputs({
     harnessOutcomes,
     skillOutcomes,
     customAgentOutcomes,
+    ownedEntryOutcomes,
     agentsOutcome,
     gitignoreDiagnostic: gitignoreDiagnosticFor(gitignoreResult),
   }
@@ -330,7 +366,7 @@ function assertSurfacesDisjoint(surfaces: SurfacePlan[]): void {
   const ownerByPath = new Map<string, string>()
 
   for (const surface of surfaces) {
-    for (const artifactPath of surfacePaths(surface.operations)) {
+    for (const artifactPath of surfacePaths(surface)) {
       const existingOwner = ownerByPath.get(artifactPath)
 
       if (existingOwner !== undefined && existingOwner !== surface.surfaceId) {
@@ -343,20 +379,90 @@ function assertSurfacesDisjoint(surfaces: SurfacePlan[]): void {
 
       ownerByPath.set(artifactPath, surface.surfaceId)
     }
+
+    assertOwnedEntryPathsDisjointWithinSurface(surface)
   }
 }
 
 /**
- * The root-relative paths a surface's operations touch as outcome-producing
- * work: writes, removals, link writes, and link removals. ensureDirs produce
- * no outcomes, so they are ignored for collision detection.
+ * Fails loudly when ONE surface targets the same file both as a whole-file
+ * artifact and as an owned-entry operation (or via two owned-entry operations).
+ * The cross-surface check above cannot see this: it keys ownership by surfaceId,
+ * so a same-surface duplicate sails through. But the two kinds contradict each
+ * other on the same path — a whole-file write claims every byte (`mcp:<id>`)
+ * while an owned-entry operation promises the user owns the file and agentplan
+ * only its entries (`mcp-entries:<id>`). Letting both run would whole-file-write
+ * the file, splice it, and double-claim it under both ledger ids, breaking the
+ * design-04 ownership inversion. Two owned-entry operations for one file are
+ * equally a planning bug: all managed entries for a file must be grouped into a
+ * single operation, never independent edits. Paths are normalized so a spelling
+ * variant (`./opencode.json`) cannot dodge the comparison.
  */
-function surfacePaths(operations: ArtifactOperations): string[] {
+function assertOwnedEntryPathsDisjointWithinSurface(
+  surface: SurfacePlan,
+): void {
+  const ownedOperations = surface.ownedEntryOperations ?? []
+
+  if (ownedOperations.length === 0) return
+
+  const { operations } = surface
+  const wholeFilePaths = new Set(
+    [
+      ...operations.writes.map((write) => write.rootRelativePath),
+      ...operations.removals.map((removal) => removal.rootRelativePath),
+      ...operations.linkWrites.map((write) => write.rootRelativePath),
+      ...operations.linkRemovals.map((removal) => removal.rootRelativePath),
+    ].map((artifactPath) => path.normalize(artifactPath)),
+  )
+
+  const seenOwnedPaths = new Set<string>()
+
+  for (const operation of ownedOperations) {
+    const normalized = path.normalize(operation.rootRelativePath)
+
+    if (wholeFilePaths.has(normalized)) {
+      throw new Error(
+        `Surface path collision: "${operation.rootRelativePath}" is targeted ` +
+          `by surface "${surface.surfaceId}" both as a whole-file artifact and ` +
+          'as an owned-entry operation. A file is either wholly owned or ' +
+          'user-owned with managed entries, never both.',
+      )
+    }
+
+    if (seenOwnedPaths.has(normalized)) {
+      throw new Error(
+        `Surface path collision: "${operation.rootRelativePath}" appears in ` +
+          `two owned-entry operations of surface "${surface.surfaceId}". All ` +
+          'managed entries for one file must be grouped into a single operation.',
+      )
+    }
+
+    seenOwnedPaths.add(normalized)
+  }
+}
+
+/**
+ * The root-relative paths a surface touches as outcome-producing work: whole-file
+ * writes, removals, link writes, and link removals, plus each grouped owned-entry
+ * operation's target file. ensureDirs produce no outcomes, so they are ignored.
+ *
+ * Owned-entry paths join the same collision space at FILE granularity: exactly
+ * one surface may own a given file's managed entries (design-04). A sibling
+ * surface writing DIFFERENT files beside it — the codex custom-agents surface
+ * writes `.codex/agents/*.toml` next to the codex MCP surface's
+ * `.codex/config.toml` — has disjoint paths and keeps passing; only two surfaces
+ * naming the same path collide.
+ */
+function surfacePaths(surface: SurfacePlan): string[] {
+  const { operations } = surface
   return [
     ...operations.writes.map((write) => write.rootRelativePath),
     ...operations.removals.map((removal) => removal.rootRelativePath),
     ...operations.linkWrites.map((write) => write.rootRelativePath),
     ...operations.linkRemovals.map((removal) => removal.rootRelativePath),
+    ...(surface.ownedEntryOperations ?? []).map(
+      (operation) => operation.rootRelativePath,
+    ),
   ]
 }
 

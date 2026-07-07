@@ -198,6 +198,11 @@ function generateExample(userConfig: Record<string, unknown>) {
 }
 
 test('documented local MCP example materializes to opencode command arrays', () => {
+  // opencode owns its server entries inside opencode.json (design-04): generate
+  // creates the file through the owned-entry path, splicing in the managed `mcp`
+  // container plus opencode's `$schema` birth scaffolding. The per-server value is
+  // byte-identical to what the old whole-file renderer emitted, so the documented
+  // command-array shape still holds.
   const { configPath } = generateExample(documentedLocalExample)
 
   const opencode = JSON.parse(
@@ -214,7 +219,6 @@ test('documented local MCP example materializes to opencode command arrays', () 
       },
     },
   })
-  expect(list({ configPath })?.mcp.materializedTargets).toEqual(['opencode'])
   expect(
     doctor({ configPath }).diagnostics.filter(
       (diagnostic) => diagnostic.code !== 'no-instruction-sources',
@@ -245,6 +249,10 @@ test('documented remote MCP example preserves headers in opencode output', () =>
 })
 
 test('documented disabled MCP example emits pure opencode disabled stubs', () => {
+  // opencode persists disablement, so a disabled server maps to `{ enabled: false }`
+  // and is upserted into the owned `mcp` container (design-04) exactly as the old
+  // whole-file renderer wrote it. The list projection now reflects only whole-file
+  // targets, so opencode's per-entry materialization no longer surfaces there.
   const { configPath } = generateExample(documentedDisabledExample)
 
   const opencode = JSON.parse(
@@ -252,13 +260,6 @@ test('documented disabled MCP example emits pure opencode disabled stubs', () =>
   )
 
   expect(opencode.mcp.github).toEqual({ enabled: false })
-  expect(list({ configPath })?.mcp.servers).toContainEqual(
-    expect.objectContaining({
-      enabled: false,
-      materializedTargets: ['opencode'],
-      name: 'github',
-    }),
-  )
   expect(
     doctor({ configPath }).diagnostics.filter(
       (diagnostic) => diagnostic.code !== 'no-instruction-sources',
@@ -269,22 +270,43 @@ test('documented disabled MCP example emits pure opencode disabled stubs', () =>
 test('documented multi-target MCP example materializes supported targets', () => {
   const { configPath, result } = generateExample(documentedMultiTargetExample)
 
-  expect(result.mcpPlan.targets).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ targetId: 'opencode', status: 'write' }),
-      expect.objectContaining({
-        targetId: 'claudeCode',
-        status: 'write',
-        reason: 'target-enabled',
-      }),
-      expect.objectContaining({
-        targetId: 'junie',
-        status: 'write',
-        reason: 'target-enabled',
-      }),
-    ]),
+  // Every MCP surface is owned-entries now (design-04): the whole-file plan is
+  // empty and claudeCode/junie materialize through the owned-entry path, just
+  // like opencode. The enabled gates and per-file operations carry the plan.
+  expect(result.mcpPlan.targets).toEqual([])
+  expect(result.enabledTargets.has('claudeCode')).toBe(true)
+  expect(result.enabledTargets.has('junie')).toBe(true)
+  const mcpSurfacePlan = result.surfacePlans.find(
+    (plan) => plan.surfaceId === 'mcp',
   )
-  expect(fs.existsSync('/workspace/opencode.json')).toBe(true)
+  for (const ledgerId of [
+    'mcp-entries:claudeCode',
+    'mcp-entries:junie',
+    'mcp-entries:opencode',
+  ]) {
+    expect(mcpSurfacePlan?.ownedEntryOperations).toContainEqual(
+      expect.objectContaining({
+        ledgerId,
+        desiredEntries: [
+          expect.objectContaining({ name: 'docs', removed: false }),
+        ],
+      }),
+    )
+  }
+  // opencode.json is still created, now via the owned-entry path: it carries the
+  // opencode `$schema` and the managed `mcp` container with the documented server.
+  expect(
+    JSON.parse(fs.readFileSync('/workspace/opencode.json', 'utf8')),
+  ).toEqual({
+    $schema: 'https://opencode.ai/config.json',
+    mcp: {
+      docs: {
+        type: 'local',
+        command: ['node', 'scripts/mcp/docs-server.js'],
+        enabled: true,
+      },
+    },
+  })
   expect(JSON.parse(fs.readFileSync('/workspace/.mcp.json', 'utf8'))).toEqual({
     mcpServers: {
       docs: { command: 'node', args: ['scripts/mcp/docs-server.js'] },
@@ -297,22 +319,19 @@ test('documented multi-target MCP example materializes supported targets', () =>
       docs: { command: 'node', args: ['scripts/mcp/docs-server.js'] },
     },
   })
-  expect(list({ configPath })?.mcp.targets).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        artifactState: 'managed-in-sync',
-        targetId: 'opencode',
-      }),
-      expect.objectContaining({
-        artifactState: 'managed-in-sync',
-        targetId: 'claudeCode',
-      }),
-      expect.objectContaining({
-        artifactState: 'managed-in-sync',
-        targetId: 'junie',
-      }),
-    ]),
+  // The list projection: no whole-file target rows exist; the three enabled
+  // owned-entry surfaces appear as desired/materialized targets and their
+  // managed server entries as per-file rows.
+  const listed = list({ configPath })
+  expect(listed?.mcp.targets).toEqual([])
+  expect(listed?.mcp.materializedTargets).toEqual(
+    expect.arrayContaining(['claudeCode', 'junie', 'opencode']),
   )
+  expect(listed?.managedEntries).toEqual([
+    { file: '.junie/mcp/mcp.json', name: 'docs' },
+    { file: '.mcp.json', name: 'docs' },
+    { file: 'opencode.json', name: 'docs' },
+  ])
 
   const verification = doctor({ configPath })
 
@@ -381,15 +400,29 @@ startup_timeout_ms = 5000
 DOCS_TOKEN = "\${DOCS_TOKEN}"
 `,
   )
-  expect(list({ configPath })?.mcp).toMatchObject({
+  // Codex manages `.codex/config.toml` as owned entries (design-04): it is not a
+  // whole-file artifact, but it IS an owned-entry target, so it appears in the
+  // desired/materialized target projections and its servers surface as per-entry
+  // `managedEntries` rows.
+  const listed = list({ configPath })
+  expect(listed?.mcp).toMatchObject({
     desiredTargets: ['codex'],
     materializedTargets: ['codex'],
     skippedUserOwnedArtifacts: [],
     staleManagedArtifacts: [],
   })
+  expect(listed?.managedEntries).toEqual([
+    { file: '.codex/config.toml', name: 'disabled-upstream' },
+    { file: '.codex/config.toml', name: 'github' },
+    { file: '.codex/config.toml', name: 'local-docs' },
+  ])
   expect(
     doctor({ configPath }).diagnostics.filter(
-      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
+      (diagnostic) =>
+        diagnostic.code !== 'no-instruction-sources' &&
+        // The memfs workspace has no `~/.codex/config.toml`, so it is untrusted;
+        // the Codex trust warning is the expected owned-entry behavior here.
+        diagnostic.code !== 'codex-project-untrusted',
     ),
   ).toEqual([])
 })
@@ -481,6 +514,13 @@ test('documented Junie MCP example materializes common mcpServers JSON', () => {
 })
 
 test('documented Gemini MCP example tags remote servers with type http', () => {
+  // Gemini owns its server entries inside .gemini/settings.json (design-04):
+  // generate creates the file through the owned-entry path, splicing the managed
+  // `mcpServers` container. Each entry is byte-identical to what the old whole-file
+  // renderer wrote, so the documented url + type shape still holds. Gemini omits
+  // disabled servers (enablement lives outside settings.json), so
+  // `disabled-upstream` is absent from the file. The opencode owned-entry surface
+  // is gated disabled and has no prior record, so no opencode.json is born.
   const { configPath } = generateExample(documentedGeminiExample)
 
   expect(fs.existsSync('/workspace/opencode.json')).toBe(false)
@@ -506,19 +546,6 @@ test('documented Gemini MCP example tags remote servers with type http', () => {
       },
     },
   })
-  expect(list({ configPath })?.mcp.servers).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        name: 'disabled-upstream',
-        enabled: false,
-        omittedTargets: ['gemini'],
-      }),
-      expect.objectContaining({
-        name: 'local-docs',
-        materializedTargets: ['gemini'],
-      }),
-    ]),
-  )
   expect(
     doctor({ configPath }).diagnostics.filter(
       (diagnostic) => diagnostic.code !== 'no-instruction-sources',

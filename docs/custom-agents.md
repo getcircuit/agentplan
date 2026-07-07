@@ -6,7 +6,7 @@ description: Author and reference guide for Agentplan custom agents. One canonic
 
 Write an agent once, run it everywhere. A custom agent (subagent) is a single Markdown file with a YAML frontmatter header and a body. Agentplan parses it once and renders it into each enabled harness's native subagent file: `.claude/agents/*.md`, `.opencode/agents/*.md`, `.codex/agents/*.toml` (TOML), `.github/agents/*.agent.md`, and the rest. Every harness in the registry declares a custom-agents surface. All eight harnesses ship it, with the same lock-backed ownership, drift detection, and `doctor` coverage as the MCP and skills surfaces.
 
-The engine lives in `features/agentplan/src/custom-agents/`. This doc is the living reference; where it disagrees with the code, the code wins.
+The engine lives in `src/custom-agents/`. This doc is the living reference; where it disagrees with the code, the code wins.
 
 ## Quick start
 

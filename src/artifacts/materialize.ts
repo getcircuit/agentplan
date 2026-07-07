@@ -554,6 +554,7 @@ export {
   parentRealpathWithinRoot,
   planLinkRemovalResult,
   planRemovalResult,
+  staysWithinRoot,
 }
 export type {
   ArtifactLinkRemoval,

@@ -66,6 +66,15 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
     }
   }
 
+  // Owned-entry operations (opencode, Gemini) change their containing file in
+  // one grouped splice: report the FILE as written once, matching the flat
+  // per-path vocabulary of this summary (per-entry detail lives in the report).
+  for (const outcome of applied.ownedEntryOutcomes) {
+    if (outcome.fileResult === 'applied') {
+      changes.push({ path: outcome.rootRelativePath, verb: 'written' })
+    }
+  }
+
   if (applied.agentsOutcome === 'updated') {
     changes.push({ path: 'AGENTS.md', verb: 'written' })
   }

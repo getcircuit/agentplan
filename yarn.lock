@@ -2276,6 +2276,7 @@ __metadata:
     oxfmt: "npm:^0.36.0"
     oxlint: "npm:^1.71.0"
     playwright: "npm:^1.61.0"
+    smol-toml: "npm:1.7.0"
     svelte: "npm:^5.56.3"
     tsdown: "npm:0.22.3"
     typescript: "npm:^5.9.0"
@@ -5546,7 +5547,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"smol-toml@npm:^1.6.1":
+"smol-toml@npm:1.7.0, smol-toml@npm:^1.6.1":
   version: 1.7.0
   resolution: "smol-toml@npm:1.7.0"
   checksum: 10c0/8eef246b9b96f278a181f6dd2a90c754304cb4cf92ccdfe1d2f714fb980fb3f539ba00283609e8fd2fbcf7c0d48a4ae76b36bc0de556ed286b2c865827a778e8

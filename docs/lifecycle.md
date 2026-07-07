@@ -6,6 +6,8 @@ description: End-to-end generate pipeline, the unified artifacts ownership model
 
 The generate transaction covers all surfaces: MCP config files, harness instruction bridges, skills runtime symlinks, and custom-agent definition files. Every surface writes into the same unified `artifacts[]` ledger in `agentplan.lock.json`, so ownership and drift detection work the same way across all of them. This doc covers the MCP slice (where the status x reason state machine lives) and the shared ownership model every surface uses.
 
+Agentplan owns an artifact in one of three modes: whole-file (it authored every byte, proven by a content hash), symlink (a link it wrote, proven by its target), or owned-entry (it owns only the individual MCP server entries it spliced into a user-owned config file, proven per entry by a semantic hash). Whole-file and symlink ownership covers the instruction, skill, and custom-agent surfaces; every MCP target is owned-entry (design-04, after an ownership audit found each MCP config file is also written by the harness's own tooling). Owned-entry ownership is described in [Owned-entry (per-entry) ownership](#owned-entry-per-entry-ownership).
+
 It traces how a raw `mcp` config block becomes a managed on-disk artifact, gets updated or preserved, and gets cleaned up when a target is removed.
 
 ## Contents
@@ -13,6 +15,8 @@ It traces how a raw `mcp` config block becomes a managed on-disk artifact, gets 
 - [Pipeline overview](#pipeline-overview)
 - [Ownership and the state machine](#ownership-and-the-state-machine)
   - [Lock ownership and content hashes](#lock-ownership-and-content-hashes)
+  - [Owned-entry (per-entry) ownership](#owned-entry-per-entry-ownership)
+  - [Owning a new definition kind](#owning-a-new-definition-kind)
   - [Status x reason table](#status-x-reason-table)
   - [Projection into generate, list, and verify states](#projection-into-generate-list-and-verify-states)
 - [Per-phase walkthrough](#per-phase-walkthrough)
@@ -69,6 +73,8 @@ Each `agentplan generate` run passes through these steps in order. Module names 
 
    **Lock format migration.** Readers tolerate both shapes (`schemaVersion` stays `1`, no bump): the unified `mcp:` entries above, and the legacy top-level `mcp.targets[]` section older locks wrote. `readUnifiedMcpOwnership` (`mcp/targets.ts`) unions the two, unified winning per surface and the legacy section filling any surface still missing, so no managed MCP file is orphaned across the change. The committed lock flips to the unified shape on the first generate and is stable thereafter.
 
+   **Owned-entry migration.** A lock written before design-04 records whole-file ownership of any MCP config file (`opencode.json`, `.gemini/settings.json`, `.codex/config.toml`, `.mcp.json`, `.cursor/mcp.json`, `.junie/mcp/mcp.json`, `.vscode/mcp.json`), in either shape (unified `mcp:<surfaceId>` or legacy `mcp.targets[]`). A pre-plan transform (`migrateOwnedEntryLock` in `mcp/owned-entry-migration.ts`) converts that whole-file claim to per-entry `mcp-entries:<surfaceId>` records before the owned-entry planners run, per surface: **Case A**, the file still hash-matches the whole-file record (Agentplan authored every byte), so every container entry is adopted as a managed entry, including a server the config since dropped so the planner removes it; **Case B**, the file no longer matches (the drift-divorced population this design exists for), so only entries whose on-disk canonical value equals what the surface would generate now are adopted, and everything else stays user-owned; **Case C**, the file does not parse, so migration is deferred, the whole-file record is carried forward, and a warning is emitted. The whole-file record is dropped only for a surface that migrated. Adopted hashes use the same canonicalization law the planner uses, so an adopted entry self-heals to `unchanged` on the next plan rather than rewriting.
+
 ## Ownership and the state machine
 
 ### Lock ownership and content hashes
@@ -86,6 +92,40 @@ An older lock may still carry MCP ownership in the legacy `lock.mcp.targets[]` s
 
 When no lock entry exists for a path, Agentplan treats any existing file as user-owned and preserves it. When a lock entry exists but the proof does not match, the file has drifted and is also preserved.
 
+### Owned-entry (per-entry) ownership
+
+Every MCP target writes into a file another writer legitimately touches — a harness's general settings file, or a shared MCP config file the harness's own "add server" flow writes into. For all of them the file belongs to the user; Agentplan owns only the individual MCP server entries it wrote inside it. It never generates the whole file, never rewrites content outside its entries, and never deletes the file. A user-added server next to a managed one is normal cohabitation, not drift. This is the owned-entry ownership mode (design-04); the design record is [design/design-04-native-config-owned-entries.md](design/design-04-native-config-owned-entries.md).
+
+The seven owned-entry surfaces and their files are: `opencode` (`opencode.json`), `gemini` (`.gemini/settings.json`), `codex` (`.codex/config.toml`), `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), and `copilot`/VS Code (`.vscode/mcp.json`). After the design-04 ownership audit no MCP surface uses the whole-file path any longer: `claude mcp add --scope project`, Cursor's UI, Junie's MCP Installation Assistant, and VS Code's "MCP: Add Server" each write servers into these same files, and `.vscode/mcp.json` additionally carries legitimate top-level user content (an `inputs` array, a `sandbox` key) that whole-file generation would destroy.
+
+These surfaces are declared like any other MCP surface but carry `ownershipMode: 'owned-entries'`, which routes them out of the whole-file `MCP_TARGETS` planner (`mcp/targets.ts`) and into the owned-entry planner, executor, resolver, and migration. Their surface ids, artifact paths, container keys, and per-format strategies live in one registry, `OWNED_ENTRY_MCP_SURFACES` (`mcp/owned-entry-surfaces.ts`), so the strategy the planner writes with is the exact one clean and doctor read with. Most write their servers under a `mcpServers` object; `opencode` uses `mcp` and `copilot`/VS Code uses `servers`; `codex` uses `[mcp_servers.<name>]` TOML tables.
+
+**Per-entry ledger records.** Owned entries are recorded in the same unified `artifacts[]` ledger, under an `mcp-entries:<surfaceId>` id with `kind: 'owned-entries'`. The record carries `entries`, a map of managed server name to a hash of that entry's canonical value (`entries: Record<serverName, hash>`); there is no whole-file `contentHash`. Whole-file `mcp:<surfaceId>` records and owned-entry `mcp-entries:<surfaceId>` records have disjoint ids by construction, so the union reader never double-counts a surface across a mixed lock.
+
+**Proofs are semantic, not byte-level.** Harness CLIs and users re-serialize these files (keys reorder, comments die, indentation changes) while entry values stay identical. The proof canonicalizes each entry (sorted keys at every depth, normalized value representation) and hashes that (`hashCanonicalValue` in `artifacts/canonical-value.ts`), so a legitimate whole-file re-serialization never divorces a managed entry. The per-server value Agentplan writes is byte-identical to what the old whole-file renderer emitted, so the harness-visible schema is unchanged; only the write mechanism changed (see [output-families.md](output-families.md)).
+
+**Write and clean mechanics.** All managed entries for one file are applied in a single containing-file write per run (`executeOwnedEntryOperation` in `artifacts/owned-entry.ts`), never independent edits against successively stale text. Each entry re-proves ownership at touch time: a user edit inside one managed entry declines only that entry, while sibling managed entries still update; a drifted entry is left as the user's. An entry dropped from the canonical config is spliced out of the file; the container key (`mcp` / `mcpServers` / `servers` / `[mcp_servers]`) is removed only when nothing else (such as user comments, or a sibling `inputs`/`sandbox` root key) remains inside it. Before any write lands, a mandatory post-edit invariant holds: `parse(output)` minus the managed entries must semantically equal `parse(input)` minus the managed entries (`postEditInvariantHolds`). A violation, or an input that fails to parse, declines the whole surface without touching the file, bounding a splicer bug to a declined write rather than corrupted user config.
+
+**File birth.** When the file is absent and there are servers to write, Agentplan creates it containing only the managed section. The file is user-owned from creation. For `opencode` only, the initial document also carries the `$schema` field (`https://opencode.ai/config.json`), written once at birth and never owned or updated afterward; `gemini` and `codex` get no `$schema`.
+
+**Outcome-aware lock.** The per-entry ledger record is built from the write's per-entry outcomes, not from the plan: only entries whose write applied or was already unchanged are claimed. An entry whose write declined at touch time (the user edited it between plan and apply) is never recorded as owned (`buildOwnedEntryLedgerRecord`).
+
+### Owning a new definition kind
+
+The machinery below the registry is definition-kind-agnostic: the ledger's `owned-entries` record shape, the executor and `OwnedEntryFormatStrategy` contract (`artifacts/owned-entry.ts`), apply's operation execution and outcome-aware ledger building, and doctor's generic per-entry disk checks know nothing about MCP servers — they see named entries, canonical hashes, and a strategy. Only the registry, planner, and resolver are MCP-specific. To own a new definition kind X inside a user-owned file Y:
+
+1. **Strategy.** Reuse `createJsoncOwnedEntryStrategy({ containerKey })` when X's entries live as members of one top-level key of a JSONC file. A new strategy is needed only for a new format or a nested placement.
+2. **Registry.** Give X its OWN registry with its own field vocabulary. Do not extend `OWNED_ENTRY_MCP_SURFACES`: its `mapServer`/`envReference` fields are MCP vocabulary, and the MCP planner/migration/secrets iterate it.
+3. **Ledger id prefix.** A disjoint prefix (`x-entries:`) and an id function next to `mcpOwnedEntriesLedgerId`. Prefix disjointness is what keeps readers from double-counting records across kinds.
+4. **Planner.** X's own planner emitting `OwnedEntryOperation[]` (upserts from X's desired state, removals from the prior record's entry names), mirroring `buildOwnedEntryMcpPlan`.
+5. **Generate wiring.** Push X's operations into the surface plan's owned-entry operations; apply's execution and ledger building are generic and need no change.
+6. **Resolver.** An X resolver keyed on its prefix (mirroring `resolveOwnedEntryStrategy`), injected into doctor and clean so they can splice X's entries from the lock alone.
+7. **Clean guard — do not skip this.** **Union X's owned paths into clean's `OWNED_ENTRY_SURFACE_PATHS` never-whole-file-delete guard.** Without it, a stale or malformed whole-file `file` record pointing at X's file could still be routed into a whole-file unlink — the exact hazard owned-entry ownership exists to prevent.
+8. **Secrets/doctor checks.** Only if X's entries can carry credentials. The MCP secrets gate ignores foreign-prefix records by construction, so X inherits nothing automatically.
+9. **Tests.** Strategy round-trip, planner operation shape, resolver prefix matching, clean splice + never-delete for X's paths, and doctor per-entry states.
+
+Known ceilings, with their upgrade paths: `containerKey` addresses only a top-level key (upgrade: a `containerPath: string[]` — the vendored jsonc-parser's `modify` already takes a path array); the TOML strategy is Codex/`mcp_servers`-shaped until a second TOML kind exists; and migration's Case-A container probe hardcodes the known container keys (upgrade: an `entryNames(doc)` method on `OwnedEntryFormatStrategy`, per the existing note in `owned-entry-migration.ts`).
+
 ### Clean (lock-driven uninstall)
 
 `agentplan clean` (`clean.ts` `cleanWorkspace`) is the inverse of generate and reuses the same ownership proof to undo a workspace. It reads the unified `artifacts[]` ledger through `readLockOwnedArtifacts` (the same root-containment-guarded reader the skills generator uses), turns each entry into a removal operation (`ArtifactRemoval` proving ownership by `contentHash`, `ArtifactLinkRemoval` proving it by `linkTarget`), and runs them through the unchanged `materializeArtifacts` executor. Because `canModifyArtifact` re-proves ownership at the unlink, a drifted file or retargeted symlink is preserved, not deleted.
@@ -93,6 +133,10 @@ When no lock entry exists for a path, Agentplan treats any existing file as user
 `AGENTS.md` is not in the ledger, so clean proves it separately: it compares the on-disk bytes to `expectedContent(configPath)` (the same deterministic re-assembly the doctor uses) and removes it only on an exact match, preserving it otherwise (including when the config no longer resolves, so the oracle cannot be computed).
 
 Ordering mirrors the generate transaction's invariant in reverse. Artifacts are removed first; the schema and then the lock are deleted last, and only when nothing was preserved. If any artifact or `AGENTS.md` is preserved, the lock and schema are retained so a later run still owns the survivors. The lock is never deleted while an owned file remains, so clean cannot orphan a managed file. `--dry-run` runs the identical proofs through shared read-only planners (`planRemovalResult`, `planLinkRemovalResult`) and reports the would-be plan without unlinking or deleting anything.
+
+For every owned-entry file, clean removes managed entries only and **never deletes the file** (`clean.ts` `cleanWorkspace`). Each record's managed entries are spliced out in place, re-proving ownership per entry so a drifted entry is preserved; a record whose strategy cannot be resolved is left untouched and retains the lock. Owned-entry removals never prune parent directories: the containing file and its tree are user-owned (including Junie's nested `.junie/mcp/`, created at birth but never pruned). This invariant is enforced by path, not by ledger id: every owned-entry surface's artifact path (the seven listed above) is in `OWNED_ENTRY_SURFACE_PATHS`, derived from the registry, and any whole-file `file` record pointing at one of those paths (a malformed or renamed id, or a Case B/C claim clean's migration could not convert) is excluded from whole-file removal and counted as a preserved survivor, so no lock state can route one of these paths into a whole-file unlink.
+
+Because clean has no config in scope, it runs the owned-entry migration below in degrade-to-preserve mode: a whole-file record for one of these surfaces that still hash-matches an Agentplan-authored file (Case A) is converted to per-entry ownership so removal splices entries out; a drift-divorced (Case B) or unparseable (Case C) file cannot be judged without the config, so its whole-file claim is preserved and the lock retained until a later `generate` (which has the config) can migrate it.
 
 ### Status x reason table
 
@@ -209,7 +253,7 @@ Materializer: no write. The plan carries no `contentHash` update so the lock is 
 Warning emitted by `addMcpPlanWarnings`:
 
 ```
-preserving existing opencode.json because it changed since Agentplan last wrote it; restore the lock-owned content or remove it before regenerating
+preserving existing .cursor/mcp.json because it changed since Agentplan last wrote it; restore the lock-owned content or remove it before regenerating
 ```
 
 Generate state: `preserved-drifted`. Doctor state: error.
@@ -237,7 +281,7 @@ Materializer: no write.
 Warning:
 
 ```
-preserving existing opencode.json because it is not managed by agentplan.lock.json; remove it before regenerating if Agentplan should own it
+preserving existing .cursor/mcp.json because it is not managed by agentplan.lock.json; remove it before regenerating if Agentplan should own it
 ```
 
 Generate state: `preserved-user-owned`.
@@ -295,13 +339,15 @@ return {
 
 `supportsDisabledEntries` is declared per-target in the Agent registry:
 
-| Target       | `supportsDisabledEntries` | Effect                                                                                    |
-| ------------ | ------------------------- | ----------------------------------------------------------------------------------------- |
-| `opencode`   | `true`                    | Disabled servers are emitted as `{ "enabled": false }` entries with no connection details |
-| `claudeCode` | `false`                   | Disabled servers are omitted from `.mcp.json`                                             |
-| `codex`      | `true`                    | Disabled servers are emitted as `[mcp_servers."name"]` tables with `enabled = false` only |
-| `cursor`     | `false`                   | Disabled servers are omitted from `.cursor/mcp.json`                                      |
-| `junie`      | `false`                   | Disabled servers are omitted from `.junie/mcp/mcp.json`                                   |
+| Target       | `supportsDisabledEntries` | Effect                                                                                              |
+| ------------ | ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `opencode`   | `true`                    | Disabled servers are emitted as `{ "enabled": false }` entries with no connection details           |
+| `claudeCode` | `false`                   | Disabled servers are omitted from `.mcp.json`                                                       |
+| `codex`      | `true`                    | Disabled servers are emitted as `[mcp_servers."name"]` tables with `enabled = false` only           |
+| `cursor`     | `false`                   | Disabled servers are omitted from `.cursor/mcp.json`                                                |
+| `junie`      | `false`                   | Disabled servers are omitted from `.junie/mcp/mcp.json`                                             |
+| `gemini`     | `false`                   | Disabled servers are omitted from `.gemini/settings.json` (enablement lives in a separate file)     |
+| `copilot`    | `false`                   | Disabled servers are omitted from `.vscode/mcp.json` (VS Code stores enable state outside the file) |
 
 The `emit` vs `omit-disabled` status is visible in `agentplan list` output so engineers can confirm which servers reached which targets.
 
@@ -334,7 +380,9 @@ For the full list of reviewed decisions, see [Agentplan MCP Contract](../agentpl
 
 - Verify treats foreign locks as stale, not broken. Unknown top-level lock keys and a foreign `schemaVersion` produce a warning naming the remedy (rerun `agentplan generate`), never a hard error. Main carries the same tolerance, so the round trip is green in both directions.
 - Byte-identical adoption re-records ownership. When another version rewrites the lock and drops the `mcp` section, the artifacts on disk still match what this version would write, so the next `generate` adopts them as managed (`unchanged` / `content-matches`) and restores the ownership records. No file is orphaned or demoted.
-- Proof-less lock entries carry no authority. Only entries carrying their proof field (`contentHash` for files, `linkTarget` for symlinks, in both the `mcp` and `artifacts` sections) are read back as ownership records, so a foreign lock cannot trick the planner into claiming or removing a user's file.
+- Proof-less lock entries carry no authority. Only entries carrying their proof field (`contentHash` for files, `linkTarget` for symlinks, `entries` for owned-entry records, in both the `mcp` and `artifacts` sections) are read back as ownership records, so a foreign lock cannot trick the planner into claiming or removing a user's file.
+
+Owned-entry `mcp-entries:<surfaceId>` records are additive under the same `schemaVersion` (`1`, no bump), mirroring the whole-file-to-unified `artifacts[]` migration that also did not bump. There is no fail-loud lock guard: an unknown or newer lock shape degrades to warn-and-preserve, never a hard failure. An older Agentplan reading a migrated lock finds no whole-file record for any owned-entry surface (only `mcp-entries:` records it does not recognize, dropped as proof-less on readback), resolves them as user-owned, and preserves the file. The documented cost is that older checkouts stop managing these targets (warnings, no updates) until they upgrade; nothing of the user's is lost.
 
 The one cross-version surface that is not derived state is `agentplan.jsonc` itself: an `mcp` block there is meaningful to this version and an accepted, ignored forward-compat key on main.
 

@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 import {
@@ -10,8 +12,20 @@ import {
 import type { AgentId } from './agents/index.ts'
 import type { TargetPreference } from './gate.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
-import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
-import { doctorOwnedArtifactsOnDisk } from './artifacts/doctor.ts'
+import type {
+  ArtifactLedgerRecord,
+  OwnedArtifact,
+  OwnedEntryArtifact,
+} from './artifacts/ledger.ts'
+import {
+  doctorOwnedArtifactsOnDisk,
+  doctorOwnedEntriesOnDisk,
+} from './artifacts/doctor.ts'
+import type {
+  OwnedEntryDiskState,
+  OwnedEntryDoctorRow,
+  OwnedEntryStrategyResolver,
+} from './artifacts/doctor.ts'
 import { hashText, parseJsonc } from './validation.ts'
 import { list } from './list.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
@@ -32,6 +46,19 @@ import type { McpCapabilityPlan } from './generate.ts'
 import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
 import { projectMcpDoctorState } from './mcp/state-projection.ts'
+import { resolveOwnedEntryStrategy } from './mcp/owned-entry-resolver.ts'
+import { scanManagedEntryForSecrets } from './mcp/owned-entry-secrets.ts'
+import { OWNED_ENTRY_MCP_SURFACE_BY_ID } from './mcp/owned-entry-surfaces.ts'
+import { gitTracksPath } from './git-tracked.ts'
+import type { GitTrackedProbe } from './git-tracked.ts'
+import {
+  CODEX_CONFIG_PATH,
+  codexUntrustedDiagnostic,
+  collectCodexSecretDiagnostics,
+  resolveCodexProjectTrust,
+} from './agents/codex/checks.ts'
+import { createTomlOwnedEntryStrategy } from './artifacts/toml-strategy.ts'
+import { mcpOwnedEntriesLedgerId } from './mcp/targets.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { isPlainObject, validateUserConfig } from './config-shape.ts'
 
@@ -43,6 +70,33 @@ type ValidatorOptions = {
   preloadedLock?: Record<string, unknown> | null
   /** Pre-parsed schema. undefined = read from disk, null = treat as missing. */
   preloadedSchema?: Record<string, unknown> | null
+  /**
+   * Resolves the format strategy for an owned-entry record so doctor can judge
+   * its managed entries on disk and scan them for secret literals. Defaults to
+   * the production resolver (opencode/Gemini JSONC, Codex TOML). Tests inject
+   * their own.
+   */
+  resolveOwnedEntryStrategy?: OwnedEntryStrategyResolver
+  /**
+   * Probes whether an owned-entry target file is tracked by git, gating the
+   * generic (opencode/Gemini) secrets check (a secret only leaks from a
+   * committed file). Defaults to the real `git ls-files` probe; tests inject a
+   * deterministic one.
+   */
+  gitTracks?: GitTrackedProbe
+  /**
+   * Reads the user-global Codex config text (`~/.codex/config.toml`) for the
+   * project-trust check, or undefined when it is absent/unreadable. Injectable so
+   * the trust warning is testable without a real home directory. Defaults to
+   * reading `~/.codex/config.toml`, returning undefined on any read failure.
+   */
+  readCodexGlobalConfig?: () => string | undefined
+  /**
+   * True when `path` (root-relative) is tracked by git, for the Codex secrets
+   * gate (secret literals matter only in a COMMITTED config). Injectable so the
+   * check is testable without a real repo. Defaults to a `git ls-files` probe.
+   */
+  isPathGitTracked?: (rootRelativePath: string) => boolean
 }
 
 type DoctorContext = {
@@ -147,14 +201,34 @@ function validateOwnedArtifacts(
   lock: Record<string, unknown>,
   diagnostics: Diagnostic[],
   configPath: string,
+  resolveOwnedEntryStrategy: OwnedEntryStrategyResolver,
+  gitTracks: GitTrackedProbe,
 ): void {
+  const parsed = parseOwnedArtifacts(lock.artifacts)
+
+  // Owned-entry records (per-server ownership inside user-owned native config
+  // files) are judged per entry, not by a whole-file/symlink disk proof, so they
+  // are split out and reported through validateOwnedEntries below.
+  const ownedEntryRecords = parsed.filter(
+    (entry): entry is OwnedEntryArtifact => entry.kind === 'owned-entries',
+  )
+
+  validateOwnedEntries(
+    ctx,
+    ownedEntryRecords,
+    diagnostics,
+    resolveOwnedEntryStrategy,
+    gitTracks,
+  )
+
   // MCP artifacts share the unified ledger but are judged solely by
   // validateMcpState (below), which understands user-owned preservation and the
   // output-family content checks. Excluding their `mcp:` ids here keeps that the
   // sole judge, so a hand-edited but valid MCP file does not also draw a generic
-  // diverged/missing error from the on-disk proof check.
-  const entries = parseOwnedArtifacts(lock.artifacts).filter(
-    (entry) => !entry.id.startsWith('mcp:'),
+  // diverged/missing error from the on-disk proof check. Owned-entry records were
+  // already split out above.
+  const entries = parsed.filter(
+    (entry) => !entry.id.startsWith('mcp:') && entry.kind !== 'owned-entries',
   )
 
   if (entries.length === 0) return
@@ -230,6 +304,198 @@ function validateOwnedArtifacts(
         }
       }
     }
+  }
+}
+
+/**
+ * Reports the on-disk state of every managed owned-entry, per
+ * {@link doctorOwnedEntriesOnDisk}. A `managed` entry is intact and silent; a
+ * `drifted` entry warns that the user edited it (so it is theirs and updates
+ * stop flowing, mirroring the whole-file MCP drift-preservation warning); an
+ * `absent` entry warns it was removed out from under the lock (generate re-adds
+ * it); a `file-unreadable` file warns doctor could not read it; a
+ * `strategy-unresolvable` record warns this build has no format strategy for it
+ * (the file may be perfectly healthy). Warnings, not errors: an owned-entry
+ * file is the user's, so a divergence is a preservation event, never a
+ * corrupted managed artifact. opencode and Gemini emit these records in
+ * production; Codex still resolves to nothing until its bead.
+ *
+ * Separately, the secrets gate runs over the same records: a secret-looking
+ * literal inside a managed entry of a git-tracked file is an ERROR (design-04
+ * "Secrets"), because it would leak into the user's git history.
+ */
+function validateOwnedEntries(
+  ctx: DoctorContext,
+  records: OwnedEntryArtifact[],
+  diagnostics: Diagnostic[],
+  resolveOwnedEntryStrategy: OwnedEntryStrategyResolver,
+  gitTracks: GitTrackedProbe,
+): void {
+  if (records.length === 0) return
+
+  for (const row of doctorOwnedEntriesOnDisk(
+    records,
+    ctx.rootDir,
+    resolveOwnedEntryStrategy,
+  )) {
+    ownedEntryDiagnostic(row, diagnostics)
+  }
+
+  checkOwnedEntrySecrets(
+    ctx,
+    records,
+    diagnostics,
+    resolveOwnedEntryStrategy,
+    gitTracks,
+  )
+}
+
+/**
+ * The secrets gate over owned-entry records (design-04 "Secrets"). For every
+ * record whose target file is tracked by git and whose format strategy resolves,
+ * each MANAGED entry currently on disk is scanned for secret-looking literals; a
+ * finding is an error naming the value path, with the env-indirection fix. Only
+ * managed entries are scanned — a user's own cohabiting server is never inspected.
+ *
+ * The on-disk value is used (not the lock hash) so the check sees exactly what is
+ * committed. A drifted entry is skipped: it is the user's now, no longer a managed
+ * entry agentplan is responsible for. A non-git-tracked file is skipped: a secret
+ * there cannot leak into history, so the gate stays quiet.
+ */
+/** Ledger id prefix of an owned-entry MCP record (`mcp-entries:<surfaceId>`). */
+const MCP_OWNED_ENTRIES_LEDGER_PREFIX = 'mcp-entries:'
+
+function checkOwnedEntrySecrets(
+  ctx: DoctorContext,
+  records: OwnedEntryArtifact[],
+  diagnostics: Diagnostic[],
+  resolveOwnedEntryStrategy: OwnedEntryStrategyResolver,
+  gitTracks: GitTrackedProbe,
+): void {
+  for (const record of records) {
+    if (!gitTracks(ctx.rootDir, record.path)) continue
+
+    const strategy = resolveOwnedEntryStrategy(record)
+    if (!strategy) continue
+
+    // Env indirection is judged by THIS record's harness syntax only: another
+    // harness's syntax is an ordinary literal here. Derived from the record's
+    // `mcp-entries:<id>` id via the same registry the resolver reads; a record
+    // whose surface is not registered has no strategy either (the resolver
+    // failed above), so this lookup cannot miss once the strategy resolved.
+    const surface = OWNED_ENTRY_MCP_SURFACE_BY_ID.get(
+      record.id.slice(MCP_OWNED_ENTRIES_LEDGER_PREFIX.length),
+    )
+    if (!surface) continue
+    // Only surfaces with a documented env-reference syntax run the generic
+    // secrets scan (every JSONC surface). Codex has none (its env indirection
+    // is via config FIELDS, not value substitution) and runs a richer
+    // TOML-specific secrets gate in validateCodexOwnedEntrySurface, so it is
+    // skipped here.
+    const { envReference } = surface
+    if (!envReference) continue
+
+    let doc: unknown
+    try {
+      doc = strategy.parse(
+        fs.readFileSync(path.join(ctx.rootDir, record.path), 'utf8'),
+      )
+    } catch {
+      doc = undefined
+    }
+    if (doc === undefined) continue
+
+    for (const name of Object.keys(record.entries).sort()) {
+      const value = strategy.extractEntryValue(doc, name)
+      if (value === undefined) continue
+      // Only judge an entry that is still ours: a drifted entry (whose on-disk
+      // value no longer hashes to the ledger) is the user's, out of scope.
+      if (strategy.hashCanonicalValue(value) !== record.entries[name]) continue
+
+      for (const finding of scanManagedEntryForSecrets(value, envReference)) {
+        diagnostics.push(ownedEntrySecretDiagnostic(record.path, name, finding))
+      }
+    }
+  }
+}
+
+/** The error for one secret literal found inside a managed owned-entry. */
+function ownedEntrySecretDiagnostic(
+  filePath: string,
+  serverName: string,
+  finding: { valuePath: string; reason: 'key-name' | 'high-entropy' },
+): Diagnostic {
+  const location = `${filePath} :: ${serverName}.${finding.valuePath}`
+  const why =
+    finding.reason === 'key-name'
+      ? 'its key names a credential slot'
+      : 'the value looks like a raw credential'
+
+  return diagError(
+    'mcp-owned-entry-secret-literal',
+    `possible secret literal in managed MCP entry ${location}`,
+    {
+      source: filePath,
+      detail:
+        `agentplan manages this MCP server entry inside ${filePath}, a git-tracked file, ` +
+        `and ${why}. A literal secret committed here leaks into your git history. ` +
+        'Move it to an environment variable and reference it: opencode uses "{env:VAR}", ' +
+        'Gemini uses "$VAR" or "${VAR}" in env/headers values.',
+      fix: {
+        kind: 'note',
+        text: 'Replace the literal with an env reference ({env:VAR} for opencode, $VAR for Gemini), then regenerate.',
+      },
+    },
+  )
+}
+
+/** The diagnostic for one owned-entry doctor row, or none for an intact entry. */
+function ownedEntryDiagnostic(
+  row: OwnedEntryDoctorRow,
+  diagnostics: Diagnostic[],
+): void {
+  const label = `${row.record.path} :: ${row.name}`
+
+  if (row.state === 'drifted') {
+    diagnostics.push(
+      diagWarning(
+        'owned-entry-drifted',
+        `managed MCP entry ${label} was edited and is now preserved as yours`,
+        {
+          source: row.record.path,
+          detail:
+            'agentplan owns this server entry only while it matches the lock. You edited it, so it is yours now and updates stop flowing to it. Restore the lock-owned value or remove the entry to hand ownership back.',
+        },
+      ),
+    )
+  } else if (row.state === 'absent') {
+    diagnostics.push(
+      diagWarning(
+        'owned-entry-absent',
+        `managed MCP entry ${label} is missing from the file`,
+        { source: row.record.path, fix: RUN_GENERATE },
+      ),
+    )
+  } else if (row.state === 'file-unreadable') {
+    diagnostics.push(
+      diagWarning(
+        'owned-entry-unreadable',
+        `cannot read managed MCP entry ${label}: its file is missing or does not parse`,
+        { source: row.record.path, fix: RUN_GENERATE },
+      ),
+    )
+  } else if (row.state === 'strategy-unresolvable') {
+    diagnostics.push(
+      diagWarning(
+        'owned-entry-strategy-unresolvable',
+        `cannot judge managed MCP entry ${label}: this build has no format strategy for its file`,
+        {
+          source: row.record.path,
+          detail:
+            'The lock records per-entry ownership in this file, but this agentplan build cannot read its format. The file itself may be perfectly healthy; it is preserved untouched. Upgrade to a build that manages this format to re-judge it.',
+        },
+      ),
+    )
   }
 }
 
@@ -478,6 +744,17 @@ function validateMcpState(
 
   checkMcpOrphanedArtifacts(ctx, result.mcpPlan.orphanedArtifacts, diagnostics)
 
+  // Owned-entry migration diagnostics (owned-entry-migration.ts, run inside the
+  // dry-run generate above): a deferred Case C migration (an unparseable
+  // opencode/Gemini/codex file whose whole-file record could not be split) must
+  // reach doctor's report, since those surfaces are outside the whole-file target
+  // loop below and the generic owned-artifact checks.
+  for (const diagnostic of result.diagnostics) {
+    if (diagnostic.code === 'mcp-owned-entry-migration-deferred') {
+      diagnostics.push(diagnostic)
+    }
+  }
+
   for (const target of result.mcpPlan.targets) {
     const relPath = target.rootRelativePath
     const artifactPath = path.join(ctx.rootDir, relPath)
@@ -647,6 +924,102 @@ function validateHarnessConfigPaths(
 }
 
 /** Verifies that generated AGENTS.md, lock, and schema match the current config and sources. */
+/**
+ * Reads `~/.codex/config.toml` for the Codex trust check, or undefined when it is
+ * absent or unreadable. The production default for `readCodexGlobalConfig`.
+ */
+function readCodexGlobalConfigDefault(): string | undefined {
+  try {
+    return fs.readFileSync(
+      path.join(os.homedir(), '.codex', 'config.toml'),
+      'utf8',
+    )
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * True when `rootRelativePath` is tracked by git under `rootDir`. Uses
+ * `git ls-files --error-unmatch`, which exits non-zero for an untracked or
+ * unknown path; any spawn failure (no git, not a repo) reports "not tracked", the
+ * safe direction for a gate that only fires on committed files. The production
+ * default for `isPathGitTracked`.
+ */
+function isPathGitTrackedDefault(
+  rootDir: string,
+  rootRelativePath: string,
+): boolean {
+  try {
+    const result = spawnSync(
+      'git',
+      ['ls-files', '--error-unmatch', '--', rootRelativePath],
+      { cwd: rootDir, stdio: 'ignore' },
+    )
+    return result.status === 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The Codex-specific doctor checks (design-04 "Codex specifics"), run only when
+ * the lock carries a `mcp-entries:codex` owned-entry record — i.e. Codex is
+ * actually managed as owned entries here:
+ *
+ *  1. Untrusted-project warning: Codex reads `.codex/config.toml` only in a
+ *     trusted project, so an untrusted project means the generated file is inert.
+ *  2. Secret-literal error: a secret-looking value inside a MANAGED entry's
+ *     `env`/`http_headers` of a git-tracked `.codex/config.toml` is a committed
+ *     leak. Only the entries the lock CLAIMS are scanned (the user's cohabiting
+ *     servers are their own concern), read back through the TOML strategy.
+ */
+function validateCodexOwnedEntrySurface(
+  ctx: DoctorContext,
+  lock: Record<string, unknown>,
+  diagnostics: Diagnostic[],
+  readCodexGlobalConfig: () => string | undefined,
+  isPathGitTracked: (rootRelativePath: string) => boolean,
+): void {
+  const codexRecord = parseOwnedArtifacts(lock.artifacts).find(
+    (entry): entry is OwnedEntryArtifact =>
+      entry.kind === 'owned-entries' &&
+      entry.id === mcpOwnedEntriesLedgerId('codex') &&
+      entry.path === CODEX_CONFIG_PATH,
+  )
+  if (!codexRecord) return
+
+  // Trust: warn when the project is not Codex-trusted.
+  const trust = resolveCodexProjectTrust(readCodexGlobalConfig(), ctx.rootDir)
+  const untrusted = codexUntrustedDiagnostic(trust)
+  if (untrusted) diagnostics.push(untrusted)
+
+  // Secrets: scan the CLAIMED managed entries for inline literals, but only when
+  // the file is git-tracked (a committed leak). Read the claimed entries' current
+  // values off disk through the TOML strategy; a missing/unparseable file yields
+  // no managed entries to scan (the owned-entry drift/unreadable checks cover it).
+  if (!isPathGitTracked(CODEX_CONFIG_PATH)) return
+
+  const strategy = createTomlOwnedEntryStrategy()
+  let doc: unknown
+  try {
+    doc = strategy.parse(
+      fs.readFileSync(path.join(ctx.rootDir, CODEX_CONFIG_PATH), 'utf8'),
+    )
+  } catch {
+    doc = undefined
+  }
+  if (doc === undefined) return
+
+  const managedEntries: Record<string, unknown> = {}
+  for (const name of Object.keys(codexRecord.entries)) {
+    const value = strategy.extractEntryValue(doc, name)
+    if (value !== undefined) managedEntries[name] = value
+  }
+
+  diagnostics.push(...collectCodexSecretDiagnostics(managedEntries, true))
+}
+
 function doctor(options: ValidatorOptions): DoctorResult {
   const userConfigFilePath = path.resolve(options.configPath)
   const ctx: DoctorContext = {
@@ -656,6 +1029,14 @@ function doctor(options: ValidatorOptions): DoctorResult {
     schemaPath: siblingGeneratedPath(userConfigFilePath, 'schema.json'),
     agentsPath: path.join(path.dirname(userConfigFilePath), 'AGENTS.md'),
   }
+
+  // The production resolver maps opencode/Gemini owned-entry records to their
+  // JSONC strategy from the lock alone (Codex/TOML resolves to nothing until its
+  // bead). opencode/Gemini emit these records in production now; tests inject
+  // their own resolver for per-entry doctoring.
+  const resolveStrategy =
+    options.resolveOwnedEntryStrategy ?? resolveOwnedEntryStrategy
+  const gitTracks = options.gitTracks ?? gitTracksPath
 
   const diagnostics: Diagnostic[] = []
 
@@ -698,7 +1079,23 @@ function doctor(options: ValidatorOptions): DoctorResult {
 
   if (lock) {
     validateLock(lock, diagnostics)
-    validateOwnedArtifacts(ctx, lock, diagnostics, options.configPath)
+    validateOwnedArtifacts(
+      ctx,
+      lock,
+      diagnostics,
+      options.configPath,
+      resolveStrategy,
+      gitTracks,
+    )
+    validateCodexOwnedEntrySurface(
+      ctx,
+      lock,
+      diagnostics,
+      options.readCodexGlobalConfig ?? readCodexGlobalConfigDefault,
+      options.isPathGitTracked ??
+        ((rootRelativePath) =>
+          isPathGitTrackedDefault(ctx.rootDir, rootRelativePath)),
+    )
   } else if (options.preloadedLock === null) {
     diagnostics.push(
       diagWarning('lock-not-loaded', 'missing agentplan.lock.json', {
@@ -811,12 +1208,38 @@ type DoctorArtifactReport = {
  * failure so the JSON surface never goes silent on the exact unhealthy case
  * the command exists for.
  */
+/**
+ * One managed owned-entry's recorded proof versus its on-disk state, the
+ * per-entry analogue of {@link DoctorArtifactReport} for entries agentplan
+ * spliced into user-owned native config files. `path` is `file :: entryName`;
+ * `ownerProof` is the ledger's recorded canonical hash; `state` is the on-disk
+ * verdict per {@link OwnedEntryDiskState} — `file-unreadable` (a disk problem)
+ * stays distinct from `strategy-unresolvable` (this build cannot read the
+ * format; the file may be healthy); `match` is true only when the entry is
+ * intact.
+ */
+type DoctorOwnedEntryReport = {
+  id: string
+  path: string
+  kind: 'owned-entry'
+  ownerProof: string
+  state: OwnedEntryDiskState
+  match: boolean
+}
+
 type DoctorReport = {
   configPath: string
   schemaVersion: number | null
   sources: ResolvedInstructionSource[]
   harnesses: Record<string, { active: boolean; reason: string }>
   artifacts: DoctorArtifactReport[]
+  /**
+   * Per-entry rows for owned-entry records (managed servers inside user-owned
+   * native config files). Empty for every run today: no production surface emits
+   * owned-entry records. Kept separate from `artifacts` because an owned entry's
+   * proof is per-entry, not a whole-file/symlink proof this pairs against disk.
+   */
+  ownedEntries: DoctorOwnedEntryReport[]
   /**
    * The findings behind the verdict counts, so a `--json` consumer gets the full
    * story from stdout alone: each diagnostic's severity, stable code, message,
@@ -828,9 +1251,14 @@ type DoctorReport = {
   reportError?: string
 }
 
-/** Computes the current on-disk proof for one owned artifact, or null when absent. */
+/**
+ * Computes the current on-disk proof for one whole-file or symlink owned
+ * artifact, or null when absent. Owned-entry records prove ownership per server
+ * entry (a proof map, not a single string) and are reported separately once
+ * their design-04 increment lands; they are filtered before reaching here.
+ */
 function readArtifactDiskProof(
-  entry: OwnedArtifact,
+  entry: Exclude<OwnedArtifact, { kind: 'owned-entries' }>,
   rootDir: string,
 ): string | null {
   const absolutePath = path.join(rootDir, entry.path)
@@ -891,6 +1319,7 @@ function lockHarnesses(
 function buildDoctorReport(
   configPath: string,
   diagnostics: Diagnostic[],
+  resolveStrategy: OwnedEntryStrategyResolver = resolveOwnedEntryStrategy,
 ): DoctorReport {
   const resolved = path.resolve(configPath)
   const rootDir = path.dirname(resolved)
@@ -927,23 +1356,52 @@ function buildDoctorReport(
     reportError = error instanceof Error ? error.message : String(error)
   }
 
-  const artifacts = lock
-    ? parseOwnedArtifacts(lock.artifacts).map((entry) => {
-        const ownerProof =
-          entry.kind === 'file' ? entry.contentHash : entry.linkTarget
+  const parsedArtifacts = lock ? parseOwnedArtifacts(lock.artifacts) : []
 
-        const diskProof = readArtifactDiskProof(entry, rootDir)
+  const artifacts: DoctorArtifactReport[] = parsedArtifacts
+    // Owned-entry records carry a per-server proof map, not a single
+    // whole-file/symlink proof this report pairs against disk; they are reported
+    // per entry in `ownedEntries` below.
+    .filter(
+      (entry): entry is Exclude<OwnedArtifact, { kind: 'owned-entries' }> =>
+        entry.kind !== 'owned-entries',
+    )
+    .map((entry) => {
+      const ownerProof =
+        entry.kind === 'file' ? entry.contentHash : entry.linkTarget
 
-        return {
-          id: entry.id,
-          path: entry.path,
-          kind: entry.kind,
-          ownerProof,
-          diskProof,
-          match: diskProof === ownerProof,
-        }
-      })
-    : []
+      const diskProof = readArtifactDiskProof(entry, rootDir)
+
+      return {
+        id: entry.id,
+        path: entry.path,
+        kind: entry.kind,
+        ownerProof,
+        diskProof,
+        match: diskProof === ownerProof,
+      }
+    })
+
+  // Per-entry rows for owned-entry records, judged on disk through the resolved
+  // strategy (none in production, so every entry reads `strategy-unresolvable`).
+  // One row per managed entry, keyed `file :: entryName`, so the JSON surface
+  // reports each entry's fate the way `artifacts` reports whole files.
+  const ownedEntryRecords = parsedArtifacts.filter(
+    (entry): entry is OwnedEntryArtifact => entry.kind === 'owned-entries',
+  )
+
+  const ownedEntries: DoctorOwnedEntryReport[] = doctorOwnedEntriesOnDisk(
+    ownedEntryRecords,
+    rootDir,
+    resolveStrategy,
+  ).map((row) => ({
+    id: row.record.id,
+    path: `${row.record.path} :: ${row.name}`,
+    kind: 'owned-entry',
+    ownerProof: row.record.entries[row.name],
+    state: row.state,
+    match: row.state === 'managed',
+  }))
 
   const errors = diagnostics.filter((d) => d.severity === 'error').length
   const warnings = diagnostics.filter((d) => d.severity === 'warning').length
@@ -957,6 +1415,7 @@ function buildDoctorReport(
     sources,
     harnesses,
     artifacts,
+    ownedEntries,
     diagnostics,
     verdict: { ok: !hasErrors(diagnostics), errors, warnings },
     ...(reportError !== undefined ? { reportError } : {}),
@@ -964,4 +1423,4 @@ function buildDoctorReport(
 }
 
 export { doctor, buildDoctorReport }
-export type { DoctorReport, DoctorArtifactReport }
+export type { DoctorArtifactReport, DoctorOwnedEntryReport, DoctorReport }

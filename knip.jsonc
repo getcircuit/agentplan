@@ -18,6 +18,7 @@
     // Vendored via scripts/vendor.mjs (LIBS array — dynamic string knip cannot
     // trace); the npm dep is kept solely so re-vendoring is reproducible.
     "jsonc-parser",
+    "smol-toml",
     // Pulled by @vitest/browser for browser-mode tests.
     "playwright",
     // Pre-commit runner referenced via the husky hook script.

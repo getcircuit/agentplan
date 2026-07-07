@@ -1,4 +1,8 @@
-import type { CleanArtifactReport, CleanResult } from '../clean.ts'
+import type {
+  CleanArtifactReport,
+  CleanOwnedEntryReport,
+  CleanResult,
+} from '../clean.ts'
 import { stdoutColor } from './colors.ts'
 import type { StyleTextStyle } from './colors.ts'
 
@@ -13,6 +17,49 @@ function cleanArtifactLabel(report: CleanArtifactReport): {
   }
 
   return { state: 'missing', color: 'dim' }
+}
+
+/**
+ * One display row per removed or preserved managed entry of an owned-entry
+ * record, in `path :: entry` form. Removed and preserved (drifted) entries are
+ * shown; 'missing' entries are non-events and hidden, matching the artifact
+ * rows. A record whose strategy could not be resolved is shown as one untouched
+ * row so the operator sees the lock was retained for it.
+ */
+function ownedEntryRows(reports: CleanOwnedEntryReport[]): {
+  label: { state: string; color: StyleTextStyle }
+  path: string
+}[] {
+  const rows: {
+    label: { state: string; color: StyleTextStyle }
+    path: string
+  }[] = []
+
+  for (const report of reports) {
+    if (report.unresolvedStrategy) {
+      rows.push({
+        label: { state: 'retained (unknown format)', color: 'cyan' },
+        path: report.path,
+      })
+      continue
+    }
+
+    for (const entry of report.entries) {
+      if (entry.result === 'applied') {
+        rows.push({
+          label: { state: 'removed', color: 'yellow' },
+          path: `${report.path} :: ${entry.name}`,
+        })
+      } else if (entry.result === 'declined') {
+        rows.push({
+          label: { state: 'preserved (user-edited)', color: 'cyan' },
+          path: `${report.path} :: ${entry.name}`,
+        })
+      }
+    }
+  }
+
+  return rows
 }
 
 /** Renders the clean report as the human-facing text block. */
@@ -48,6 +95,19 @@ export function formatCleanReportText(result: CleanResult): string {
 
     lines.push('', 'Artifacts:')
     for (const row of artifactRows) {
+      lines.push(
+        `  ${stdoutColor(row.label.state.padEnd(stateW), row.label.color)}  ${row.path}`,
+      )
+    }
+  }
+
+  const entryRows = ownedEntryRows(result.ownedEntries)
+
+  if (entryRows.length > 0) {
+    const stateW = Math.max(...entryRows.map((row) => row.label.state.length))
+
+    lines.push('', 'Managed entries:')
+    for (const row of entryRows) {
       lines.push(
         `  ${stdoutColor(row.label.state.padEnd(stateW), row.label.color)}  ${row.path}`,
       )

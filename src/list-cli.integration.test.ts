@@ -23,13 +23,16 @@ function makeTempWorkspace(): string {
 
   tempRoots.push(workspaceRoot)
   // Detection probes HOME, so the spawned CLI must never see the developer's
-  // real home. The fake home carries only the opencode marker, keeping the
-  // historical "opencode default-enabled" expectations stable.
+  // real home. The fake home carries the opencode marker (a detected universal
+  // agent) plus the cursor marker, so both MCP surfaces are detection-defaulted.
+  // Every MCP surface owns its entries inside a user-owned file (design-04), so
+  // the MCP lifecycle these tests exercise is the owned-entry one.
   const fakeHome = realPath.join(workspaceRoot, '.fake-home')
 
   realFs.mkdirSync(realPath.join(fakeHome, '.config/opencode'), {
     recursive: true,
   })
+  realFs.mkdirSync(realPath.join(fakeHome, '.cursor'), { recursive: true })
   writeConfig(workspaceRoot, ['docs.js'])
 
   return workspaceRoot
@@ -110,16 +113,15 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
   expect(result.stdout).toContain(
     `Config: ${realPath.join(workspaceRoot, 'agentplan.jsonc')}`,
   )
-  // A declared server renders one line with its materialized targets.
-  expect(result.stdout).toMatch(/docs -> opencode/)
-  // All managed targets are in sync, so the block collapses to a summary line.
-  expect(result.stdout).toMatch(/\d+ targets managed, in sync/)
-  // Inactive targets are named inline on the summary line, never as their
-  // own rows. The reason (no detected config dir) rides alongside the name.
-  expect(result.stdout).toMatch(/\(inactive: [^)]+\)/)
+  // A declared server renders one line with its materialized owned-entry
+  // targets (opencode + cursor are detection-defaulted via the fake home).
+  expect(result.stdout).toMatch(/docs -> opencode, cursor/)
+  // Every MCP surface is owned-entries (design-04): the whole-file table is
+  // empty and the block collapses to its summary line.
+  expect(result.stdout).toMatch(/0 targets managed, in sync/)
+  // No inactive rows or per-target rows exist in the healthy path.
   expect(result.stdout).not.toContain('inactive-target')
-  // No per-target rows in the healthy path.
-  expect(result.stdout).not.toMatch(/managed-in-sync\s+opencode/)
+  expect(result.stdout).not.toMatch(/managed-in-sync\s+cursor/)
   // The skills summary and the full-tree hint both appear.
   expect(result.stdout).toMatch(/Skills: \d+ enabled, \d+ disabled, synced/)
   expect(result.stdout).toContain('Full skills tree:')
@@ -148,32 +150,45 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   const textList = runAgentplan(workspaceRoot, ['list', '--text'])
 
   expect(textList.status).toBe(0)
-  // Two managed targets in sync, the rest collapsed; no per-target rows.
-  expect(textList.stdout).toMatch(/2 targets managed, in sync/)
-  expect(textList.stdout).not.toMatch(/managed-in-sync\s+opencode/)
+  // Every MCP surface is owned-entries (design-04): the whole-file table is
+  // empty and collapses to its summary line, with no per-target rows.
+  expect(textList.stdout).toMatch(/0 targets managed, in sync/)
+  expect(textList.stdout).not.toMatch(/managed-in-sync\s+cursor/)
   // The inactive junie target never appears as a row.
   expect(textList.stdout).not.toContain('inactive-target')
   expect(textList.stdout).not.toContain('.junie/mcp/mcp.json')
   // A declared-but-disabled server renders without an arrow.
   expect(textList.stdout).toMatch(/archived \(disabled\)/)
-  // The enabled server renders with its materialized targets.
-  expect(textList.stdout).toMatch(/docs -> opencode/)
+  // The enabled server renders with its materialized owned-entry targets, in
+  // owned-entry registry order.
+  expect(textList.stdout).toMatch(/docs -> opencode, claudeCode, cursor/)
 
   const jsonList = runAgentplan(workspaceRoot, ['list', '--json'])
 
   expect(jsonList.status).toBe(0)
   const output = JSON.parse(jsonList.stdout)
 
-  expect(output.mcp.desiredTargets).toEqual(['opencode', 'claudeCode'])
-  expect(output.mcp.materializedTargets).toEqual(['opencode', 'claudeCode'])
-  expect(output.mcp.targets).toEqual(
+  // All three enabled surfaces project through the owned-entry path, in
+  // owned-entry registry order; the whole-file target table is empty.
+  expect(output.mcp.desiredTargets).toEqual([
+    'opencode',
+    'claudeCode',
+    'cursor',
+  ])
+  expect(output.mcp.materializedTargets).toEqual([
+    'opencode',
+    'claudeCode',
+    'cursor',
+  ])
+  expect(output.mcp.targets).toEqual([])
+  // Per-entry ownership rows replace the whole-file managed-in-sync state.
+  expect(output.managedEntries).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({
-        targetId: 'claudeCode',
-        artifactPath: '.mcp.json',
-        artifactState: 'managed-in-sync',
-        reason: 'content-matches',
-      }),
+      { file: '.mcp.json', name: 'docs' },
+      { file: '.cursor/mcp.json', name: 'docs' },
+      { file: 'opencode.json', name: 'docs' },
+      // opencode persists disablement as an owned `{ enabled: false }` stub.
+      { file: 'opencode.json', name: 'archived' },
     ]),
   )
   expect(output.mcp.servers).toEqual(
@@ -181,8 +196,11 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
       expect.objectContaining({
         name: 'archived',
         enabled: false,
+        // cursor and claudeCode both omit disabled servers; opencode persists
+        // disablement as an owned `{ enabled: false }` entry, so the disabled
+        // server still materializes there.
         materializedTargets: ['opencode'],
-        omittedTargets: ['claudeCode'],
+        omittedTargets: ['claudeCode', 'cursor'],
       }),
     ]),
   )
@@ -193,18 +211,18 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   expect(doctorWarning.stderr).not.toContain('claudeCode')
 
   realFs.writeFileSync(
-    realPath.join(workspaceRoot, 'opencode.json'),
+    realPath.join(workspaceRoot, '.cursor/mcp.json'),
     '{ broken',
   )
   const doctorFailure = runAgentplan(workspaceRoot, ['doctor'])
 
-  expect(doctorFailure.status).toBe(1)
+  // An unparseable owned-entry file is a fail-closed WARNING (the file is the
+  // user's and is preserved untouched), not a whole-file error.
+  expect(doctorFailure.status).toBe(0)
   expect(doctorFailure.stderr).toContain(
-    'Error: diverged managed MCP artifact opencode.json',
+    'cannot read managed MCP entry .cursor/mcp.json :: docs',
   )
-  expect(doctorFailure.stderr).toContain(
-    'Error: malformed managed MCP artifact opencode.json',
-  )
+  expect(doctorFailure.stderr).toContain('owned-entry-unreadable')
   expect(doctorFailure.stderr).not.toContain('claudeCode')
 })
 
@@ -219,23 +237,24 @@ test('list JSON exposes MCP artifact status collections', () => {
   expect(result.status).toBe(0)
   const output = JSON.parse(result.stdout)
 
+  // Owned-entry surfaces (design-04) have no whole-file staleness projection:
+  // the lock still claims the entries it wrote, so the config change stays
+  // invisible to list until the next generate updates the entries in place.
+  // The whole-file status collections are permanently empty.
   expect(output.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
-    desiredTargets: ['opencode'],
-    materializedTargets: ['opencode'],
+    desiredTargets: ['opencode', 'cursor'],
+    materializedTargets: ['opencode', 'cursor'],
     skippedUserOwnedArtifacts: [],
     divergedManagedArtifacts: [],
-    staleManagedArtifacts: ['opencode'],
+    staleManagedArtifacts: [],
   })
-  expect(output.mcp.targets).toEqual(
+  expect(output.mcp.targets).toEqual([])
+  // The per-entry ownership rows carry the managed state instead.
+  expect(output.managedEntries).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({
-        targetId: 'opencode',
-        artifactPath: 'opencode.json',
-        artifactState: 'stale-managed',
-        status: 'update',
-        reason: 'content-outdated',
-      }),
+      { file: '.cursor/mcp.json', name: 'docs' },
+      { file: 'opencode.json', name: 'docs' },
     ]),
   )
 })
@@ -262,24 +281,35 @@ test('list JSON carries a lean skills summary without the full per-skill array',
   expect(output.skills.skills).toBeUndefined()
 })
 
-test('list text surfaces a drifted MCP target as a row with a fix hint', () => {
+test('doctor surfaces a tampered managed MCP entry; list stays a lock projection', () => {
+  // Under whole-file ownership, list itself surfaced a managed-drifted row for
+  // a tampered artifact. Owned-entry drift judgement (design-04) lives in
+  // doctor's per-entry disk check instead: list projects only the lock and
+  // config (no disk proof), so it keeps rendering the healthy summary, while
+  // doctor names the edited entry and explains the preserved-as-yours outcome.
   const workspaceRoot = makeTempWorkspace()
 
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
-  // Editing the generated artifact after generate leaves it managed-drifted:
-  // Agentplan will not silently overwrite a changed managed file.
+  // Editing the managed entry after generate breaks its per-entry proof:
+  // agentplan will not silently overwrite the changed value.
   realFs.writeFileSync(
-    realPath.join(workspaceRoot, 'opencode.json'),
+    realPath.join(workspaceRoot, '.cursor/mcp.json'),
     '{"mcpServers":{"docs":{"command":"node","args":["tampered.js"]}}}\n',
   )
 
-  const result = runAgentplan(workspaceRoot, ['list', '--text'])
+  const listResult = runAgentplan(workspaceRoot, ['list', '--text'])
 
-  expect(result.status).toBe(0)
-  // The exceptional target gets its own row with state, id, and path.
-  expect(result.stdout).toMatch(/managed-drifted\s+opencode\s+opencode\.json/)
-  // The trailing footer routes the reader at the next verb.
-  expect(result.stdout).toContain('Next: agentplan generate')
+  expect(listResult.status).toBe(0)
+  expect(listResult.stdout).toMatch(/0 targets managed, in sync/)
+  expect(listResult.stdout).not.toContain('managed-drifted')
+
+  const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
+
+  expect(doctorResult.status).toBe(0)
+  expect(doctorResult.stderr).toContain(
+    'managed MCP entry .cursor/mcp.json :: docs was edited and is now preserved as yours',
+  )
+  expect(doctorResult.stderr).toContain('owned-entry-drifted')
 })
 
 test('list skills summary truncates standalone names and scoped repos', () => {

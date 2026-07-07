@@ -1,10 +1,10 @@
 ---
-description: Design system for the agentplan dashboard UI: tokens, control heights, form rows, button roles, badges, provenance display, and the row/table chassis. Read before changing any visual styling in features/agentplan/ui.
+description: Design system for the agentplan dashboard UI: tokens, control heights, form rows, button roles, badges, provenance display, and the row/table chassis. Read before changing any visual styling in ui.
 ---
 
 # Agentplan Dashboard Design System
 
-This document defines the visual contract for the agentplan dashboard, the loopback editor served by [ui.ts](../src/ui.ts) and built from the Svelte 5 sources in [features/agentplan/ui/src](src). Every token, control height, button role, and badge described here is canonical: a component should consume these rules rather than reinvent a value inline. The goal is that a control's appearance follows from its role and context, not from which pane a developer happened to be editing.
+This document defines the visual contract for the agentplan dashboard, the loopback editor served by [ui.ts](../src/ui.ts) and built from the Svelte 5 sources in [ui/src](src). Every token, control height, button role, and badge described here is canonical: a component should consume these rules rather than reinvent a value inline. The goal is that a control's appearance follows from its role and context, not from which pane a developer happened to be editing.
 
 All tokens live in the `:root` block of [app.css](src/app.css). That file is the single source of truth; this document explains the rules those tokens encode and the conventions components must follow when they compose them.
 

@@ -8,10 +8,24 @@ import type { ArtifactLedgerRecord } from '../artifacts/ledger.ts'
 import { resolveAgentGate } from '../gate.ts'
 import type { McpPreferenceSource, TargetPreference } from '../gate.ts'
 import { isRecord } from '../validation.ts'
+import { OWNED_ENTRY_MCP_SURFACE_IDS } from './owned-entry-surfaces.ts'
 import type { McpConfig, McpServer } from './validator.ts'
 
-/** Lock ledger ids for MCP surfaces are namespaced with this prefix. */
+/** Lock ledger ids for whole-file MCP surfaces are namespaced with this prefix. */
 const MCP_LEDGER_PREFIX = 'mcp:'
+
+/**
+ * Lock ledger ids for owned-entry MCP surfaces (per-server ownership inside a
+ * user-owned native config file) are namespaced with this prefix.
+ *
+ * It is disjoint from `MCP_LEDGER_PREFIX` by construction: an id starting with
+ * `mcp-entries:` cannot also start with `mcp:` (the fourth character is `-`, not
+ * `:`) and vice versa. That disjointness is the mixed-rollout guarantee from
+ * design-04 — while some surfaces still write whole-file `mcp:<id>` records and
+ * others write per-entry `mcp-entries:<id>` records into the same lock, the
+ * ownership reader can never double-count a surface across the two shapes.
+ */
+const MCP_OWNED_ENTRIES_LEDGER_PREFIX = 'mcp-entries:'
 
 type McpArtifactStatus =
   | 'write'
@@ -118,6 +132,14 @@ const MCP_TARGETS: Record<string, McpTargetMetadata> = (() => {
   const targets: Record<string, McpTargetMetadata> = {}
 
   for (const { surface } of mcpSurfaces()) {
+    // Owned-entry surfaces (opencode, Gemini) leave the whole-file lifecycle
+    // entirely (design-04): they are planned, materialized, doctored, and
+    // cleaned through the owned-entry path, never here. Excluding them from
+    // MCP_TARGETS keeps buildMcpMaterializationPlan / resolveTargetStatus /
+    // buildMcpLedger / splitMcpOwnership free of them, so no whole-file write,
+    // remove, or ledger record is ever produced for their paths.
+    if (surface.ownershipMode === 'owned-entries') continue
+
     targets[surface.surfaceId] = {
       surfaceId: surface.surfaceId,
       targetId: surface.targetId,
@@ -326,9 +348,19 @@ function buildServerPlans(
     })
 }
 
-/** The ledger id an MCP surface owns its artifact under in the unified ledger. */
+/** The ledger id a whole-file MCP surface owns its artifact under in the unified ledger. */
 function mcpLedgerId(surfaceId: string): string {
   return `${MCP_LEDGER_PREFIX}${surfaceId}`
+}
+
+/**
+ * The ledger id an owned-entry MCP surface records its per-server ownership
+ * under. Disjoint from `mcpLedgerId` by the prefix construction above, so a
+ * whole-file `mcp:<id>` record and a per-entry `mcp-entries:<id>` record for the
+ * same surface never alias during a mixed rollout (design-04).
+ */
+function mcpOwnedEntriesLedgerId(surfaceId: string): string {
+  return `${MCP_OWNED_ENTRIES_LEDGER_PREFIX}${surfaceId}`
 }
 
 /**
@@ -356,6 +388,12 @@ function readUnifiedMcpOwnership(lock: unknown): ArtifactLedgerRecord[] {
     if (entry.kind !== 'file') continue
     if (!entry.id.startsWith(MCP_LEDGER_PREFIX)) continue
     const surfaceId = entry.id.slice(MCP_LEDGER_PREFIX.length)
+    // A stale whole-file record for a surface that now owns entries (opencode,
+    // Gemini) must NOT flow into the whole-file ownership set: split would call
+    // it orphaned (no MCP_TARGETS entry) and schedule a removal that deletes the
+    // user's file. The owned-entry planner's migration guard owns these records
+    // instead — it leaves the file untouched and tells the user to migrate.
+    if (OWNED_ENTRY_MCP_SURFACE_IDS.has(surfaceId)) continue
 
     bySurface.set(surfaceId, {
       targetId: surfaceId,
@@ -364,9 +402,12 @@ function readUnifiedMcpOwnership(lock: unknown): ArtifactLedgerRecord[] {
     })
   }
 
-  // Legacy fill-missing: add any surface present only in `mcp.targets[]`.
+  // Legacy fill-missing: add any surface present only in `mcp.targets[]`, with
+  // the same owned-entry exclusion so a legacy whole-file record for one of
+  // those surfaces is not resurrected as a removable whole-file orphan.
   for (const record of readLegacyMcpTargets(lock)) {
     if (bySurface.has(record.targetId)) continue
+    if (OWNED_ENTRY_MCP_SURFACE_IDS.has(record.targetId)) continue
     bySurface.set(record.targetId, record)
   }
 
@@ -439,6 +480,8 @@ export {
   MCP_TARGETS,
   buildMcpMaterializationPlan,
   mcpLedgerId,
+  mcpOwnedEntriesLedgerId,
+  readLegacyMcpTargets,
   readUnifiedMcpOwnership,
   splitMcpOwnership,
 }

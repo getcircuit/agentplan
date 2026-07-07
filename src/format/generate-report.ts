@@ -4,6 +4,10 @@ import type {
   ArtifactOperations,
   ArtifactOutcome,
 } from '../artifacts/materialize.ts'
+import type {
+  OwnedEntryOperation,
+  OwnedEntryOutcome,
+} from '../artifacts/owned-entry.ts'
 import type { GenerateResult } from '../generate.ts'
 import type { GenerateReportData } from '../generate-workspace.ts'
 import { projectMcpGenerateState } from '../mcp/state-projection.ts'
@@ -44,6 +48,13 @@ type GenerateReport = {
    */
   agents: 'updated' | 'unchanged' | null
   mcpArtifacts: GenerateMcpArtifactReport[]
+  /**
+   * Owned MCP entry rows (opencode, Gemini): one row per managed server entry,
+   * in `file :: entry` form, verbed per entry ('written' | 'removed' |
+   * 'preserved' | 'unchanged'). Sourced from the executor's per-entry outcomes
+   * on a real run and from the planned operations on a dry run.
+   */
+  ownedEntryArtifacts: GenerateSurfaceRow[]
   /** Harness surface rows: instruction file copies and bridge symlinks. */
   harnessArtifacts: GenerateSurfaceRow[]
   /** Skills runtime rows: package symlinks, proxy packages, legacy cleanup. */
@@ -100,6 +111,13 @@ export function buildGenerateReport(
       )
     : outcomeRows(applied?.customAgentOutcomes ?? [])
 
+  // Owned MCP entries (opencode, Gemini): the executor's per-entry outcomes on
+  // a real run; the planned per-entry edits on a dry run (the surface plans
+  // carry the operations in both modes).
+  const ownedEntryArtifacts = result.dryRun
+    ? ownedEntryPlanRows(mcpOwnedEntryOperations(result))
+    : ownedEntryOutcomeRows(applied?.ownedEntryOutcomes ?? [])
+
   const agents = applied?.agentsOutcome ?? null
 
   const mcpChanged = mcpArtifacts.some(
@@ -118,9 +136,17 @@ export function buildGenerateReport(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
 
+  // An opencode/Gemini-only change must flip noOp: their files change through
+  // owned-entry outcomes, not whole-file MCP outcomes, so without this a run
+  // that rewrote opencode.json would still report "No changes".
+  const ownedEntriesChanged = ownedEntryArtifacts.some(
+    (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
+  )
+
   const noOp =
     agents !== 'updated' &&
     !mcpChanged &&
+    !ownedEntriesChanged &&
     !harnessChanged &&
     !skillsChanged &&
     !customAgentsChanged
@@ -131,10 +157,83 @@ export function buildGenerateReport(
     noOp,
     agents,
     mcpArtifacts,
+    ownedEntryArtifacts,
     harnessArtifacts,
     skillArtifacts,
     customAgentArtifacts,
   }
+}
+
+/**
+ * The mcp surface's grouped owned-entry operations (opencode, Gemini), used to
+ * render the dry-run per-entry rows. Empty when no owned-entry surface planned
+ * anything this run.
+ */
+function mcpOwnedEntryOperations(
+  result: GenerateResult,
+): OwnedEntryOperation[] {
+  const mcp = result.surfacePlans.find((surface) => surface.surfaceId === 'mcp')
+
+  return mcp?.ownedEntryOperations ?? []
+}
+
+/**
+ * Projects executed owned-entry outcomes into report rows, one per managed
+ * entry in `file :: entry` form. 'missing' entries are non-events (a removal
+ * found nothing) and produce no row; 'unchanged' rows are kept for JSON and
+ * hidden from text, matching every other surface. An applied entry is verbed by
+ * its desire: 'removed' for a removal, 'written' for an upsert; a declined
+ * entry is 'preserved' (user-edited, left as found).
+ */
+function ownedEntryOutcomeRows(
+  outcomes: OwnedEntryOutcome[],
+): GenerateSurfaceRow[] {
+  const rows: GenerateSurfaceRow[] = []
+
+  for (const outcome of outcomes) {
+    for (const entry of outcome.entries) {
+      if (entry.result === 'missing') continue
+
+      const state =
+        entry.result === 'declined'
+          ? 'preserved'
+          : entry.result === 'unchanged'
+            ? 'unchanged'
+            : entry.removed
+              ? 'removed'
+              : 'written'
+
+      rows.push({
+        state,
+        artifactPath: `${outcome.rootRelativePath} :: ${entry.name}`,
+      })
+    }
+  }
+
+  return rows
+}
+
+/**
+ * Derives planned per-entry pseudo-rows for the dry-run report from the grouped
+ * owned-entry operations, in the executed rows' vocabulary. There are no
+ * ownership decisions at plan time (proofs run at touch time), so every desired
+ * edit becomes a row.
+ */
+function ownedEntryPlanRows(
+  operations: OwnedEntryOperation[],
+): GenerateSurfaceRow[] {
+  const rows: GenerateSurfaceRow[] = []
+
+  for (const operation of operations) {
+    for (const entry of operation.desiredEntries) {
+      rows.push({
+        state: entry.removed ? 'removed' : 'written',
+        artifactPath: `${operation.rootRelativePath} :: ${entry.name}`,
+      })
+    }
+  }
+
+  return rows
 }
 
 /**
@@ -260,6 +359,11 @@ export function formatGenerateReportText(report: GenerateReport): string {
   appendSurfaceSection(lines, 'Skills runtime:', report.skillArtifacts)
   appendSurfaceSection(lines, 'Custom agents:', report.customAgentArtifacts)
   appendMcpSection(lines, report.mcpArtifacts)
+  appendSurfaceSection(
+    lines,
+    'Managed MCP entries:',
+    report.ownedEntryArtifacts,
+  )
 
   return lines.join('\n')
 }

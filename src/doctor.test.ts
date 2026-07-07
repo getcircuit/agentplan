@@ -19,13 +19,19 @@ vi.mock('node:os', () => ({
 beforeEach(() => {
   vol.reset()
   fs.mkdirSync('/workspace', { recursive: true })
-  // Default fake home carries the opencode marker so detection-defaulted MCP
-  // targets behave as the historical "opencode default-enabled" tests expect.
+  // `.cursor` is the marker that detection-defaults the `cursor` MCP surface, so
+  // tests exercising its owned-entry MCP lifecycle can omit an explicit targets
+  // gate. `.config/opencode` still marks opencode as a detected universal agent.
+  // Every MCP surface (opencode, claudeCode, codex, cursor, junie, gemini,
+  // copilot) owns its entries inside a user-owned file rather than the whole
+  // file now (design-04).
+  fs.mkdirSync('/home/agent/.cursor', { recursive: true })
   fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
 })
 
 import { generate } from './generate.ts'
 import { doctor } from './doctor.ts'
+import { hashText } from './validation.ts'
 import {
   createAgentplanWorkspace,
   executeGenerateResult,
@@ -306,6 +312,10 @@ test('doctor reports invalid MCP config with path-aware errors', () => {
 })
 
 test('doctor reports missing managed MCP artifacts', () => {
+  // Cursor owns its `docs` entry inside a user-owned .cursor/mcp.json
+  // (design-04): once the file is deleted outright, doctor cannot read the
+  // entry back at all (file-unreadable), the same shape a missing whole file
+  // takes for any owned-entry surface.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -316,17 +326,21 @@ test('doctor reports missing managed MCP artifacts', () => {
   })
 
   generateToFs(configPath)
-  fs.unlinkSync('/workspace/opencode.json')
+  fs.unlinkSync('/workspace/.cursor/mcp.json')
 
   const { status, messages } = runVerify(configPath)
 
-  expect(status).toBe(1)
+  expect(status).toBe(0)
   expect(messages.join('\n')).toContain(
-    'missing managed MCP artifact opencode.json',
+    'cannot read managed MCP entry .cursor/mcp.json :: docs: its file is missing or does not parse',
   )
 })
 
 test('doctor reports diverged managed MCP artifacts', () => {
+  // A whole-file rewrite that replaces .cursor/mcp.json's content entirely
+  // removes the managed `docs` entry from the file: same "absent" owned-entry
+  // diagnostic as an outright deletion, since the entry doctor tracks is the
+  // per-server value, not the file's bytes.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -338,29 +352,24 @@ test('doctor reports diverged managed MCP artifacts', () => {
 
   generateToFs(configPath)
   writeText({
-    filePath: '/workspace/opencode.json',
+    filePath: '/workspace/.cursor/mcp.json',
     text: '{"theme":"manual"}\n',
   })
 
   const { status, messages } = runVerify(configPath)
 
-  expect(status).toBe(1)
+  expect(status).toBe(0)
   expect(messages.join('\n')).toContain(
-    'diverged managed MCP artifact opencode.json',
+    'managed MCP entry .cursor/mcp.json :: docs is missing from the file',
   )
 })
 
-test('doctor warns for preserved user-owned MCP artifacts without suggesting overwrite', () => {
-  const { configPath } = createAgentplanWorkspace()
-
-  generateToFs(configPath)
-  writeText({
-    filePath: '/workspace/opencode.json',
-    text: '{"theme":"user"}\n',
-  })
-  writeJson({
-    filePath: configPath,
-    data: {
+test('doctor warns for a drifted (user-edited) managed cursor entry', () => {
+  // Editing the managed entry's VALUE in place (not removing it) is a per-entry
+  // DRIFT: agentplan hands ownership back rather than treating the whole file
+  // as user-owned, mirroring the existing Codex drift test in this file.
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
       $schema: './agentplan.schema.json',
       mcp: {
         docs: { command: 'node' },
@@ -368,15 +377,30 @@ test('doctor warns for preserved user-owned MCP artifacts without suggesting ove
     },
   })
 
+  generateToFs(configPath)
+  const edited = fs
+    .readFileSync('/workspace/.cursor/mcp.json', 'utf8')
+    .replace('"node"', '"USER-EDITED"')
+  writeText({ filePath: '/workspace/.cursor/mcp.json', text: edited })
+
   const { status, messages } = runVerify(configPath)
   const text = messages.join('\n')
 
   expect(status).toBe(0)
-  expect(text).toContain('user-owned MCP artifact preserved: opencode.json')
-  expect(text).not.toContain('overwrite')
+  expect(text).toContain('.cursor/mcp.json :: docs')
+  expect(text).toContain('preserved as yours')
+  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(edited)
 })
 
-test('doctor reports stale managed MCP artifacts after config changes', () => {
+test('doctor stays quiet about an owned MCP entry whose config changed but has not regenerated yet', () => {
+  // Owned-entry doctor judges disk-vs-LOCK ("is what we claim to own still
+  // intact"), never lock-vs-live-config (design-04: "doctor reports drift per
+  // entry" means a user edit, not a config edit). The on-disk `docs` entry
+  // still matches exactly what the lock recorded, so there is nothing to
+  // report even though the config now desires different args; the change only
+  // takes effect on the next `agentplan generate`. This replaces the old
+  // whole-file "stale managed MCP artifact" check, which doctor no longer runs
+  // for any surface (every MCP surface is owned-entries now).
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -399,13 +423,15 @@ test('doctor reports stale managed MCP artifacts after config changes', () => {
 
   const { status, messages } = runVerify(configPath)
 
-  expect(status).toBe(1)
-  expect(messages.join('\n')).toContain(
-    'stale managed MCP artifact opencode.json',
-  )
+  expect(status).toBe(0)
+  expect(messages.join('\n')).not.toContain('.cursor/mcp.json')
 })
 
-test('doctor reports stale managed MCP artifacts after MCP removal', () => {
+test('doctor reports missing managed MCP artifacts after MCP removal', () => {
+  // Removing the server from config entirely does not touch the file or lock
+  // by itself (doctor runs before any regenerate); the managed entry is still
+  // recorded and still present on disk, so this is doctor's ledger check only
+  // — the entry stays intact until `agentplan generate` prunes it.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -426,17 +452,18 @@ test('doctor reports stale managed MCP artifacts after MCP removal', () => {
 
   const { status, messages } = runVerify(configPath)
 
-  expect(status).toBe(1)
-  expect(messages.join('\n')).toContain(
-    'stale managed MCP artifact opencode.json',
-  )
+  // No drift: the on-disk entry still matches what the OLD lock recorded, so
+  // doctor reports nothing about it (the config's removal is only realized by
+  // the next generate, which will splice the entry out).
+  expect(status).toBe(0)
+  expect(messages.join('\n')).not.toContain('.cursor/mcp.json')
 })
 
 test('doctor passes for a managed junie MCP artifact', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
-      targets: { opencode: 'disabled', junie: 'enabled' },
+      targets: { opencode: 'disabled', cursor: 'disabled', junie: 'enabled' },
       mcp: {
         docs: { command: 'node' },
       },
@@ -452,7 +479,11 @@ test('doctor passes for a managed junie MCP artifact', () => {
   expect(messages.join('\n')).not.toContain('.junie/mcp/mcp.json')
 })
 
-test('doctor reports malformed managed opencode artifacts', () => {
+test('doctor reports malformed managed cursor artifacts', () => {
+  // Cursor is owned-entries (design-04): an unparseable .cursor/mcp.json makes
+  // every managed entry `file-unreadable`, a warning naming the file (not a
+  // whole-file "malformed managed artifact" error), matching the shape the
+  // truncated/chmod variants below exercise.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -463,21 +494,24 @@ test('doctor reports malformed managed opencode artifacts', () => {
   })
 
   generateToFs(configPath)
-  writeText({ filePath: '/workspace/opencode.json', text: '{ not json' })
+  writeText({ filePath: '/workspace/.cursor/mcp.json', text: '{ not json' })
 
   const { status, messages } = runVerify(configPath)
 
-  expect(status).toBe(1)
+  expect(status).toBe(0)
   expect(messages.join('\n')).toContain(
-    'malformed managed MCP artifact opencode.json',
+    'cannot read managed MCP entry .cursor/mcp.json :: docs: its file is missing or does not parse',
   )
 })
 
-test('doctor reports malformed managed Codex TOML artifacts', () => {
+test('doctor reports a user-edited managed Codex entry as drifted and preserves it', () => {
+  // Codex manages `.codex/config.toml` as owned entries (design-04), so a
+  // user-edited managed entry is a per-entry DRIFT (preserved as the user's),
+  // never a whole-file "malformed managed artifact" error.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
-      targets: { opencode: 'disabled', codex: 'enabled' },
+      targets: { opencode: 'disabled', cursor: 'disabled', codex: 'enabled' },
       mcp: {
         docs: { command: 'node' },
       },
@@ -485,54 +519,60 @@ test('doctor reports malformed managed Codex TOML artifacts', () => {
   })
 
   generateToFs(configPath)
-  const malformedContent = `[mcp_servers."docs"]
-args = [1]
-`
+
+  // The user edits the managed `docs` entry.
+  const edited = fs
+    .readFileSync('/workspace/.codex/config.toml', 'utf8')
+    .replace('command = "node"', 'command = "USER-EDITED"')
+  writeText({ filePath: '/workspace/.codex/config.toml', text: edited })
+
+  const { status, messages } = runVerify(configPath)
+  const text = messages.join('\n')
+
+  // A drift is a warning (the file is the user's), not an error.
+  expect(status).toBe(0)
+  expect(text).toContain('.codex/config.toml :: docs')
+  // The user's edit is left exactly as found.
+  expect(fs.readFileSync('/workspace/.codex/config.toml', 'utf8')).toBe(edited)
+})
+
+test('doctor preserves truncated managed cursor artifacts', () => {
+  // A truncated (incomplete) JSON file is just as unparseable as garbage text:
+  // every managed entry reports file-unreadable, and the file itself is left
+  // exactly as found — doctor never rewrites what it cannot prove it owns.
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      mcp: {
+        docs: { command: 'node' },
+      },
+    },
+  })
+
+  generateToFs(configPath)
+  const truncatedContent = '{ "mcpServers": '
 
   writeText({
-    filePath: '/workspace/.codex/config.toml',
-    text: malformedContent,
+    filePath: '/workspace/.cursor/mcp.json',
+    text: truncatedContent,
   })
 
   const { status, messages } = runVerify(configPath)
   const text = messages.join('\n')
 
-  expect(status).toBe(1)
-  expect(text).toContain('diverged managed MCP artifact .codex/config.toml')
-  expect(text).toContain('malformed managed MCP artifact .codex/config.toml')
-  expect(text).toContain('line 2: array must contain only strings')
-  expect(fs.readFileSync('/workspace/.codex/config.toml', 'utf8')).toBe(
-    malformedContent,
+  expect(status).toBe(0)
+  expect(text).toContain(
+    'cannot read managed MCP entry .cursor/mcp.json :: docs: its file is missing or does not parse',
   )
-})
-
-test('doctor preserves truncated managed opencode artifacts', () => {
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      mcp: {
-        docs: { command: 'node' },
-      },
-    },
-  })
-
-  generateToFs(configPath)
-  const truncatedContent = '{ "mcp": '
-
-  writeText({ filePath: '/workspace/opencode.json', text: truncatedContent })
-
-  const { status, messages } = runVerify(configPath)
-  const text = messages.join('\n')
-
-  expect(status).toBe(1)
-  expect(text).toContain('diverged managed MCP artifact opencode.json')
-  expect(text).toContain('malformed managed MCP artifact opencode.json')
-  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(
+  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(
     truncatedContent,
   )
 })
 
-test('doctor reports unreadable managed opencode artifacts without changing them', () => {
+test('doctor reports unreadable managed cursor artifacts without changing them', () => {
+  // A file agentplan cannot even open (permission-denied) hits the same
+  // file-unreadable owned-entry state as unparseable JSON: doctor fails
+  // closed, reports it, and never touches the file.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -543,38 +583,37 @@ test('doctor reports unreadable managed opencode artifacts without changing them
   })
 
   generateToFs(configPath)
-  const originalContent = fs.readFileSync('/workspace/opencode.json', 'utf8')
+  const originalContent = fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')
 
-  fs.chmodSync('/workspace/opencode.json', 0o000)
+  fs.chmodSync('/workspace/.cursor/mcp.json', 0o000)
 
   const { status, messages } = runVerify(configPath)
 
-  fs.chmodSync('/workspace/opencode.json', 0o644)
+  fs.chmodSync('/workspace/.cursor/mcp.json', 0o644)
   const text = messages.join('\n')
 
-  expect(status).toBe(1)
-  expect(text).toContain('diverged managed MCP artifact opencode.json')
-  expect(text).toContain('malformed managed MCP artifact opencode.json')
-  expect(text).toContain('cannot read:')
-  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(
+  expect(status).toBe(0)
+  expect(text).toContain(
+    'cannot read managed MCP entry .cursor/mcp.json :: docs: its file is missing or does not parse',
+  )
+  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(
     originalContent,
   )
 })
 
-test('doctor does not judge the content of user-owned opencode artifacts', () => {
+test('doctor does not judge the content of user-owned cursor artifacts', () => {
+  // Mirrors the .codex/config.toml case below: with cursor as an owned-entry
+  // surface (design-04), doctor only judges .cursor/mcp.json when the lock
+  // carries an `mcp-entries:cursor` record. Here the file exists (hand-written
+  // by the user before this config ever declared MCP servers) but no such
+  // record does, so doctor leaves it entirely alone — no error, no drift, no
+  // whole-file preservation message.
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
-  const userContent = `${JSON.stringify(
-    {
-      $schema: 'https://opencode.ai/config.json',
-      mcp: { docs: { command: [] } },
-    },
-    null,
-    2,
-  )}\n`
+  const userContent = `${JSON.stringify({ custom: 'user-owned' }, null, 2)}\n`
 
-  writeText({ filePath: '/workspace/opencode.json', text: userContent })
+  writeText({ filePath: '/workspace/.cursor/mcp.json', text: userContent })
   writeJson({
     filePath: configPath,
     data: {
@@ -589,16 +628,21 @@ test('doctor does not judge the content of user-owned opencode artifacts', () =>
   const text = messages.join('\n')
 
   expect(status).toBe(0)
-  expect(text).toContain('user-owned MCP artifact preserved: opencode.json')
-  // The file has no lock record, so Agentplan does not own it and must not
-  // judge its content: that produced false "malformed" warnings for valid
-  // hand-written configs that merely differ from the managed output subset.
+  // No cursor-related judgement at all: the file is plainly the user's.
+  expect(text).not.toContain('.cursor/mcp.json')
   expect(text).not.toContain('malformed')
   expect(text).not.toContain('overwrite')
-  expect(fs.readFileSync('/workspace/opencode.json', 'utf8')).toBe(userContent)
+  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(
+    userContent,
+  )
 })
 
-test('doctor does not judge the content of user-owned Codex TOML artifacts', () => {
+test('doctor does not judge a user-owned .codex/config.toml with no owned-entry lock record', () => {
+  // With Codex as an owned-entry surface (design-04), doctor only judges
+  // `.codex/config.toml` when the lock carries an `mcp-entries:codex` record.
+  // Here the file exists but no such record does (config edited without a
+  // regenerate), so doctor leaves the file entirely alone — no error, no drift,
+  // no whole-file preservation message.
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
@@ -616,7 +660,7 @@ url = "https://mcp.example.com"
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
-      targets: { opencode: 'disabled', codex: 'enabled' },
+      targets: { opencode: 'disabled', cursor: 'disabled', codex: 'enabled' },
       mcp: {
         docs: { command: 'node' },
       },
@@ -627,12 +671,8 @@ url = "https://mcp.example.com"
   const text = messages.join('\n')
 
   expect(status).toBe(0)
-  expect(text).toContain(
-    'user-owned MCP artifact preserved: .codex/config.toml',
-  )
-  // A hand-written Codex config legitimately contains shapes the managed
-  // subset parser rejects (unquoted table keys, other Codex settings). With
-  // no lock record, the file is not Agentplan's to validate.
+  // No codex-related judgement at all: the file is plainly the user's.
+  expect(text).not.toContain('.codex/config.toml')
   expect(text).not.toContain('malformed')
   expect(text).not.toContain('overwrite')
   expect(fs.readFileSync('/workspace/.codex/config.toml', 'utf8')).toBe(
@@ -670,6 +710,9 @@ test('doctor ignores hashless stale MCP lock entries for missing artifacts', () 
 })
 
 test('doctor does not judge the content of user-owned mcpServers artifacts', () => {
+  // Claude Code is owned-entries too (design-04): with no `mcp-entries:claudeCode`
+  // lock record, doctor leaves a hand-written .mcp.json entirely alone, the
+  // same shape as the cursor and Codex user-owned cases above.
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
@@ -681,7 +724,11 @@ test('doctor does not judge the content of user-owned mcpServers artifacts', () 
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
-      targets: { opencode: 'disabled', claudeCode: 'enabled' },
+      targets: {
+        opencode: 'disabled',
+        cursor: 'disabled',
+        claudeCode: 'enabled',
+      },
       mcp: {
         docs: { command: 'node' },
       },
@@ -692,7 +739,8 @@ test('doctor does not judge the content of user-owned mcpServers artifacts', () 
   const text = messages.join('\n')
 
   expect(status).toBe(0)
-  expect(text).toContain('user-owned MCP artifact preserved: .mcp.json')
+  // No cursor-related judgement at all: the file is plainly the user's.
+  expect(text).not.toContain('.mcp.json')
   // No lock record means the file is the user's; its content is not
   // Agentplan's to validate.
   expect(text).not.toContain('malformed')
@@ -733,7 +781,11 @@ test('doctor accepts valid user-owned local mcpServers command shapes', () => {
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
-      targets: { opencode: 'disabled', claudeCode: 'enabled' },
+      targets: {
+        opencode: 'disabled',
+        cursor: 'disabled',
+        claudeCode: 'enabled',
+      },
       mcp: {
         docs: { command: 'node' },
       },
@@ -776,7 +828,11 @@ test('doctor accepts valid user-owned remote mcpServers URL and header shapes', 
     filePath: configPath,
     data: {
       $schema: './agentplan.schema.json',
-      targets: { opencode: 'disabled', claudeCode: 'enabled' },
+      targets: {
+        opencode: 'disabled',
+        cursor: 'disabled',
+        claudeCode: 'enabled',
+      },
       mcp: {
         docs: { command: 'node' },
       },
@@ -826,7 +882,16 @@ test('doctor reports owned artifacts from every surface through one ledger', () 
 })
 
 test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocated) path', () => {
-  // Generate so opencode.json is written with a real content hash in the lock.
+  // Every registered MCP surface owns entries, not whole files, now
+  // (design-04): a legacy `mcp.targets[]` record for one of THEM (e.g.
+  // `cursor`) is no longer read as whole-file ownership at all — it is
+  // excluded up front by readUnifiedMcpOwnership and instead flows through
+  // the owned-entry migration path, which adopts it silently with no
+  // "orphaned path" warning (see src/mcp/targets.ts's
+  // OWNED_ENTRY_MCP_SURFACE_IDS exclusion). The whole-file "relocated path"
+  // scenario this test covers can only still arise for a surface id that no
+  // longer exists in the registry at all — e.g. one retired in a past
+  // agentplan version. That is what this fixture simulates.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -836,32 +901,22 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
 
   generateToFs(configPath)
 
-  // Read the generated opencode.json and its lock entry.
-  const staleContent = fs.readFileSync('/workspace/opencode.json', 'utf8')
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
 
-  // Simulate relocation: replace the unified mcp: ledger entry with a legacy
-  // mcp.targets[] entry pointing to 'old-opencode.json'. The generator's
-  // splitMcpOwnership will classify it as orphaned because the surface
-  // registry says the current path is 'opencode.json', not 'old-opencode.json'.
-  const mcpEntry = (
-    lock.artifacts as Array<{ id: string; contentHash?: string }>
-  ).find((entry) => entry.id === 'mcp:opencode')
-
-  const recordedHash = mcpEntry?.contentHash
+  // A legacy mcp.targets[] entry for a surface id no longer in the registry,
+  // pointing at the path that surface used to write. splitMcpOwnership
+  // classifies any unrecognized surface id as orphaned cleanup.
+  const staleContent = '{"mcpServers":{"docs":{"command":"node"}}}\n'
   const relocatedLock = {
     ...lock,
-    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
-      (entry) => entry.id !== 'mcp:opencode',
-    ),
     mcp: {
       targets: [
         {
-          targetId: 'opencode',
-          artifactPath: 'old-opencode.json',
-          contentHash: recordedHash,
+          targetId: 'retiredSurface',
+          artifactPath: 'old-retired-mcp.json',
+          contentHash: hashText(staleContent),
         },
       ],
     },
@@ -870,7 +925,7 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
   writeJson({ filePath: '/workspace/agentplan.lock.json', data: relocatedLock })
 
   // Put the stale file at the old path with matching content.
-  writeText({ filePath: '/workspace/old-opencode.json', text: staleContent })
+  writeText({ filePath: '/workspace/old-retired-mcp.json', text: staleContent })
 
   const { status, diagnostics: diags } = runVerify(configPath)
 
@@ -880,7 +935,7 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
 
   expect(finding).toBeDefined()
   expect(finding?.severity).toBe('warning')
-  expect(finding?.source).toBe('old-opencode.json')
+  expect(finding?.source).toBe('old-retired-mcp.json')
   expect(finding?.fix).toEqual({ kind: 'run', command: 'agentplan generate' })
 })
 
@@ -912,6 +967,9 @@ test('doctor warns (not errors) on a foreign lock schemaVersion, treating it as 
 })
 
 test('doctor does not report an orphaned MCP artifact whose file is missing', () => {
+  // Same retired-surface-id fixture as the positive case above: a real
+  // registered surface (cursor) no longer produces this scenario at all
+  // (design-04's owned-entry migration adopts it silently instead).
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -925,21 +983,14 @@ test('doctor does not report an orphaned MCP artifact whose file is missing', ()
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
 
-  const mcpEntry = (
-    lock.artifacts as Array<{ id: string; contentHash?: string }>
-  ).find((entry) => entry.id === 'mcp:opencode')
-
   const relocatedLock = {
     ...lock,
-    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
-      (entry) => entry.id !== 'mcp:opencode',
-    ),
     mcp: {
       targets: [
         {
-          targetId: 'opencode',
-          artifactPath: 'old-opencode.json',
-          contentHash: mcpEntry?.contentHash,
+          targetId: 'retiredSurface',
+          artifactPath: 'old-retired-mcp.json',
+          contentHash: hashText('{"mcpServers":{"docs":{"command":"node"}}}\n'),
         },
       ],
     },
@@ -970,21 +1021,14 @@ test('doctor does not report an orphaned MCP artifact whose content has drifted'
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
 
-  const mcpEntry = (
-    lock.artifacts as Array<{ id: string; contentHash?: string }>
-  ).find((entry) => entry.id === 'mcp:opencode')
-
   const relocatedLock = {
     ...lock,
-    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
-      (entry) => entry.id !== 'mcp:opencode',
-    ),
     mcp: {
       targets: [
         {
-          targetId: 'opencode',
-          artifactPath: 'old-opencode.json',
-          contentHash: mcpEntry?.contentHash,
+          targetId: 'retiredSurface',
+          artifactPath: 'old-retired-mcp.json',
+          contentHash: hashText('{"mcpServers":{"docs":{"command":"node"}}}\n'),
         },
       ],
     },
@@ -995,7 +1039,7 @@ test('doctor does not report an orphaned MCP artifact whose content has drifted'
   // File exists at the old path but its content differs from the recorded hash;
   // Agentplan no longer owns it, so nothing to report.
   writeText({
-    filePath: '/workspace/old-opencode.json',
+    filePath: '/workspace/old-retired-mcp.json',
     text: '{"user":"edited"}\n',
   })
 

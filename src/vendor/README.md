@@ -7,6 +7,7 @@ This is safer than installed dependencies (frozen surface, reviewed once, no aut
 | Library | Version | License | Used for |
 | --- | --- | --- | --- |
 | [jsonc-parser](https://github.com/microsoft/node-jsonc-parser) | 3.3.1 | MIT (Microsoft) | Comment-preserving read/edit of `agentplan.jsonc` (`parseTree`, `modify`, `applyEdits`) |
+| [smol-toml](https://github.com/squirrelchat/smol-toml) | 1.7.0 | BSD-3-Clause | Spec-compliant TOML 1.0 parse/stringify for the Codex owned-entry strategy (`parse`, `stringify`, `TomlError`) |
 
 ## Layout
 

@@ -1,493 +1,128 @@
 import { expect, test } from 'vitest'
 
-import {
-  AGENT_MCP_TARGET_IDS,
-  agentMcpSurfaces,
-  getAgent,
-} from '../agents/index.ts'
+import { WHOLE_FILE_MCP_SURFACE_IDS, mcpSurfaces } from '../agents/index.ts'
 import {
   buildMcpMaterializationPlan,
   MCP_TARGETS,
+  mcpLedgerId,
+  mcpOwnedEntriesLedgerId,
   readUnifiedMcpOwnership,
   splitMcpOwnership,
 } from './targets.ts'
 
-/** The artifact path of an agent's single mcp surface, for the projection tests. */
-function mcpArtifactPath(agentId: Parameters<typeof getAgent>[0]): string {
-  return agentMcpSurfaces(getAgent(agentId))[0].artifactPath
-}
-
 import { buildTestLocalServer } from '#test/utils/agentplan-fixtures.ts'
 
+// Every MCP surface owns its server entries inside a user-owned native config
+// file now (design-04, extended after the ownership audit): opencode, Gemini,
+// Codex, Claude Code, Cursor, Junie, and Copilot all carry
+// `ownershipMode: 'owned-entries'`. The whole-file lifecycle this module
+// implements (MCP_TARGETS, buildMcpMaterializationPlan's status/reason decision
+// tree, the whole-file half of the ownership reader) therefore has NO remaining
+// production surface: MCP_TARGETS is empty, the plan is always empty, and a
+// whole-file `mcp:<id>` / legacy `mcp.targets[]` record for any REGISTERED
+// surface is excluded from the whole-file reader (the owned-entry migration
+// owns it instead). Only a record for a surface id that is no longer registered
+// at all (retired in a past version) still flows through the whole-file cleanup
+// path. The tests below pin exactly that reality; the preserve/adopt/update/
+// remove semantics the old whole-file tests covered live on per entry in
+// test/owned-entry-*.integration.test.ts.
+
 test('represents MCP targets independently from instruction harnesses', () => {
-  expect(MCP_TARGETS.opencode).toMatchObject({
-    rootRelativePath: 'opencode.json',
-    outputFamily: 'opencode',
-    supportsDisabledEntries: true,
-  })
-  expect(MCP_TARGETS.claudeCode).toMatchObject({
-    rootRelativePath: '.mcp.json',
-    outputFamily: 'mcpServers',
-    supportsDisabledEntries: false,
-  })
-  expect(MCP_TARGETS.codex).toMatchObject({
-    rootRelativePath: '.codex/config.toml',
-    outputFamily: 'codexToml',
-    supportsDisabledEntries: true,
-  })
-  expect(MCP_TARGETS.cursor).toMatchObject({
-    rootRelativePath: '.cursor/mcp.json',
-    outputFamily: 'mcpServers',
-    supportsDisabledEntries: false,
-  })
-  expect(MCP_TARGETS.junie).toMatchObject({
-    rootRelativePath: '.junie/mcp/mcp.json',
-    outputFamily: 'mcpServers',
-    supportsDisabledEntries: false,
-  })
-  expect(MCP_TARGETS.gemini).toMatchObject({
-    rootRelativePath: '.gemini/settings.json',
-    outputFamily: 'mcpServers',
-    supportsDisabledEntries: false,
-  })
-})
+  // Every registered MCP surface is owned-entries (design-04), so the
+  // whole-file target map is EMPTY: no surface projects into it.
+  expect(MCP_TARGETS).toEqual({})
+  expect(WHOLE_FILE_MCP_SURFACE_IDS).toEqual([])
 
-test('projects MCP target metadata from harness packages', () => {
-  expect(MCP_TARGETS.opencode?.rootRelativePath).toBe(
-    mcpArtifactPath('opencode'),
-  )
-  expect(MCP_TARGETS.claudeCode?.rootRelativePath).toBe(
-    mcpArtifactPath('claudeCode'),
-  )
-  expect(MCP_TARGETS.codex?.rootRelativePath).toBe(mcpArtifactPath('codex'))
-  expect(MCP_TARGETS.cursor?.rootRelativePath).toBe(mcpArtifactPath('cursor'))
-  expect(MCP_TARGETS.junie?.rootRelativePath).toBe(mcpArtifactPath('junie'))
-  expect(MCP_TARGETS.gemini?.rootRelativePath).toBe(mcpArtifactPath('gemini'))
-})
-
-test('default-enables only detected targets when servers exist', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        docs: buildTestLocalServer({ args: ['scripts/mcp/docs.js'] }),
-      },
-    },
-    {},
-    {
-      detectedTargets: new Set(['opencode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({
-    preference: 'enabled',
-    preferenceSource: 'detected',
-    status: 'write',
-    reason: 'target-enabled',
-  })
-  // Derive the undetected set from the registry so a newly added MCP target
-  // (e.g. gemini) is covered automatically instead of silently skipped.
-  const undetectedTargets = AGENT_MCP_TARGET_IDS.filter(
-    (targetId) => targetId !== 'opencode',
-  )
-
-  expect(undetectedTargets).toContain('gemini')
-  for (const undetected of undetectedTargets) {
-    expect(
-      plan.targets.find((target) => target.targetId === undetected),
-    ).toMatchObject({
-      preference: 'disabled',
-      preferenceSource: 'default',
-      status: 'skip',
-      reason: 'target-disabled',
-    })
+  // Belt and suspenders directly against the registry: every mcp surface row
+  // declares the owned-entry ownership mode and no whole-file builder.
+  for (const { surface } of mcpSurfaces()) {
+    expect(surface.ownershipMode).toBe('owned-entries')
+    expect(surface.buildArtifact).toBeNull()
   }
 })
 
-test('detection-defaults every installed target uniformly, not just opencode', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: { docs: buildTestLocalServer() },
+test('plans zero whole-file targets regardless of gates, detection, and ownership options', () => {
+  // The whole-file planner still runs (generate calls it), but with an empty
+  // MCP_TARGETS it must plan NOTHING under every option combination the old
+  // per-mechanic tests exercised: detection-defaulted, explicit enabled or
+  // disabled gates, degraded targets, declared servers or none, and
+  // desired/existing/previous artifact state for an ex-whole-file path. The
+  // gate and ownership semantics themselves now live in the owned-entry
+  // planner (test/owned-entry-mcp-generate.integration.test.ts et al.).
+  const servers = {
+    docs: buildTestLocalServer({ args: ['scripts/mcp/docs.js'] }),
+  }
+  const ownershipOptions = {
+    desiredArtifacts: { cursor: { contentHash: 'desired-hash' } },
+    existingArtifacts: {
+      '.cursor/mcp.json': { contentHash: 'existing-hash' },
     },
-    {},
-    {
-      detectedTargets: new Set(['claudeCode', 'codex']),
-    },
-  )
+    previousTargets: [
+      {
+        targetId: 'cursor',
+        artifactPath: '.cursor/mcp.json',
+        contentHash: 'previous-agentplan-hash',
+      },
+    ],
+  }
 
-  expect(
-    plan.targets.find((target) => target.targetId === 'claudeCode'),
-  ).toMatchObject({ preference: 'enabled', preferenceSource: 'detected' })
-  expect(
-    plan.targets.find((target) => target.targetId === 'codex'),
-  ).toMatchObject({ preference: 'enabled', preferenceSource: 'detected' })
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({ preference: 'disabled', preferenceSource: 'default' })
-})
+  const scenarios = [
+    buildMcpMaterializationPlan({ servers }, {}, {}),
+    buildMcpMaterializationPlan(
+      { servers },
+      {},
+      { detectedTargets: new Set(['cursor', 'claudeCode']) },
+    ),
+    buildMcpMaterializationPlan(
+      { servers },
+      { cursor: 'disabled', junie: 'enabled' },
+      { detectedTargets: new Set(['cursor']) },
+    ),
+    buildMcpMaterializationPlan(
+      { servers },
+      {},
+      {
+        detectedTargets: new Set(['claudeCode']),
+        degradedTargets: new Set(['claudeCode']),
+      },
+    ),
+    buildMcpMaterializationPlan({ servers: {} }, { junie: 'enabled' }),
+    buildMcpMaterializationPlan({ servers }, {}, ownershipOptions),
+    buildMcpMaterializationPlan({ servers: {} }, {}, ownershipOptions),
+  ]
 
-test('skips all targets when no harness is detected even with servers declared', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: { docs: buildTestLocalServer() },
-    },
-    {},
-    {
-      detectedTargets: new Set(),
-    },
-  )
-
-  for (const target of plan.targets) {
-    expect(target).toMatchObject({
-      preference: 'disabled',
-      preferenceSource: 'default',
-      status: 'skip',
-    })
+  for (const plan of scenarios) {
+    expect(plan.targets).toEqual([])
   }
 })
 
-test('explicit disabled beats detection', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: { docs: buildTestLocalServer() },
-    },
-    { opencode: 'disabled' },
-    {
-      detectedTargets: new Set(['opencode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({
-    preference: 'disabled',
-    preferenceSource: 'explicit',
-    status: 'skip',
-    reason: 'target-disabled',
-  })
-})
-
-test('explicit enabled beats a missing detection', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: { docs: buildTestLocalServer() },
-    },
-    { junie: 'enabled' },
-    {
-      detectedTargets: new Set(),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'junie'),
-  ).toMatchObject({
-    preference: 'enabled',
-    preferenceSource: 'explicit',
-    status: 'write',
-    reason: 'target-enabled',
-  })
-})
-
-test('degrades a detection-defaulted target to a skip with the unsupported-server-shape reason', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: { docs: buildTestLocalServer() },
-    },
-    {},
-    {
-      detectedTargets: new Set(['claudeCode']),
-      degradedTargets: new Set(['claudeCode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'claudeCode'),
-  ).toMatchObject({
-    preference: 'enabled',
-    preferenceSource: 'detected',
-    status: 'skip',
-    reason: 'unsupported-server-shape',
-  })
-})
-
-test('an explicitly enabled target with no servers declared skips its mcp artifact', () => {
-  // Constraint A: gate(agent) = "enabled" forces the agent's gate on, but the
-  // MCP surface still ANDs its own intrinsic precondition (servers declared).
-  // With an empty server map there is nothing to launch, so no .mcp.json is
-  // written; the target is a no-mcp-servers skip, not a write of an empty file.
-  const plan = buildMcpMaterializationPlan(
-    { servers: {} },
-    { junie: 'enabled' },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'junie'),
-  ).toMatchObject({
-    preference: 'enabled',
-    preferenceSource: 'explicit',
-    status: 'skip',
-    reason: 'no-mcp-servers',
-  })
-})
-
-test('plans an explicitly enabled junie target as a write', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        docs: buildTestLocalServer(),
-      },
-    },
-    { junie: 'enabled' },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'junie'),
-  ).toMatchObject({
-    preference: 'enabled',
-    preferenceSource: 'explicit',
-    status: 'write',
-    reason: 'target-enabled',
-  })
-})
-
-test('plans disabled servers as emitted only for targets with disabled-entry support', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        github: { enabled: false },
-      },
-    },
-    { claudeCode: 'enabled' },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode')?.serverPlans,
-  ).toEqual([
-    {
-      serverName: 'github',
-      enabled: false,
-      status: 'emit',
-      reason: 'server-disabled',
-    },
-  ])
-  expect(
-    plan.targets.find((target) => target.targetId === 'claudeCode')
-      ?.serverPlans,
-  ).toEqual([
-    {
-      serverName: 'github',
-      enabled: false,
-      status: 'omit-disabled',
-      reason: 'server-disabled-not-supported',
-    },
-  ])
-  expect(
-    plan.targets.find((target) => target.targetId === 'codex')?.serverPlans,
-  ).toEqual([
-    {
-      serverName: 'github',
-      enabled: false,
-      status: 'emit',
-      reason: 'server-disabled',
-    },
-  ])
-  expect(
-    plan.targets.find((target) => target.targetId === 'cursor')?.serverPlans,
-  ).toEqual([
-    {
-      serverName: 'github',
-      enabled: false,
-      status: 'omit-disabled',
-      reason: 'server-disabled-not-supported',
-    },
-  ])
-  expect(
-    plan.targets.find((target) => target.targetId === 'junie')?.serverPlans,
-  ).toEqual([
-    {
-      serverName: 'github',
-      enabled: false,
-      status: 'omit-disabled',
-      reason: 'server-disabled-not-supported',
-    },
-  ])
-})
-
-test('preserves existing artifacts as user-owned when no previous lock proves ownership', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        docs: buildTestLocalServer(),
-      },
-    },
-    {},
-    {
-      desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
-      existingArtifacts: { 'opencode.json': { contentHash: 'existing-hash' } },
-      detectedTargets: new Set(['opencode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({
-    contentHash: 'desired-hash',
-    status: 'preserve',
-    reason: 'user-owned-artifact',
-  })
-})
-
-test('preserves locked artifacts when current content has drifted', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        docs: buildTestLocalServer(),
-      },
-    },
-    {},
-    {
-      desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
-      existingArtifacts: { 'opencode.json': { contentHash: 'user-edit-hash' } },
-      previousTargets: [
-        {
-          targetId: 'opencode',
-          artifactPath: 'opencode.json',
-          contentHash: 'previous-agentplan-hash',
-        },
-      ],
-      detectedTargets: new Set(['opencode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({ status: 'preserve', reason: 'content-drifted' })
-})
-
-test('adopts byte-identical existing artifacts even without a lock record', () => {
-  // A lock rewritten by another agentplan version (branch switch) loses the
-  // ownership record while the artifact stays on disk. Identical content is
-  // safe to claim, and claiming it re-records ownership in the next lock.
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        docs: buildTestLocalServer(),
-      },
-    },
-    {},
-    {
-      desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
-      existingArtifacts: { 'opencode.json': { contentHash: 'desired-hash' } },
-      detectedTargets: new Set(['opencode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({ status: 'unchanged', reason: 'content-matches' })
-})
-
-test('adopts byte-identical existing artifacts when the lock hash is stale', () => {
-  // A crash between the artifact write and the lock write leaves the lock
-  // remembering the previous content. The on-disk file equals what this run
-  // would write, so it is unchanged, not drifted.
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        docs: buildTestLocalServer(),
-      },
-    },
-    {},
-    {
-      desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
-      existingArtifacts: { 'opencode.json': { contentHash: 'desired-hash' } },
-      previousTargets: [
-        {
-          targetId: 'opencode',
-          artifactPath: 'opencode.json',
-          contentHash: 'stale-pre-crash-hash',
-        },
-      ],
-      detectedTargets: new Set(['opencode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({ status: 'unchanged', reason: 'content-matches' })
-})
-
-test('updates locked artifacts when only desired content changed', () => {
-  const plan = buildMcpMaterializationPlan(
-    {
-      servers: {
-        docs: buildTestLocalServer(),
-      },
-    },
-    {},
-    {
-      desiredArtifacts: { opencode: { contentHash: 'desired-hash' } },
-      existingArtifacts: { 'opencode.json': { contentHash: 'previous-hash' } },
-      previousTargets: [
-        {
-          targetId: 'opencode',
-          artifactPath: 'opencode.json',
-          contentHash: 'previous-hash',
-        },
-      ],
-      detectedTargets: new Set(['opencode']),
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({ status: 'update', reason: 'content-outdated' })
-})
-
-test('skips user-owned artifacts at disabled targets even when a hashless lock entry exists', () => {
-  // Lock entries without a contentHash are reporting records written for
-  // skip/preserve/remove statuses; they must not be read back as ownership.
+test('passes orphaned artifacts through the plan for lock-owned cleanup', () => {
+  // orphanedArtifacts is the one whole-file plan channel that still matters:
+  // a record for a RETIRED surface id (no longer registered) is scheduled for
+  // lock-owned removal so the old file is not left behind. Registered surface
+  // ids never reach here (readUnifiedMcpOwnership excludes them; the
+  // owned-entry migration owns their records).
+  const orphan = {
+    targetId: 'retiredSurface',
+    artifactPath: 'old-retired-mcp.json',
+    contentHash: 'stale-hash',
+  }
   const plan = buildMcpMaterializationPlan(
     { servers: {} },
     {},
-    {
-      existingArtifacts: {
-        '.cursor/mcp.json': { contentHash: 'user-content-hash' },
-      },
-      previousTargets: [
-        { targetId: 'cursor', artifactPath: '.cursor/mcp.json' },
-      ],
-    },
+    { orphanedArtifacts: [orphan] },
   )
 
-  expect(
-    plan.targets.find((target) => target.targetId === 'cursor'),
-  ).toMatchObject({ status: 'skip', reason: 'no-mcp-servers' })
-})
-
-test('removes stale locked artifacts when servers or targets are removed', () => {
-  const plan = buildMcpMaterializationPlan(
-    { servers: {} },
-    {},
-    {
-      existingArtifacts: { 'opencode.json': { contentHash: 'previous-hash' } },
-      previousTargets: [
-        {
-          targetId: 'opencode',
-          artifactPath: 'opencode.json',
-          contentHash: 'previous-hash',
-        },
-      ],
-    },
-  )
-
-  expect(
-    plan.targets.find((target) => target.targetId === 'opencode'),
-  ).toMatchObject({ status: 'remove', reason: 'no-mcp-servers' })
+  expect(plan.targets).toEqual([])
+  expect(plan.orphanedArtifacts).toEqual([orphan])
 })
 
 test('readUnifiedMcpOwnership reads a unified-only lock', () => {
+  // Whole-file `mcp:<id>` records are only read back for surface ids that are
+  // NOT registered owned-entry surfaces — i.e. surfaces retired from the
+  // registry. Records for live surfaces (cursor here) are excluded so the
+  // owned-entry migration can own them (splitting one into a removable orphan
+  // would delete the user's file).
   const records = readUnifiedMcpOwnership({
     schemaVersion: 1,
     artifacts: [
@@ -498,36 +133,44 @@ test('readUnifiedMcpOwnership reads a unified-only lock', () => {
         contentHash: 'aaa',
       },
       {
-        id: 'mcp:opencode',
-        path: 'opencode.json',
+        id: 'mcp:cursor',
+        path: '.cursor/mcp.json',
         kind: 'file',
-        contentHash: 'oc',
+        contentHash: 'cx',
       },
       {
-        id: 'mcp:claudeCode',
-        path: '.mcp.json',
+        id: 'mcp:retiredA',
+        path: 'retired-a.json',
         kind: 'file',
-        contentHash: 'cc',
+        contentHash: 'ra',
+      },
+      {
+        id: 'mcp:retiredB',
+        path: 'retired-b.json',
+        kind: 'file',
+        contentHash: 'rb',
       },
     ],
   })
 
   expect(records).toEqual([
-    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
-    { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc' },
+    { targetId: 'retiredA', artifactPath: 'retired-a.json', contentHash: 'ra' },
+    { targetId: 'retiredB', artifactPath: 'retired-b.json', contentHash: 'rb' },
   ])
 })
 
 test('readUnifiedMcpOwnership migrates a legacy-only lock', () => {
+  // Same exclusion rule for the legacy `mcp.targets[]` shape: a live surface
+  // (claudeCode) is filtered out, a retired one is read back.
   const records = readUnifiedMcpOwnership({
     schemaVersion: 1,
     artifacts: [],
     mcp: {
       targets: [
         {
-          targetId: 'opencode',
-          artifactPath: 'opencode.json',
-          contentHash: 'oc',
+          targetId: 'retiredA',
+          artifactPath: 'retired-a.json',
+          contentHash: 'ra',
         },
         {
           targetId: 'claudeCode',
@@ -539,36 +182,37 @@ test('readUnifiedMcpOwnership migrates a legacy-only lock', () => {
   })
 
   expect(records).toEqual([
-    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
-    { targetId: 'claudeCode', artifactPath: '.mcp.json', contentHash: 'cc' },
+    { targetId: 'retiredA', artifactPath: 'retired-a.json', contentHash: 'ra' },
   ])
 })
 
 test('readUnifiedMcpOwnership unions a mixed lock without dropping either half', () => {
-  // One surface migrated to the unified ledger, the other still only legacy:
-  // a partially-migrated lock must keep both surfaces' ownership.
+  // One retired surface migrated to the unified ledger, the other still only
+  // legacy: a partially-migrated lock must keep both surfaces' ownership, and
+  // the same retired surface in both shapes must not be double-counted
+  // (unified wins).
   const records = readUnifiedMcpOwnership({
     schemaVersion: 1,
     artifacts: [
       {
-        id: 'mcp:opencode',
-        path: 'opencode.json',
+        id: 'mcp:retiredA',
+        path: 'retired-a.json',
         kind: 'file',
-        contentHash: 'oc-unified',
+        contentHash: 'ra-unified',
       },
     ],
     mcp: {
       targets: [
         // Same surface in the legacy section must NOT override the unified entry.
         {
-          targetId: 'opencode',
-          artifactPath: 'opencode.json',
-          contentHash: 'oc-legacy',
+          targetId: 'retiredA',
+          artifactPath: 'retired-a.json',
+          contentHash: 'ra-legacy',
         },
         {
-          targetId: 'claudeCode',
-          artifactPath: '.mcp.json',
-          contentHash: 'cc-legacy',
+          targetId: 'retiredB',
+          artifactPath: 'retired-b.json',
+          contentHash: 'rb-legacy',
         },
       ],
     },
@@ -576,16 +220,45 @@ test('readUnifiedMcpOwnership unions a mixed lock without dropping either half',
 
   expect(records).toEqual([
     {
-      targetId: 'opencode',
-      artifactPath: 'opencode.json',
-      contentHash: 'oc-unified',
+      targetId: 'retiredA',
+      artifactPath: 'retired-a.json',
+      contentHash: 'ra-unified',
     },
     {
-      targetId: 'claudeCode',
-      artifactPath: '.mcp.json',
-      contentHash: 'cc-legacy',
+      targetId: 'retiredB',
+      artifactPath: 'retired-b.json',
+      contentHash: 'rb-legacy',
     },
   ])
+})
+
+test('readUnifiedMcpOwnership excludes every registered owned-entry surface from both lock shapes', () => {
+  // The design-04 guard, asserted exhaustively: a stale whole-file record for
+  // ANY registered surface — unified or legacy — never flows into whole-file
+  // ownership, where split would classify it orphaned and schedule a removal
+  // that deletes the user's file. The owned-entry migration owns these records.
+  const surfaceIds = mcpSurfaces().map(({ surface }) => surface.surfaceId)
+
+  expect(surfaceIds.length).toBeGreaterThan(0)
+
+  const records = readUnifiedMcpOwnership({
+    schemaVersion: 1,
+    artifacts: surfaceIds.map((surfaceId) => ({
+      id: `mcp:${surfaceId}`,
+      path: `${surfaceId}-old.json`,
+      kind: 'file',
+      contentHash: 'stale',
+    })),
+    mcp: {
+      targets: surfaceIds.map((surfaceId) => ({
+        targetId: surfaceId,
+        artifactPath: `${surfaceId}-legacy.json`,
+        contentHash: 'stale',
+      })),
+    },
+  })
+
+  expect(records).toEqual([])
 })
 
 test('readUnifiedMcpOwnership drops hashless and path-escaping records', () => {
@@ -593,18 +266,18 @@ test('readUnifiedMcpOwnership drops hashless and path-escaping records', () => {
     schemaVersion: 1,
     artifacts: [
       // No contentHash: parseOwnedArtifacts drops it (reporting residue).
-      { id: 'mcp:opencode', path: 'opencode.json', kind: 'file' },
+      { id: 'mcp:retiredA', path: 'retired-a.json', kind: 'file' },
     ],
     mcp: {
       targets: [
         // Escapes the root: refused before it can drive an unlink.
         {
-          targetId: 'claudeCode',
+          targetId: 'retiredB',
           artifactPath: '../evil.json',
-          contentHash: 'cc',
+          contentHash: 'rb',
         },
         // Hashless legacy entry: reporting residue with no authority.
-        { targetId: 'codex', artifactPath: '.codex/config.toml' },
+        { targetId: 'retiredA', artifactPath: 'retired-a.json' },
       ],
     },
   })
@@ -613,19 +286,67 @@ test('readUnifiedMcpOwnership drops hashless and path-escaping records', () => {
 })
 
 test('splitMcpOwnership separates relocated and unknown surfaces from current ones', () => {
+  // With MCP_TARGETS empty, NO record can be "current": every whole-file
+  // ownership record that survives the reader belongs to an unregistered
+  // surface and is orphaned cleanup. (The reader already excluded records for
+  // live owned-entry surface ids before this split runs.)
   const { current, orphaned } = splitMcpOwnership([
-    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
-    // Relocated: a real surface whose recorded path no longer matches.
-    { targetId: 'claudeCode', artifactPath: 'old-mcp.json', contentHash: 'cc' },
-    // Unknown surface id: no registry entry, so it is cleanup, not current.
     { targetId: 'ghost', artifactPath: 'ghost.json', contentHash: 'g' },
+    {
+      targetId: 'retiredA',
+      artifactPath: 'retired-a.json',
+      contentHash: 'ra',
+    },
   ])
 
-  expect(current).toEqual([
-    { targetId: 'opencode', artifactPath: 'opencode.json', contentHash: 'oc' },
-  ])
+  expect(current).toEqual([])
   expect(orphaned).toEqual([
-    { targetId: 'claudeCode', artifactPath: 'old-mcp.json', contentHash: 'cc' },
     { targetId: 'ghost', artifactPath: 'ghost.json', contentHash: 'g' },
+    {
+      targetId: 'retiredA',
+      artifactPath: 'retired-a.json',
+      contentHash: 'ra',
+    },
+  ])
+})
+
+test('owned-entry ledger ids are disjoint from whole-file mcp ledger ids', () => {
+  // The mixed-rollout guarantee (design-04): a surface may carry a whole-file
+  // `mcp:<id>` record and a per-entry `mcp-entries:<id>` record in the same lock
+  // without either prefix-matching the other, so the ownership reader never
+  // double-counts a surface across the two shapes.
+  const wholeFile = mcpLedgerId('opencode')
+  const ownedEntries = mcpOwnedEntriesLedgerId('opencode')
+
+  expect(wholeFile).toBe('mcp:opencode')
+  expect(ownedEntries).toBe('mcp-entries:opencode')
+  expect(ownedEntries.startsWith('mcp:')).toBe(false)
+  expect(wholeFile.startsWith('mcp-entries:')).toBe(false)
+})
+
+test('readUnifiedMcpOwnership ignores owned-entry records without double-counting', () => {
+  // A lock carrying an owned-entry record (live surface) beside a whole-file
+  // record for a retired surface: the whole-file reader must return only the
+  // retired whole-file surface and never claim the owned-entry one.
+  const records = readUnifiedMcpOwnership({
+    schemaVersion: 1,
+    artifacts: [
+      {
+        id: mcpOwnedEntriesLedgerId('opencode'),
+        path: 'opencode.json',
+        kind: 'owned-entries',
+        entries: { linear: 'hash-linear' },
+      },
+      {
+        id: mcpLedgerId('retiredA'),
+        path: 'retired-a.json',
+        kind: 'file',
+        contentHash: 'ra',
+      },
+    ],
+  })
+
+  expect(records).toEqual([
+    { targetId: 'retiredA', artifactPath: 'retired-a.json', contentHash: 'ra' },
   ])
 })

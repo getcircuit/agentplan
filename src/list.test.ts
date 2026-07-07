@@ -19,9 +19,13 @@ vi.mock('node:os', () => ({
 beforeEach(() => {
   vol.reset()
   fs.mkdirSync('/workspace', { recursive: true })
-  // Default fake home carries the opencode marker so detection-defaulted MCP
-  // targets behave as the historical "opencode default-enabled" tests expect.
+  // The `.cursor` marker detection-defaults the `cursor` MCP surface, and the
+  // `.config/opencode` marker marks opencode as a detected universal agent,
+  // which the detection-status tests below assert. Both surfaces (like every
+  // MCP surface, design-04) own their server entries inside a user-owned file,
+  // so the MCP projections these tests exercise are the owned-entry ones.
   fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
+  fs.mkdirSync('/home/agent/.cursor', { recursive: true })
 })
 
 import { generate } from './generate.ts'
@@ -110,27 +114,41 @@ test('list reports managed MCP artifacts and server materialization', () => {
   const result = list({ configPath })
 
   expect(result?.mcp.configPath).toBe('/workspace/agentplan.jsonc')
-  expect(result?.mcp.targets).toContainEqual(
-    expect.objectContaining({
-      targetId: 'opencode',
-      artifactPath: 'opencode.json',
-      artifactState: 'managed-in-sync',
-      status: 'unchanged',
-    }),
-  )
+  // Every MCP surface is owned-entries (design-04): the whole-file target
+  // table is empty, and the detected surfaces (opencode + cursor via the fake
+  // home markers) ride the owned-entry projections instead — desired and
+  // materialized targets plus one managed-entry row per file.
+  expect(result?.mcp.targets).toEqual([])
   expect(result?.mcp.servers).toContainEqual(
     expect.objectContaining({
       name: 'docs',
       enabled: true,
-      desiredTargets: ['opencode'],
-      materializedTargets: ['opencode'],
+      desiredTargets: ['opencode', 'cursor'],
+      materializedTargets: ['opencode', 'cursor'],
       omittedTargets: [],
     }),
   )
-  expect(result?.mcp.materializedTargets).toEqual(['opencode'])
+  expect(result?.mcp.materializedTargets).toEqual(['opencode', 'cursor'])
+  // The lock records per-entry ownership; list flattens it to one row per
+  // managed server entry in each user-owned file.
+  expect(result?.managedEntries).toContainEqual({
+    file: '.cursor/mcp.json',
+    name: 'docs',
+  })
+  expect(result?.managedEntries).toContainEqual({
+    file: 'opencode.json',
+    name: 'docs',
+  })
 })
 
-test('list reports stale managed MCP artifacts from current config state', () => {
+test('list keeps owned MCP entries listed as managed when the config changed but has not regenerated', () => {
+  // Under whole-file ownership this scenario produced a 'stale-managed' row
+  // and a staleManagedArtifacts entry. Owned-entry surfaces (design-04) have
+  // no whole-file staleness projection: the lock still claims the entries it
+  // wrote, so list keeps reporting them as desired/materialized with their
+  // managed-entry rows, and the config change only becomes visible through
+  // the next `agentplan generate` (which updates the entries in place). The
+  // whole-file stale/diverged/user-owned report arrays are permanently empty.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -153,24 +171,31 @@ test('list reports stale managed MCP artifacts from current config state', () =>
 
   const result = list({ configPath })
 
-  expect(result?.mcp.targets).toContainEqual(
-    expect.objectContaining({
-      targetId: 'opencode',
-      artifactState: 'stale-managed',
-      status: 'update',
-      reason: 'content-outdated',
-    }),
-  )
-  expect(result?.mcp.staleManagedArtifacts).toEqual(['opencode'])
+  expect(result?.mcp.targets).toEqual([])
+  expect(result?.mcp.staleManagedArtifacts).toEqual([])
+  expect(result?.mcp.divergedManagedArtifacts).toEqual([])
+  expect(result?.mcp.materializedTargets).toEqual(['opencode', 'cursor'])
+  expect(result?.managedEntries).toContainEqual({
+    file: '.cursor/mcp.json',
+    name: 'docs',
+  })
 })
 
-test('list reports preserved user-owned MCP artifacts', () => {
+test('list claims no ownership of a user-owned MCP file it never managed', () => {
+  // A hand-written .cursor/mcp.json with no lock claim used to surface as a
+  // whole-file 'user-owned-preserved' row plus a preserve diagnostic. Under
+  // owned-entries (design-04) the file is ALWAYS the user's; agentplan's claim
+  // is per entry, read from the lock. With no owned-entry record for cursor,
+  // list reports no managed entries for the file and the whole-file
+  // skipped/preserved arrays stay empty — the user's file simply is not
+  // agentplan's to report on until a generate splices a managed entry in.
   const { configPath } = createAgentplanWorkspace()
 
   executeGenerateResult(configPath, generate({ configPath }))
+  const userContent = '{"custom":"user"}\n'
   writeText({
-    filePath: '/workspace/opencode.json',
-    text: '{"theme":"user"}\n',
+    filePath: '/workspace/.cursor/mcp.json',
+    text: userContent,
   })
   writeJson({
     filePath: configPath,
@@ -184,20 +209,16 @@ test('list reports preserved user-owned MCP artifacts', () => {
 
   const result = list({ configPath })
 
-  expect(result?.mcp.targets).toContainEqual(
-    expect.objectContaining({
-      targetId: 'opencode',
-      artifactState: 'user-owned-preserved',
-      status: 'preserve',
-      reason: 'user-owned-artifact',
-    }),
-  )
-  expect(result?.mcp.skippedUserOwnedArtifacts).toEqual(['opencode'])
+  expect(result?.mcp.targets).toEqual([])
+  expect(result?.mcp.skippedUserOwnedArtifacts).toEqual([])
+  // No managed-entry claim over the user's file: the lock never recorded one.
   expect(
-    result?.mcp.diagnostics
-      .map((d) => [d.summary, d.detail || '', d.source || ''].join(' '))
-      .join('\n'),
-  ).toContain('opencode.json because it is not managed by agentplan.lock.json')
+    result?.managedEntries.filter((entry) => entry.file === '.cursor/mcp.json'),
+  ).toEqual([])
+  // And list never touches the file.
+  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(
+    userContent,
+  )
 })
 
 test('list attaches a lean skills summary without the per-skill array', () => {

@@ -13,6 +13,10 @@ import {
   emptyOperations,
   materializeArtifacts,
 } from './artifacts/materialize.ts'
+import type {
+  OwnedEntryFormatStrategy,
+  OwnedEntryOperation,
+} from './artifacts/owned-entry.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import { hashText } from './validation.ts'
 
@@ -205,6 +209,97 @@ test('disjoint surfaces pass the assertion', () => {
   ]
 
   expect(() => assertSurfacesDisjoint(surfaces)).not.toThrow()
+})
+
+/**
+ * A strategy stub for collision tests: the disjointness assertion never invokes
+ * strategy methods, so every operation throws if one is ever reached.
+ */
+const neverCalledStrategy: OwnedEntryFormatStrategy = {
+  parse: () => {
+    throw new Error('not reached')
+  },
+  extractEntryValue: () => {
+    throw new Error('not reached')
+  },
+  applyEntries: () => {
+    throw new Error('not reached')
+  },
+  birthDocument: () => {
+    throw new Error('not reached')
+  },
+  emptyDocument: () => {
+    throw new Error('not reached')
+  },
+  residueWithoutEntries: () => {
+    throw new Error('not reached')
+  },
+  hashCanonicalValue: () => {
+    throw new Error('not reached')
+  },
+}
+
+function ownedEntryOp(rootRelativePath: string): OwnedEntryOperation {
+  return {
+    ledgerId: `mcp-entries:${rootRelativePath}`,
+    rootRelativePath,
+    desiredEntries: [],
+    previousHashes: {},
+    strategy: neverCalledStrategy,
+  }
+}
+
+// Regression: the cross-surface check keys ownership by surfaceId, so ONE
+// surface carrying both a whole-file write for a path and an owned-entry
+// operation for the SAME path used to sail through — the file would be
+// whole-file-written, then spliced, then double-claimed under both mcp:<id>
+// and mcp-entries:<id>, contradicting the design-04 ownership inversion.
+test('rejects one surface targeting a path as both whole-file artifact and owned-entry operation', () => {
+  const surface: SurfacePlan = {
+    ...writeSurface('mcp', 'opencode.json'),
+    ownedEntryOperations: [ownedEntryOp('opencode.json')],
+  }
+
+  expect(() => assertSurfacesDisjoint([surface])).toThrow(
+    /Surface path collision.*opencode\.json.*both as a whole-file artifact/,
+  )
+})
+
+test('a normalized-path spelling variant cannot dodge the same-surface collision check', () => {
+  const surface: SurfacePlan = {
+    ...writeSurface('mcp', 'opencode.json'),
+    ownedEntryOperations: [ownedEntryOp('./opencode.json')],
+  }
+
+  expect(() => assertSurfacesDisjoint([surface])).toThrow(
+    /Surface path collision/,
+  )
+})
+
+test('rejects two owned-entry operations for the same file within one surface', () => {
+  const surface: SurfacePlan = {
+    surfaceId: 'mcp',
+    operations: emptyOperations(),
+    ledger: [],
+    diagnostics: [],
+    ownedEntryOperations: [
+      ownedEntryOp('opencode.json'),
+      ownedEntryOp('opencode.json'),
+    ],
+  }
+
+  expect(() => assertSurfacesDisjoint([surface])).toThrow(
+    /Surface path collision.*two owned-entry operations/,
+  )
+})
+
+test('a surface with owned-entry operations beside disjoint whole-file paths passes', () => {
+  const surface: SurfacePlan = {
+    ...writeSurface('mcp', '.mcp.json'),
+    ownedEntryOperations: [ownedEntryOp('opencode.json')],
+  }
+
+  expect(() => assertSurfacesDisjoint([surface])).not.toThrow()
 })
 
 // Regression: a declined skill runtime op (a user-owned blocker at the runtime

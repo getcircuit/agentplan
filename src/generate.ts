@@ -26,14 +26,26 @@ import { resolveRootTargets } from './gate-config.ts'
 import { planToArtifactOperations } from './mcp/materialize.ts'
 import type { McpArtifact } from './mcp/materialize.ts'
 import {
+  buildOwnedEntryMcpPlan,
+  projectOwnedEntryMcpTargets,
+} from './mcp/owned-entry-planner.ts'
+import type { OwnedEntryTargetProjection } from './mcp/owned-entry-planner.ts'
+import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
+import {
+  OWNED_ENTRY_MCP_SURFACE_BY_ID,
+  OWNED_ENTRY_MCP_SURFACE_IDS,
+} from './mcp/owned-entry-surfaces.ts'
+import {
   MCP_TARGETS,
   buildMcpMaterializationPlan,
   mcpLedgerId,
   readUnifiedMcpOwnership,
   splitMcpOwnership,
 } from './mcp/targets.ts'
+import { planCodexOwnedEntrySurface } from './agents/codex/owned-entry.ts'
+import { collectCodexBlockedKeyDiagnostics } from './agents/codex/checks.ts'
+import { buildCodexMcpArtifact } from './agents/codex/index.ts'
 import type {
-  McpArtifactStatus,
   McpExistingArtifact,
   McpMaterializationPlan,
   McpPlannedArtifact,
@@ -123,6 +135,12 @@ type McpCapabilityPlan = {
   configPath: string
   mcp: McpConfig
   mcpPlan: McpMaterializationPlan
+  /**
+   * Owned-entry surface projections (opencode, Gemini). These surfaces are not
+   * in `mcpPlan.targets` (they left the whole-file lifecycle), so list and
+   * report views read their desired/materialized state from here.
+   */
+  ownedEntryTargets: OwnedEntryTargetProjection[]
   diagnostics: Diagnostic[]
 }
 
@@ -725,6 +743,9 @@ function buildMcpArtifacts(
 
   for (const { surface } of mcpSurfaces()) {
     if (!surface.buildArtifact) continue
+    // Owned-entry surfaces (opencode, Gemini, Codex) do not produce a whole-file
+    // artifact: they splice per-server entries into the user-owned file.
+    if (OWNED_ENTRY_MCP_SURFACE_IDS.has(surface.surfaceId)) continue
 
     const { surfaceId, targetId } = surface
     const preference = resolveAgentGate(
@@ -782,6 +803,41 @@ function buildMcpArtifacts(
   }
 
   return { artifacts, degradedTargets, diagnostics }
+}
+
+/**
+ * True when the Codex MCP target is enabled for this run (explicit-enabled, or
+ * detection-defaulted), mirroring the whole-file surface gate. An owned-entry
+ * operation is only attached when the target is enabled; a disabled Codex target
+ * writes nothing, exactly like a disabled whole-file target.
+ */
+function isCodexMcpTargetEnabled(
+  resolved: { mcp: McpConfig; targets: Record<string, TargetPreference> },
+  packagePlan: { detectedTargets: Set<AgentId> },
+): boolean {
+  return (
+    resolveAgentGate(
+      'codex',
+      resolved.targets,
+      packagePlan.detectedTargets.has('codex'),
+    ).value === 'enabled'
+  )
+}
+
+/**
+ * Diagnostics for the Codex owned-entry surface: the blocked-key validation over
+ * the whole-file-shaped Codex artifact the mapper would produce (Codex ignores
+ * provider/auth/profile/notify/otel top-level keys in project config).
+ *
+ * The blocked-key check runs against the SAME entries the owned-entry operation
+ * upserts, serialized whole via `buildCodexMcpArtifact`, so a future mapper that
+ * emitted a blocked top-level key is caught before it lands. With today's mapper
+ * (only `[mcp_servers.*]`) it finds nothing, which is correct.
+ */
+function codexOwnedEntryDiagnostics(mcp: McpConfig): Diagnostic[] {
+  if (Object.keys(mcp.servers).length === 0) return []
+
+  return collectCodexBlockedKeyDiagnostics(buildCodexMcpArtifact(mcp).content)
 }
 
 function desiredMcpArtifacts(
@@ -1006,47 +1062,53 @@ function addMcpPlanDiagnostics(
  * stringly-typed warnings; the renderer projects the Diagnostic at print
  * time.
  */
+/**
+ * Runs each MCP surface's per-target runtime diagnostics (`collectDiagnostics`)
+ * against the servers that surface actually materializes. Every MCP surface is
+ * owned-entry now (design-04), so the emitting-server set is derived from the
+ * same inputs the owned-entry planner materializes from — the surface's gate
+ * plus its registry mapper — never from the whole-file plan (which is
+ * permanently empty and previously left these collectors unreachable: Claude
+ * Code's pending-approval notice and opencode's remote-OAuth warning went dark).
+ *
+ * A server is "emitting" for a surface when it is enabled AND the surface's
+ * owned-entry mapper produces a value for it (a mapper-less surface — codex —
+ * emits every server as a table). This matches the old whole-file
+ * `emit && enabled` server-plan filter: opencode's disabled `{ enabled: false }`
+ * stubs are emitted but were never fed to diagnostics. A gated-off surface
+ * collects nothing; a surface with zero emitting servers gets an empty input,
+ * which every collector treats as a no-op — the owned-entry analogue of the old
+ * "only materializing targets get runtime diagnostics" rule.
+ */
 function collectAgentMcpDiagnostics(
-  plan: McpMaterializationPlan,
   mcp: McpConfig,
+  targets: Record<string, TargetPreference>,
+  detectedTargets: Set<AgentId>,
 ): Diagnostic[] {
-  // Only targets that actually materialize a managed artifact get runtime
-  // diagnostics. A degraded target keeps preference 'enabled' and per-server
-  // 'emit' plans but ends at status 'skip' (no file written), so a server
-  // there would otherwise draw a compatibility warning for a config that was
-  // never created. 'remove' likewise writes nothing.
-  const materializingStatuses = new Set<McpArtifactStatus>([
-    'write',
-    'update',
-    'unchanged',
-  ])
-
-  const enabledTargets = new Map(
-    plan.targets
-      .filter(
-        (target) =>
-          target.preference === 'enabled' &&
-          materializingStatuses.has(target.status),
-      )
-      .map((target) => [target.surfaceId, target]),
-  )
-
   const diagnostics: Diagnostic[] = []
 
   for (const { surface } of mcpSurfaces()) {
     if (!surface.collectDiagnostics) continue
-    const target = enabledTargets.get(surface.surfaceId)
 
-    if (!target) continue
+    const gate = resolveAgentGate(
+      surface.targetId,
+      targets,
+      detectedTargets.has(surface.targetId),
+    )
+    if (gate.value !== 'enabled') continue
 
-    const emittedServerNames = new Set(
-      target.serverPlans
-        .filter((plan) => plan.status === 'emit' && plan.enabled)
-        .map((plan) => plan.serverName),
+    const ownedEntrySurface = OWNED_ENTRY_MCP_SURFACE_BY_ID.get(
+      surface.surfaceId,
     )
 
     const servers = Object.entries(mcp.servers)
-      .filter(([name]) => emittedServerNames.has(name))
+      .filter(
+        ([, server]) =>
+          server.enabled &&
+          (ownedEntrySurface?.mapServer
+            ? ownedEntrySurface.mapServer(server) !== undefined
+            : true),
+      )
       .map(([name, server]) => ({ name, server }))
 
     diagnostics.push(...surface.collectDiagnostics({ servers }))
@@ -1357,7 +1419,24 @@ function generate(options: GeneratorOptions): GenerateResult {
   // harness-artifact reader below. A lock with a foreign schemaVersion is gated
   // to null here, so both readers degrade to empty and ownership is rebuilt from
   // scratch rather than trusted out of a mismatched-schema lock.
-  const previousLock = lockForOwnership(readLockDocument(ctx), diagnostics)
+  const rawPreviousLock = lockForOwnership(readLockDocument(ctx), diagnostics)
+
+  // Pre-plan migration (design-04): a lock upgrading from whole-file ownership of
+  // opencode.json / .gemini/settings.json / .codex/config.toml is converted here,
+  // BEFORE any planner runs, into per-entry `mcp-entries:<id>` records. Every
+  // reader below (whole-file MCP targets AND the owned-entry planners) then sees
+  // the migrated lock, so a migrated surface's previousHashes carry its adopted
+  // servers and removal derivation splices out the ones the config dropped. The
+  // migrated whole-file records are gone from this lock, so nothing carries them
+  // forward into the rebuilt lock.
+  const migration = migrateOwnedEntryLock(
+    rawPreviousLock,
+    resolved.mcp,
+    ctx.rootDir,
+  )
+  const previousLock = migration.lock
+  diagnostics.push(...migration.diagnostics)
+
   const { current: previousMcpTargets, orphaned: orphanedMcpArtifacts } =
     readPreviousMcpTargets(previousLock)
 
@@ -1376,7 +1455,27 @@ function generate(options: GeneratorOptions): GenerateResult {
   })
 
   addMcpPlanDiagnostics(mcpPlan, diagnostics)
-  diagnostics.push(...collectAgentMcpDiagnostics(mcpPlan, resolved.mcp))
+  diagnostics.push(
+    ...collectAgentMcpDiagnostics(
+      resolved.mcp,
+      resolved.targets,
+      packagePlan.detectedTargets,
+    ),
+  )
+
+  // Owned-entry MCP surfaces (opencode, Gemini) are planned separately from the
+  // whole-file plan above (they were excluded from MCP_TARGETS): one grouped
+  // per-entry operation per surface. Reads the migrated, schema-gated lock the
+  // whole-file readers use, so a migrated surface's previousHashes carry its
+  // adopted servers and a foreign-version lock re-establishes ownership from
+  // scratch here too.
+  const ownedEntryMcpPlan = buildOwnedEntryMcpPlan({
+    mcp: resolved.mcp,
+    targets: resolved.targets,
+    detectedTargets: packagePlan.detectedTargets,
+    lock: previousLock,
+  })
+
   const agentsContent = assembleContent(resolvedSources, sourceContents)
   const previousOwnedArtifacts = readPreviousOwnedArtifacts(previousLock)
   const harnessPlan = planHarnessArtifacts({
@@ -1393,6 +1492,28 @@ function generate(options: GeneratorOptions): GenerateResult {
   // diagnostics already flowed into `diagnostics` above, so neither surface
   // duplicates them here.
   const mcpLedger = buildMcpLedger(mcpPlan)
+
+  // The Codex owned-entry surface (design-04): Codex manages `.codex/config.toml`
+  // as per-server `[mcp_servers.*]` entries spliced into the user's file, not as a
+  // whole-file artifact. Planned here from the canonical config plus the lock, and
+  // attached to the mcp surface plan so it executes in the mcp transaction slot.
+  //
+  // The gate is passed INTO the planner: when codex is disabled the planner
+  // upserts nothing and emits removals for every previously-claimed entry, so a
+  // disabled codex splices its managed tables OUT of the file rather than leaving
+  // them orphaned while the lock drops the record. The operation is therefore
+  // appended even when disabled, so those removals execute.
+  const codexEnabled = isCodexMcpTargetEnabled(resolved, packagePlan)
+  const codexOwnedEntry = planCodexOwnedEntrySurface(
+    resolved.mcp,
+    previousLock,
+    codexEnabled,
+  )
+  diagnostics.push(...codexOwnedEntryDiagnostics(resolved.mcp))
+  const mcpOwnedEntryOperations = codexOwnedEntry.operation
+    ? [codexOwnedEntry.operation]
+    : []
+
   // Each surface contributes its apply-time operations in fixed write order.
   const surfacePlans: SurfacePlan[] = [
     {
@@ -1403,6 +1524,16 @@ function generate(options: GeneratorOptions): GenerateResult {
       }),
       ledger: mcpLedger,
       diagnostics: [],
+      // The owned-entry operations (opencode + Gemini from the generic planner,
+      // Codex from its own planner) ride the same surface slot as the whole-file
+      // MCP operations. apply executes them through the owned-entry executor and
+      // builds their outcome-aware ledger records after execution. The
+      // within-surface disjointness guard enforces that no path appears both here
+      // and as a whole-file write.
+      ownedEntryOperations: [
+        ...ownedEntryMcpPlan.operations,
+        ...mcpOwnedEntryOperations,
+      ],
     },
     {
       surfaceId: 'harness',
@@ -1412,12 +1543,16 @@ function generate(options: GeneratorOptions): GenerateResult {
     },
   ]
 
-  const lock = buildLock(
-    classifiedSources,
-    harnesses,
-    harnessPlan.ledger,
-    mcpLedger,
-  )
+  // The lock keeps the whole-file MCP ledger plus any Case C carry-forward records
+  // (an owned-entry surface whose file did not parse this run, so its whole-file
+  // claim is preserved until a later run can migrate it). Owned-entry surfaces
+  // (opencode, Gemini, codex) contribute their per-entry records after execution
+  // in apply, built from outcomes; migrated whole-file records were already dropped
+  // by the pre-plan migration, so only deferred ones carry forward here.
+  const lock = buildLock(classifiedSources, harnesses, harnessPlan.ledger, [
+    ...mcpLedger,
+    ...migration.carryForward,
+  ])
 
   const schema = buildUserSchema()
   const disabledTargets = new Set(
@@ -1537,6 +1672,12 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
     configPath: path.resolve(options.configPath),
     mcp: result.mcp,
     mcpPlan: result.mcpPlan,
+    // The owned-entry surfaces' list-facing projection, derived from the same
+    // resolved gate (enabledTargets) and canonical servers the dry run used.
+    ownedEntryTargets: projectOwnedEntryMcpTargets(
+      result.mcp,
+      result.enabledTargets,
+    ),
     diagnostics: result.diagnostics,
   }
 }

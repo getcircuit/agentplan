@@ -118,7 +118,7 @@ You do not need this section to use Agentplan. It is the map for extending it: t
 ### Module layout
 
 ```
-features/agentplan/
+<repo root>/
   cli.ts                         # CLI frontend: arg parsing, output formatting, file I/O
   src/
     agents/                      # agents bundle: registry + per-agent adapters + output families

@@ -1,5 +1,5 @@
-import { buildMcpServersArtifact } from './mcp-servers.ts'
-import type { McpServersArtifact } from './mcp-servers.ts'
+import { buildMcpServersArtifact, mapMcpServersEntry } from './mcp-servers.ts'
+import type { McpServersArtifact, McpServersEntry } from './mcp-servers.ts'
 import type { McpConfig } from '../mcp/validator.ts'
 
 // Gemini CLI reads project MCP servers from `.gemini/settings.json` under the
@@ -32,4 +32,22 @@ function buildGeminiMcpArtifact(mcp: McpConfig): McpServersArtifact {
   return buildMcpServersArtifact(mcp, { remoteTransportType: 'http' })
 }
 
-export { buildGeminiMcpArtifact }
+/**
+ * The per-server value Gemini writes for one canonical MCP server under
+ * `mcpServers.<name>`, byte-identical to what {@link buildGeminiMcpArtifact}
+ * places there — the same `http`-tagged remote / command-based local shape the
+ * whole-file renderer emitted. Exposed for the owned-entry planner so switching
+ * to per-entry ownership does not change Gemini's harness-visible schema.
+ *
+ * Gemini omits disabled servers (supportsDisabledEntries is false: enablement
+ * lives in a separate file, not settings.json), so the caller must never pass a
+ * disabled server here; `mapMcpServersEntry` throws if it does, matching the
+ * whole-file mapper's contract.
+ */
+function mapGeminiServerEntry(
+  server: McpConfig['servers'][string],
+): McpServersEntry {
+  return mapMcpServersEntry(server, { remoteTransportType: 'http' })
+}
+
+export { buildGeminiMcpArtifact, mapGeminiServerEntry }
