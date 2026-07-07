@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import {
-  buildMcpServersArtifact,
-  validateMcpServersOutput,
-} from './mcp-servers.ts'
+import { mapMcpToMcpServersConfig } from './mcp-servers.ts'
 
 describe('mcpServers family builder', () => {
   const remoteConfig = {
@@ -18,9 +15,9 @@ describe('mcpServers family builder', () => {
   }
 
   test('omits the remote transport type by default', () => {
-    const artifact = buildMcpServersArtifact(remoteConfig)
+    const config = mapMcpToMcpServersConfig(remoteConfig)
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         figma: {
           url: 'https://mcp.figma.com/mcp',
@@ -31,11 +28,11 @@ describe('mcpServers family builder', () => {
   })
 
   test('emits type http on remote entries when the option is set', () => {
-    const artifact = buildMcpServersArtifact(remoteConfig, {
+    const config = mapMcpToMcpServersConfig(remoteConfig, {
       remoteTransportType: 'http',
     })
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         figma: {
           type: 'http',
@@ -45,13 +42,15 @@ describe('mcpServers family builder', () => {
       },
     })
     // type before url so the harness reads the transport first.
-    expect(artifact.content.indexOf('"type"')).toBeLessThan(
-      artifact.content.indexOf('"url"'),
-    )
+    expect(Object.keys(config.mcpServers.figma)).toEqual([
+      'type',
+      'url',
+      'headers',
+    ])
   })
 
   test('the option does not add a type to local entries', () => {
-    const artifact = buildMcpServersArtifact(
+    const config = mapMcpToMcpServersConfig(
       {
         servers: {
           docs: { type: 'local', command: 'node', args: [], enabled: true },
@@ -60,50 +59,8 @@ describe('mcpServers family builder', () => {
       { remoteTransportType: 'http' },
     )
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: { docs: { command: 'node' } },
-    })
-  })
-})
-
-describe('validateMcpServersOutput', () => {
-  test('accepts type http on a remote entry', () => {
-    const result = validateMcpServersOutput({
-      mcpServers: {
-        figma: { type: 'http', url: 'https://mcp.figma.com/mcp' },
-      },
-    })
-
-    expect(result.ok).toBe(true)
-  })
-
-  test('accepts a remote entry without a type', () => {
-    const result = validateMcpServersOutput({
-      mcpServers: { figma: { url: 'https://mcp.figma.com/mcp' } },
-    })
-
-    expect(result.ok).toBe(true)
-  })
-
-  test('rejects a transport type other than http on a remote entry', () => {
-    const result = validateMcpServersOutput({
-      mcpServers: { figma: { type: 'sse', url: 'https://mcp.figma.com/mcp' } },
-    })
-
-    expect(result).toEqual({
-      ok: false,
-      errors: ['mcpServers.figma.type must be "http" when present'],
-    })
-  })
-
-  test('rejects a type on a local entry', () => {
-    const result = validateMcpServersOutput({
-      mcpServers: { docs: { type: 'http', command: 'node' } },
-    })
-
-    expect(result).toEqual({
-      ok: false,
-      errors: ['mcpServers.docs.type is not valid on local servers'],
     })
   })
 })

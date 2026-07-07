@@ -1,26 +1,31 @@
 import { describe, expect, test } from 'vitest'
 
 import {
-  buildClaudeCodeMcpArtifact,
   collectClaudeCodeMcpDiagnostics,
+  mapClaudeCodeServerEntry,
 } from './claude-code.ts'
+import { mapMcpToMcpServersConfig } from './mcp-servers.ts'
 
 describe('Claude Code MCP package', () => {
   test('builds project mcpServers output for local servers and omits disabled servers', () => {
-    const artifact = buildClaudeCodeMcpArtifact({
-      servers: {
-        archived: { enabled: false },
-        docs: {
-          type: 'local',
-          command: 'node',
-          args: ['scripts/mcp/docs.js'],
-          env: { DOCS_TOKEN: '${DOCS_TOKEN}' },
-          enabled: true,
+    // Claude Code tags remote entries with the http transport type.
+    const config = mapMcpToMcpServersConfig(
+      {
+        servers: {
+          archived: { enabled: false },
+          docs: {
+            type: 'local',
+            command: 'node',
+            args: ['scripts/mcp/docs.js'],
+            env: { DOCS_TOKEN: '${DOCS_TOKEN}' },
+            enabled: true,
+          },
         },
       },
-    })
+      { remoteTransportType: 'http' },
+    )
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         docs: {
           command: 'node',
@@ -29,25 +34,26 @@ describe('Claude Code MCP package', () => {
         },
       },
     })
-    expect(artifact.content).toBe(
-      `${JSON.stringify(artifact.config, null, 2)}\n`,
-    )
-    expect(artifact.content).not.toContain('archived')
+    // The disabled server is omitted entirely.
+    expect(config.mcpServers).not.toHaveProperty('archived')
   })
 
   test('renders remote servers with the http transport type and passes headers through', () => {
-    const artifact = buildClaudeCodeMcpArtifact({
-      servers: {
-        figma: {
-          type: 'remote',
-          url: 'https://mcp.figma.com/mcp',
-          headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
-          enabled: true,
+    const config = mapMcpToMcpServersConfig(
+      {
+        servers: {
+          figma: {
+            type: 'remote',
+            url: 'https://mcp.figma.com/mcp',
+            headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+            enabled: true,
+          },
         },
       },
-    })
+      { remoteTransportType: 'http' },
+    )
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         figma: {
           type: 'http',
@@ -57,9 +63,13 @@ describe('Claude Code MCP package', () => {
       },
     })
     // `type` is written before `url` so the harness reads the transport first.
-    expect(artifact.content.indexOf('"type"')).toBeLessThan(
-      artifact.content.indexOf('"url"'),
-    )
+    const entry = mapClaudeCodeServerEntry({
+      type: 'remote',
+      url: 'https://mcp.figma.com/mcp',
+      headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+      enabled: true,
+    })
+    expect(Object.keys(entry ?? {})).toEqual(['type', 'url', 'headers'])
   })
 
   describe('collectClaudeCodeMcpDiagnostics', () => {
@@ -93,19 +103,25 @@ describe('Claude Code MCP package', () => {
   })
 
   test('drops oauth and timeoutMs from remote servers silently', () => {
-    const artifact = buildClaudeCodeMcpArtifact({
-      servers: {
-        figma: {
-          type: 'remote',
-          url: 'https://mcp.figma.com/mcp',
-          oauth: { scopes: ['files:read'], resource: 'https://mcp.figma.com' },
-          timeoutMs: 15000,
-          enabled: true,
+    const config = mapMcpToMcpServersConfig(
+      {
+        servers: {
+          figma: {
+            type: 'remote',
+            url: 'https://mcp.figma.com/mcp',
+            oauth: {
+              scopes: ['files:read'],
+              resource: 'https://mcp.figma.com',
+            },
+            timeoutMs: 15000,
+            enabled: true,
+          },
         },
       },
-    })
+      { remoteTransportType: 'http' },
+    )
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         figma: {
           type: 'http',
@@ -113,8 +129,7 @@ describe('Claude Code MCP package', () => {
         },
       },
     })
-    expect(artifact.content).not.toContain('oauth')
-    expect(artifact.content).not.toContain('scopes')
-    expect(artifact.content).not.toContain('timeout')
+    expect(config.mcpServers.figma).not.toHaveProperty('oauth')
+    expect(config.mcpServers.figma).not.toHaveProperty('timeoutMs')
   })
 })

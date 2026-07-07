@@ -1,73 +1,53 @@
-import {
-  emptyOperations,
-  materializeArtifacts,
-} from '../artifacts/materialize.ts'
-import type {
-  ArtifactOperations,
-  ArtifactOutcome,
-} from '../artifacts/materialize.ts'
-import type { McpMaterializationPlan } from './targets.ts'
+import { emptyOperations } from '../artifacts/materialize.ts'
+import type { ArtifactOperations } from '../artifacts/materialize.ts'
+import type { ArtifactLedgerRecord } from '../artifacts/ledger.ts'
+import { OWNED_ENTRY_SURFACE_PATHS } from './owned-entry-surfaces.ts'
 
-type McpArtifact = {
-  /** The surface this artifact materializes. Unique across all surfaces. */
-  surfaceId: string
-  rootRelativePath: string
-  content: string
-  contentHash: string
+type McpOrphanRemovalPlan = {
+  /** The whole-file removals to execute, one per record in `removable`. */
+  operations: ArtifactOperations
+  /**
+   * The retired-surface records the operations will actually remove. This is
+   * what reporting (doctor's orphan check) may truthfully call "will be removed
+   * by generate".
+   */
+  removable: ArtifactLedgerRecord[]
+  /**
+   * Records whose PATH is an owned-entry surface path: never planned for
+   * removal, whatever their id. A malformed or renamed ledger id (e.g.
+   * `mcp:opencode-old`) pointing at `opencode.json` is a whole-file claim over a
+   * user-owned file; deleting that file is exactly the hazard design-04 forbids,
+   * so the guard is by PATH, not id-recognition — the same never-whole-file-
+   * delete invariant clean enforces, against the same shared path set. The
+   * caller reports these and drops the stale claim from the rebuilt lock.
+   */
+  preserved: ArtifactLedgerRecord[]
 }
 
 /**
- * Projects an MCP materialization plan into surface-neutral artifact
- * operations: planned writes and updates become writes, planned removals and
- * relocated (orphaned) lock entries become removals. Ownership proofs travel
- * with each operation; the executor re-checks them at write time.
+ * Projects retired whole-file MCP lock claims into removal operations. No MCP
+ * surface owns a whole file any longer (design-04), so the only apply-time MCP
+ * work on this channel is cleaning up an artifact a retired whole-file surface
+ * once wrote. The content-hash proof travels with each removal; the executor
+ * re-checks it at write time, so a user-modified file at the old path survives.
+ *
+ * A record pointing at an owned-entry surface path is never planned, regardless
+ * of its id (see {@link McpOrphanRemovalPlan}.preserved).
  */
-function planToArtifactOperations({
-  artifacts,
-  plan,
-}: {
-  artifacts: McpArtifact[]
-  plan: McpMaterializationPlan
-}): ArtifactOperations {
-  const artifactsBySurface = new Map(
-    artifacts.map((artifact) => [artifact.surfaceId, artifact]),
-  )
+function planMcpOrphanRemovals(
+  orphaned: ArtifactLedgerRecord[],
+): McpOrphanRemovalPlan {
+  const operations = emptyOperations()
+  const removable: ArtifactLedgerRecord[] = []
+  const preserved: ArtifactLedgerRecord[] = []
 
-  const operations: ArtifactOperations = emptyOperations()
-
-  for (const target of plan.targets) {
-    if (target.status === 'remove') {
-      operations.removals.push({
-        rootRelativePath: target.rootRelativePath,
-        prune: true,
-        ...(target.previousContentHash
-          ? { previousContentHash: target.previousContentHash }
-          : {}),
-      })
+  for (const orphan of orphaned) {
+    if (OWNED_ENTRY_SURFACE_PATHS.has(orphan.artifactPath)) {
+      preserved.push(orphan)
       continue
     }
 
-    if (target.status !== 'write' && target.status !== 'update') {
-      continue
-    }
-
-    const artifact = artifactsBySurface.get(target.surfaceId)
-
-    if (!artifact) continue
-
-    operations.writes.push({
-      rootRelativePath: target.rootRelativePath,
-      content: artifact.content,
-      ...(target.previousContentHash
-        ? { previousContentHash: target.previousContentHash }
-        : {}),
-    })
-  }
-
-  // Lock-owned artifacts left at a target's previous (relocated) path are
-  // removed so a path change does not orphan the old file. The hash proof
-  // still applies, so a user-modified file at the old path survives.
-  for (const orphan of plan.orphanedArtifacts) {
+    removable.push(orphan)
     operations.removals.push({
       rootRelativePath: orphan.artifactPath,
       prune: true,
@@ -77,23 +57,8 @@ function planToArtifactOperations({
     })
   }
 
-  return operations
+  return { operations, removable, preserved }
 }
 
-function materializeMcpArtifacts({
-  artifacts,
-  plan,
-  rootDir,
-}: {
-  artifacts: McpArtifact[]
-  plan: McpMaterializationPlan
-  rootDir: string
-}): ArtifactOutcome[] {
-  return materializeArtifacts({
-    operations: planToArtifactOperations({ artifacts, plan }),
-    rootDir,
-  })
-}
-
-export { materializeMcpArtifacts, planToArtifactOperations }
-export type { McpArtifact }
+export { planMcpOrphanRemovals }
+export type { McpOrphanRemovalPlan }

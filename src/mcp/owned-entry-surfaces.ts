@@ -221,9 +221,25 @@ const OWNED_ENTRY_MCP_SURFACE_IDS = new Set(
   OWNED_ENTRY_MCP_SURFACES.map((surface) => surface.surfaceId),
 )
 
+/**
+ * The root-relative paths agentplan owns per ENTRY, never as a whole file.
+ * Under design-04 these files are user-owned; agentplan only ever splices
+ * individual MCP server entries into them. No code path may EVER plan a
+ * whole-file unlink of one of these paths, whatever a lock record's id or kind
+ * says: the invariant is enforced by PATH, not by recognizing a well-formed id,
+ * so a malformed or renamed ledger id (e.g. `mcp:opencode-old`) pointing at
+ * `opencode.json` still cannot route the user's file into a removal. Clean's
+ * never-whole-file-delete guard and generate's orphan-cleanup guard both
+ * enforce against this one shared set.
+ */
+const OWNED_ENTRY_SURFACE_PATHS: ReadonlySet<string> = new Set(
+  OWNED_ENTRY_MCP_SURFACES.map((surface) => surface.artifactPath),
+)
+
 export {
   OWNED_ENTRY_MCP_SURFACES,
   OWNED_ENTRY_MCP_SURFACE_BY_ID,
   OWNED_ENTRY_MCP_SURFACE_IDS,
+  OWNED_ENTRY_SURFACE_PATHS,
 }
 export type { OwnedEntryMcpSurface, OwnedEntryServerMapper }

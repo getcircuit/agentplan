@@ -3,7 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 
+import { applyGenerateOutputs } from './apply.ts'
+import { generate } from './generate.ts'
 import { groupAmbients, resolveState } from './resolve-state.ts'
+import type { AgentId } from './agents/index.ts'
 
 function tempConfig(contents: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
@@ -576,21 +579,43 @@ test('projects the skills-plan staleness as a demoted regenerate issue on /state
   ).toBe(false)
 })
 
-test('projects a narrow disk.mcp (drifted servers only) carrying no raw engine internals', () => {
-  const configPath = tempConfig('{}')
+test('surfaces per-entry MCP drift on disk.mcp: an edited managed entry flags its server, intact siblings stay clear', () => {
+  // Full production loop, no injected strategy: generate + apply write real
+  // owned-entry files and per-entry lock proofs, then a user edit to ONE managed
+  // entry's value must flag exactly that server. This is the same judgement
+  // doctor makes (extract entry, canonical-hash, compare to the lock proof).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
 
-  // A clean workspace with a lock but no drift: the narrow disk shape is present
-  // (not null) and carries only the drifted-server list, no McpListResult-only
-  // fields like outputFamily/preferenceSource/omittedTargets.
   fs.writeFileSync(
-    path.join(path.dirname(configPath), 'agentplan.lock.json'),
-    `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,
+    configPath,
+    `${JSON.stringify(
+      {
+        sources: { instructions: [] },
+        targets: { opencode: 'enabled' },
+        mcp: {
+          docs: { command: 'node', args: ['docs.js'] },
+          linear: { url: 'https://linear.example' },
+        },
+      },
+      null,
+      2,
+    )}\n`,
   )
 
-  const state = resolveState({ configPath })
+  const result = generate({
+    configPath,
+    detectedTargets: new Set<AgentId>(['opencode']),
+  })
+  if (result.dryRun) throw new Error('expected a non-dry-run result')
+  applyGenerateOutputs({ configPath, result, skillOutputs: null })
 
-  expect(state.disk.mcp).toEqual({ driftedServers: [] })
-  const wire = JSON.stringify(state)
+  // Pristine: the narrow disk shape is present (not null), empty, and carries
+  // no raw engine internals on the wire.
+  const pristine = resolveState({ configPath })
+
+  expect(pristine.disk.mcp).toEqual({ driftedServers: [] })
+  const wire = JSON.stringify(pristine)
 
   for (const internal of [
     'outputFamily',
@@ -602,9 +627,22 @@ test('projects a narrow disk.mcp (drifted servers only) carrying no raw engine i
   ]) {
     expect(wire).not.toContain(internal)
   }
+  expect(pristine.disk).not.toHaveProperty('harnesses')
 
-  // The unused raw passthrough is gone too.
-  expect(state.disk).not.toHaveProperty('harnesses')
+  // The user edits the `docs` managed entry's value inside opencode.json: its
+  // canonical hash no longer matches the lock proof, so `docs` is drifted while
+  // the untouched `linear` entry stays clear.
+  const opencodePath = path.join(dir, 'opencode.json')
+  const doc = JSON.parse(fs.readFileSync(opencodePath, 'utf8')) as {
+    mcp: Record<string, { command?: string[] }>
+  }
+
+  doc.mcp.docs.command = ['node', 'edited-by-hand.js']
+  fs.writeFileSync(opencodePath, `${JSON.stringify(doc, null, 2)}\n`)
+
+  expect(resolveState({ configPath }).disk.mcp).toEqual({
+    driftedServers: ['docs'],
+  })
 })
 
 test('each target carries the engine-resolved effectiveEnabled gate verdict', () => {

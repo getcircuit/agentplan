@@ -1,15 +1,9 @@
 // The `mcpServers` output family: the common `{ "mcpServers": { ... } }` JSON
-// shape that Claude Code, Cursor, and Junie all consume. A peer of opencode.ts
-// and codex/, owning its own renderer, mapper, and output validator. The family
-// registry in output-families.ts wires this validator in for verify.
+// shape that Claude Code, Cursor, Junie, and Gemini all consume. Owns the
+// per-server mapper the owned-entry planner splices into each harness's
+// user-owned config file.
 
 import type { McpConfig } from '../mcp/validator.ts'
-import {
-  finalizeArtifactContent,
-  formatValidationIssues,
-  isRecord,
-  validateStringRecordForOutput,
-} from '../validation.ts'
 
 type McpServersLocalEntry = {
   command: string
@@ -33,43 +27,19 @@ type McpServersConfig = {
   mcpServers: Record<string, McpServersEntry>
 }
 
-type McpServersArtifact = {
-  config: McpServersConfig
-  content: string
-}
-
-type McpServersOutputValidationResult =
-  | { ok: true; errors: [] }
-  | { ok: false; errors: string[] }
-
 // Per-harness rendering knobs. `remoteTransportType` is set only for Claude
-// Code, whose `.mcp.json` requires a transport `type` on remote HTTP entries;
-// Cursor and Junie leave it unset so their entries stay url-only.
+// Code and Gemini, whose entries require a transport `type` on remote HTTP
+// entries; Cursor and Junie leave it unset so their entries stay url-only.
 type McpServersBuildOptions = {
   remoteTransportType?: 'http'
 }
 
-function buildMcpServersArtifact(
-  mcp: McpConfig,
-  options: McpServersBuildOptions = {},
-): McpServersArtifact {
-  const config = mapMcpToMcpServersConfig(mcp, options)
-  const result = validateMcpServersOutput(config)
-
-  if (!result.ok) {
-    throw new Error(
-      `invalid mcpServers MCP output\n${formatValidationIssues(
-        result.errors.map((error) => ({ path: 'mcpServers', message: error })),
-      )}`,
-    )
-  }
-
-  return {
-    config,
-    content: finalizeArtifactContent(JSON.stringify(config, null, 2)),
-  }
-}
-
+/**
+ * Maps every enabled canonical server to the shared `{ mcpServers: {...} }`
+ * container shape. The per-entry values are byte-identical to what each harness
+ * writes into its own file, so this doubles as the owned-entry container oracle
+ * in tests.
+ */
 function mapMcpToMcpServersConfig(
   mcp: McpConfig,
   options: McpServersBuildOptions = {},
@@ -131,87 +101,5 @@ function mapMcpServersEntry(
   return entry
 }
 
-function validateMcpServersOutput(
-  value: unknown,
-): McpServersOutputValidationResult {
-  const errors: string[] = []
-
-  if (!isRecord(value)) {
-    return { ok: false, errors: ['root must be an object'] }
-  }
-
-  if (!isRecord(value.mcpServers)) {
-    return { ok: false, errors: ['mcpServers must be an object'] }
-  }
-
-  for (const [name, server] of Object.entries(value.mcpServers)) {
-    const serverPath = `mcpServers.${name}`
-
-    if (!isRecord(server)) {
-      errors.push(`${serverPath} must be an object`)
-      continue
-    }
-
-    if (server.url !== undefined) {
-      // Remote entries may carry an optional transport type. Claude Code emits
-      // 'http'; Cursor and Junie omit it. Any other value is invalid.
-      if (server.type !== undefined && server.type !== 'http') {
-        errors.push(`${serverPath}.type must be "http" when present`)
-      }
-
-      if (typeof server.url !== 'string' || !/^https?:\/\//.test(server.url)) {
-        errors.push(`${serverPath}.url must be an http(s) URL`)
-      }
-
-      if (server.headers !== undefined) {
-        validateStringRecordForOutput(
-          server.headers,
-          `${serverPath}.headers`,
-          errors,
-        )
-      }
-
-      continue
-    }
-
-    // Local entries never carry a transport type; it belongs to remote entries.
-    if (server.type !== undefined) {
-      errors.push(`${serverPath}.type is not valid on local servers`)
-    }
-
-    if (typeof server.command !== 'string' || server.command.length === 0) {
-      errors.push(`${serverPath}.command must be a non-empty string`)
-    }
-
-    if (server.args !== undefined) {
-      if (!Array.isArray(server.args)) {
-        errors.push(`${serverPath}.args must be an array`)
-      } else {
-        for (const [index, arg] of server.args.entries()) {
-          if (typeof arg !== 'string') {
-            errors.push(`${serverPath}.args[${index}] must be a string`)
-          }
-        }
-      }
-    }
-
-    if (server.env !== undefined) {
-      validateStringRecordForOutput(server.env, `${serverPath}.env`, errors)
-    }
-  }
-
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [] }
-}
-
-export {
-  buildMcpServersArtifact,
-  mapMcpServersEntry,
-  mapMcpToMcpServersConfig,
-  validateMcpServersOutput,
-}
-export type {
-  McpServersArtifact,
-  McpServersBuildOptions,
-  McpServersConfig,
-  McpServersEntry,
-}
+export { mapMcpServersEntry, mapMcpToMcpServersConfig }
+export type { McpServersBuildOptions, McpServersConfig, McpServersEntry }

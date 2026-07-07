@@ -29,8 +29,6 @@ import {
   AGENTS,
   AGENT_IDS,
   AGENT_MCP_TARGET_IDS,
-  WHOLE_FILE_MCP_SURFACE_IDS,
-  agentMcpSurfaces,
   agentNeedsBridge,
   customAgentsSurfaces,
   instructionSurfaces,
@@ -40,7 +38,7 @@ import {
 } from './agents/index.ts'
 import { HARNESSES } from './harnesses.ts'
 import { list } from './list.ts'
-import { MCP_TARGETS } from './mcp/targets.ts'
+import { OWNED_ENTRY_MCP_SURFACE_IDS } from './mcp/owned-entry-surfaces.ts'
 import { validateMcpConfig } from './mcp/validator.ts'
 import { doctor } from './doctor.ts'
 import {
@@ -114,31 +112,17 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
   )
 
   expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
-  // MCP_TARGETS is the WHOLE-FILE target map: it keys by surface id but excludes
-  // owned-entry surfaces (opencode, Gemini), which own only their server entries
-  // inside a user-owned file and never appear in the whole-file lifecycle
-  // (design-04). So its key set is WHOLE_FILE_MCP_SURFACE_IDS, not every surface id.
-  expect(Object.keys(MCP_TARGETS)).toEqual(WHOLE_FILE_MCP_SURFACE_IDS)
-
-  // The generalized projection invariant: every WHOLE-FILE mcp surface in the
-  // registry projects into MCP_TARGETS under its own surface id, and its coarse
-  // gate names a real agent id. surfaceId is decoupled from agentId (an agent may
-  // own multiple mcp surfaces), so this no longer asserts surfaceId === agentId.
-  // The two coincide for every harness today. Owned-entry surfaces are skipped:
-  // they are not in MCP_TARGETS.
+  // Every MCP surface is owned-entry (design-04): each is registered in the
+  // owned-entry surface registry that drives materialization, and none owns a
+  // whole file.
   for (const { agent, surface } of mcpSurfaces()) {
     // Every surface's coarse gate must still name a real agent id.
     expect(AGENT_IDS).toContain(surface.targetId)
     // The gate id is the owning agent (each agent owns at most one mcp surface
     // today), keeping `targets.<agentId>` the coarse switch over its surfaces.
     expect(surface.targetId).toBe(agent.id)
-
-    if (surface.ownershipMode === 'owned-entries') continue
-
-    const meta = MCP_TARGETS[surface.surfaceId]
-
-    expect(meta).toBeDefined()
-    expect(meta?.targetId).toBe(surface.targetId)
+    // The surface is driven by the owned-entry planner, not a whole-file builder.
+    expect(OWNED_ENTRY_MCP_SURFACE_IDS.has(surface.surfaceId)).toBe(true)
   }
 
   expect(AGENT_MCP_TARGET_IDS.every((id) => AGENT_IDS.includes(id))).toBe(true)
@@ -207,16 +191,6 @@ test('every surface of a kind projects into that kind consumer view', () => {
       ])
     } else if (harness) {
       expect(harness.skills).toEqual([])
-    }
-
-    // Each WHOLE-FILE mcp surface projects into MCP_TARGETS under its own surface
-    // id. Owned-entry surfaces (opencode, Gemini) own entries inside a user file
-    // and are absent from MCP_TARGETS (design-04), so they are skipped here.
-    for (const surface of agentMcpSurfaces(agent)) {
-      if (surface.ownershipMode === 'owned-entries') continue
-      expect(MCP_TARGETS[surface.surfaceId]?.rootRelativePath).toBe(
-        surface.artifactPath,
-      )
     }
   }
 })
@@ -325,12 +299,6 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   expect(Object.keys(vscodeConfig)).toEqual(['servers'])
   expect(JSON.stringify(vscodeConfig)).not.toContain('mcpServers')
 
-  // The whole-file MCP plan covers only whole-file surfaces; owned-entry
-  // surfaces (opencode, Gemini) are planned and materialized through the
-  // owned-entry path, not here (design-04).
-  expect(result.mcpPlan.targets.map((target) => target.targetId)).toEqual(
-    WHOLE_FILE_MCP_SURFACE_IDS,
-  )
   // The lock ledgers only owned artifacts; unowned targets get no entry and
   // their state is recomputed live by list and doctor. No surface writes a
   // whole-file `mcp:` record any longer (design-04): claudeCode, copilot, and
@@ -365,24 +333,12 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
       'localSecret',
     ],
   })
-  // list surfaces the whole-file MCP plan targets; owned-entry surfaces
-  // (opencode, Gemini) are driven by the owned-entry path and are not listed here
-  // (design-04).
-  expect(listResult?.mcp.targets.map((target) => target.targetId)).toEqual(
-    WHOLE_FILE_MCP_SURFACE_IDS,
+  // Every surface materialized here (claudeCode, copilot, opencode) is
+  // owned-entry, so its server rows surface as materialized owned-entry targets
+  // in the list projection rather than whole-file target rows (design-04).
+  expect(listResult?.mcp.materializedTargets).toEqual(
+    expect.arrayContaining(['claudeCode', 'copilot', 'opencode']),
   )
-
-  for (const { surface } of mcpSurfaces()) {
-    if (surface.ownershipMode === 'owned-entries') continue
-    // Registry metadata projects through the live list surface (keyed by
-    // surface id); the lock carries only ownership proof.
-    const listTarget = listResult?.mcp.targets.find(
-      (target) => target.surfaceId === surface.surfaceId,
-    )
-
-    expect(listTarget?.artifactPath).toBe(surface.artifactPath)
-    expect(listTarget?.outputFamily).toBe(surface.outputFamily)
-  }
 
   // No surface writes a whole-file `mcp:` record any longer (design-04);
   // claudeCode, copilot, and opencode instead carry a per-entry hash for each

@@ -26,20 +26,6 @@ type DiagnosticFix =
 type DiagnosticSeverity = 'error' | 'warning' | 'notice'
 
 /**
- * Per-target MCP verify findings, projected by `mcp/state-projection.ts`. Kept
- * here (not in that module) so the `mcp-` family of `DiagnosticCode` can be
- * derived from it as a template type: the projection and the diagnostic code
- * space cannot drift, because adding a member here is the only way to widen
- * both. The verify layer re-namespaces each into `mcp-<code>`.
- */
-type McpDoctorCode =
-  | 'artifact-missing'
-  | 'artifact-stale'
-  | 'artifact-user-owned-preserved'
-  | 'artifact-diverged'
-  | 'target-unsupported-shape'
-
-/**
  * The closed set of stable diagnostic identifiers. Every emit site and every
  * test asserts against a member of this union, so the compiler rejects a
  * typo on either the producer or the consumer side. Grouped by the surface
@@ -101,6 +87,11 @@ type DiagnosticCode =
   // could not be split into per-entry records because the file did not parse, so
   // migration was deferred for that surface this run.
   | 'mcp-owned-entry-migration-deferred'
+  // Orphan cleanup (generate.ts): a whole-file lock claim with an unrecognized
+  // id points at an owned-entry surface path. The file is user-owned by
+  // declaration (design-04) and is never whole-file-removed; the stale claim is
+  // dropped from the rebuilt lock.
+  | 'mcp-owned-entry-stale-claim'
   // Owned-entry secrets gate (doctor): a secret-looking literal in a managed
   // entry of a git-tracked user-owned config file.
   | 'mcp-owned-entry-secret-literal'
@@ -113,14 +104,8 @@ type DiagnosticCode =
   // Managed `.gitignore` block (apply.ts, clean.ts)
   | 'gitignore-block-malformed'
   // MCP, fixed codes (verify.ts, generate.ts)
-  | 'mcp-artifact-malformed'
   | 'mcp-config-invalid'
-  | 'mcp-preserve-drifted'
-  | 'mcp-preserve-user-owned'
   | 'mcp-stale-orphaned-artifact'
-  | 'mcp-target-degraded'
-  // MCP, per-target verify states, derived from McpDoctorCode (verify.ts)
-  | `mcp-${McpDoctorCode}`
   // Instruction generate: source resolution (generate.ts)
   | 'no-instruction-sources'
   | 'source-file-not-found'
@@ -275,10 +260,4 @@ function hasErrors(diagnostics: Diagnostic[]): boolean {
 }
 
 export { error, hasErrors, notice, warning }
-export type {
-  Diagnostic,
-  DiagnosticCode,
-  DiagnosticFix,
-  DiagnosticSeverity,
-  McpDoctorCode,
-}
+export type { Diagnostic, DiagnosticCode, DiagnosticFix, DiagnosticSeverity }

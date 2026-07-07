@@ -38,12 +38,11 @@ type ProjectedIssue = {
 
 /**
  * The narrow MCP facts the issue projector reads. Sourced from the engine's own
- * `list()` MCP result; carries only the artifact-drift arrays and diagnostics
- * the projection consumes, never the raw per-target MCP internals.
+ * `list()` MCP result; carries only the verify diagnostics the projection
+ * consumes, never the raw per-server MCP internals. (Whole-file artifact drift
+ * no longer exists — every MCP surface is owned-entry, design-04.)
  */
 type McpIssueFacts = {
-  divergedManagedArtifacts: string[]
-  staleManagedArtifacts: string[]
   diagnostics: Diagnostic[]
 }
 
@@ -106,36 +105,12 @@ function skillIssues(problems: SkillProblem[]): ProjectedIssue[] {
   })
 }
 
-/** MCP issues: drift errors keyed to the owning server, stale-artifact and verify-diagnostic warnings. */
+/** MCP issues: verify diagnostics keyed to the owning server where one is named. */
 function mcpIssues(
   mcp: McpIssueFacts,
   servers: Array<{ name: string; materializedTargets: string[] }>,
 ): ProjectedIssue[] {
   const out: ProjectedIssue[] = []
-
-  for (const artifact of mcp.divergedManagedArtifacts) {
-    const server = serverForArtifact(artifact, servers)
-
-    out.push({
-      id: `mcp-diverged-${artifact}`,
-      section: 'mcp',
-      severity: 'error',
-      entity: server ?? artifact,
-      message: `Materialized config drifted from the plan at ${artifact}.`,
-      anchorKey: server,
-    })
-  }
-
-  for (const artifact of mcp.staleManagedArtifacts) {
-    out.push({
-      id: `mcp-stale-${artifact}`,
-      section: 'mcp',
-      severity: 'warning',
-      entity: artifact,
-      message: `Stale managed artifact left on disk: ${artifact}. Run agentplan generate to clean it up.`,
-      anchorKey: null,
-    })
-  }
 
   for (const [index, diagnostic] of mcp.diagnostics.entries()) {
     if (diagnostic.severity === 'notice') continue
@@ -209,5 +184,5 @@ function projectIssues({
   ]
 }
 
-export { projectIssues, serverForArtifact }
+export { projectIssues }
 export type { ProjectedIssue, IssueSection, McpIssueFacts }

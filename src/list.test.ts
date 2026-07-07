@@ -114,11 +114,10 @@ test('list reports managed MCP artifacts and server materialization', () => {
   const result = list({ configPath })
 
   expect(result?.mcp.configPath).toBe('/workspace/agentplan.jsonc')
-  // Every MCP surface is owned-entries (design-04): the whole-file target
-  // table is empty, and the detected surfaces (opencode + cursor via the fake
-  // home markers) ride the owned-entry projections instead — desired and
-  // materialized targets plus one managed-entry row per file.
-  expect(result?.mcp.targets).toEqual([])
+  // Every MCP surface is owned-entries (design-04): the detected surfaces
+  // (opencode + cursor via the fake home markers) ride the owned-entry
+  // projections — desired and materialized targets plus one managed-entry row
+  // per file.
   expect(result?.mcp.servers).toContainEqual(
     expect.objectContaining({
       name: 'docs',
@@ -142,13 +141,12 @@ test('list reports managed MCP artifacts and server materialization', () => {
 })
 
 test('list keeps owned MCP entries listed as managed when the config changed but has not regenerated', () => {
-  // Under whole-file ownership this scenario produced a 'stale-managed' row
-  // and a staleManagedArtifacts entry. Owned-entry surfaces (design-04) have
-  // no whole-file staleness projection: the lock still claims the entries it
-  // wrote, so list keeps reporting them as desired/materialized with their
-  // managed-entry rows, and the config change only becomes visible through
-  // the next `agentplan generate` (which updates the entries in place). The
-  // whole-file stale/diverged/user-owned report arrays are permanently empty.
+  // Under whole-file ownership this scenario produced a 'stale-managed' row.
+  // Owned-entry surfaces (design-04) have no whole-file staleness projection:
+  // the lock still claims the entries it wrote, so list keeps reporting them as
+  // desired/materialized with their managed-entry rows, and the config change
+  // only becomes visible through the next `agentplan generate` (which updates
+  // the entries in place).
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -171,9 +169,6 @@ test('list keeps owned MCP entries listed as managed when the config changed but
 
   const result = list({ configPath })
 
-  expect(result?.mcp.targets).toEqual([])
-  expect(result?.mcp.staleManagedArtifacts).toEqual([])
-  expect(result?.mcp.divergedManagedArtifacts).toEqual([])
   expect(result?.mcp.materializedTargets).toEqual(['opencode', 'cursor'])
   expect(result?.managedEntries).toContainEqual({
     file: '.cursor/mcp.json',
@@ -186,8 +181,7 @@ test('list claims no ownership of a user-owned MCP file it never managed', () =>
   // whole-file 'user-owned-preserved' row plus a preserve diagnostic. Under
   // owned-entries (design-04) the file is ALWAYS the user's; agentplan's claim
   // is per entry, read from the lock. With no owned-entry record for cursor,
-  // list reports no managed entries for the file and the whole-file
-  // skipped/preserved arrays stay empty — the user's file simply is not
+  // list reports no managed entries for the file — the user's file simply is not
   // agentplan's to report on until a generate splices a managed entry in.
   const { configPath } = createAgentplanWorkspace()
 
@@ -209,8 +203,6 @@ test('list claims no ownership of a user-owned MCP file it never managed', () =>
 
   const result = list({ configPath })
 
-  expect(result?.mcp.targets).toEqual([])
-  expect(result?.mcp.skippedUserOwnedArtifacts).toEqual([])
   // No managed-entry claim over the user's file: the lock never recorded one.
   expect(
     result?.managedEntries.filter((entry) => entry.file === '.cursor/mcp.json'),

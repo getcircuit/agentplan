@@ -1,5 +1,5 @@
-import { buildMcpServersArtifact, mapMcpServersEntry } from './mcp-servers.ts'
-import type { McpServersArtifact, McpServersEntry } from './mcp-servers.ts'
+import { mapMcpServersEntry } from './mcp-servers.ts'
+import type { McpServersEntry } from './mcp-servers.ts'
 import type { McpConfig } from '../mcp/validator.ts'
 
 // Cursor reads the common mcpServers JSON shape. Remote servers that require
@@ -8,19 +8,15 @@ import type { McpConfig } from '../mcp/validator.ts'
 // like Junie we write them as plain url/headers rather than rejecting them.
 // Cursor's optional static `auth` object (CLIENT_ID/CLIENT_SECRET) is a separate
 // advanced path the canonical model does not map.
-function buildCursorMcpArtifact(mcp: McpConfig): McpServersArtifact {
-  return buildMcpServersArtifact(mcp)
-}
 
 /**
  * The per-server value Cursor writes under `mcpServers.<name>` in its project
- * `.cursor/mcp.json`, or `undefined` to OMIT the server — byte-identical to what
- * {@link buildCursorMcpArtifact} places there. Exposed for the owned-entry
- * planner (design-04): Cursor's UI writes project-scope servers into the same
- * `.cursor/mcp.json`, so agentplan owns only its own server entries, not the
- * whole file. Cursor omits the remote transport `type` (unlike Claude Code), so
- * no options are passed. A disabled server maps to `undefined` (omitted),
- * matching the whole-file renderer (supportsDisabledEntries is false).
+ * `.cursor/mcp.json`, or `undefined` to OMIT the server. Cursor's UI writes
+ * project-scope servers into the same `.cursor/mcp.json`, so agentplan owns only
+ * its own server entries via the owned-entry planner (design-04), not the whole
+ * file. Cursor omits the remote transport `type` (unlike Claude Code), so no
+ * options are passed. A disabled server maps to `undefined` (omitted): Cursor
+ * has no in-file disabled stub.
  */
 function mapCursorServerEntry(
   server: McpConfig['servers'][string],
@@ -29,4 +25,4 @@ function mapCursorServerEntry(
   return mapMcpServersEntry(server, {})
 }
 
-export { buildCursorMcpArtifact, mapCursorServerEntry }
+export { mapCursorServerEntry }

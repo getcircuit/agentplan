@@ -840,10 +840,8 @@ test('returns normalized MCP config from generate result', () => {
       },
     },
   })
-  // Cursor is an owned-entry surface (design-04): it never appears in the
-  // whole-file plan (empty for every surface now); its desired state is the
-  // owned-entry operation planned for its file instead.
-  expect(result.mcpPlan.targets).toEqual([])
+  // Cursor is an owned-entry surface (design-04): its desired state is the
+  // owned-entry operation planned for its file, not a whole-file target.
   expect(result.enabledTargets.has('cursor')).toBe(true)
   const mcpSurfacePlan = result.surfacePlans.find(
     (plan) => plan.surfaceId === 'mcp',
@@ -2049,7 +2047,7 @@ test('dry run does not write any files', () => {
   expect(result.agentsContent).toBeNull()
   expect(result.lock).toBeNull()
   expect(result.schema).toBeNull()
-  expect(result.mcpPlan).toBeDefined()
+  expect(result.orphanedMcpArtifacts).toBeDefined()
   expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
   expect(fs.existsSync('/workspace/agentplan.lock.json')).toBe(false)
   expect(fs.existsSync('/workspace/CLAUDE.md')).toBe(false)

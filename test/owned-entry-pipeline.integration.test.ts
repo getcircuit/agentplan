@@ -154,7 +154,7 @@ function generateResultWith(
     harnesses: {},
     surfacePlans,
     mcp: { servers: {} },
-    mcpPlan: { targets: [], orphanedArtifacts: [] },
+    orphanedMcpArtifacts: [],
     configCreated: false,
     defaultConfigContent: null,
     detectedTargets: new Set(),

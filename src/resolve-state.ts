@@ -4,6 +4,7 @@ import path from 'node:path'
 import { agentLabel, AGENT_IDS, isAgentId } from './agents/index.ts'
 import type { AgentId } from './agents/index.ts'
 import { readLockOwnedArtifacts } from './apply.ts'
+import { doctorOwnedEntriesOnDisk } from './artifacts/doctor.ts'
 import {
   configLayer,
   loadInheritedConfig,
@@ -18,7 +19,7 @@ import {
 } from './custom-agents/sources.ts'
 import { resolveAgentGate } from './gate.ts'
 import type { TargetPreference } from './gate.ts'
-import { projectIssues, serverForArtifact } from './issues.ts'
+import { projectIssues } from './issues.ts'
 import type { ProjectedIssue } from './issues.ts'
 import { list } from './list.ts'
 import type { ListResult } from './list.ts'
@@ -32,6 +33,7 @@ import {
 } from './skills/skill-helpers.ts'
 import type { RuleKind } from './skills/skill-helpers.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
+import { resolveOwnedEntryStrategy } from './mcp/owned-entry-resolver.ts'
 import type { McpServer } from './mcp/validator.ts'
 import { resolveUserPath } from './paths.ts'
 import { resolveGlobFiles } from './source-glob.ts'
@@ -107,13 +109,14 @@ type ResolvedState = {
 }
 
 /**
- * The narrow UI-facing MCP disk projection. The dashboard only needs to know
- * which declared servers drifted (to flag their rows); everything else the old
- * raw `McpListResult` carried (per-target preference/source/output-family/omitted
- * targets) was engine-internal and never crossed into a rendered UI fact.
+ * The narrow UI-facing MCP disk projection. Every MCP surface is owned-entry
+ * (design-04), so drift is judged per managed entry: a server is drifted when
+ * any of its managed entries on disk no longer hashes to the lock's recorded
+ * per-entry proof — the user edited it, so it is theirs now, and generate will
+ * decline to overwrite it. The dashboard flags those server rows.
  */
 type ResolvedMcpDisk = {
-  /** Names of declared MCP servers whose materialized artifact diverged from the plan. */
+  /** Names of declared MCP servers with at least one drifted managed entry. */
   driftedServers: string[]
 }
 
@@ -942,12 +945,15 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   })
 
   const enabledTargets = resolveEnabledTargets(instruction, mergedTargets)
+  // One lock read feeds both the custom-agents projection and the MCP
+  // per-entry drift derivation below.
+  const lockArtifacts = readLockOwnedArtifacts(configPath)
   const customAgents = listCustomAgents({
     rootDir: repoRoot,
     sources: user.customAgentSources,
     extends: normalizeExtends(userConfig.extends),
     enabledTargets,
-    previousArtifacts: readLockOwnedArtifacts(configPath),
+    previousArtifacts: lockArtifacts,
   })
 
   // The declared server set, joined with materialization. Used three ways: the
@@ -955,30 +961,34 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   // membership, so the three never disagree about which server owns an artifact.
   const mcpServers = resolveMcpServers(instruction, userMcp, mcpDefinitions)
 
+  // Per-entry MCP drift, judged exactly the way doctor judges it: each managed
+  // entry in the lock's `mcp-entries:` records is extracted from its file by the
+  // production strategy resolver and its canonical hash compared to the recorded
+  // proof. An entry whose value the user edited is `drifted` — theirs now — and
+  // its server name flags the dashboard row. Absent or unreadable entries are
+  // doctor's report material (missing is not drift), so only `drifted` flows.
+  const driftedServers = [
+    ...new Set(
+      doctorOwnedEntriesOnDisk(
+        lockArtifacts.filter((record) => record.kind === 'owned-entries'),
+        repoRoot,
+        resolveOwnedEntryStrategy,
+      )
+        .filter((row) => row.state === 'drifted')
+        .map((row) => row.name),
+    ),
+  ].sort((left, right) => left.localeCompare(right))
+
   // The structured issue list the UI renders directly, projected here from the
   // same facts the CLI formats. The narrow disk.mcp carries only the drift fact
   // a server row reads; the per-server diagnostics and stale/diverged arrays feed
   // the issue list rather than crossing the wire raw.
   const issues = projectIssues({
     skillProblems: skillsPlan?.problems ?? [],
-    mcp: instruction
-      ? {
-          divergedManagedArtifacts: instruction.mcp.divergedManagedArtifacts,
-          staleManagedArtifacts: instruction.mcp.staleManagedArtifacts,
-          diagnostics: instruction.mcp.diagnostics,
-        }
-      : null,
+    mcp: instruction ? { diagnostics: instruction.mcp.diagnostics } : null,
     servers: mcpServers,
     customAgents: customAgents.resolvedAgents,
   })
-
-  const driftedServers = [
-    ...new Set(
-      (instruction?.mcp.divergedManagedArtifacts ?? [])
-        .map((artifact) => serverForArtifact(artifact, mcpServers))
-        .filter((name): name is string => name !== null),
-    ),
-  ]
 
   return {
     config: {

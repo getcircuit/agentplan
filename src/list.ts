@@ -8,12 +8,6 @@ import type { Diagnostic } from './diagnostics.ts'
 import { detectInstalledTargets, planMcpCapabilities } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
-import type { McpTargetPlan } from './mcp/targets.ts'
-import {
-  isMcpListManagedArtifactState,
-  projectMcpListArtifactState,
-} from './mcp/state-projection.ts'
-import type { McpListArtifactState } from './mcp/state-projection.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { listSkills } from './skills/index.ts'
 import type { SkillProblem } from './skills/index.ts'
@@ -21,20 +15,6 @@ import type { SkillProblem } from './skills/index.ts'
 type ListOptions = {
   configPath: string
   lock?: Lock | null
-}
-
-type McpTargetListEntry = {
-  /** The surface identity, unique across all surfaces. Keys lock/materialize. */
-  surfaceId: string
-  /** The owning agent's gate id, for `targets.<agentId>` lookup and display. */
-  targetId: string
-  artifactPath: string
-  artifactState: McpListArtifactState
-  status: string
-  reason: string
-  preference: string
-  preferenceSource: string
-  outputFamily: string
 }
 
 type McpServerListEntry = {
@@ -49,12 +29,8 @@ type McpServerListEntry = {
 type McpListResult = {
   configPath: string
   servers: McpServerListEntry[]
-  targets: McpTargetListEntry[]
   desiredTargets: string[]
   materializedTargets: string[]
-  skippedUserOwnedArtifacts: string[]
-  divergedManagedArtifacts: string[]
-  staleManagedArtifacts: string[]
   diagnostics: Diagnostic[]
 }
 
@@ -159,43 +135,11 @@ function buildMcpListResult(
   configPath: string,
   result: McpCapabilityPlan,
 ): McpListResult {
-  const targetEntries = result.mcpPlan.targets.map((target) => ({
-    surfaceId: target.surfaceId,
-    targetId: target.targetId,
-    artifactPath: target.rootRelativePath,
-    artifactState: projectMcpListArtifactState(target),
-    status: target.status,
-    reason: target.reason,
-    preference: target.preference,
-    preferenceSource: target.preferenceSource,
-    outputFamily: target.outputFamily,
-  }))
-
+  // Every MCP surface is owned-entry (design-04), so desired/materialized
+  // presence comes entirely from the owned-entry projection: an enabled surface
+  // is desired; one with at least one emitted managed entry is materialized.
   // These report arrays are keyed by `targetId` (the owning agent id), the
-  // identity the dashboard labels by. Ownership in the lock is keyed by
-  // `surfaceId` (see .41/.42); the two are equal for every agent today because
-  // none owns more than one MCP surface. If a multi-surface agent is ever added,
-  // these display arrays and the UI labels must move to `surfaceId` to keep the
-  // two surfaces distinct (tracked task); until then keying by
-  // targetId is correct and avoids leaking surface ids into agent-id labels.
-  // Keyed as plain strings: the merged desired-target lists below also carry
-  // owned-entry surface ids, which are never in this whole-file map (lookups
-  // for them return undefined by design).
-  const targetById = new Map<string, McpTargetPlan>(
-    result.mcpPlan.targets.map((target) => [target.targetId, target]),
-  )
-
-  const materializedTargetIds = targetEntries
-    .filter((target) => isMcpListManagedArtifactState(target.artifactState))
-    .map((target) => target.targetId)
-
-  const materializedTargetIdSet = new Set<string>(materializedTargetIds)
-
-  // Owned-entry surfaces (opencode, Gemini) left the whole-file plan, so their
-  // desired/materialized presence comes from their own projection: an enabled
-  // surface is desired; one with at least one emitted managed entry is
-  // materialized. Without this, a server managed purely via entries would list
-  // an empty materialized-targets set while its file plainly carries the entry.
+  // identity the dashboard labels by.
   const enabledOwnedEntryTargets = result.ownedEntryTargets.filter(
     (target) => target.enabled,
   )
@@ -207,76 +151,22 @@ function buildMcpListResult(
     configPath: path.resolve(configPath),
     servers: Object.entries(result.mcp.servers)
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([name, server]) => {
-        const desiredTargets = [
-          ...result.mcpPlan.targets
-            .filter((target) => target.preference === 'enabled')
-            .map((target) => target.targetId),
-          ...enabledOwnedEntryTargets.map((target) => target.targetId),
-        ]
-
-        const materializedTargets = [
-          ...desiredTargets.filter((targetId) => {
-            const target = targetById.get(targetId)
-
-            if (!materializedTargetIdSet.has(targetId)) {
-              return false
-            }
-
-            return target?.serverPlans.some(
-              (serverPlan) =>
-                serverPlan.serverName === name && serverPlan.status === 'emit',
-            )
-          }),
-          ...enabledOwnedEntryTargets
-            .filter((target) => target.emittedServers.includes(name))
-            .map((target) => target.targetId),
-        ]
-
-        const omittedTargets = [
-          ...desiredTargets.filter((targetId) => {
-            const target = targetById.get(targetId)
-
-            return target?.serverPlans.some(
-              (serverPlan) =>
-                serverPlan.serverName === name &&
-                serverPlan.status === 'omit-disabled',
-            )
-          }),
-          ...enabledOwnedEntryTargets
-            .filter((target) => target.omittedServers.includes(name))
-            .map((target) => target.targetId),
-        ]
-
-        return {
-          name,
-          enabled: server.enabled,
-          ...(server.type ? { type: server.type } : {}),
-          desiredTargets,
-          materializedTargets,
-          omittedTargets,
-        }
-      }),
-    targets: targetEntries,
-    desiredTargets: [
-      ...targetEntries
-        .filter((target) => target.preference === 'enabled')
-        .map((target) => target.targetId),
-      ...enabledOwnedEntryTargets.map((target) => target.targetId),
-    ],
-    materializedTargets: [
-      ...materializedTargetIds,
-      ...materializedOwnedEntryIds,
-    ],
-    skippedUserOwnedArtifacts: targetEntries
-      .filter((target) => target.artifactState === 'user-owned-preserved')
-      .map((target) => target.targetId),
-    divergedManagedArtifacts: targetEntries
-      .filter((target) => target.artifactState === 'managed-drifted')
-      .map((target) => target.targetId),
-    staleManagedArtifacts: targetEntries
-      .filter((target) => target.artifactState === 'stale-managed')
-      .map((target) => target.targetId),
+      .map(([name, server]) => ({
+        name,
+        enabled: server.enabled,
+        ...(server.type ? { type: server.type } : {}),
+        desiredTargets: enabledOwnedEntryTargets.map(
+          (target) => target.targetId,
+        ),
+        materializedTargets: enabledOwnedEntryTargets
+          .filter((target) => target.emittedServers.includes(name))
+          .map((target) => target.targetId),
+        omittedTargets: enabledOwnedEntryTargets
+          .filter((target) => target.omittedServers.includes(name))
+          .map((target) => target.targetId),
+      })),
+    desiredTargets: enabledOwnedEntryTargets.map((target) => target.targetId),
+    materializedTargets: materializedOwnedEntryIds,
     diagnostics: result.diagnostics,
   }
 }

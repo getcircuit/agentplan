@@ -81,76 +81,16 @@ test('any other skills problem stays a hard error verbatim with no action', () =
   })
 })
 
-test('a diverged managed artifact is an mcp error keyed to its owning server', () => {
-  const issues = projectIssues({
-    skillProblems: [],
-    mcp: {
-      divergedManagedArtifacts: ['claudeCode'],
-      staleManagedArtifacts: [],
-      diagnostics: [],
-    },
-    // The server owns the artifact because one of its materialized target ids is
-    // a substring of the diverged artifact id.
-    servers: [{ name: 'knip', materializedTargets: ['claudeCode'] }],
-    customAgents: [],
-  })
-
-  expect(issues).toEqual([
-    {
-      id: 'mcp-diverged-claudeCode',
-      section: 'mcp',
-      severity: 'error',
-      entity: 'knip',
-      message: 'Materialized config drifted from the plan at claudeCode.',
-      anchorKey: 'knip',
-    },
-  ])
-})
-
-test('a diverged artifact with no owning server falls back to the artifact id, no anchor', () => {
-  const issues = projectIssues({
-    skillProblems: [],
-    mcp: {
-      divergedManagedArtifacts: ['orphan'],
-      staleManagedArtifacts: [],
-      diagnostics: [],
-    },
-    servers: [],
-    customAgents: [],
-  })
-
-  expect(issues[0]).toMatchObject({ entity: 'orphan', anchorKey: null })
-})
-
-test('a stale managed artifact is an mcp warning naming the cleanup command', () => {
-  const issues = projectIssues({
-    skillProblems: [],
-    mcp: {
-      divergedManagedArtifacts: [],
-      staleManagedArtifacts: ['old/path'],
-      diagnostics: [],
-    },
-    servers: [],
-    customAgents: [],
-  })
-
-  expect(issues[0]).toEqual({
-    id: 'mcp-stale-old/path',
-    section: 'mcp',
-    severity: 'warning',
-    entity: 'old/path',
-    message:
-      'Stale managed artifact left on disk: old/path. Run agentplan generate to clean it up.',
-    anchorKey: null,
-  })
-})
-
 test('a notice-severity mcp diagnostic is dropped; an error one is flattened with its fix', () => {
   const diagnostics: Diagnostic[] = [
-    { severity: 'notice', code: 'mcp-artifact-stale', summary: 'just a note' },
+    {
+      severity: 'notice',
+      code: 'mcp-pending-approval',
+      summary: 'just a note',
+    },
     {
       severity: 'error',
-      code: 'mcp-artifact-diverged',
+      code: 'mcp-config-invalid',
       summary: 'drift detected.',
       source: 'claudeCode',
       fix: { kind: 'run', command: 'make generate' },
@@ -159,11 +99,7 @@ test('a notice-severity mcp diagnostic is dropped; an error one is flattened wit
 
   const issues = projectIssues({
     skillProblems: [],
-    mcp: {
-      divergedManagedArtifacts: [],
-      staleManagedArtifacts: [],
-      diagnostics,
-    },
+    mcp: { diagnostics },
     servers: [{ name: 'knip', materializedTargets: ['claudeCode'] }],
     customAgents: [],
   })

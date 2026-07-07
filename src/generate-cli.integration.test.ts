@@ -240,7 +240,6 @@ test('generate creates a fresh cursor MCP workspace journey', () => {
   // Every MCP surface is owned-entries (design-04): the whole-file artifact
   // report is permanently empty and per-entry rows carry the state instead.
   // Undetected surfaces (claudeCode, junie) simply plan no operation.
-  expect(jsonReport.mcpArtifacts).toEqual([])
   expect(jsonReport.ownedEntryArtifacts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -298,11 +297,7 @@ test('generate creates a fresh cursor MCP workspace journey', () => {
     // owned-entry registry order.
     desiredTargets: ['opencode', 'cursor'],
     materializedTargets: ['opencode', 'cursor'],
-    skippedUserOwnedArtifacts: [],
-    divergedManagedArtifacts: [],
-    staleManagedArtifacts: [],
   })
-  expect(listOutput.mcp.targets).toEqual([])
   expect(listOutput.managedEntries).toEqual(
     expect.arrayContaining([{ file: '.cursor/mcp.json', name: 'docs' }]),
   )
@@ -432,7 +427,6 @@ test('generate dry-run JSON reports MCP artifact states without writing', () => 
   })
   // The whole-file report is permanently empty (design-04); the dry run
   // predicts the owned-entry writes per entry without touching disk.
-  expect(output.mcpArtifacts).toEqual([])
   expect(output.ownedEntryArtifacts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -498,8 +492,6 @@ test('generate preserves user content in an existing .mcp.json while splicing th
 
   // No whole-file preserve machinery fires: the file is user-owned by
   // construction, and only the managed entry is claimed.
-  expect(listOutput.mcp.skippedUserOwnedArtifacts).toEqual([])
-  expect(listOutput.mcp.targets).toEqual([])
   expect(listOutput.managedEntries).toEqual(
     expect.arrayContaining([{ file: '.mcp.json', name: 'docs' }]),
   )
@@ -545,7 +537,6 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
 
     // No whole-file rows exist at all, and no owned-entry row ever touches
     // the inactive cursor surface's file.
-    expect(report.mcpArtifacts).toEqual([])
     for (const row of report.ownedEntryArtifacts as Array<{
       artifactPath: string
     }>) {
@@ -565,7 +556,6 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
 
-  expect(listOutput.mcp.staleManagedArtifacts).toEqual([])
   // No claim was ever recorded over the user's file.
   expect(listOutput.managedEntries).not.toContainEqual(
     expect.objectContaining({ file: '.cursor/mcp.json' }),
@@ -973,7 +963,6 @@ describe.each(mcpServersLifecycleCases)(
       expect(cohabitList.mcp).toMatchObject({
         desiredTargets: [label],
         materializedTargets: [label],
-        skippedUserOwnedArtifacts: [],
       })
       const cohabitDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
@@ -1056,7 +1045,6 @@ describe.each(mcpServersLifecycleCases)(
       expect(staleList.mcp).toMatchObject({
         desiredTargets: [label],
         materializedTargets: [label],
-        staleManagedArtifacts: [],
       })
       expect(runAgentplan(workspaceRoot, ['doctor']).status).toBe(0)
       const updateResult = runGenerate(workspaceRoot, ['--text'])
@@ -1168,7 +1156,6 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
   // With no MCP config there is nothing to plan on any surface: the whole-file
   // report is permanently empty (design-04) and no owned-entry operation
   // exists either.
-  expect(dryRunOutput.mcpArtifacts).toEqual([])
   expect(dryRunOutput.ownedEntryArtifacts).toEqual([])
   expect(realFs.existsSync(realPath.join(workspaceRoot, 'AGENTS.md'))).toBe(
     false,
@@ -1352,8 +1339,6 @@ test('generate preserves user content in an existing .cursor/mcp.json across CLI
 
   // No whole-file preserve machinery fires; the managed entry (and only it)
   // is claimed.
-  expect(listOutput.mcp.skippedUserOwnedArtifacts).toEqual([])
-  expect(listOutput.mcp.targets).toEqual([])
   expect(listOutput.managedEntries).toEqual(
     expect.arrayContaining([{ file: '.cursor/mcp.json', name: 'docs' }]),
   )
@@ -1532,7 +1517,6 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
       }),
     ]),
   )
-  expect(disabledList.mcp.targets).toEqual([])
 
   const disabledDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
@@ -1733,7 +1717,6 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   expect(generateResult.status).toBe(0)
   const generateOutput = JSON.parse(generateResult.stdout)
 
-  expect(generateOutput.mcpArtifacts).toEqual([])
   expect(generateOutput.ownedEntryArtifacts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -1796,7 +1779,6 @@ test('generate materializes multiple MCP targets without schema leakage', () => 
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
 
-  expect(listOutput.mcp.targets).toEqual([])
   expect(listOutput.managedEntries).toEqual(
     expect.arrayContaining([
       { file: '.cursor/mcp.json', name: 'docs' },
@@ -2118,7 +2100,6 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
     'opencode',
     'cursor',
   ])
-  expect(serverRemovalList.mcp.staleManagedArtifacts).toEqual([])
   expect(serverRemovalList.mcp.servers).toEqual([
     expect.objectContaining({
       name: 'docs',
@@ -2163,8 +2144,6 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
 
   // cursor is disabled; opencode (detected) still manages docs via entries.
   expect(targetRemovalList.mcp.materializedTargets).toEqual(['opencode'])
-  expect(targetRemovalList.mcp.staleManagedArtifacts).toEqual([])
-  expect(targetRemovalList.mcp.targets).toEqual([])
   expect(targetRemovalList.managedEntries).not.toContainEqual(
     expect.objectContaining({ file: '.cursor/mcp.json' }),
   )
@@ -2291,7 +2270,6 @@ test('generate preserves blocked MCP artifact paths without claiming ownership',
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
 
-  expect(listOutput.mcp.targets).toEqual([])
   expect(listOutput.managedEntries).not.toContainEqual(
     expect.objectContaining({ file: '.cursor/mcp.json' }),
   )

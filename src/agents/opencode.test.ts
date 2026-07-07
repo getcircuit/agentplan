@@ -1,11 +1,9 @@
 import { expect, test } from 'vitest'
 
 import {
-  buildOpencodeMcpArtifact,
   collectOpencodeMcpDiagnostics,
   mapMcpToOpencodeConfig,
   OPENCODE_SCHEMA_URL,
-  validateOpencodeMcpOutput,
 } from './opencode.ts'
 
 test('maps local MCP servers to opencode command arrays', () => {
@@ -220,97 +218,4 @@ test('collapses disabled local and remote servers to pure disabled stubs', () =>
 
   expect(config.mcp.local).toEqual({ enabled: false })
   expect(config.mcp.remote).toEqual({ enabled: false })
-})
-
-test('builds validated opencode MCP artifact content', () => {
-  const artifact = buildOpencodeMcpArtifact({
-    servers: {
-      docs: {
-        type: 'local',
-        enabled: true,
-        command: 'node',
-        args: [],
-      },
-    },
-  })
-
-  expect(artifact.content).toContain('"mcp"')
-  expect(artifact.content).toContain('"command": [')
-  expect(validateOpencodeMcpOutput(artifact.config)).toEqual({
-    ok: true,
-    errors: [],
-  })
-})
-
-test('validator rejects opencode output that leaks canonical env key', () => {
-  const result = validateOpencodeMcpOutput({
-    $schema: OPENCODE_SCHEMA_URL,
-    mcp: {
-      docs: {
-        type: 'local',
-        command: ['node'],
-        enabled: true,
-        env: { API_TOKEN: '$API_TOKEN' },
-      },
-    },
-  })
-
-  expect(result).toEqual({
-    ok: false,
-    errors: [{ path: 'opencode.mcp.docs.env', message: 'is not supported' }],
-  })
-})
-
-test('validator rejects enabled remote output without URL', () => {
-  const result = validateOpencodeMcpOutput({
-    $schema: OPENCODE_SCHEMA_URL,
-    mcp: {
-      remote: {
-        type: 'remote',
-        enabled: true,
-      },
-    },
-  })
-
-  expect(result).toEqual({
-    ok: false,
-    errors: [
-      {
-        path: 'opencode.mcp.remote.url',
-        message: 'must be an http or https URL',
-      },
-    ],
-  })
-})
-
-test('validator rejects disabled output with typed or timeout fields', () => {
-  const result = validateOpencodeMcpOutput({
-    $schema: OPENCODE_SCHEMA_URL,
-    mcp: {
-      docs: {
-        type: 'local',
-        command: ['node'],
-        enabled: false,
-        timeout: 5000,
-      },
-    },
-  })
-
-  expect(result).toEqual({
-    ok: false,
-    errors: [
-      {
-        path: 'opencode.mcp.docs.command',
-        message: 'is not valid when disabled',
-      },
-      {
-        path: 'opencode.mcp.docs.timeout',
-        message: 'is not valid when disabled',
-      },
-      {
-        path: 'opencode.mcp.docs.type',
-        message: 'is not valid when disabled',
-      },
-    ],
-  })
 })

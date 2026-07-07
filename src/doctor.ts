@@ -43,9 +43,7 @@ import {
   planMcpCapabilities,
 } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
-import { validateMcpOutputFamilyContent } from './agents/output-families.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
-import { projectMcpDoctorState } from './mcp/state-projection.ts'
 import { resolveOwnedEntryStrategy } from './mcp/owned-entry-resolver.ts'
 import { scanManagedEntryForSecrets } from './mcp/owned-entry-secrets.ts'
 import { OWNED_ENTRY_MCP_SURFACE_BY_ID } from './mcp/owned-entry-surfaces.ts'
@@ -651,33 +649,6 @@ function validateAgentsFile(
   }
 }
 
-function validateMcpArtifactOutput(
-  target: McpCapabilityPlan['mcpPlan']['targets'][number],
-  content: string,
-): string[] {
-  return validateMcpOutputFamilyContent(target.outputFamily, content)
-}
-
-function readMcpArtifactOutputErrors(
-  artifactPath: string,
-  target: McpCapabilityPlan['mcpPlan']['targets'][number],
-): string[] {
-  try {
-    if (!fs.statSync(artifactPath).isFile()) {
-      return ['is not a file']
-    }
-
-    return validateMcpArtifactOutput(
-      target,
-      fs.readFileSync(artifactPath, 'utf8'),
-    )
-  } catch (error) {
-    return [
-      `cannot read: ${error instanceof Error ? error.message : String(error)}`,
-    ]
-  }
-}
-
 /**
  * Reports orphaned MCP lock entries: paths the lock once owned at a location
  * that is no longer the current surface path (relocated or removed surfaces).
@@ -742,70 +713,20 @@ function validateMcpState(
     throw error
   }
 
-  checkMcpOrphanedArtifacts(ctx, result.mcpPlan.orphanedArtifacts, diagnostics)
+  checkMcpOrphanedArtifacts(ctx, result.orphanedMcpArtifacts, diagnostics)
 
-  // Owned-entry migration diagnostics (owned-entry-migration.ts, run inside the
-  // dry-run generate above): a deferred Case C migration (an unparseable
-  // opencode/Gemini/codex file whose whole-file record could not be split) must
-  // reach doctor's report, since those surfaces are outside the whole-file target
-  // loop below and the generic owned-artifact checks.
+  // Owned-entry lock diagnostics raised inside the dry-run generate above must
+  // reach doctor's report, since those surfaces are outside the generic
+  // owned-artifact checks: a deferred Case C migration (an unparseable
+  // owned-entry config file whose whole-file record could not be split), and a
+  // stale whole-file claim over an owned-entry path (a malformed/renamed id the
+  // migration cannot recognize; generate preserves the file and drops the claim).
   for (const diagnostic of result.diagnostics) {
-    if (diagnostic.code === 'mcp-owned-entry-migration-deferred') {
+    if (
+      diagnostic.code === 'mcp-owned-entry-migration-deferred' ||
+      diagnostic.code === 'mcp-owned-entry-stale-claim'
+    ) {
       diagnostics.push(diagnostic)
-    }
-  }
-
-  for (const target of result.mcpPlan.targets) {
-    const relPath = target.rootRelativePath
-    const artifactPath = path.join(ctx.rootDir, relPath)
-    const exists = fs.existsSync(artifactPath)
-    const projection = projectMcpDoctorState({ exists, relPath, target })
-
-    for (const message of projection.messages) {
-      if (message.severity === 'error') {
-        diagnostics.push(
-          diagError(`mcp-${message.code}`, message.message, {
-            source: relPath,
-            fix: RUN_GENERATE,
-          }),
-        )
-      } else {
-        diagnostics.push(
-          diagWarning(`mcp-${message.code}`, message.message, {
-            source: relPath,
-          }),
-        )
-      }
-    }
-
-    if (!exists) {
-      continue
-    }
-
-    // Content validation applies only to artifacts with a lock ownership
-    // record: those are the files whose bytes Agentplan wrote (or whose
-    // managed content the user has since edited, where the validation
-    // explains how it broke). Files without a record belong to the user, and
-    // judging them against the managed output subset produced persistent
-    // false "malformed" warnings for perfectly valid hand-written configs.
-    if (!target.previousContentHash) {
-      continue
-    }
-
-    const outputErrors = readMcpArtifactOutputErrors(artifactPath, target)
-
-    if (outputErrors.length > 0) {
-      diagnostics.push(
-        diagError(
-          'mcp-artifact-malformed',
-          `malformed managed MCP artifact ${relPath}`,
-          {
-            source: relPath,
-            detail: outputErrors.join('; '),
-            fix: RUN_GENERATE,
-          },
-        ),
-      )
     }
   }
 }

@@ -8,23 +8,12 @@ import { applyGenerateOutputs } from '../src/apply.ts'
 import { cleanWorkspace } from '../src/clean.ts'
 import { doctor } from '../src/doctor.ts'
 import { generate } from '../src/generate.ts'
-import {
-  buildClaudeCodeMcpArtifact,
-  mapClaudeCodeServerEntry,
-} from '../src/agents/claude-code.ts'
-import {
-  buildCopilotMcpArtifact,
-  mapCopilotServerEntry,
-} from '../src/agents/copilot.ts'
-import {
-  buildCursorMcpArtifact,
-  mapCursorServerEntry,
-} from '../src/agents/cursor.ts'
-import {
-  buildJunieMcpArtifact,
-  mapJunieServerEntry,
-} from '../src/agents/junie.ts'
+import { mapClaudeCodeServerEntry } from '../src/agents/claude-code.ts'
+import { mapCopilotServerEntry } from '../src/agents/copilot.ts'
+import { mapCursorServerEntry } from '../src/agents/cursor.ts'
+import { mapJunieServerEntry } from '../src/agents/junie.ts'
 import { validateMcpConfig } from '../src/mcp/validator.ts'
+import type { McpConfig } from '../src/mcp/validator.ts'
 import { hashText, parseJsonc } from '../src/validation.ts'
 import type { AgentId } from '../src/agents/index.ts'
 import type { Lock } from '../src/lock.ts'
@@ -128,6 +117,34 @@ function container(surface: (typeof SURFACES)[number]) {
   return doc[SURFACE_CONTAINER[surface]] as Record<string, unknown>
 }
 
+/** The live per-server mapper each surface's owned-entry planner splices with. */
+const SURFACE_MAPPER: Record<
+  (typeof SURFACES)[number],
+  (server: McpConfig['servers'][string]) => unknown
+> = {
+  claudeCode: mapClaudeCodeServerEntry,
+  cursor: mapCursorServerEntry,
+  junie: mapJunieServerEntry,
+  copilot: mapCopilotServerEntry,
+}
+
+/**
+ * The container map a surface should hold, composed from the LIVE per-server
+ * mappers over the canonical config: every enabled server maps to its per-entry
+ * value (a mapper returning undefined omits the server). This is the honest
+ * owned-entry equivalent of the pre-change whole-file renderer's container.
+ */
+function expectedContainer(
+  surface: (typeof SURFACES)[number],
+  canonical: McpConfig,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(canonical.servers)
+      .map(([name, server]) => [name, SURFACE_MAPPER[surface](server)] as const)
+      .filter(([, value]) => value !== undefined),
+  )
+}
+
 test('fresh birth: each surface writes its container with the managed server, byte-identical to the whole-file renderer', () => {
   writeConfig({
     linear: { url: 'https://linear.example' },
@@ -142,22 +159,14 @@ test('fresh birth: each surface writes its container with the managed server, by
   if (!canonical.ok) throw new Error('fixture MCP config failed to validate')
 
   // Harness-visible schema invariance: the per-entry container the owned-entry
-  // path writes is the SAME map the pre-change whole-file renderers produced.
-  // Ownership changed (per-entry, not whole-file); the output the harness reads
-  // did not. Compared against the still-exported family builders directly.
-  expect(container('claudeCode')).toEqual(
-    buildClaudeCodeMcpArtifact(canonical.value).config.mcpServers,
-  )
-  expect(container('cursor')).toEqual(
-    buildCursorMcpArtifact(canonical.value).config.mcpServers,
-  )
-  expect(container('junie')).toEqual(
-    buildJunieMcpArtifact(canonical.value).config.mcpServers,
-  )
-  // VS Code's container is `servers` (not `mcpServers`).
-  expect(container('copilot')).toEqual(
-    buildCopilotMcpArtifact(canonical.value).config.servers,
-  )
+  // path writes is the SAME map the live per-server mappers produce over the
+  // canonical config. Ownership is per-entry, but the output the harness reads is
+  // byte-identical to what the pre-change whole-file renderer emitted.
+  for (const surface of SURFACES) {
+    expect(container(surface)).toEqual(
+      expectedContainer(surface, canonical.value),
+    )
+  }
 
   // Per-server value equality against the exported owned-entry mappers, too.
   const linear = {

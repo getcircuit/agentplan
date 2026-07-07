@@ -26,10 +26,12 @@ Example (text output, the default; pass `--json` for machine-readable output):
 Generate complete.
 Config: /workspace/.acme-workspace/agentplan.jsonc
 
-MCP artifacts:
-  created    opencode    opencode.json
-  created    claudeCode  .mcp.json
+Managed MCP entries:
+  written  opencode.json :: docs
+  written  .mcp.json :: docs
 ```
+
+Every MCP surface is owned-entry (design-04): each row is one managed server entry spliced into that harness's user-owned config file, in `file :: entry` form.
 
 Example (`--dry-run --json`):
 
@@ -42,22 +44,21 @@ agentplan generate --dry-run --json
   "configPath": "/workspace/.acme-workspace/agentplan.jsonc",
   "dryRun": true,
   "noOp": false,
-  "mcpArtifacts": [
+  "agents": null,
+  "ownedEntryArtifacts": [
     {
-      "targetId": "opencode",
-      "artifactPath": "opencode.json",
-      "state": "created",
-      "status": "write",
-      "reason": "target-enabled",
-      "preference": "enabled",
-      "preferenceSource": "detected",
-      "outputFamily": "opencode"
+      "state": "written",
+      "artifactPath": "opencode.json :: docs"
+    },
+    {
+      "state": "written",
+      "artifactPath": ".mcp.json :: docs"
     }
   ]
 }
 ```
 
-Possible `state` values in the report: `created`, `updated`, `unchanged`, `preserved-user-owned`, `preserved-drifted`, `removed`, `skipped-inactive`.
+Possible `state` values on an owned-entry row: `written`, `removed`, `unchanged`, and `preserved` (the entry was edited by hand, so it is yours and the write was declined). The text report hides `unchanged` rows; JSON keeps them.
 
 Warnings print to stderr in `Warning: <summary>` format. `UserFacingError` prints as `Error: <summary>` to stderr and exits 1. Any other thrown error also exits 1.
 
@@ -65,7 +66,7 @@ Exit codes: `0` on success (including dry runs and no-ops), `1` on error.
 
 ### clean
 
-Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: every artifact the lock owns (instruction copies, harness bridge symlinks, skill runtime symlinks, custom-agent files, and MCP files) is removed, then `AGENTS.md`, then the schema and the lock.
+Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: every artifact the lock owns (instruction copies, harness bridge symlinks, skill runtime symlinks, and custom-agent files) is removed and every managed MCP entry is spliced out of its user-owned config file (the file itself is never deleted), then `AGENTS.md`, then the schema and the lock.
 
 ```
 agentplan clean [--config <path>] [--dry-run] [--json | --text]
@@ -85,15 +86,19 @@ Example (text output, the default):
 Clean complete.
 
 Artifacts:
-  removed  opencode.json
-  removed  .mcp.json
   removed  CLAUDE.md
   removed  .agents/skills/demo-skill
+
+Managed entries:
+  removed  opencode.json :: docs
+  removed  .mcp.json :: docs
 
 removed AGENTS.md (matched generated)
 
 deleted lock + schema
 ```
+
+The `Managed entries:` rows are per-server splices out of user-owned MCP config files (`file :: entry`); the files themselves survive clean, along with everything else you put in them.
 
 Example with a hand-edited file:
 
@@ -101,21 +106,23 @@ Example with a hand-edited file:
 Clean complete.
 
 Artifacts:
-  removed                 .mcp.json
   preserved (user-edited) CLAUDE.md
+
+Managed entries:
+  removed  .mcp.json :: docs
 
 preserved AGENTS.md (you edited it)
 
 lock retained (2 path(s) preserved)
 ```
 
-Report vocabulary: per artifact `removed` / `preserved (user-edited)` / `missing`; for `AGENTS.md`, `removed (matched generated)` / `preserved (you edited it)`; and a final `deleted lock + schema` or `lock retained (N path(s) preserved)`. `--dry-run` prints the same plan with `would delete lock + schema` and writes nothing.
+Report vocabulary: per artifact `removed` / `preserved (user-edited)` / `missing`; per managed entry `removed` / `preserved (user-edited)`; for `AGENTS.md`, `removed (matched generated)` / `preserved (you edited it)`; and a final `deleted lock + schema` or `lock retained (N path(s) preserved)`. `--dry-run` prints the same plan with `would delete lock + schema` and writes nothing.
 
 Exit codes: `0` on a full clean (or nothing to clean), `1` when any path was preserved, so a script can tell a complete uninstall from one that left your edits behind.
 
 ### list
 
-Reads the lock file and reports resolved sources, harness status, and live MCP artifact state. Requires a prior `generate` run.
+Reads the lock file and reports resolved sources, harness status, declared MCP servers with their materialized harnesses, and the managed MCP entries the lock owns. Requires a prior `generate` run.
 
 ```
 agentplan list [--config <path>] [--json | --text]
@@ -142,7 +149,6 @@ Universal: opencode, codex, cursor (no ~/.cursor), copilot, pi
 MCP:
   knip -> opencode, claudeCode, codex, copilot
   svelte -> opencode, claudeCode, codex, copilot
-  4 targets managed, in sync (inactive: cursor (no ~/.cursor), junie (no ~/.junie), gemini (no ~/.gemini))
 
 Skills: 82 enabled, 72 disabled, synced
   standalone: agentplan-meta, handholding-explanation, +40 more
@@ -153,28 +159,27 @@ Healthy.
 Full skills tree: agentplan skills list
 ```
 
-Possible `artifactState` values: `managed-in-sync`, `managed-drifted`, `stale-managed`, `missing-managed`, `user-owned-preserved`, `inactive-target`.
+Each MCP line names a declared server and the harnesses whose config files carry its managed entry. The JSON output additionally carries the per-server `desiredTargets` / `materializedTargets` / `omittedTargets` arrays and a `managedEntries` list (one `{ file, name }` row per managed server entry the lock owns). Judging on-disk entry state (drifted, absent, unreadable) is `doctor`'s job, not list's: list projects the lock and config only.
 
 Returns `1` if the lock file does not exist (run `agentplan generate` first).
 
 ### doctor
 
-Checks that `AGENTS.md`, the lock, the schema, harness bridges, and all MCP artifacts match the current config and sources. Uses the same materialization plan as `list`.
+Checks that `AGENTS.md`, the lock, the schema, harness bridges, and every managed MCP entry match the current config and sources. Uses the same materialization plan as `list`, plus a per-entry disk check: each managed server entry the lock owns is extracted from its user-owned config file and its canonical hash compared to the recorded proof.
 
 ```
 agentplan doctor [--config <path>]
 ```
 
-Errors print to stderr as `Error: <message>`. Warnings print as `Warning: <message>`. Typical error messages:
+Errors print to stderr as `Error: <message>`. Warnings print as `Warning: <message>`. Typical MCP messages (each names the entry in `file :: entry` form and carries a stable code):
 
 ```
-Error: missing managed MCP artifact opencode.json; rerun agentplan generate
-Error: stale managed MCP artifact .mcp.json; rerun agentplan generate
-Error: diverged managed MCP artifact .cursor/mcp.json; Agentplan will not overwrite it automatically; restore the lock-owned content or remove it before regenerating
-Warning: user-owned MCP artifact preserved: opencode.json; Agentplan will leave it untouched; remove it before regenerating if Agentplan should own it
+Warning: managed MCP entry opencode.json :: docs was edited and is now preserved as yours   (owned-entry-drifted)
+Warning: managed MCP entry .mcp.json :: docs is missing from the file                       (owned-entry-absent)
+Warning: cannot read managed MCP entry .cursor/mcp.json :: docs: its file is missing or does not parse   (owned-entry-unreadable)
 ```
 
-A drifted managed artifact (your edits to a file Agentplan owns) is an `Error`; a preserved user-owned artifact is a `Warning`.
+An edited managed entry is preserved as yours (updates stop flowing to it); a missing entry or unreadable containing file fail-closes to a `Warning` with `rerun agentplan generate` as the fix, never touching the file. A literal secret inside a managed entry of a git-tracked file is an `Error` (`mcp-owned-entry-secret-literal`).
 
 Exit codes: `0` when there are no errors (warnings are non-fatal), `1` when any error is present.
 
@@ -201,7 +206,7 @@ The dashboard's visual design system (tokens, control heights, button and badge 
 
 MCP server config lives in the `mcp` top-level key of `agentplan.jsonc`, a bare map from server name to server definition. It is optional: a workspace with no `mcp` key declares no servers. The separate root `targets` map, keyed by `AgentId`, controls which agents receive files.
 
-The `agentplan.lock.json`, `agentplan.schema.json`, and all generated MCP artifacts (`opencode.json`, `.mcp.json`, `.cursor/mcp.json`, `.junie/mcp/mcp.json`, `.codex/config.toml`) are generated files. Do not hand-edit them.
+`agentplan.lock.json` and `agentplan.schema.json` are generated files; do not hand-edit them. The MCP config files (`opencode.json`, `.mcp.json`, `.cursor/mcp.json`, `.junie/mcp/mcp.json`, `.gemini/settings.json`, `.vscode/mcp.json`, `.codex/config.toml`) are YOURS: agentplan owns only the individual server entries it splices into them (design-04), and your other content in those files is preserved. Hand-editing a managed entry's value hands that entry to you — updates stop flowing to it until you restore it or remove it.
 
 ### Full annotated example
 
@@ -351,13 +356,13 @@ Output:
 Generate complete.
 Config: /workspace/.acme-workspace/agentplan.jsonc
 
-MCP artifacts:
-  created  opencode  opencode.json
+Managed MCP entries:
+  written  opencode.json :: local-docs
 ```
 
 ### Enable the Claude Code project `.mcp.json`
 
-Set root `targets.claudeCode` to `"enabled"`. Both local stdio and remote http servers are materialized; remote entries are written as `{ "type": "http", "url": ..., "headers"? }` (transport verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10). The `type` field is emitted in Claude Code output only; Cursor and Junie keep their url-only remote shape.
+Set root `targets.claudeCode` to `"enabled"`. Both local stdio and remote http servers are materialized; remote entries are written as `{ "type": "http", "url": ..., "headers"? }` (transport verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10). The `type` field is emitted for Claude Code and Gemini; Cursor and Junie keep their url-only remote shape.
 
 ```jsonc
 {
@@ -556,17 +561,15 @@ Set root `targets.opencode` explicitly to `"disabled"`:
 
 Agentplan will not write `opencode.json`. The server registry still resolves for `list` and `doctor`.
 
-### Recover a drifted artifact
+### Recover a drifted entry
 
-`agentplan list` reports `managed-drifted` and `agentplan doctor` errors when a managed artifact has been edited outside of Agentplan.
+`agentplan doctor` warns when a managed server entry has been edited outside of Agentplan (drift is per entry, never per file):
 
 ```
-Error: diverged managed MCP artifact opencode.json; Agentplan will not overwrite it automatically; restore the lock-owned content or remove it before regenerating
+Warning: managed MCP entry opencode.json :: docs was edited and is now preserved as yours   (owned-entry-drifted)
 ```
 
-To recover: remove (or rename) the file and run `agentplan generate`. Agentplan will treat the missing file as a fresh write and record the new lock hash.
-
-To recover from a user-owned file (one Agentplan has never owned): remove or rename it, then run `agentplan generate`. Agentplan adopts an existing file only when its content is byte-identical to what it would write; anything else is preserved, never merged into.
+The edited entry is yours now: generate declines to overwrite it while sibling managed entries keep updating, and nothing else in the file is touched. To hand ownership back, either restore the entry's lock-owned value or delete the entry from the file, then run `agentplan generate` — a missing or matching entry is (re)written and re-claimed in the lock. The containing file itself is always yours; Agentplan never deletes or wholly rewrites it.
 
 ### Preview without writing
 
@@ -625,16 +628,16 @@ To add coverage for a new scenario: check the behavior matrix in [Agentplan MCP 
 
 ## Troubleshooting
 
-| Symptom                                                                     | Cause and fix                                                                                                                                                                                                                                                                                      |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doctor` reports `stale managed MCP artifact <path>`                        | The config changed but the file was not regenerated. Run `agentplan generate`.                                                                                                                                                                                                                     |
-| `doctor` reports `diverged managed MCP artifact <path>`                     | You edited a file Agentplan owns. It will not be overwritten. To return to managed content, delete the file (or restore the lock-owned content) and run `agentplan generate`; to keep your edits, leave it (Agentplan keeps preserving it).                                                        |
-| My edits to an MCP file are ignored / it is "preserved"                     | The file is drifted or user-owned, so Agentplan preserves it. Edit `agentplan.jsonc` instead, then regenerate. See [lifecycle.md](lifecycle.md#ownership-and-the-state-machine).                                                                                                                   |
-| A declared server does not appear in a tool's file                          | Either the target is not enabled (not detected installed and not explicitly enabled), or the server is disabled and that family omits disabled servers. See [output-families.md](output-families.md).                                                                                              |
-| A tool's MCP file is not written even though the tool is detected/installed | Detection defaults require servers in the merged config. Base-declared servers count, so extending the shared base config is enough on its own. If neither the base nor your `agentplan.jsonc` declares a server, declare one, or enable the agent explicitly with `targets.<agentId>: "enabled"`. |
-| A `.cursor/` or `.junie/mcp/` directory lingers after removal               | It should not; Agentplan prunes empty managed directories on removal. If files remain, they are not lock-owned (you created or edited them).                                                                                                                                                       |
-| `list` returns exit code 1                                                  | No lock file. Run `agentplan generate` first.                                                                                                                                                                                                                                                      |
-| Generated file still references an old server after I removed it            | A relocated artifact at a stale path is cleaned up only when lock-owned. If you renamed a path by hand, remove the old file manually.                                                                                                                                                              |
+| Symptom                                                                                      | Cause and fix                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doctor` warns `managed MCP entry <file> :: <name> is missing from the file`                 | The entry was removed out from under the lock. Run `agentplan generate` to restore it.                                                                                                                                                                                                             |
+| `doctor` warns `managed MCP entry <file> :: <name> was edited and is now preserved as yours` | You edited a managed entry's value, so it is yours now and updates stop flowing to it. To hand ownership back, restore the lock-owned value or delete the entry, then run `agentplan generate`; to keep your edit, leave it (Agentplan keeps preserving it).                                       |
+| My edits to a managed server entry are ignored / it is "preserved"                           | The entry drifted, so Agentplan preserves it as yours. Edit `agentplan.jsonc` instead, then regenerate. See [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership).                                                                                                                          |
+| A declared server does not appear in a tool's file                                           | Either the target is not enabled (not detected installed and not explicitly enabled), or the server is disabled and that surface's mapper omits disabled servers. See [output-families.md](output-families.md).                                                                                    |
+| A tool's MCP entries are not written even though the tool is detected/installed              | Detection defaults require servers in the merged config. Base-declared servers count, so extending the shared base config is enough on its own. If neither the base nor your `agentplan.jsonc` declares a server, declare one, or enable the agent explicitly with `targets.<agentId>: "enabled"`. |
+| An MCP config file survives `clean` / removing all servers                                   | By design: the file is yours. Removal splices managed entries out and never deletes the containing file or prunes its directories.                                                                                                                                                                 |
+| `list` returns exit code 1                                                                   | No lock file. Run `agentplan generate` first.                                                                                                                                                                                                                                                      |
+| A tool's file still references an old server after I removed it                              | The entry's value drifted before the removal, so the splice declined and the entry is preserved as yours. Delete the entry by hand, then run `agentplan generate`.                                                                                                                                 |
 
 ## See also
 

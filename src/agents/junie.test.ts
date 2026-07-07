@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
-import { buildJunieMcpArtifact } from './junie.ts'
-import { validateMcpServersOutput } from './mcp-servers.ts'
+import { mapMcpToMcpServersConfig } from './mcp-servers.ts'
 
 describe('Junie MCP package', () => {
   test('builds project mcpServers output for local and remote servers', () => {
-    const artifact = buildJunieMcpArtifact({
+    // Junie omits the remote transport `type`, so no options are passed.
+    const config = mapMcpToMcpServersConfig({
       servers: {
         archived: { enabled: false },
         docs: {
@@ -24,7 +24,7 @@ describe('Junie MCP package', () => {
       },
     })
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         docs: {
           command: 'node',
@@ -37,14 +37,12 @@ describe('Junie MCP package', () => {
         },
       },
     })
-    expect(artifact.content).toBe(
-      `${JSON.stringify(artifact.config, null, 2)}\n`,
-    )
-    expect(artifact.content).not.toContain('archived')
+    // The disabled server is omitted entirely.
+    expect(config.mcpServers).not.toHaveProperty('archived')
   })
 
   test('omits disabled servers because Junie has no persisted disabled field', () => {
-    const artifact = buildJunieMcpArtifact({
+    const config = mapMcpToMcpServersConfig({
       servers: {
         active: { type: 'local', command: 'node', args: [], enabled: true },
         muted: {
@@ -57,13 +55,13 @@ describe('Junie MCP package', () => {
       },
     })
 
-    expect(Object.keys(artifact.config.mcpServers)).toEqual(['active'])
-    expect(artifact.content).not.toContain('muted')
-    expect(artifact.content).not.toContain('should-not-leak')
+    expect(Object.keys(config.mcpServers)).toEqual(['active'])
+    // The disabled server and its env token never reach the config.
+    expect(config.mcpServers).not.toHaveProperty('muted')
   })
 
   test('materializes OAuth remote servers as url/headers because Junie authorizes at runtime', () => {
-    const artifact = buildJunieMcpArtifact({
+    const config = mapMcpToMcpServersConfig({
       servers: {
         remote: {
           type: 'remote',
@@ -75,7 +73,7 @@ describe('Junie MCP package', () => {
       },
     })
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         remote: {
           url: 'https://mcp.example.com/sse',
@@ -83,35 +81,7 @@ describe('Junie MCP package', () => {
         },
       },
     })
-    expect(artifact.content).not.toContain('oauth')
-    expect(artifact.content).not.toContain('scopes')
-  })
-
-  test('validates well-formed mcpServers output and rejects malformed output', () => {
-    expect(
-      validateMcpServersOutput({
-        mcpServers: {
-          docs: { command: 'node', args: ['docs.js'] },
-          search: { url: 'https://mcp.example.com/search' },
-        },
-      }),
-    ).toEqual({ ok: true, errors: [] })
-
-    const result = validateMcpServersOutput({
-      mcpServers: {
-        broken: { command: '' },
-        badRemote: { url: 'not-a-url' },
-      },
-    })
-
-    expect(result.ok).toBe(false)
-    if (!result.ok) {
-      expect(result.errors).toContain(
-        'mcpServers.broken.command must be a non-empty string',
-      )
-      expect(result.errors).toContain(
-        'mcpServers.badRemote.url must be an http(s) URL',
-      )
-    }
+    // oauth (and its scopes) is dropped: Junie authorizes at runtime.
+    expect(config.mcpServers.remote).not.toHaveProperty('oauth')
   })
 })

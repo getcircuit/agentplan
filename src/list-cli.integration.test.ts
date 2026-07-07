@@ -116,11 +116,10 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
   // A declared server renders one line with its materialized owned-entry
   // targets (opencode + cursor are detection-defaulted via the fake home).
   expect(result.stdout).toMatch(/docs -> opencode, cursor/)
-  // Every MCP surface is owned-entries (design-04): the whole-file table is
-  // empty and the block collapses to its summary line.
-  expect(result.stdout).toMatch(/0 targets managed, in sync/)
-  // No inactive rows or per-target rows exist in the healthy path.
+  // Every MCP surface is owned-entries (design-04): the whole-file target-status
+  // block is gone, so no per-target or inactive rows appear.
   expect(result.stdout).not.toContain('inactive-target')
+  expect(result.stdout).not.toContain('targets managed')
   expect(result.stdout).not.toMatch(/managed-in-sync\s+cursor/)
   // The skills summary and the full-tree hint both appear.
   expect(result.stdout).toMatch(/Skills: \d+ enabled, \d+ disabled, synced/)
@@ -150,9 +149,9 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   const textList = runAgentplan(workspaceRoot, ['list', '--text'])
 
   expect(textList.status).toBe(0)
-  // Every MCP surface is owned-entries (design-04): the whole-file table is
-  // empty and collapses to its summary line, with no per-target rows.
-  expect(textList.stdout).toMatch(/0 targets managed, in sync/)
+  // Every MCP surface is owned-entries (design-04): the whole-file target-status
+  // block is gone, so no per-target rows appear.
+  expect(textList.stdout).not.toContain('targets managed')
   expect(textList.stdout).not.toMatch(/managed-in-sync\s+cursor/)
   // The inactive junie target never appears as a row.
   expect(textList.stdout).not.toContain('inactive-target')
@@ -180,7 +179,6 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
     'claudeCode',
     'cursor',
   ])
-  expect(output.mcp.targets).toEqual([])
   // Per-entry ownership rows replace the whole-file managed-in-sync state.
   expect(output.managedEntries).toEqual(
     expect.arrayContaining([
@@ -240,16 +238,11 @@ test('list JSON exposes MCP artifact status collections', () => {
   // Owned-entry surfaces (design-04) have no whole-file staleness projection:
   // the lock still claims the entries it wrote, so the config change stays
   // invisible to list until the next generate updates the entries in place.
-  // The whole-file status collections are permanently empty.
   expect(output.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
     desiredTargets: ['opencode', 'cursor'],
     materializedTargets: ['opencode', 'cursor'],
-    skippedUserOwnedArtifacts: [],
-    divergedManagedArtifacts: [],
-    staleManagedArtifacts: [],
   })
-  expect(output.mcp.targets).toEqual([])
   // The per-entry ownership rows carry the managed state instead.
   expect(output.managedEntries).toEqual(
     expect.arrayContaining([
@@ -300,7 +293,8 @@ test('doctor surfaces a tampered managed MCP entry; list stays a lock projection
   const listResult = runAgentplan(workspaceRoot, ['list', '--text'])
 
   expect(listResult.status).toBe(0)
-  expect(listResult.stdout).toMatch(/0 targets managed, in sync/)
+  // list projects only lock + config, so the tampered entry surfaces no drift row.
+  expect(listResult.stdout).not.toContain('targets managed')
   expect(listResult.stdout).not.toContain('managed-drifted')
 
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
@@ -405,7 +399,7 @@ test('list degrades to a dim note when the skills inventory cannot be read', () 
 
   expect(result.status).toBe(0)
   // The MCP block still renders, proving the whole list did not fail.
-  expect(result.stdout).toMatch(/targets managed, in sync/)
+  expect(result.stdout).toMatch(/docs ->/)
   // The skills section degrades to the dim not-generated note.
   expect(result.stdout).toContain('Skills: not generated yet')
 })
@@ -420,7 +414,7 @@ test('list emits no ANSI to piped stdout even when NO_COLOR is unset', () => {
   const result = runAgentplan(workspaceRoot, ['list', '--text'], {})
 
   expect(result.status).toBe(0)
-  expect(result.stdout).toMatch(/targets managed, in sync/)
+  expect(result.stdout).toMatch(/docs ->/)
   expect(result.stdout).not.toContain('\u001B')
 })
 

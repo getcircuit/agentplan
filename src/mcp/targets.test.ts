@@ -1,121 +1,23 @@
 import { expect, test } from 'vitest'
 
-import { WHOLE_FILE_MCP_SURFACE_IDS, mcpSurfaces } from '../agents/index.ts'
+import { mcpSurfaces } from '../agents/index.ts'
 import {
-  buildMcpMaterializationPlan,
-  MCP_TARGETS,
   mcpLedgerId,
   mcpOwnedEntriesLedgerId,
   readUnifiedMcpOwnership,
-  splitMcpOwnership,
 } from './targets.ts'
 
-import { buildTestLocalServer } from '#test/utils/agentplan-fixtures.ts'
-
 // Every MCP surface owns its server entries inside a user-owned native config
-// file now (design-04, extended after the ownership audit): opencode, Gemini,
-// Codex, Claude Code, Cursor, Junie, and Copilot all carry
-// `ownershipMode: 'owned-entries'`. The whole-file lifecycle this module
-// implements (MCP_TARGETS, buildMcpMaterializationPlan's status/reason decision
-// tree, the whole-file half of the ownership reader) therefore has NO remaining
-// production surface: MCP_TARGETS is empty, the plan is always empty, and a
-// whole-file `mcp:<id>` / legacy `mcp.targets[]` record for any REGISTERED
-// surface is excluded from the whole-file reader (the owned-entry migration
-// owns it instead). Only a record for a surface id that is no longer registered
-// at all (retired in a past version) still flows through the whole-file cleanup
-// path. The tests below pin exactly that reality; the preserve/adopt/update/
-// remove semantics the old whole-file tests covered live on per entry in
+// file (design-04): opencode, Gemini, Codex, Claude Code, Cursor, Junie, and
+// Copilot are all owned-entry. This module keeps only the lock-ledger identity
+// helpers and the previous-ownership reader that recovers a lock's whole-file
+// MCP claims — which now only exist for surfaces retired from the registry (an
+// old version wrote them and the surface no longer exists), scheduled for
+// lock-owned cleanup. A record for a still-registered owned-entry surface is
+// excluded here; the owned-entry migration owns it (splitting it into a
+// removable orphan would delete the user's file). The preserve/adopt/update/
+// remove semantics the old whole-file plan covered live per entry in
 // test/owned-entry-*.integration.test.ts.
-
-test('represents MCP targets independently from instruction harnesses', () => {
-  // Every registered MCP surface is owned-entries (design-04), so the
-  // whole-file target map is EMPTY: no surface projects into it.
-  expect(MCP_TARGETS).toEqual({})
-  expect(WHOLE_FILE_MCP_SURFACE_IDS).toEqual([])
-
-  // Belt and suspenders directly against the registry: every mcp surface row
-  // declares the owned-entry ownership mode and no whole-file builder.
-  for (const { surface } of mcpSurfaces()) {
-    expect(surface.ownershipMode).toBe('owned-entries')
-    expect(surface.buildArtifact).toBeNull()
-  }
-})
-
-test('plans zero whole-file targets regardless of gates, detection, and ownership options', () => {
-  // The whole-file planner still runs (generate calls it), but with an empty
-  // MCP_TARGETS it must plan NOTHING under every option combination the old
-  // per-mechanic tests exercised: detection-defaulted, explicit enabled or
-  // disabled gates, degraded targets, declared servers or none, and
-  // desired/existing/previous artifact state for an ex-whole-file path. The
-  // gate and ownership semantics themselves now live in the owned-entry
-  // planner (test/owned-entry-mcp-generate.integration.test.ts et al.).
-  const servers = {
-    docs: buildTestLocalServer({ args: ['scripts/mcp/docs.js'] }),
-  }
-  const ownershipOptions = {
-    desiredArtifacts: { cursor: { contentHash: 'desired-hash' } },
-    existingArtifacts: {
-      '.cursor/mcp.json': { contentHash: 'existing-hash' },
-    },
-    previousTargets: [
-      {
-        targetId: 'cursor',
-        artifactPath: '.cursor/mcp.json',
-        contentHash: 'previous-agentplan-hash',
-      },
-    ],
-  }
-
-  const scenarios = [
-    buildMcpMaterializationPlan({ servers }, {}, {}),
-    buildMcpMaterializationPlan(
-      { servers },
-      {},
-      { detectedTargets: new Set(['cursor', 'claudeCode']) },
-    ),
-    buildMcpMaterializationPlan(
-      { servers },
-      { cursor: 'disabled', junie: 'enabled' },
-      { detectedTargets: new Set(['cursor']) },
-    ),
-    buildMcpMaterializationPlan(
-      { servers },
-      {},
-      {
-        detectedTargets: new Set(['claudeCode']),
-        degradedTargets: new Set(['claudeCode']),
-      },
-    ),
-    buildMcpMaterializationPlan({ servers: {} }, { junie: 'enabled' }),
-    buildMcpMaterializationPlan({ servers }, {}, ownershipOptions),
-    buildMcpMaterializationPlan({ servers: {} }, {}, ownershipOptions),
-  ]
-
-  for (const plan of scenarios) {
-    expect(plan.targets).toEqual([])
-  }
-})
-
-test('passes orphaned artifacts through the plan for lock-owned cleanup', () => {
-  // orphanedArtifacts is the one whole-file plan channel that still matters:
-  // a record for a RETIRED surface id (no longer registered) is scheduled for
-  // lock-owned removal so the old file is not left behind. Registered surface
-  // ids never reach here (readUnifiedMcpOwnership excludes them; the
-  // owned-entry migration owns their records).
-  const orphan = {
-    targetId: 'retiredSurface',
-    artifactPath: 'old-retired-mcp.json',
-    contentHash: 'stale-hash',
-  }
-  const plan = buildMcpMaterializationPlan(
-    { servers: {} },
-    {},
-    { orphanedArtifacts: [orphan] },
-  )
-
-  expect(plan.targets).toEqual([])
-  expect(plan.orphanedArtifacts).toEqual([orphan])
-})
 
 test('readUnifiedMcpOwnership reads a unified-only lock', () => {
   // Whole-file `mcp:<id>` records are only read back for surface ids that are
@@ -235,8 +137,8 @@ test('readUnifiedMcpOwnership unions a mixed lock without dropping either half',
 test('readUnifiedMcpOwnership excludes every registered owned-entry surface from both lock shapes', () => {
   // The design-04 guard, asserted exhaustively: a stale whole-file record for
   // ANY registered surface — unified or legacy — never flows into whole-file
-  // ownership, where split would classify it orphaned and schedule a removal
-  // that deletes the user's file. The owned-entry migration owns these records.
+  // ownership, where it would be scheduled as a removal that deletes the user's
+  // file. The owned-entry migration owns these records.
   const surfaceIds = mcpSurfaces().map(({ surface }) => surface.surfaceId)
 
   expect(surfaceIds.length).toBeGreaterThan(0)
@@ -283,31 +185,6 @@ test('readUnifiedMcpOwnership drops hashless and path-escaping records', () => {
   })
 
   expect(records).toEqual([])
-})
-
-test('splitMcpOwnership separates relocated and unknown surfaces from current ones', () => {
-  // With MCP_TARGETS empty, NO record can be "current": every whole-file
-  // ownership record that survives the reader belongs to an unregistered
-  // surface and is orphaned cleanup. (The reader already excluded records for
-  // live owned-entry surface ids before this split runs.)
-  const { current, orphaned } = splitMcpOwnership([
-    { targetId: 'ghost', artifactPath: 'ghost.json', contentHash: 'g' },
-    {
-      targetId: 'retiredA',
-      artifactPath: 'retired-a.json',
-      contentHash: 'ra',
-    },
-  ])
-
-  expect(current).toEqual([])
-  expect(orphaned).toEqual([
-    { targetId: 'ghost', artifactPath: 'ghost.json', contentHash: 'g' },
-    {
-      targetId: 'retiredA',
-      artifactPath: 'retired-a.json',
-      contentHash: 'ra',
-    },
-  ])
 })
 
 test('owned-entry ledger ids are disjoint from whole-file mcp ledger ids', () => {

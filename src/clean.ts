@@ -35,7 +35,7 @@ import type {
 import { isRecord } from './validation.ts'
 import { resolveOwnedEntryStrategy } from './mcp/owned-entry-resolver.ts'
 import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
-import { OWNED_ENTRY_MCP_SURFACES } from './mcp/owned-entry-surfaces.ts'
+import { OWNED_ENTRY_SURFACE_PATHS } from './mcp/owned-entry-surfaces.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { expectedContent } from './generate.ts'
 import { scanGitignoreBlock, stripManagedGitignore } from './gitignore-block.ts'
@@ -246,17 +246,6 @@ function filePrune(id: string): Pick<ArtifactRemoval, 'prune' | 'pruneWithin'> {
 
   return { prune: false }
 }
-
-/**
- * The set of root-relative paths agentplan owns per ENTRY, never as a whole file
- * (opencode.json, .gemini/settings.json, .codex/config.toml). Under design-04 these
- * three files are user-owned; agentplan only ever splices individual MCP server
- * entries into them. clean must therefore NEVER plan a whole-file unlink of any of
- * these paths, whatever a lock record's id or kind says.
- */
-const OWNED_ENTRY_SURFACE_PATHS = new Set(
-  OWNED_ENTRY_MCP_SURFACES.map((surface) => surface.artifactPath),
-)
 
 /**
  * True for a whole-file `file` record whose PATH is one agentplan owns per entry

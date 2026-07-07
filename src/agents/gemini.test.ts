@@ -1,23 +1,27 @@
 import { describe, expect, test } from 'vitest'
 
-import { buildGeminiMcpArtifact } from './gemini.ts'
+import { mapMcpToMcpServersConfig } from './mcp-servers.ts'
 
 describe('Gemini CLI MCP package', () => {
   test('builds .gemini/settings.json mcpServers for local servers and omits disabled servers', () => {
-    const artifact = buildGeminiMcpArtifact({
-      servers: {
-        archived: { enabled: false },
-        docs: {
-          type: 'local',
-          command: 'node',
-          args: ['scripts/mcp/docs.js'],
-          env: { DOCS_TOKEN: '${DOCS_TOKEN}' },
-          enabled: true,
+    // Gemini tags remote entries with the http transport type.
+    const config = mapMcpToMcpServersConfig(
+      {
+        servers: {
+          archived: { enabled: false },
+          docs: {
+            type: 'local',
+            command: 'node',
+            args: ['scripts/mcp/docs.js'],
+            env: { DOCS_TOKEN: '${DOCS_TOKEN}' },
+            enabled: true,
+          },
         },
       },
-    })
+      { remoteTransportType: 'http' },
+    )
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         docs: {
           command: 'node',
@@ -26,22 +30,26 @@ describe('Gemini CLI MCP package', () => {
         },
       },
     })
-    expect(artifact.content).not.toContain('archived')
+    // The disabled server is omitted entirely.
+    expect(config.mcpServers).not.toHaveProperty('archived')
   })
 
   test('renders remote servers as url + type http (Streamable HTTP), not the deprecated httpUrl', () => {
-    const artifact = buildGeminiMcpArtifact({
-      servers: {
-        figma: {
-          type: 'remote',
-          url: 'https://mcp.figma.com/mcp',
-          headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
-          enabled: true,
+    const config = mapMcpToMcpServersConfig(
+      {
+        servers: {
+          figma: {
+            type: 'remote',
+            url: 'https://mcp.figma.com/mcp',
+            headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+            enabled: true,
+          },
         },
       },
-    })
+      { remoteTransportType: 'http' },
+    )
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         figma: {
           type: 'http',
@@ -51,23 +59,29 @@ describe('Gemini CLI MCP package', () => {
       },
     })
     // Gemini deprecated httpUrl in favor of url + type; never emit it.
-    expect(artifact.content).not.toContain('httpUrl')
+    expect(config.mcpServers.figma).not.toHaveProperty('httpUrl')
   })
 
   test('drops oauth and timeoutMs from remote servers silently', () => {
-    const artifact = buildGeminiMcpArtifact({
-      servers: {
-        figma: {
-          type: 'remote',
-          url: 'https://mcp.figma.com/mcp',
-          oauth: { scopes: ['files:read'], resource: 'https://mcp.figma.com' },
-          timeoutMs: 15000,
-          enabled: true,
+    const config = mapMcpToMcpServersConfig(
+      {
+        servers: {
+          figma: {
+            type: 'remote',
+            url: 'https://mcp.figma.com/mcp',
+            oauth: {
+              scopes: ['files:read'],
+              resource: 'https://mcp.figma.com',
+            },
+            timeoutMs: 15000,
+            enabled: true,
+          },
         },
       },
-    })
+      { remoteTransportType: 'http' },
+    )
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         figma: {
           type: 'http',
@@ -75,7 +89,7 @@ describe('Gemini CLI MCP package', () => {
         },
       },
     })
-    expect(artifact.content).not.toContain('oauth')
-    expect(artifact.content).not.toContain('timeout')
+    expect(config.mcpServers.figma).not.toHaveProperty('oauth')
+    expect(config.mcpServers.figma).not.toHaveProperty('timeoutMs')
   })
 })

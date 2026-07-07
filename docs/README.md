@@ -124,17 +124,16 @@ You do not need this section to use Agentplan. It is the map for extending it: t
     agents/                      # agents bundle: registry + per-agent adapters + output families
       index.ts                   # AGENTS registry, Agent/Surface types,
       |                          #   detection, surface/target-id derivation
-      claude-code.ts             # Claude Code mcpServers artifact builder
+      claude-code.ts             # Claude Code per-server .mcp.json entry mapper + diagnostics
       codex/                     # Codex agent adapter (index.ts) + TOML writer/parser (toml.ts)
-      copilot.ts                 # GitHub Copilot vscodeServers artifact builder
-      cursor.ts                  # Cursor mcpServers artifact builder
-      gemini.ts                  # Gemini mcpServers artifact builder
-      junie.ts                   # Junie mcpServers artifact builder
-      mcp-servers.ts             # shared mcpServers family builder + validator
-      opencode.ts                # opencode artifact builder + output validator
-      vscode-servers.ts          # shared vscodeServers (.vscode/mcp.json) family builder
+      copilot.ts                 # GitHub Copilot per-server .vscode/mcp.json entry mapper
+      cursor.ts                  # Cursor per-server .cursor/mcp.json entry mapper
+      gemini.ts                  # Gemini per-server settings.json entry mapper
+      junie.ts                   # Junie per-server .junie/mcp/mcp.json entry mapper
+      mcp-servers.ts             # shared mcpServers-family per-server mapper
+      opencode.ts                # opencode per-server entry mapper + diagnostics
+      vscode-servers.ts          # shared vscodeServers (.vscode/mcp.json) per-server mapper
       mcp-diagnostics.ts         # AgentMcpDiagnosticCollector type + diagnostic input contract
-      output-families.ts         # MCP_OUTPUT_FAMILIES registry
     apply.ts                     # the write transaction: ordering, per-surface materialize, ledger write
     artifacts/                   # surface-neutral artifact engine
       ledger.ts                  # OwnedArtifact entries + the structural lock parser
@@ -148,12 +147,16 @@ You do not need this section to use Agentplan. It is the map for extending it: t
       parse.ts                   # canonical md+YAML agent file parser
       renderers/markdown.ts      # md+YAML renderer (every harness but Codex)
       renderers/codex-toml.ts    # Codex .toml renderer (body -> developer_instructions)
-    mcp/                         # MCP planner: pure data in, pure data out
+    mcp/                         # MCP planning: pure data in, pure data out
       validator.ts               # McpConfig type + validateMcpConfig (imports only validation.ts)
       config.ts                  # resolveMcpConfig: base/user merge
-      targets.ts                 # MCP_TARGETS derived from registry, buildMcpMaterializationPlan
-      materialize.ts             # plan -> ArtifactOperations projection for the executor
-      state-projection.ts        # generate/list/doctor state projection from McpTargetPlan
+      owned-entry-surfaces.ts    # OWNED_ENTRY_MCP_SURFACES registry: container keys, mappers, strategies
+      owned-entry-planner.ts     # buildOwnedEntryMcpPlan: grouped per-entry upserts + removals
+      owned-entry-migration.ts   # pre-plan whole-file -> per-entry lock migration (design-04)
+      owned-entry-resolver.ts    # lock record -> format strategy for clean/doctor
+      owned-entry-secrets.ts     # secrets gate over managed entries in git-tracked files
+      targets.ts                 # MCP lock-ledger ids + retired whole-file claim reader
+      materialize.ts             # planMcpOrphanRemovals: retired-surface cleanup operations
     generate.ts                  # Orchestrator: load config, resolve sources, build plan, return GenerateResult
     generate-workspace.ts        # single engine entry: assemble every surface, apply via the transaction
     config-pipeline.ts           # shared load/resolve pipeline reused by generate and the read projections
@@ -184,15 +187,16 @@ cli.ts
   -> generate.ts, generate-workspace.ts, list.ts, doctor.ts, harnesses.ts
        -> agents/index.ts  (registry + adapters)
        -> gate.ts  (resolveAgentGate: the shared cross-surface enable/disable gate)
-       -> mcp/targets.ts, mcp/materialize.ts, mcp/config.ts, mcp/state-projection.ts
-            -> artifacts/ledger.ts, artifacts/materialize.ts  (surface-neutral engine)
+       -> mcp/owned-entry-planner.ts, mcp/targets.ts, mcp/materialize.ts, mcp/config.ts
+            -> mcp/owned-entry-surfaces.ts  (per-surface mappers + strategies)
+            -> artifacts/ledger.ts, artifacts/materialize.ts, artifacts/owned-entry.ts  (surface-neutral engine)
             -> mcp/validator.ts  (imports only validation.ts)
        -> validation.ts
 ```
 
-`gate.ts` is a leaf below every planner. It imports only the `AgentId` type from `agents/index.ts` and the `McpTargetPreference` type from `mcp/validator.ts`. The harness planner, the MCP planner (`mcp/targets.ts`), and resolve-state all import `resolveAgentGate` from it, so the gate belongs to no single surface and `mcp/` is not a runtime hub for it.
+`gate.ts` is a leaf below every planner. It imports only the `AgentId` type from `agents/index.ts` and the `McpTargetPreference` type from `mcp/validator.ts`. The harness planner, the owned-entry MCP planner (`mcp/owned-entry-planner.ts`), and resolve-state all import `resolveAgentGate` from it, so the gate belongs to no single surface and `mcp/` is not a runtime hub for it.
 
-`mcp/validator.ts` imports only `validation.ts`, so it is a pure config validator with no edge back into `agents/`. `agents/index.ts` imports the per-agent builders, `output-families.ts`, the `McpConfig` type from `mcp/validator.ts`, and `validation.ts`; it does not import `mcp/targets.ts` or `generate.ts`. `mcp/targets.ts` reads `AGENTS` from `agents/index.ts` at module load to derive `MCP_TARGETS`, and its only edge back is a type-only import of `McpConfig`, so nothing forms a runtime cycle.
+`mcp/validator.ts` imports only `validation.ts`, so it is a pure config validator with no edge back into `agents/`. `agents/index.ts` imports the per-agent diagnostic collectors, and it does not import `mcp/targets.ts` or `generate.ts`. `mcp/targets.ts` imports only the ledger parser, `validation.ts`, and the owned-entry surface registry, so nothing forms a runtime cycle.
 
 ### One engine, two frontends
 
@@ -206,28 +210,29 @@ Editing config is a separate two-phase mutation, not part of the artifact transa
 
 #### Data-object registry, not OOP adapters
 
-`AGENTS` in `agents/index.ts` is a typed plain-object array with one entry per supported tool. The engine projects that array to derive `MCP_TARGETS`, `HARNESSES`, the JSON Schema for `agentplan.schema.json`, the validator's known target-id set, and the lock/list/doctor views. No switch statements scattered across files.
+`AGENTS` in `agents/index.ts` is a typed plain-object array with one entry per supported tool. The engine projects that array to derive `HARNESSES`, the JSON Schema for `agentplan.schema.json`, the validator's known target-id set, and the lock/list/doctor views; every mcp surface row pairs with its entry in the owned-entry surface registry (`OWNED_ENTRY_MCP_SURFACES`), which carries the container key, per-server mapper, and format strategy that materialize it. No switch statements scattered across files.
 
 The invariant test in `agent-registry-invariants.test.ts` proves this single-source property:
 
 ```ts
 expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
-expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
+// every registry mcp surface is driven by the owned-entry surface registry
+expect(OWNED_ENTRY_MCP_SURFACE_IDS.has(surface.surfaceId)).toBe(true)
 ```
 
 Adding an agent means adding one entry to `AGENTS`. The projections follow automatically.
 
-#### Lock ownership and content-hash drift detection
+#### Lock ownership and per-entry drift detection
 
-Agentplan writes MCP artifacts with lock-backed ownership. After each `generate` run, `agentplan.lock.json` records every owned MCP artifact in the unified `artifacts[]` ledger under an `mcp:<surfaceId>` id, carrying its `path` and a SHA-256 `contentHash`. On the next run, `readPreviousMcpTargets` in `generate.ts` reads ownership back via `readUnifiedMcpOwnership` (which also migrates the legacy `mcp.targets[]` section an older lock may carry). `resolveTargetStatus` in `mcp/targets.ts` then compares the file's current hash against the lock:
+Agentplan writes MCP config with lock-backed ownership, per server entry (design-04). After each `generate` run, `agentplan.lock.json` records each surface's managed entries in the unified `artifacts[]` ledger under an `mcp-entries:<surfaceId>` id (`kind: 'owned-entries'`), carrying the file's `path` and an `entries` map of managed server name to a hash of that entry's canonical value. On the next run, each entry re-proves ownership at touch time:
 
-- Hash matches `previousContentHash`: Agentplan owns the file and may update or remove it.
-- Hashes differ: the file has drifted (you edited it) and is preserved with a warning.
-- No lock entry: the file is user-owned and is preserved without a warning.
+- The entry's canonical hash matches its recorded proof: Agentplan owns that entry and may update or remove it.
+- The hashes differ: the entry has drifted (you edited it), so it is yours now and only that entry is declined; sibling managed entries still update.
+- No record covers the entry: it is user-owned cohabitation and is never touched.
 
-The surface-neutral executor `materializeArtifacts` in `artifacts/materialize.ts` re-checks the on-disk hash against the recorded proof immediately before each write or removal, closing the race between planning and writing. `mcp/materialize.ts` projects the MCP plan into the executor's `ArtifactOperations` via `planToArtifactOperations`, so the MCP surface runs the same proof-checked path as every other surface.
+The containing file is always the user's; Agentplan never generates, rewrites, or deletes it whole. A whole-file `mcp:<surfaceId>` record only survives in a lock as a retired-surface claim; `readUnifiedMcpOwnership` in `mcp/targets.ts` reads those back and `planMcpOrphanRemovals` in `mcp/materialize.ts` schedules proof-checked cleanup of the old files — refusing, by path, ever to plan a removal of an owned-entry surface file, whatever the record's id says.
 
-The lock is a ledger, not a report. An entry exists only for owned artifacts and carries exactly `targetId`, `artifactPath`, and `contentHash`. Everything a human wants to know (status, reasons, preferences) is recomputed live by `list` and `doctor`, never persisted.
+The lock is a ledger, not a report. A record exists only for owned entries and carries exactly the fields read back as proof. Everything a human wants to know (status, reasons, preferences) is recomputed live by `list` and `doctor`, never persisted.
 
 #### Secret safety
 
@@ -259,20 +264,19 @@ A single `agentplan generate` call runs this sequence. Every step returns data; 
 1. Parse `agentplan.jsonc` (JSONC) and resolve the base config from `extends`.
 2. Merge base and user `mcp` sections via `resolveMcpConfig` in `mcp/config.ts`.
 3. Validate the merged config with `validateMcpConfig` in `mcp/validator.ts`.
-4. Read previous lock targets and existing on-disk artifact hashes.
-5. Build `McpMaterializationPlan` via `buildMcpMaterializationPlan` in `mcp/targets.ts`: one `McpTargetPlan` per registered target, each carrying `status` (`write`, `update`, `unchanged`, `preserve`, `remove`, `skip`) and `reason`.
-6. Build `McpArtifact[]` by calling each agent's `buildArtifact` function, then project those plus the plan into the `mcp` surface's `ArtifactOperations`. The harness bridge plan produces the `harness` surface the same way.
-7. Assemble `GenerateResult` carrying `surfacePlans` (the `mcp` and `harness` `SurfacePlan` rows, each with its operations, ledger, and diagnostics, in fixed write order) and `mcpPlan` (the planner's desired target state). The result carries no separate `mcpArtifacts` array; the artifacts live inside the `mcp` surface's operations.
+4. Migrate any pre-design-04 whole-file lock claims to per-entry records (`migrateOwnedEntryLock`), then read the remaining whole-file claims — retired surfaces only — via `readUnifiedMcpOwnership`.
+5. Plan per entry: `buildOwnedEntryMcpPlan` in `mcp/owned-entry-planner.ts` maps each enabled server through its surface's per-server mapper into one grouped operation per surface (upserts plus removals for entries that fell out of the config); Codex plans through `planCodexOwnedEntrySurface`. `planMcpOrphanRemovals` turns the retired-surface claims into proof-carrying removals.
+6. Assemble `GenerateResult` carrying `surfacePlans` (the `mcp` and `harness` `SurfacePlan` rows, each with its operations, owned-entry operations, ledger, and diagnostics, in fixed write order) and `orphanedMcpArtifacts` (the retired claims this run will clean up).
 
 `apply.ts` then writes to disk in this order (see `applyGenerateOutputs`):
 
 1. The user config, only when this run created it from the default template.
 2. `AGENTS.md`, only when its content actually changed.
-3. The pre-lock surfaces in fixed order: `result.surfacePlans` (`mcp`, then `harness`) followed by the optional `customAgents` surface. `assertSurfacesDisjoint` fails loudly if two surfaces target the same path, then each surface runs its own `materializeArtifacts` pass (surface-major: one surface's removals and writes finish before the next begins). There is no surface-specific `materializeMcpArtifacts` / `materializeHarnesses` call; every surface goes through the one surface-neutral executor.
+3. The pre-lock surfaces in fixed order: `result.surfacePlans` (`mcp`, then `harness`) followed by the optional `customAgents` surface. `assertSurfacesDisjoint` fails loudly if two surfaces target the same path, then each surface runs its whole-file operations through the one surface-neutral `materializeArtifacts` executor and its owned-entry operations through `executeOwnedEntryOperation` (all managed entries for one file land in a single containing-file write, each entry proof-checked at touch time).
 4. The skills runtime (legacy package cleanup plus the runtime ops).
 5. `agentplan.lock.json`, the unified ledger merging every surface's ownership records (harness, skills, custom-agent entries). The lock write follows every artifact write, including the skills runtime, so a crash in between never leaves a ledger claiming unwritten files.
 6. `agentplan.schema.json`.
 
 Every artifact surface, including the skills runtime, is materialized before the lock, never after it.
 
-`agentplan list` and `agentplan doctor` read the lock and re-run the planning step to produce a `McpMaterializationPlan`, then call the projection functions in `mcp/state-projection.ts` (`projectMcpListArtifactState`, `projectMcpDoctorState`) to map plan status into user-facing state strings. They never reimplement the planning logic.
+`agentplan list` and `agentplan doctor` re-run the planning step as a dry run (`planMcpCapabilities`) rather than trusting the lock's snapshot. `list` projects the owned-entry surfaces' desired/materialized state; `doctor` additionally judges each managed entry's on-disk state against its recorded proof (`doctorOwnedEntriesOnDisk` with the production strategy resolver). Neither reimplements the planning logic.

@@ -686,6 +686,152 @@ test('clean NEVER whole-file-deletes opencode.json from a MALFORMED-id record at
   }
 })
 
+test('generate NEVER whole-file-deletes opencode.json from a MALFORMED-id record at that path, even when the hash matches (invariant by path)', () => {
+  // The generate-side mirror of the clean invariant above: a whole-file record
+  // whose id is renamed/malformed (`mcp:opencode-old`) is not recognized by the
+  // owned-entry migration (which keys on exact ids) and is not excluded by the
+  // ownership reader's surface-id filter, so it reaches the orphan-cleanup
+  // channel — where the by-PATH denylist must refuse the removal. Without it,
+  // a hash-matching record either hard-crashed generate on the within-surface
+  // path-collision guard (surface enabled) or silently DELETED the user's file
+  // (surface disabled; see the disabled-gate test below).
+  writeConfig({ linear: { url: 'https://linear.example' } })
+  runGenerate()
+  const authored = fs.readFileSync(opencodePath(), 'utf8')
+
+  const injectMalformedClaim = () => {
+    const lock = readLock()
+    lock.artifacts = [
+      {
+        id: 'mcp:opencode-old',
+        path: 'opencode.json',
+        kind: 'file',
+        contentHash: hashText(authored),
+      },
+      ...lock.artifacts,
+    ]
+    fs.writeFileSync(lockPath(), `${JSON.stringify(lock, null, 2)}\n`)
+  }
+
+  // Dry run: the claim never becomes a removal operation, and the report keys
+  // it as a preserved stale claim.
+  injectMalformedClaim()
+  const detectedTargets = new Set<AgentId>(['opencode', 'gemini'])
+  const dryRun = generate({
+    configPath: configPath(),
+    detectedTargets,
+    dryRun: true,
+  })
+  const mcpSurfacePlan = dryRun.surfacePlans.find(
+    (plan) => plan.surfaceId === 'mcp',
+  )
+
+  expect(
+    mcpSurfacePlan?.operations.removals.some(
+      (removal) => removal.rootRelativePath === 'opencode.json',
+    ),
+  ).toBe(false)
+  expect(dryRun.orphanedMcpArtifacts).toEqual([])
+  expect(
+    dryRun.diagnostics.filter((d) => d.code === 'mcp-owned-entry-stale-claim'),
+  ).toMatchObject([{ severity: 'warning', source: 'opencode.json' }])
+
+  // Real run: generate completes (no path-collision crash), the file survives
+  // byte-identical, and the rebuilt lock drops the stale claim while keeping
+  // the live per-entry record.
+  injectMalformedClaim()
+  const { result } = runGenerate()
+
+  expect(
+    result.diagnostics.some((d) => d.code === 'mcp-owned-entry-stale-claim'),
+  ).toBe(true)
+  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(authored)
+  const lockAfter = readLock()
+  expect(
+    lockAfter.artifacts.some((entry) => entry.id === 'mcp:opencode-old'),
+  ).toBe(false)
+  expect(ownedEntryRecord('opencode')?.kind).toBe('owned-entries')
+
+  // doctor forwards the warning so a read-only check surfaces it too.
+  const report = doctor({ configPath: configPath() })
+  injectMalformedClaim()
+  const staleReport = doctor({ configPath: configPath() })
+  expect(
+    report.diagnostics.some((d) => d.code === 'mcp-owned-entry-stale-claim'),
+  ).toBe(false)
+  expect(
+    staleReport.diagnostics.some(
+      (d) => d.code === 'mcp-owned-entry-stale-claim',
+    ),
+  ).toBe(true)
+})
+
+test('generate preserves opencode.json from a malformed-id claim even when the surface is gated OFF (the silent-delete hole)', () => {
+  // The disabled-gate flavor: with opencode disabled and no live mcp-entries
+  // record, no owned-entry operation targets opencode.json, so the within-surface
+  // path-collision guard cannot fire and nothing stands between the orphan
+  // removal and the user's file except the by-PATH denylist. Before the fix this
+  // exact scenario silently DELETED opencode.json (on released main too).
+  const userFile = `${JSON.stringify(
+    {
+      $schema: OPENCODE_SCHEMA,
+      theme: 'mine',
+      mcp: {
+        linear: {
+          type: 'remote',
+          url: 'https://linear.example',
+          enabled: true,
+        },
+      },
+    },
+    null,
+    2,
+  )}\n`
+  fs.writeFileSync(opencodePath(), userFile)
+  fs.writeFileSync(
+    configPath(),
+    `${JSON.stringify(
+      {
+        sources: { instructions: [] },
+        targets: { opencode: 'disabled', gemini: 'enabled' },
+        mcp: { linear: { url: 'https://linear.example' } },
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  const malformedLock: Lock = {
+    schemaVersion: 1,
+    instructions: { sources: [] },
+    harnesses: {},
+    artifacts: [
+      {
+        id: 'mcp:opencode-old',
+        path: 'opencode.json',
+        kind: 'file',
+        contentHash: hashText(userFile),
+      },
+    ],
+  }
+  fs.writeFileSync(lockPath(), `${JSON.stringify(malformedLock, null, 2)}\n`)
+
+  const detectedTargets = new Set<AgentId>(['gemini'])
+  const result = generate({ configPath: configPath(), detectedTargets })
+  if (result.dryRun) throw new Error('expected a non-dry-run result')
+  applyGenerateOutputs({ configPath: configPath(), result, skillOutputs: null })
+
+  // The user's file survives byte-identical; the stale claim is warned about
+  // and dropped from the rebuilt lock.
+  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(userFile)
+  expect(
+    result.diagnostics.some((d) => d.code === 'mcp-owned-entry-stale-claim'),
+  ).toBe(true)
+  expect(
+    readLock().artifacts.some((entry) => entry.id === 'mcp:opencode-old'),
+  ).toBe(false)
+})
+
 test('clean retains the lock for a LEGACY-only gemini claim in Case B (drift, file kept)', () => {
   // FIX B: a legacy-only `mcp.targets[]` claim lives nowhere in artifacts[], only
   // in migration.carryForward. clean must count it toward lock retention, or it

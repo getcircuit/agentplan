@@ -2,7 +2,6 @@ import path from 'node:path'
 
 import { collectClaudeCodeMcpDiagnostics } from './claude-code.ts'
 import { collectOpencodeMcpDiagnostics } from './opencode.ts'
-import type { McpConfig } from '../mcp/validator.ts'
 import type { AgentMcpDiagnosticCollector } from './mcp-diagnostics.ts'
 
 type AgentId =
@@ -14,11 +13,6 @@ type AgentId =
   | 'gemini'
   | 'copilot'
   | 'pi'
-type AgentMcpOutputFamily =
-  | 'codexToml'
-  | 'opencode'
-  | 'mcpServers'
-  | 'vscodeServers'
 
 /**
  * The canonical instruction file every AGENTS-convention harness reads from the
@@ -26,10 +20,6 @@ type AgentMcpOutputFamily =
  * generator already writes it. Any other path is a managed bridge copy.
  */
 const CANONICAL_AGENTS_FILENAME = 'AGENTS.md'
-
-type AgentMcpArtifact = {
-  content: string
-}
 
 type AgentDetection = {
   /**
@@ -43,7 +33,7 @@ type AgentDetection = {
 
 /**
  * One capability an agent declares, as a discriminated union over `kind`. An
- * agent owns an array of these; the projections (HARNESSES, MCP_TARGETS, schema,
+ * agent owns an array of these; the projections (HARNESSES, schema,
  * lock, list, doctor) filter the array by `kind`. One agent may own several
  * surfaces of the same kind (e.g. a future Copilot with multiple mcp surfaces),
  * so surface identity is decoupled from agent identity: a materializing surface
@@ -341,13 +331,21 @@ type CustomAgentExtensionSignal = {
   homePaths: string[]
 }
 
+/**
+ * One MCP surface an agent declares. Every MCP surface owns per-server entries
+ * inside a user-owned native config file (design-04): the owned-entry planner
+ * (see mcp/owned-entry-surfaces.ts) drives materialization from the per-server
+ * mappers keyed by `surfaceId`. This registry row carries only the surface
+ * identity plus its optional runtime diagnostics; the artifact shape lives with
+ * the owned-entry surface registry.
+ */
 type McpSurface = {
   kind: 'mcp'
   /**
    * Stable identity for this MCP surface, unique across all surfaces. It keys
-   * the materialization plan, the lock ledger, diagnostics, and list/doctor.
+   * the owned-entry planner, the lock ledger, diagnostics, and list/doctor.
    * Decoupled from `targetId` so one agent can own several mcp surfaces; for
-   * every harness today it equals the agent id, keeping output byte-identical.
+   * every harness today it equals the agent id.
    */
   surfaceId: string
   /**
@@ -356,26 +354,6 @@ type McpSurface = {
    */
   targetId: AgentId
   artifactPath: string
-  /** Selects the renderer/validator family for this target's artifact. */
-  outputFamily: AgentMcpOutputFamily
-  supportsDisabledEntries: boolean
-  /**
-   * How this surface owns its artifact path (design-04):
-   *
-   * - `whole-file` (absent/default): agentplan writes the entire file and proves
-   *   ownership by a whole-file content hash. Every dedicated MCP file
-   *   (`.mcp.json`, `.vscode/mcp.json`, ...) is this, and leaves the field unset.
-   * - `owned-entries`: the file is the user's general settings file; agentplan
-   *   owns only the individual MCP server entries it wrote, proven per entry.
-   *   opencode (`opencode.json`) and Gemini (`.gemini/settings.json`) are this.
-   *   The whole-file planner, ledger, and materializer SKIP these surfaces; the
-   *   owned-entry planner drives them instead. `buildArtifact` is unused for an
-   *   owned-entry surface (the per-server mappers live in the owned-entry surface
-   *   registry, keyed by surfaceId), so it is set to null.
-   */
-  ownershipMode?: 'owned-entries'
-  /** Null marks a known-but-not-yet-materialized target (skipped, never written). */
-  buildArtifact: ((mcp: McpConfig) => AgentMcpArtifact) | null
   /**
    * Per-target runtime compatibility diagnostics for otherwise valid config:
    * risks the output validator cannot see (provider-side OAuth client
@@ -466,14 +444,9 @@ const AGENTS: Agent[] = [
         surfaceId: 'opencode',
         targetId: 'opencode',
         artifactPath: 'opencode.json',
-        outputFamily: 'opencode',
-        supportsDisabledEntries: true,
         // opencode owns only its MCP server entries inside the user's
-        // opencode.json (design-04). The whole-file path is off: buildArtifact is
-        // null so no whole-file write/ledger is produced, and the owned-entry
-        // planner drives this surface via the owned-entry surface registry.
-        ownershipMode: 'owned-entries',
-        buildArtifact: null,
+        // opencode.json (design-04); the owned-entry planner drives this surface
+        // via the owned-entry surface registry.
         collectDiagnostics: collectOpencodeMcpDiagnostics,
       },
       // opencode reads `.opencode/agents/` (plural; the official loader path)
@@ -523,15 +496,10 @@ const AGENTS: Agent[] = [
         surfaceId: 'claudeCode',
         targetId: 'claudeCode',
         artifactPath: '.mcp.json',
-        outputFamily: 'mcpServers',
-        supportsDisabledEntries: false,
         // Claude Code owns only its `mcpServers` entries inside the user's
         // project `.mcp.json` (design-04): `claude mcp add --scope project`
         // writes servers into the same file, so agentplan never owns the whole
-        // file. buildArtifact is null (no whole-file write/ledger); the
-        // owned-entry planner drives this surface via the owned-entry registry.
-        ownershipMode: 'owned-entries',
-        buildArtifact: null,
+        // file. The owned-entry planner drives this surface via the registry.
         collectDiagnostics: collectClaudeCodeMcpDiagnostics,
       },
       // Claude Code reads `.claude/agents/<name>.md`; identity is the frontmatter
@@ -568,15 +536,10 @@ const AGENTS: Agent[] = [
         surfaceId: 'codex',
         targetId: 'codex',
         artifactPath: '.codex/config.toml',
-        outputFamily: 'codexToml',
-        supportsDisabledEntries: true,
         // Codex owns only its `[mcp_servers.<name>]` tables inside the user's
-        // .codex/config.toml (design-04). The whole-file path is off: buildArtifact
-        // is null so no whole-file write/ledger is produced, and codex's own
-        // planner drives the surface. buildCodexMcpArtifact is still called
-        // directly (not via this field) by codex's blocked-key diagnostic.
-        ownershipMode: 'owned-entries',
-        buildArtifact: null,
+        // .codex/config.toml (design-04); codex's own owned-entry planner drives
+        // the surface. buildCodexMcpArtifact is still called directly by codex's
+        // blocked-key diagnostic, not through this registry row.
       },
       // Codex reads `.codex/agents/<name>.toml`, one agent per file; identity is
       // the frontmatter `name`. Unlike every other harness it is TOML, not
@@ -613,14 +576,9 @@ const AGENTS: Agent[] = [
         surfaceId: 'cursor',
         targetId: 'cursor',
         artifactPath: '.cursor/mcp.json',
-        outputFamily: 'mcpServers',
-        supportsDisabledEntries: false,
         // Cursor owns only its `mcpServers` entries inside the user's
         // `.cursor/mcp.json` (design-04): Cursor's UI writes project-scope
-        // servers into the same file. Whole-file path off; the owned-entry
-        // planner drives this surface via the owned-entry registry.
-        ownershipMode: 'owned-entries',
-        buildArtifact: null,
+        // servers into the same file. The owned-entry planner drives it.
       },
       // Cursor reads `.cursor/agents/<name>.md`; identity is the frontmatter
       // `name`. Cursor DOES document `readonly`, so it is the one harness whose
@@ -664,15 +622,11 @@ const AGENTS: Agent[] = [
         surfaceId: 'junie',
         targetId: 'junie',
         artifactPath: '.junie/mcp/mcp.json',
-        outputFamily: 'mcpServers',
-        supportsDisabledEntries: false,
         // Junie owns only its `mcpServers` entries inside the user's
         // `.junie/mcp/mcp.json` (design-04): Junie's MCP Installation Assistant
         // writes servers into the same file. The nested `.junie/mcp/` parent is
         // created at birth by the executor's recursive mkdir; it is never pruned
-        // on removal. Whole-file path off; the owned-entry planner drives it.
-        ownershipMode: 'owned-entries',
-        buildArtifact: null,
+        // on removal. The owned-entry planner drives it.
       },
       // Junie reads `.junie/agents/<name>.md`; identity is the frontmatter
       // `name`. The canonical source lives at `.agents/agents` (the workspace
@@ -712,15 +666,9 @@ const AGENTS: Agent[] = [
         surfaceId: 'gemini',
         targetId: 'gemini',
         artifactPath: '.gemini/settings.json',
-        outputFamily: 'mcpServers',
-        // Gemini persists enablement in a separate file, not as a settings.json
-        // field, so there is no in-file disabled stub to own.
-        supportsDisabledEntries: false,
         // Gemini owns only its mcpServers entries inside the user's
-        // .gemini/settings.json (design-04). Whole-file path off; the owned-entry
-        // planner drives this surface via the owned-entry surface registry.
-        ownershipMode: 'owned-entries',
-        buildArtifact: null,
+        // .gemini/settings.json (design-04); the owned-entry planner drives this
+        // surface via the owned-entry surface registry.
       },
       // Gemini reads `.gemini/agents/<name>.md`; identity is the frontmatter
       // `name`. No cross-read of sibling harness dirs. Only the portable core
@@ -761,18 +709,11 @@ const AGENTS: Agent[] = [
         surfaceId: 'copilot',
         targetId: 'copilot',
         artifactPath: '.vscode/mcp.json',
-        outputFamily: 'vscodeServers',
-        // VS Code toggles MCP servers in the Extensions UI, storing the state
-        // outside `mcp.json`, so there is no in-file disabled stub to own.
-        supportsDisabledEntries: false,
         // Copilot/VS Code owns only its `servers` entries inside the user's
         // `.vscode/mcp.json` (design-04): VS Code "MCP: Add Server" writes into
         // the same file, AND the file legitimately carries top-level user
-        // content (`inputs`, `sandbox`) that whole-file generation would destroy.
-        // The container key is `servers`, wired in the owned-entry registry.
-        // Whole-file path off; the owned-entry planner drives this surface.
-        ownershipMode: 'owned-entries',
-        buildArtifact: null,
+        // content (`inputs`, `sandbox`). The container key is `servers`, wired in
+        // the owned-entry registry, which drives this surface.
       },
       // Copilot reads `.github/agents/<name>.agent.md` (note the `.agent.md`
       // suffix); identity is the frontmatter `name`. Only the portable core
@@ -863,7 +804,8 @@ function isAgentId(value: string): value is AgentId {
 
 /**
  * Every mcp surface across all agents, in registry order. The single source for
- * MCP_TARGETS, the lock/list/doctor projections, and the schema target enum.
+ * the owned-entry planner, the lock/list/doctor projections, and the schema
+ * target enum.
  */
 function mcpSurfaces(): Array<{ agent: Agent; surface: McpSurface }> {
   const rows: Array<{ agent: Agent; surface: McpSurface }> = []
@@ -941,17 +883,6 @@ const AGENT_MCP_TARGET_IDS = mcpSurfaces().map(
 const AGENT_MCP_SURFACE_IDS = mcpSurfaces().map(
   ({ surface }) => surface.surfaceId,
 )
-
-/**
- * The mcp surface ids that own their whole artifact file (the whole-file
- * lifecycle: MCP_TARGETS, the whole-file planner, ledger, and materializer). This
- * EXCLUDES owned-entry surfaces (opencode, Gemini), which own only their server
- * entries inside a user-owned file and are driven by the owned-entry planner
- * instead (design-04). This is the exact key set of MCP_TARGETS.
- */
-const WHOLE_FILE_MCP_SURFACE_IDS = mcpSurfaces()
-  .filter(({ surface }) => surface.ownershipMode !== 'owned-entries')
-  .map(({ surface }) => surface.surfaceId)
 
 function getAgent(id: AgentId): Agent {
   const agent = AGENTS.find((candidate) => candidate.id === id)
@@ -1083,7 +1014,6 @@ export {
   AGENT_IDS,
   AGENT_MCP_SURFACE_IDS,
   AGENT_MCP_TARGET_IDS,
-  WHOLE_FILE_MCP_SURFACE_IDS,
   CANONICAL_AGENTS_FILENAME,
   CAPABILITY_RESTRICTING_FIELDS,
   assertRegistryWritePathsContained,
@@ -1106,8 +1036,6 @@ export {
 }
 export type {
   AgentDetection,
-  AgentMcpArtifact,
-  AgentMcpOutputFamily,
   Agent,
   AgentId,
   CustomAgentField,

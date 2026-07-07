@@ -256,3 +256,30 @@ test('toggling a row Switch enables the server without selecting the row', async
     .element(page.getByText('Select a server to see how it resolves and edit it.'))
     .toBeInTheDocument()
 })
+
+// The drift badge: the engine judges per-entry drift (a managed entry whose
+// on-disk canonical value no longer hashes to the lock proof) and ships the
+// affected server names on disk.mcp.driftedServers; the row renders the danger
+// badge from that wire field alone, and undrifted rows stay badge-free.
+test('a server named in disk.mcp.driftedServers renders the drift badge; others do not', async () => {
+  const state = seedState()
+
+  state.config.mcp = [
+    localMcpServer(),
+    localMcpServer({ name: 'clean-server' }),
+  ]
+  state.disk.mcp = { driftedServers: ['knip'] }
+  store.state = state
+  store.section = 'mcp'
+
+  const McpPane = (await import('./McpPane.svelte')).default
+  const { container } = render(McpPane)
+
+  const badges = [...container.querySelectorAll('.server-row')].map((row) => ({
+    name: row.textContent?.includes('clean-server') ? 'clean-server' : 'knip',
+    hasDrift: row.textContent?.includes('drift') ?? false,
+  }))
+
+  expect(badges).toContainEqual({ name: 'knip', hasDrift: true })
+  expect(badges).toContainEqual({ name: 'clean-server', hasDrift: false })
+})

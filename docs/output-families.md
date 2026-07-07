@@ -1,31 +1,25 @@
 ---
-description: How Agentplan renders canonical MCP server config into per-harness artifacts. Covers the four output families, their exact generated shapes, OAuth and disabled-server handling per family, secret safety, and how to add or reuse a family.
+description: How Agentplan maps canonical MCP server config into per-harness owned-entry values. Covers the four per-server value shapes, their exact generated shapes, OAuth and disabled-server handling per shape, secret safety, and how to add or reuse a shape.
 ---
 
 # Agentplan MCP output families
 
-An output family is the rendering layer between the canonical MCP server model and a harness-specific artifact. Families are decoupled from harnesses: one family can serve multiple harness targets that share the same file format and root key, so the serialization logic and output validator are written once and reused.
+An output family is the per-server value shape between the canonical MCP server model and a harness-specific artifact. Shapes are decoupled from harnesses: one shape can serve multiple harness targets that share the same file format and root key, so the mapping logic is written once and reused.
 
-The `MCP_OUTPUT_FAMILIES` registry in `output-families.ts` lists four entries:
+There are four per-server value shapes:
 
-| Family id       | Format        | Harness targets                           |
+| Shape           | Format        | Harness targets                           |
 | --------------- | ------------- | ----------------------------------------- |
 | `mcpServers`    | JSON          | `claudeCode`, `cursor`, `junie`, `gemini` |
 | `codexToml`     | TOML (subset) | `codex`                                   |
 | `opencode`      | JSON          | `opencode`                                |
 | `vscodeServers` | JSON          | `copilot`                                 |
 
-`vscodeServers` is the VS Code MCP shape GitHub Copilot reads from `.vscode/mcp.json`. Its root key is `servers` instead of `mcpServers`, and VS Code requires an explicit transport `type` on every entry: `"stdio"` for local servers and `"http"` (or `"sse"`) for remote servers. The canonical McpConfig has no http/sse discriminant, so all remote entries default to `type: "http"`. The family owns its own mapper and its own `validateVscodeServersOutput` validator, which accepts and requires `type` on all entries. It cannot reuse `validateMcpServersOutput`, which rejects `type` on local entries.
+`vscodeServers` is the VS Code MCP shape GitHub Copilot reads from `.vscode/mcp.json`. Its root key is `servers` instead of `mcpServers`, and VS Code requires an explicit transport `type` on every entry: `"stdio"` for local servers and `"http"` (or `"sse"`) for remote servers. The canonical McpConfig has no http/sse discriminant, so all remote entries default to `type: "http"`. It has its own mapper (`mapVscodeServersEntry`) because that `type` requirement diverges from the `mcpServers` shape (which rejects `type` on local entries).
 
-`opencode` has its own family because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is separate because it uses TOML, has no shared serializer with the JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The only difference within the family is the remote transport marker: Claude Code and Gemini emit `type: "http"` on remote entries; Cursor and Junie omit it. A per-build option selects which shape to render, so the family stays one builder.
+`opencode` has its own shape because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is separate because it uses TOML, has no shared serializer with the JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The only difference within the shape is the remote transport marker: Claude Code and Gemini emit `type: "http"` on remote entries; Cursor and Junie omit it. A per-mapper option selects which of the two remote shapes to render, so the shape stays one mapper (`mapMcpServersEntry`).
 
-Each family entry holds:
-
-- `id`: the registry key
-- `validateArtifact`: validates the parsed artifact object (used by `mcpServers` and `opencode`)
-- `validateContent`: validates the serialized content string (used by `codexToml`, which has a hand-rolled TOML parser)
-
-Validation belongs to the family registry. The `doctor` command calls `validateMcpOutputFamilyContent` from `output-families.ts` for on-disk files; there are no per-agent surface validators.
+Each shape exposes a single per-server mapper. The owned-entry planner splices each mapper's output as one entry into the user-owned file (see [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership)); there is no whole-file builder and no output-family validator registry. Doctor no longer validates on-disk files against an output family — owned-entry files are judged per entry by the owned-entry resolver's canonical-hash proof and the owned-entry secrets check. The one surviving content validator is Codex's `validateCodexMcpTomlContent`, used only by Codex's blocked-key diagnostic (it serializes the Codex entries to check for ignored top-level key families), not by any on-disk doctor pass.
 
 ### Ownership: whole-file vs owned-entry
 
@@ -127,30 +121,11 @@ Generated artifact (Claude Code and Gemini, with the http transport type):
 }
 ```
 
-Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `buildClaudeCodeMcpArtifact` builds with `remoteTransportType: 'http'`. Gemini also builds with `remoteTransportType: 'http'`: its modern Streamable HTTP remote is `url` + `type` (the legacy `httpUrl` key is deprecated upstream), so `buildGeminiMcpArtifact` emits the same with-type shape. The `type` field is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. In every case the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
+Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `mapClaudeCodeServerEntry` maps with `remoteTransportType: 'http'`. Gemini also maps with `remoteTransportType: 'http'`: its modern Streamable HTTP remote is `url` + `type` (the legacy `httpUrl` key is deprecated upstream), so `mapGeminiServerEntry` produces the same with-type shape. The `type` field is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. In every case the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
 
 ### Disabled servers
 
-Disabled servers are filtered out before mapping in `mapMcpToMcpServersConfig`:
-
-```ts
-.filter(([, server]) => server.enabled)
-```
-
-`mapMcpServersEntry` throws if called on a disabled server. The `mcpServers` family emits no disabled stubs: a disabled server appears in `agentplan list` output but is absent from the generated file.
-
-### Validation
-
-`validateMcpServersOutput` is the shared validator used by every harness on this family. It checks:
-
-- Root is an object with an `mcpServers` object.
-- Each entry is an object.
-- Remote entries: `url` must be an `http(s)` string; `headers` when present must be a string record; `type` when present must be `"http"` (the Claude Code and Gemini shape). A remote entry with no `type` is also valid (the Cursor and Junie shape).
-- Local entries: `command` must be a non-empty string; `args` when present must be a string array; `env` when present must be a string record. A `type` is rejected on local entries.
-
-Verify runs this validator against artifacts from all four `mcpServers` harnesses, so it must accept both the with-type (Claude Code and Gemini) and without-type (Cursor and Junie) remote shapes.
-
-The same function is re-run after serialization so mapper drift between the two hand-rolled schemas is caught immediately.
+The per-server wrapper for each harness (`mapClaudeCodeServerEntry`, `mapCursorServerEntry`, `mapJunieServerEntry`, `mapGeminiServerEntry`) returns `undefined` for a disabled server, so the owned-entry planner omits it and removes any entry it previously claimed. `mapMcpServersEntry` itself throws if handed a disabled server (`disabled MCP servers must be omitted before mapping`), which is why each wrapper guards on `server.enabled` first. The `mcpServers` shape has no in-file disabled stub: a disabled server appears in `agentplan list` output but is absent from the file.
 
 ## The `opencode` family
 
@@ -255,22 +230,7 @@ opencode emits disabled servers as a pure `{ enabled: false }` stub:
 }
 ```
 
-The `mapServer` function in `opencode.ts` returns `{ enabled: false }` when `server.enabled` is false, with no other fields. opencode documents the `enabled` boolean on both local and remote entries, making disabled stubs well-defined.
-
-The validator (`validateEntry`) enforces this: when `enabled` is `false`, any other field (command, url, headers, etc.) is rejected.
-
-### Validation
-
-`validateOpencodeMcpOutput` checks:
-
-- Root is an object with `$schema` set to `OPENCODE_SCHEMA_URL`.
-- `mcp` is an object.
-- Each entry has a required `enabled` boolean.
-- Disabled entries have no other fields.
-- `type` must be `"local"` or `"remote"` when present.
-- Local entries: `command` must be a non-empty string array; `environment` must be a string record; fields `headers`, `oauth`, `url` are rejected.
-- Remote entries: `url` must be an `http(s)` string; `headers` must be a string record; `oauth` must be a boolean or object; fields `command`, `environment` are rejected.
-- `timeout` must be a positive number when present.
+`mapOpencodeServerEntry` returns `{ enabled: false }` when `server.enabled` is false, with no other fields (unlike the other harness wrappers, it never returns `undefined`, because opencode persists disablement in the file). opencode documents the `enabled` boolean on both local and remote entries, making disabled stubs well-defined.
 
 ## The `codexToml` family
 
@@ -391,7 +351,7 @@ Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested
 
 ### Validation
 
-`validateCodexMcpTomlContent` parses the generated content through `parseCodexMcpToml` and then validates each entry with `validateCodexEntry`. The parser is a line-by-line reader that handles the supported subset only: it does not accept multi-line strings, inline tables, dotted keys, or any TOML feature outside what the writer produces.
+`validateCodexMcpTomlContent` parses generated Codex content through `parseCodexMcpToml` and validates each entry with `validateCodexEntry`. The parser is a line-by-line reader that handles the supported subset only: it does not accept multi-line strings, inline tables, dotted keys, or any TOML feature outside what the writer produces. It is the one output validator still called, and only by Codex's blocked-key diagnostic (`collectCodexBlockedKeyDiagnostics`, fed by `buildCodexMcpArtifact`), which serializes the Codex entries to detect top-level key families Codex ignores in project config. No on-disk doctor pass runs it.
 
 ## OAuth and connection-detail handling per family
 
@@ -403,67 +363,65 @@ Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested
 | `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                                     |
 | `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                                     |
 
-Within the `mcpServers` family, Claude Code is the only harness that tags remote entries with a transport type. `buildClaudeCodeMcpArtifact` (`claude-code.ts`) opts in by passing the build option:
+Within the `mcpServers` shape, Claude Code and Gemini tag remote entries with a transport type. `mapClaudeCodeServerEntry` (`claude-code.ts`) opts in by passing the mapper option:
 
 ```ts
-function buildClaudeCodeMcpArtifact(mcp: McpConfig): McpServersArtifact {
-  return buildMcpServersArtifact(mcp, { remoteTransportType: 'http' })
+function mapClaudeCodeServerEntry(
+  server: McpConfig['servers'][string],
+): McpServersEntry | undefined {
+  if (!server.enabled) return undefined
+  return mapMcpServersEntry(server, { remoteTransportType: 'http' })
 }
 ```
 
-Cursor and Junie call `buildMcpServersArtifact(mcp)` with no option, so their remote entries stay url-only. The `oauth` object is absent from the `McpServersEntry` type across the whole family, so it is structurally dropped by the mapper regardless of harness.
+Cursor and Junie (`mapCursorServerEntry`/`mapJunieServerEntry`) pass no `remoteTransportType`, so their remote entries stay url-only. The `oauth` object is absent from the `McpServersEntry` type across the whole shape, so it is structurally dropped by the mapper regardless of harness.
 
-## Secret safety and `finalizeArtifactContent`
+## Secret safety
 
 `env` and `headers` are the secret-bearing fields. They can hold tokens, API keys, and other credentials that the harness reads at runtime. `oauth` holds only `resource` (a URL) and `scopes` (a list of scope names), neither of which is a secret. `env` and `headers` must not appear in:
 
-- lock metadata (only `targetId`, `artifactPath`, and a content hash are required for ownership)
+- lock metadata (an owned-entry record stores only each managed server name mapped to a canonical-value hash, never the value)
 - `agentplan list` or `agentplan doctor` output
 - validation error messages
 - any other command output
 
-Every output builder calls `finalizeArtifactContent(content)` as the last step before storing the content string. Its contract, from `validation.ts`:
-
-```ts
-function finalizeArtifactContent(content: string): string {
-  const body = content.replace(/\n+$/, '')
-  return body.length > 0 ? `${body}\n` : ''
-}
-```
-
-This normalizes the trailing newline to exactly one (empty content stays empty). Every builder goes through this function so the content hashed for drift detection has a single consistent trailing-newline contract. Without this, two builders that produce semantically identical content but differ only in trailing whitespace would disagree on the hash, triggering spurious drift warnings.
-
-The drift check in the materialization lifecycle compares the hash of the current on-disk file against the hash stored in the lock. If they match, Agentplan owns the file and may update it. If they differ, the file has drifted and Agentplan preserves it with a warning. The hash is always over the `finalizeArtifactContent` output, so the contract must be stable across regenerations.
+Ownership is proven per entry, not per file: the owned-entry proof canonicalizes each managed entry's value (sorted keys at every depth, a normalized representation) and hashes it (`hashCanonicalValue` in `artifacts/canonical-value.ts`). The lock stores that hash, so a legitimate whole-file re-serialization by the harness or user never divorces a managed entry, and no secret value reaches the lock. The owned-entry secrets check (`checkOwnedEntrySecrets`) scans only managed entries of git-tracked files for secret-looking literals, recognizing each harness's env-reference syntax; see [harnesses.md](harnesses.md) for the per-harness reference forms and [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership) for the proof.
 
 ## The thin per-agent adapter pattern
 
-Each harness target is a one-function wrapper in its own file. The pattern:
+Each harness target is a one-function per-server mapper in its own file. The pattern:
 
 ```ts
 // cursor.ts
-function buildCursorMcpArtifact(mcp: McpConfig): McpServersArtifact {
-  return buildMcpServersArtifact(mcp)
+function mapCursorServerEntry(
+  server: McpConfig['servers'][string],
+): McpServersEntry | undefined {
+  if (!server.enabled) return undefined
+  return mapMcpServersEntry(server, {})
 }
 ```
 
 ```ts
 // claude-code.ts
-function buildClaudeCodeMcpArtifact(mcp: McpConfig): McpServersArtifact {
-  return buildMcpServersArtifact(mcp, { remoteTransportType: 'http' })
+function mapClaudeCodeServerEntry(
+  server: McpConfig['servers'][string],
+): McpServersEntry | undefined {
+  if (!server.enabled) return undefined
+  return mapMcpServersEntry(server, { remoteTransportType: 'http' })
 }
 ```
 
-The per-agent file is the place for target-specific rendering knobs (like Claude Code's `type: "http"` remote transport). The family builder holds the shared rendering logic and exposes per-harness differences through build options rather than separate code paths. The shared `validateMcpServersOutput` function is used by every harness on the `mcpServers` family rather than reimplemented per package.
+The per-agent file is the place for target-specific rendering knobs (like Claude Code's `type: "http"` remote transport) and the disabled-server rule (return `undefined` to omit). `mapMcpServersEntry` holds the shared mapping logic and exposes per-harness differences through its option rather than separate code paths. Each wrapper is registered as a surface's `mapServer` in `OWNED_ENTRY_MCP_SURFACES`.
 
-### Adding a new family
+### Adding a new per-server shape
 
-Create a new family id and register it in `MCP_OUTPUT_FAMILIES`. Write a builder function (analogous to `buildMcpServersArtifact` or `buildOpencodeMcpArtifact`) that maps `McpConfig` to the target shape and calls `finalizeArtifactContent`. Write a validator: use `validateArtifact` for JSON families (validates the parsed object) or `validateContent` for text formats with a hand-rolled parser (like `codexToml`). Register the entry.
+Write a per-server mapper (analogous to `mapMcpServersEntry` or `mapOpencodeServerEntry`) that maps one canonical `McpServer` to the target's entry value, returning `undefined` for a disabled server the format cannot represent. Register the surface in `OWNED_ENTRY_MCP_SURFACES` (`mcp/owned-entry-surfaces.ts`) with its container key, that mapper, an env-reference regex, and a format strategy (`createJsoncOwnedEntryStrategy({ containerKey })` for a JSON root key, or a TOML strategy). No output-family registry or whole-file builder is involved.
 
-### Reusing an existing family
+### Reusing an existing shape
 
-If the new target uses `mcpServers` JSON (same root key, same `command`/`args`/`env` + `url`/`headers` shapes), add a new per-agent file that calls `buildMcpServersArtifact` directly. Add any target-specific guards in that file. No changes to the family builder or validator are needed.
+If the new target uses `mcpServers` JSON (same root key, same `command`/`args`/`env` + `url`/`headers` shapes), add a per-agent wrapper over `mapMcpServersEntry` (with or without `remoteTransportType`) and register the surface with `containerKey: 'mcpServers'`. No changes to `mapMcpServersEntry` are needed.
 
-If the new target uses a root key other than `mcpServers` but is otherwise JSON, it needs its own family rather than reusing `mcpServers` (example: GitHub Copilot for VS Code uses `servers`). Create a new family id, builder, and validator.
+If the new target uses a root key other than `mcpServers` but is otherwise JSON, give it its own mapper and container key (example: GitHub Copilot for VS Code uses `servers` and `mapVscodeServersEntry`).
 
 ## See also
 

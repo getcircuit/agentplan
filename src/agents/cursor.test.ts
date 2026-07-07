@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
-import { buildCursorMcpArtifact } from './cursor.ts'
+import { mapMcpToMcpServersConfig } from './mcp-servers.ts'
 
 describe('Cursor MCP package', () => {
   test('builds project mcpServers output for local and remote servers', () => {
-    const artifact = buildCursorMcpArtifact({
+    // Cursor omits the remote transport `type`, so no options are passed.
+    const config = mapMcpToMcpServersConfig({
       servers: {
         archived: { enabled: false },
         docs: {
@@ -23,7 +24,7 @@ describe('Cursor MCP package', () => {
       },
     })
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         docs: {
           command: 'node',
@@ -36,14 +37,12 @@ describe('Cursor MCP package', () => {
         },
       },
     })
-    expect(artifact.content).toBe(
-      `${JSON.stringify(artifact.config, null, 2)}\n`,
-    )
-    expect(artifact.content).not.toContain('archived')
+    // The disabled server is omitted entirely.
+    expect(config.mcpServers).not.toHaveProperty('archived')
   })
 
   test('materializes OAuth remote servers as url/headers because Cursor authorizes at runtime', () => {
-    const artifact = buildCursorMcpArtifact({
+    const config = mapMcpToMcpServersConfig({
       servers: {
         remote: {
           type: 'remote',
@@ -55,7 +54,7 @@ describe('Cursor MCP package', () => {
       },
     })
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       mcpServers: {
         remote: {
           url: 'https://mcp.example.com/sse',
@@ -63,7 +62,7 @@ describe('Cursor MCP package', () => {
         },
       },
     })
-    expect(artifact.content).not.toContain('oauth')
-    expect(artifact.content).not.toContain('scopes')
+    // oauth (and its scopes) is dropped: Cursor authorizes at runtime.
+    expect(config.mcpServers.remote).not.toHaveProperty('oauth')
   })
 })

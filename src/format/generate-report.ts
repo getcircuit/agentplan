@@ -10,21 +10,8 @@ import type {
 } from '../artifacts/owned-entry.ts'
 import type { GenerateResult } from '../generate.ts'
 import type { GenerateReportData } from '../generate-workspace.ts'
-import { projectMcpGenerateState } from '../mcp/state-projection.ts'
-import type { McpGenerateArtifactState } from '../mcp/state-projection.ts'
 import { stdoutColor } from './colors.ts'
 import type { StyleTextStyle } from './colors.ts'
-
-type GenerateMcpArtifactReport = {
-  targetId: string
-  artifactPath: string
-  state: McpGenerateArtifactState
-  status: string
-  reason: string
-  preference: string
-  preferenceSource: string
-  outputFamily: string
-}
 
 /**
  * One materialized (or, on a dry run, planned) change on a non-MCP surface,
@@ -47,7 +34,6 @@ type GenerateReport = {
    * AGENTS.md content (e.g. a dry run, or a workspace with no sources).
    */
   agents: 'updated' | 'unchanged' | null
-  mcpArtifacts: GenerateMcpArtifactReport[]
   /**
    * Owned MCP entry rows (opencode, Gemini): one row per managed server entry,
    * in `file :: entry` form, verbed per entry ('written' | 'removed' |
@@ -69,28 +55,6 @@ export function buildGenerateReport(
   data: GenerateReportData,
 ): GenerateReport {
   const { result, applied, dryRunPlans } = data
-  // Dry runs report the plan; real runs report what the executor did, so a
-  // write declined at the last moment shows up as preserved, not created.
-  const outcomesByPath = new Map(
-    (applied?.mcpOutcomes ?? []).map((outcome) => [
-      outcome.rootRelativePath,
-      outcome,
-    ]),
-  )
-
-  const mcpArtifacts = result.mcpPlan.targets.map((target) => ({
-    targetId: target.targetId,
-    artifactPath: target.rootRelativePath,
-    state: projectMcpGenerateState(
-      target,
-      outcomesByPath.get(target.rootRelativePath),
-    ),
-    status: target.status,
-    reason: target.reason,
-    preference: target.preference,
-    preferenceSource: target.preferenceSource,
-    outputFamily: target.outputFamily,
-  }))
 
   // On a real run, harness and skill rows come from the executor's outcomes,
   // already filtered to what actually changed. On a dry run there are no
@@ -120,10 +84,6 @@ export function buildGenerateReport(
 
   const agents = applied?.agentsOutcome ?? null
 
-  const mcpChanged = mcpArtifacts.some(
-    (artifact) => !['unchanged', 'skipped-inactive'].includes(artifact.state),
-  )
-
   const harnessChanged = harnessArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
@@ -145,7 +105,6 @@ export function buildGenerateReport(
 
   const noOp =
     agents !== 'updated' &&
-    !mcpChanged &&
     !ownedEntriesChanged &&
     !harnessChanged &&
     !skillsChanged &&
@@ -156,7 +115,6 @@ export function buildGenerateReport(
     dryRun: result.dryRun,
     noOp,
     agents,
-    mcpArtifacts,
     ownedEntryArtifacts,
     harnessArtifacts,
     skillArtifacts,
@@ -358,7 +316,6 @@ export function formatGenerateReportText(report: GenerateReport): string {
   appendSurfaceSection(lines, 'Harness surfaces:', report.harnessArtifacts)
   appendSurfaceSection(lines, 'Skills runtime:', report.skillArtifacts)
   appendSurfaceSection(lines, 'Custom agents:', report.customAgentArtifacts)
-  appendMcpSection(lines, report.mcpArtifacts)
   appendSurfaceSection(
     lines,
     'Managed MCP entries:',
@@ -384,38 +341,6 @@ function verbColor(state: string): StyleTextStyle {
 const PRESERVED_VERBS = new Set(['preserved', 'preserved-user-owned'])
 const DESTRUCTIVE_VERBS = new Set(['removed', 'unlinked'])
 const UNCHANGED_VERBS = new Set(['unchanged'])
-
-/**
- * Appends the MCP section, keeping its target-id column and dropping the
- * skipped-inactive rows that describe targets Agentplan never materializes.
- */
-function appendMcpSection(
-  lines: string[],
-  artifacts: GenerateMcpArtifactReport[],
-): void {
-  const activeArtifacts = artifacts.filter(
-    (artifact) => artifact.state !== 'skipped-inactive',
-  )
-
-  if (activeArtifacts.length === 0) return
-
-  const targetW = Math.max(
-    6,
-    ...activeArtifacts.map((artifact) => artifact.targetId.length),
-  )
-
-  const stateW = Math.max(
-    5,
-    ...activeArtifacts.map((artifact) => artifact.state.length),
-  )
-
-  lines.push('', 'MCP artifacts:')
-  for (const artifact of activeArtifacts) {
-    lines.push(
-      `  ${stdoutColor(artifact.state.padEnd(stateW), verbColor(artifact.state))}  ${artifact.targetId.padEnd(targetW)}  ${artifact.artifactPath}`,
-    )
-  }
-}
 
 /**
  * Appends a non-MCP surface section, padding the state column to the widest

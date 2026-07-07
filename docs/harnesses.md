@@ -4,7 +4,7 @@ description: How Agentplan agents work: registry shape, surfaces, detection, aut
 
 # Agentplan Agents
 
-Each supported AI tool is described by a single data object in `AGENTS` (`src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and MCP target plan are all projected from it, not maintained separately.
+Each supported AI tool is described by a single data object in `AGENTS` (`src/agents/index.ts`). That array is the single source of truth: the JSON schema, lock file, `list` output, `doctor` behavior, and owned-entry MCP plan are all projected from it, not maintained separately.
 
 ## The `Agent` shape
 
@@ -73,31 +73,22 @@ type SkillsSurface = {
 ```ts
 type McpSurface = {
   kind: 'mcp'
-  // Stable lock identity for this MCP surface.
+  // Stable lock identity for this MCP surface, unique across all surfaces. Keys
+  // the owned-entry planner, the lock ledger, diagnostics, and list/doctor.
   surfaceId: string
-  // The agent id whose targets gate this surface.
+  // The agent id whose targets.<agentId> entry gates this surface.
   targetId: AgentId
   // Repo-root-relative output file path.
   artifactPath: string
-  // Selects the artifact shape and validator family.
-  outputFamily: AgentMcpOutputFamily
-  // Whether the artifact may contain disabled server stubs (e.g., {enabled: false}).
-  supportsDisabledEntries: boolean
-  // Absent (default): whole-file ownership; Agentplan owns the entire artifact.
-  // 'owned-entries': the file is user-owned and Agentplan owns only the MCP
-  //   server entries it splices in (opencode, gemini, codex; see below). These
-  //   surfaces set buildArtifact: null (the whole-file write path is off).
-  ownershipMode?: 'owned-entries'
-  // Returns the serialized artifact content from the canonical McpConfig.
-  // Null marks a known-but-not-yet-materialized target (skipped, never written),
-  // and also every owned-entry surface (whose whole-file write path is off).
-  buildArtifact: ((mcp: McpConfig) => AgentMcpArtifact) | null
+  // Optional per-target runtime compatibility diagnostics for otherwise valid
+  // config (provider-side OAuth support, pending approval, etc.).
+  collectDiagnostics?: AgentMcpDiagnosticCollector
 }
 ```
 
-`ownershipMode: 'owned-entries'` marks a target whose MCP file is also written by the harness's own tooling. After the design-04 ownership audit **every** MCP target carries it: `opencode` (`opencode.json`), `gemini` (`.gemini/settings.json`), `codex` (`.codex/config.toml`), `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), and `copilot`/VS Code (`.vscode/mcp.json`). For each, Agentplan owns only the individual MCP server entries it spliced in; the file is user-owned. `MCP_TARGETS` (and `WHOLE_FILE_MCP_SURFACE_IDS`) are therefore now empty — no surface runs through the whole-file MCP planner; the owned-entry planner, executor, resolver, and migration handle every MCP surface, keyed off `OWNED_ENTRY_MCP_SURFACES`. The per-server value each family renders is unchanged, so the harness-visible schema is identical to the former whole-file mode. See [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership) for the ownership model and [design/design-04-native-config-owned-entries.md](design/design-04-native-config-owned-entries.md) for the design record.
+That is the whole type: the registry row carries only the surface identity plus its optional runtime diagnostics. The artifact shape lives with the owned-entry surface registry, not on this row.
 
-A `null` `buildArtifact` marks either a known-but-not-yet-built target (the generator plans it, so it appears in schema, lock, list, and verify projections, but never calls the builder or writes a whole file) or an owned-entry surface (`ownershipMode: 'owned-entries'`), whose whole-file write path is intentionally off because the owned-entry planner materializes it per entry instead. Per-surface validation lives in the `MCP_OUTPUT_FAMILIES` registry (`agents/output-families.ts`), not on the surface itself.
+Every MCP target is owned-entry (design-04): each MCP file is also written by the harness's own tooling — `opencode` (`opencode.json`), `gemini` (`.gemini/settings.json`), `codex` (`.codex/config.toml`), `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), and `copilot`/VS Code (`.vscode/mcp.json`). For each, Agentplan owns only the individual MCP server entries it splices in; the file is user-owned. There is no whole-file MCP planner: the owned-entry planner, executor, resolver, and migration materialize every MCP surface, keyed off `OWNED_ENTRY_MCP_SURFACES` (`mcp/owned-entry-surfaces.ts`). That registry, not the `McpSurface` row, carries each surface's container key, per-server value mapper, and env-reference syntax. The per-server value each surface renders is unchanged, so the harness-visible schema is identical to the former whole-file mode. See [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership) for the ownership model and [design/design-04-native-config-owned-entries.md](design/design-04-native-config-owned-entries.md) for the design record.
 
 ### How the array projects into runtime surfaces
 
@@ -105,11 +96,10 @@ The invariant test (`src/agent-registry-invariants.test.ts`) asserts that one ar
 
 ```
 AGENTS
-  ├─ instruction/skills surface -> key in HARNESSES map    -> bridge gate via root targets[id]
-  └─ mcp surface                -> key in MCP_TARGETS       -> agentplan.jsonc schema targets.*
-                                                               lock artifacts[] (mcp:<surfaceId>)
-                                                               list mcp.targets[]
-                                                               doctor/resolve-state.ts issues
+  ├─ instruction/skills surface -> key in HARNESSES map              -> bridge gate via root targets[id]
+  └─ mcp surface                -> id in OWNED_ENTRY_MCP_SURFACES     -> agentplan.jsonc schema targets.*
+                                                                         lock artifacts[] (mcp-entries:<surfaceId>)
+                                                                         doctor per-entry disk checks
 ```
 
 Both the bridge gate and the MCP gate read the same root `targets` map keyed by `AgentId`. The schema's `targets` keys derive from `AGENT_IDS`, every agent in the registry, because one entry gates an agent across every surface it owns, not just its MCP surface. Not every agent has an MCP surface: `pi` declares no MCP surface (MCP reaches Pi only through extensions, not a core file), and `copilot`'s MCP surface uses the `vscodeServers` family (`.vscode/mcp.json`), not `mcpServers`. Those agents still appear in the `targets` gate because their instruction and skills bridges are gated by it.
@@ -120,8 +110,12 @@ The invariant test verifies the projections concretely:
 // keys in HARNESSES match agents that have a bridge surface
 expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
 
-// keys in MCP_TARGETS match AGENT_MCP_TARGET_IDS
-expect(Object.keys(MCP_TARGETS)).toEqual(AGENT_MCP_TARGET_IDS)
+// every MCP surface is owned-entry and gated by a real agent id
+for (const { agent, surface } of mcpSurfaces()) {
+  expect(AGENT_IDS).toContain(surface.targetId)
+  expect(surface.targetId).toBe(agent.id)
+  expect(OWNED_ENTRY_MCP_SURFACE_IDS.has(surface.surfaceId)).toBe(true)
+}
 
 // schema targets keys span every agent in the registry, since the gate
 // covers all of an agent's surfaces, not just its MCP surface
@@ -149,7 +143,7 @@ Note on Junie's instruction path: the code writes `.junie/guidelines.md` (the le
 
 ### Owned-entry surfaces: user-owned files, secrets, and Codex trust
 
-Every MCP surface writes into a file also written by the harness's own tooling, so all carry `ownershipMode: 'owned-entries'` and Agentplan owns only the server entries it splices in. The file is user-owned: Agentplan never generates it whole, never rewrites content outside its entries, and never deletes it. Because these files can be committed, they get extra doctor coverage:
+Every MCP surface writes into a file also written by the harness's own tooling, so all are owned-entry and Agentplan owns only the server entries it splices in. The file is user-owned: Agentplan never generates it whole, never rewrites content outside its entries, and never deletes it. Because these files can be committed, they get extra doctor coverage:
 
 - **Secrets.** A managed entry lands in a file the user may commit, so doctor errors on a secret-looking literal inside a managed entry of a git-tracked file (`checkOwnedEntrySecrets` in `doctor.ts`, scanning via `scanManagedEntryForSecrets`). Only managed entries are scanned, and only when the file is git-tracked (a secret cannot leak into history otherwise) and the entry is still Agentplan's (a drifted entry is the user's, out of scope). Env-indirection is recognized per harness, and one harness's syntax is a literal for another. Each surface's own documented env-reference syntax passes the gate; the others read it as a literal:
   - **opencode** substitutes `{env:VAR}`, so `$VAR` there is a literal.
@@ -177,7 +171,7 @@ An agent may declare any combination of the four surface kinds. Each surface is 
 
 **`skills`**: declares a symlink path and relative target that bridge the tool's expected skills directory to the canonical `.agents/skills/` runtime. Example for `claudeCode`: path `.claude/skills`, target `../.agents/skills`.
 
-**`mcp`**: declares the full MCP surface: artifact path, output family, disabled-entry semantics, default preference, and the builder function. `buildArtifact` receives the canonical `McpConfig` and returns an object whose `content` field is the serialized file. `null` `buildArtifact` marks a known-but-not-yet-built target (see `McpSurface` above).
+**`mcp`**: declares the MCP surface identity: `surfaceId`, gating `targetId`, `artifactPath`, and optional `collectDiagnostics` (see `McpSurface` above). The artifact shape — container key, per-server value mapper, and env-reference syntax — is registered separately in `OWNED_ENTRY_MCP_SURFACES` (`mcp/owned-entry-surfaces.ts`), which the owned-entry planner reads to materialize the surface per entry.
 
 **`customAgents`**: declares a per-harness native directory where agentplan writes rendered subagent definition files. One file per canonical agent, locked independently. See [custom-agents.md](custom-agents.md) for the full design.
 
@@ -190,7 +184,7 @@ The harness bridge planner in `harnesses.ts` decides which bridges are active us
 
 A bridge has no intrinsic precondition: the gate alone decides it. When a tool is detected as installed, its instruction and skill bridge auto-activates without any config opt-in. An explicit `targets.<agentId>` overrides detection in either direction. The same `targets` entry also gates the agent's MCP artifact (which ANDs its own "servers declared" precondition on top), so one entry covers every surface the agent owns.
 
-The bridge ledger ids embed the `AgentId`: Claude Code's bridges are recorded as `instructions:claudeCode` and `skills-bridge:claudeCode`. `planHarnessArtifacts` then turns each resolution into engine operations with ownership proofs, executed by the same artifact engine that writes MCP files:
+The bridge ledger ids embed the `AgentId`: Claude Code's bridges are recorded as `instructions:claudeCode` and `skills-bridge:claudeCode`. `planHarnessArtifacts` then turns each resolution into engine operations with ownership proofs, executed by the same whole-file artifact engine (`materializeArtifacts`) that cleans up retired MCP files:
 
 - Active bridge: write the managed instruction copy and ensure the skills symlink. Ownership rules mirror the MCP planner: the `artifacts` ledger entry is the authority (a copy matching its recorded hash is rewritten; one that drifted is preserved with a warning and drops out of the ledger), the generated header and the predecessor script's header act as one-time adoption markers for files with no ledger record, and byte-identical content is always re-adopted. A symlink already pointing at the desired target is adopted; one pointing at a recorded or legacy managed target is retargeted; anything else is the user's.
 - Inactive bridge: remove the instruction copy when the ledger hash or an adoption marker proves it is managed; remove the skills symlink when it points at a managed target. User files and user links are never touched.
@@ -206,7 +200,7 @@ Detection drives MCP target defaults the same way it drives bridges. An MCP conf
 
 Base-declared servers count here: extending the shared base config is itself the opt-in, since pulling in the base tooling is the act of accepting its declared servers. The user keeps control through their own config: disable an agent with `targets.<agentId>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare their own servers.
 
-Explicit `targets.<agentId>` overrides the default in either direction, and an explicitly enabled target whose family cannot represent a declared server hard-fails generation, while a detection-defaulted one degrades to a skip with a warning. See [usage.md](usage.md) for recipes.
+Explicit `targets.<agentId>` overrides the default in either direction. See [usage.md](usage.md) for recipes.
 
 The "servers declared" precondition is intrinsic to the MCP surface only. An agent set to `targets.<agentId>: "enabled"` with no servers declared still gets its instruction and skills bridges but no empty `.mcp.json`. See the [MCP Contract shared gate](../agentplan-mcp-contract.md#the-shared-gate).
 
@@ -220,27 +214,27 @@ Start by adding or updating one entry in `AGENTS`. Do not edit `generate.ts`, `l
 - Declare `instructions` and/or `skills` surfaces only if the agent needs bridges. An MCP-only agent leaves both null; it then has no bridge surfaces but is still gated by its `AgentId` under root `targets`.
 - Declare `detection.globalConfigPaths` from the tool's verified install location under `$HOME`.
 - Declare `instructions.path` and `skills.path`/`skills.target` only if agentplan owns generated bridge files for this tool.
-- For the `mcp` surface, set `buildArtifact: null` until the artifact has a mapper, content validator, ownership behavior, list/doctor test coverage, and docs. Ship those in the same PR as the real builder.
+- For the `mcp` surface, register it in `OWNED_ENTRY_MCP_SURFACES` (`mcp/owned-entry-surfaces.ts`) with its container key, per-server mapper, and env-reference regex before shipping. Ship the mapper, ownership behavior, and list/doctor test coverage in the same PR.
 - There is no per-agent default preference: every target shares the detection-gated default rule (see "How MCP targets default" above). Declaring `detection.globalConfigPaths` is what makes a target eligible for detection defaults.
-- Set `supportsDisabledEntries: true` only if the tool's file format verifiably supports a per-server disabled flag. Both `opencode` and `codex` support it; `claudeCode`, `cursor`, `junie`, `gemini`, `copilot`, and `pi` do not (or have no MCP surface).
+- Encode disabled-server behavior in the surface's per-server mapper, not a registry flag: return `{ enabled: false }` when the tool's format persists disablement in the file (as `opencode` and `codex` do), or `undefined` to omit the server (as `claudeCode`, `cursor`, `junie`, `gemini`, and `copilot` do).
 
-**Output family choice:**
+**Per-server value shape:**
 
-- Use `mcpServers` if the artifact is a JSON file with a `mcpServers` root key and the common local/remote shapes. Point `buildArtifact` at `buildMcpServersArtifact` from `agents/mcp-servers.ts` and add a thin per-agent wrapper only if the tool needs a per-harness rendering knob (as `buildClaudeCodeMcpArtifact` does, passing `remoteTransportType: 'http'` for Claude Code's remote entries).
-- Use `opencode` only for the opencode agent itself. Do not reuse it for other tools.
-- Use `codexToml` only for the Codex TOML family. TOML format requires a no-dependency writer/parser; do not use a third-party TOML library.
+- Reuse the `mcpServers` shape if the file is JSON with a `mcpServers` root key and the common local/remote shapes: add a thin per-agent wrapper over `mapMcpServersEntry` (`agents/mcp-servers.ts`) — as `mapClaudeCodeServerEntry` does, passing `remoteTransportType: 'http'` for Claude Code's remote entries — and register the surface with `containerKey: 'mcpServers'`.
+- `mapOpencodeServerEntry` (root key `mcp`) and `mapVscodeServersEntry` (root key `servers`) are specific to opencode and Copilot/VS Code; do not reuse them for other tools.
+- Use the Codex TOML path only for Codex. TOML requires the no-dependency writer/parser; do not use a third-party TOML library.
 
 **Tests:**
 
 Every new or changed agent needs coverage in `agent-registry-invariants.test.ts` that proves:
 
-- Agent metadata appears in the generated schema, MCP target plan, lock, list, and verify projections.
+- Agent metadata appears in the generated schema, owned-entry MCP plan, lock, list, and verify projections.
 - Secret-bearing values (`env`, `headers`, OAuth fields) do not appear in lock or report surfaces.
-- Artifact paths are unique across all registered agents (the test `'each MCP target declares a unique artifact path'` covers this).
+- Artifact paths and surface ids are unique across all registered agents (the test `'each MCP surface declares a unique artifact path and surface id'` covers this).
 
 **Documentation:**
 
-Update [output-families.md](output-families.md) if you add a new output family, and [mcp-harness-support.md](../mcp-harness-support.md) with the verified schema and source for the new tool's MCP surface.
+Update [output-families.md](output-families.md) if you add a new per-server value shape, and [mcp-harness-support.md](../mcp-harness-support.md) with the verified schema and source for the new tool's MCP surface.
 
 ## See also
 

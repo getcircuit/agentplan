@@ -270,10 +270,9 @@ test('documented disabled MCP example emits pure opencode disabled stubs', () =>
 test('documented multi-target MCP example materializes supported targets', () => {
   const { configPath, result } = generateExample(documentedMultiTargetExample)
 
-  // Every MCP surface is owned-entries now (design-04): the whole-file plan is
-  // empty and claudeCode/junie materialize through the owned-entry path, just
-  // like opencode. The enabled gates and per-file operations carry the plan.
-  expect(result.mcpPlan.targets).toEqual([])
+  // Every MCP surface is owned-entries now (design-04): claudeCode/junie
+  // materialize through the owned-entry path, just like opencode. The enabled
+  // gates and per-file operations carry the plan.
   expect(result.enabledTargets.has('claudeCode')).toBe(true)
   expect(result.enabledTargets.has('junie')).toBe(true)
   const mcpSurfacePlan = result.surfacePlans.find(
@@ -319,11 +318,10 @@ test('documented multi-target MCP example materializes supported targets', () =>
       docs: { command: 'node', args: ['scripts/mcp/docs-server.js'] },
     },
   })
-  // The list projection: no whole-file target rows exist; the three enabled
-  // owned-entry surfaces appear as desired/materialized targets and their
-  // managed server entries as per-file rows.
+  // The list projection: the three enabled owned-entry surfaces appear as
+  // desired/materialized targets and their managed server entries as per-file
+  // rows.
   const listed = list({ configPath })
-  expect(listed?.mcp.targets).toEqual([])
   expect(listed?.mcp.materializedTargets).toEqual(
     expect.arrayContaining(['claudeCode', 'junie', 'opencode']),
   )
@@ -408,8 +406,6 @@ DOCS_TOKEN = "\${DOCS_TOKEN}"
   expect(listed?.mcp).toMatchObject({
     desiredTargets: ['codex'],
     materializedTargets: ['codex'],
-    skippedUserOwnedArtifacts: [],
-    staleManagedArtifacts: [],
   })
   expect(listed?.managedEntries).toEqual([
     { file: '.codex/config.toml', name: 'disabled-upstream' },

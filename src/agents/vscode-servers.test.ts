@@ -1,13 +1,26 @@
 import { describe, expect, test } from 'vitest'
 
-import {
-  buildVscodeServersArtifact,
-  validateVscodeServersOutput,
-} from './vscode-servers.ts'
+import { mapVscodeServersEntry } from './vscode-servers.ts'
+import type { McpConfig } from '../mcp/validator.ts'
+
+// The deleted whole-file builder assembled the `{ servers: {...} }` container by
+// mapping every enabled server (sorted) through the kept per-server mapper. This
+// reproduces that container assembly so the container-shape assertions keep
+// their pinning power against the live `mapVscodeServersEntry`.
+function mapToVscodeServers(mcp: McpConfig) {
+  return {
+    servers: Object.fromEntries(
+      Object.entries(mcp.servers)
+        .filter(([, server]) => server.enabled)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([name, server]) => [name, mapVscodeServersEntry(server)]),
+    ),
+  }
+}
 
 describe('vscodeServers mapper', () => {
   test('maps a local server to a stdio entry under the servers root key', () => {
-    const artifact = buildVscodeServersArtifact({
+    const config = mapToVscodeServers({
       servers: {
         docs: {
           type: 'local',
@@ -19,7 +32,7 @@ describe('vscodeServers mapper', () => {
       },
     })
 
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       servers: {
         docs: {
           type: 'stdio',
@@ -30,12 +43,11 @@ describe('vscodeServers mapper', () => {
       },
     })
     // The VS Code root key is `servers`, never the Claude-style `mcpServers`.
-    expect(artifact.content).toContain('"servers"')
-    expect(artifact.content).not.toContain('mcpServers')
+    expect(Object.keys(config)).toEqual(['servers'])
   })
 
   test('maps a remote server to an http entry with its url and headers', () => {
-    const artifact = buildVscodeServersArtifact({
+    const config = mapToVscodeServers({
       servers: {
         github: {
           type: 'remote',
@@ -47,7 +59,7 @@ describe('vscodeServers mapper', () => {
     })
 
     // No http/sse discriminant exists canonically, so every remote is `http`.
-    expect(artifact.config).toEqual({
+    expect(config).toEqual({
       servers: {
         github: {
           type: 'http',
@@ -60,31 +72,27 @@ describe('vscodeServers mapper', () => {
 
   test('throws when an enabled remote server has no url', () => {
     expect(() =>
-      buildVscodeServersArtifact({
-        servers: {
-          broken: { type: 'remote', url: undefined, enabled: true },
-        },
-      }),
+      mapVscodeServersEntry({ type: 'remote', url: undefined, enabled: true }),
     ).toThrow(/require a URL/)
   })
 
   test('omits empty env and empty args rather than emitting empty containers', () => {
-    const artifact = buildVscodeServersArtifact({
+    const config = mapToVscodeServers({
       servers: {
         bare: { type: 'local', command: 'serve', args: [], enabled: true },
       },
     })
 
-    expect(artifact.config.servers.bare).toEqual({
+    expect(config.servers.bare).toEqual({
       type: 'stdio',
       command: 'serve',
     })
-    expect(artifact.config.servers.bare).not.toHaveProperty('args')
-    expect(artifact.config.servers.bare).not.toHaveProperty('env')
+    expect(config.servers.bare).not.toHaveProperty('args')
+    expect(config.servers.bare).not.toHaveProperty('env')
   })
 
   test('omits headers when a remote server sends none', () => {
-    const artifact = buildVscodeServersArtifact({
+    const config = mapToVscodeServers({
       servers: {
         plain: {
           type: 'remote',
@@ -94,15 +102,15 @@ describe('vscodeServers mapper', () => {
       },
     })
 
-    expect(artifact.config.servers.plain).toEqual({
+    expect(config.servers.plain).toEqual({
       type: 'http',
       url: 'https://mcp.example.com/',
     })
-    expect(artifact.config.servers.plain).not.toHaveProperty('headers')
+    expect(config.servers.plain).not.toHaveProperty('headers')
   })
 
   test('drops oauth from remote servers silently', () => {
-    const artifact = buildVscodeServersArtifact({
+    const config = mapToVscodeServers({
       servers: {
         figma: {
           type: 'remote',
@@ -113,74 +121,21 @@ describe('vscodeServers mapper', () => {
       },
     })
 
-    expect(artifact.config.servers.figma).toEqual({
+    expect(config.servers.figma).toEqual({
       type: 'http',
       url: 'https://mcp.figma.com/mcp',
     })
-    expect(artifact.content).not.toContain('oauth')
+    expect(config.servers.figma).not.toHaveProperty('oauth')
   })
 
   test('omits a disabled server from the rendered config entirely', () => {
-    const artifact = buildVscodeServersArtifact({
+    const config = mapToVscodeServers({
       servers: {
         archived: { enabled: false },
         live: { type: 'local', command: 'serve', args: [], enabled: true },
       },
     })
 
-    expect(Object.keys(artifact.config.servers)).toEqual(['live'])
-  })
-})
-
-describe('vscodeServers output validator', () => {
-  test('accepts a well-formed stdio and http config', () => {
-    const result = validateVscodeServersOutput({
-      servers: {
-        local: { type: 'stdio', command: 'node', args: ['s.js'] },
-        remote: { type: 'http', url: 'https://mcp.example.com/' },
-      },
-    })
-
-    expect(result).toEqual({ ok: true, errors: [] })
-  })
-
-  test('rejects a stdio entry missing its command', () => {
-    const result = validateVscodeServersOutput({
-      servers: { local: { type: 'stdio' } },
-    })
-
-    expect(result.ok).toBe(false)
-    expect(result.errors).toContain(
-      'servers.local.command must be a non-empty string',
-    )
-  })
-
-  test('rejects an http entry whose url is not an http(s) URL', () => {
-    const result = validateVscodeServersOutput({
-      servers: { remote: { type: 'http', url: 'ftp://nope' } },
-    })
-
-    expect(result.ok).toBe(false)
-    expect(result.errors).toContain('servers.remote.url must be an http(s) URL')
-  })
-
-  test('rejects an entry with an unknown transport type', () => {
-    const result = validateVscodeServersOutput({
-      servers: { weird: { type: 'grpc' } },
-    })
-
-    expect(result.ok).toBe(false)
-    expect(result.errors[0]).toMatch(/must be "stdio", "http", or "sse"/)
-  })
-
-  test('rejects a non-object root and a non-object servers map', () => {
-    expect(validateVscodeServersOutput(null)).toEqual({
-      ok: false,
-      errors: ['root must be an object'],
-    })
-    expect(validateVscodeServersOutput({ servers: [] })).toEqual({
-      ok: false,
-      errors: ['servers must be an object'],
-    })
+    expect(Object.keys(config.servers)).toEqual(['live'])
   })
 })

@@ -3,16 +3,6 @@ import type { ListResult } from '../list.ts'
 import type { ListSkillsResult } from '../skills/index.ts'
 import { stdoutColor } from './colors.ts'
 
-/**
- * MCP list states that are problems worth an individual row. Anything else
- * managed is collapsed into the in-sync summary; inactive targets never appear.
- */
-export const MCP_EXCEPTION_STATES = new Set([
-  'managed-drifted',
-  'stale-managed',
-  'user-owned-preserved',
-])
-
 /** Renders the Sources section, dropping the all-empty MATCHED BY column. */
 export function appendSourcesSection(
   lines: string[],
@@ -146,66 +136,11 @@ function appendMcpServerLines(lines: string[], result: ListResult): void {
 }
 
 /**
- * Renders the MCP target status by exception: only drifted, stale, or
- * user-owned targets get rows; the in-sync remainder collapses to one summary
- * line. Inactive targets are dropped entirely. A NEXT hint follows any
- * exception, mirroring the skills view.
+ * Renders the MCP-domain warnings as dim inline hints under the server list;
+ * the full diagnostics array still reaches the global emitter via
+ * emitDiagnostics on stderr.
  */
-function appendMcpTargetStatus(lines: string[], result: ListResult): void {
-  const managedTargets = result.mcp.targets.filter(
-    (target) => target.artifactState !== 'inactive-target',
-  )
-
-  const inactiveTargets = result.mcp.targets.filter(
-    (target) => target.artifactState === 'inactive-target',
-  )
-
-  const inactiveNote =
-    inactiveTargets.length > 0
-      ? ` ${stdoutColor(
-          `(inactive: ${inactiveTargets
-            .map((target) => {
-              const reason = inactiveAgentReason(target.targetId)
-
-              return reason ? `${target.targetId} (${reason})` : target.targetId
-            })
-            .join(', ')})`,
-          'dim',
-        )}`
-      : ''
-
-  const exceptions = managedTargets.filter((target) =>
-    MCP_EXCEPTION_STATES.has(target.artifactState),
-  )
-
-  const inSyncCount = managedTargets.length - exceptions.length
-
-  if (exceptions.length === 0) {
-    lines.push(`  ${inSyncCount} targets managed, in sync${inactiveNote}`)
-
-    return
-  }
-
-  const stateW = Math.max(
-    5,
-    ...exceptions.map((target) => target.artifactState.length),
-  )
-
-  const targetW = Math.max(
-    6,
-    ...exceptions.map((target) => target.targetId.length),
-  )
-
-  for (const target of exceptions) {
-    lines.push(
-      `  ${stdoutColor(target.artifactState.padEnd(stateW), 'yellow')}  ${target.targetId.padEnd(targetW)}  ${target.artifactPath}`,
-    )
-  }
-
-  lines.push(`  ${inSyncCount} targets managed, in sync${inactiveNote}`)
-  // The MCP block surfaces only the MCP-domain warnings here as dim inline
-  // hints; the full diagnostics array still reaches the global emitter via
-  // emitDiagnostics on stderr.
+function appendMcpDiagnosticHints(lines: string[], result: ListResult): void {
   for (const diagnostic of result.mcp.diagnostics) {
     if (diagnostic.severity !== 'warning') continue
     lines.push(`  ${stdoutColor(diagnostic.summary, 'dim')}`)
@@ -223,7 +158,7 @@ export function appendMcpSectionText(
 
   lines.push('', stdoutColor('MCP:', 'bold'))
   appendMcpServerLines(lines, result)
-  appendMcpTargetStatus(lines, result)
+  appendMcpDiagnosticHints(lines, result)
 }
 
 /** The first three names from an alphabetically sorted list, then `+n more`. */
@@ -336,42 +271,16 @@ export function appendSkillsSection(
 
 /**
  * Single trailing verdict line. The body sections above carry the per-surface
- * detail; the footer answers "what should I run?" in one sentence. Drift that
- * a regenerate would settle routes to `agentplan generate`. User-owned MCP
- * artifacts cannot be repaired by regenerate (the user has to delete or adopt
- * the file), so they get their own verdict instead of a misleading verb.
+ * detail; the footer answers "what should I run?" in one sentence. Skills drift
+ * that a regenerate would settle routes to `agentplan generate`; MCP artifact
+ * health is a doctor concern (`agentplan doctor`), not surfaced here.
  */
 export function appendStatusFooter(lines: string[], result: ListResult): void {
-  const userOwnedPresent = result.mcp.targets.some(
-    (target) => target.artifactState === 'user-owned-preserved',
-  )
-
-  const regeneratableDrift = result.mcp.targets.some(
-    (target) =>
-      target.artifactState !== 'inactive-target' &&
-      target.artifactState !== 'user-owned-preserved' &&
-      MCP_EXCEPTION_STATES.has(target.artifactState),
-  )
-
   const skillsOutOfSync = result.skills?.status === 'out-of-sync'
 
   lines.push('')
-  if (regeneratableDrift || skillsOutOfSync) {
+  if (skillsOutOfSync) {
     lines.push(stdoutColor('Next: agentplan generate', ['bold', 'yellow']))
-  } else if (userOwnedPresent) {
-    lines.push(
-      stdoutColor('Action needed: user-owned MCP artifacts (see MCP block).', [
-        'bold',
-        'cyan',
-      ]),
-      // Surfacing the actionable next step here so a fresh reader sees the
-      // canonical recovery path (declare the missing servers in user config)
-      // alongside the verdict, not buried under each preserved row.
-      stdoutColor(
-        '  tip: declare any missing servers in agentplan.jsonc mcp.servers so Agentplan can merge and own them.',
-        'dim',
-      ),
-    )
   } else {
     lines.push(stdoutColor('Healthy.', 'green'))
   }

@@ -105,7 +105,7 @@ function generateResultWith(operation: OwnedEntryOperation): GenerateResult {
     harnesses: {},
     surfacePlans,
     mcp: { servers: {} },
-    mcpPlan: { targets: [], orphanedArtifacts: [] },
+    orphanedMcpArtifacts: [],
     configCreated: false,
     defaultConfigContent: null,
     detectedTargets: new Set(),
