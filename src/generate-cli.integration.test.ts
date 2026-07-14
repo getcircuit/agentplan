@@ -293,11 +293,17 @@ test('generate creates a fresh cursor MCP workspace journey', () => {
 
   expect(listOutput.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
-    // Both detected surfaces project through the owned-entry path, in
-    // owned-entry registry order.
-    desiredTargets: ['opencode', 'cursor'],
-    materializedTargets: ['opencode', 'cursor'],
   })
+  // Both detected surfaces project through the owned-entry path. Order-insensitive
+  // (design-07 `.3`): the projection is surfaceId-sorted, so compare as sets.
+  expect([...listOutput.mcp.desiredTargets].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
+  expect([...listOutput.mcp.materializedTargets].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
   expect(listOutput.managedEntries).toEqual(
     expect.arrayContaining([{ file: '.cursor/mcp.json', name: 'docs' }]),
   )
@@ -567,11 +573,18 @@ test('generate leaves user-owned artifacts at disabled targets alone across repe
   expect(doctorResult.stderr).not.toContain('.cursor/mcp.json')
 })
 
-test('generate re-adopts managed artifacts after another agentplan version rewrites the lock', () => {
-  // Branch-switch regression: an agentplan without MCP support rewrites the
-  // lock wholesale, dropping the mcp section while the managed artifacts stay
-  // on disk. Back on this version, byte-identical artifacts must be re-adopted
-  // as managed instead of being permanently demoted to user-owned.
+test('generate does NOT re-adopt managed artifacts after another agentplan version rewrites the lock: provenance is gone, so the entry is preserved unclaimed (squatter protection)', () => {
+  // Branch-switch behavior under provenance-first ownership. An agentplan without
+  // MCP support rewrites the lock wholesale, dropping the owned-entry ownership
+  // records while the managed artifacts stay on disk. Back on this version, the
+  // ledger no longer proves agentplan wrote those entries: a byte-identical
+  // on-disk entry with no record is INDISTINGUISHABLE from a user-authored
+  // squatter, so provenance-first ownership PRESERVES it unclaimed rather than
+  // re-adopting it. This is the accepted design-05 tradeoff (squatter protection
+  // over recovery) generalized to the cross-version path — the safe direction:
+  // never re-claim data we cannot prove is ours. The cost is that management does
+  // not auto-resume after the lock records are lost; the user re-establishes
+  // ownership by removing the orphaned entry (agentplan then births it, proven).
   const workspaceRoot = makeTempWorkspace()
   const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
 
@@ -593,33 +606,40 @@ test('generate re-adopts managed artifacts after another agentplan version rewri
   const readoptResult = runGenerate(workspaceRoot, ['--text'])
 
   expect(readoptResult.status).toBe(0)
-  // The byte-identical entry is re-adopted as unchanged (the per-entry
-  // self-heal), so the run is a no-op: it collapses to "No changes.".
-  expect(readoptResult.stdout).toContain('No changes.')
-  expect(readoptResult.stdout).not.toContain('Managed MCP entries:')
-
-  const readoptedLock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
-
-  // Re-adoption restores the per-entry ownership record.
-  const readoptedRecord = ownedEntryLockRecord(readoptedLock, 'cursor')
-
-  expect(readoptedRecord?.path).toBe('.cursor/mcp.json')
-  expect(readoptedRecord?.entries.docs).toMatch(/^[a-f0-9]{64}$/)
-  expect(runAgentplan(workspaceRoot, ['doctor']).status).toBe(0)
-
-  // Ownership is genuinely re-established: a config change updates the entry
-  // in place instead of declining it as the user's.
-  writeWorkspaceConfig(workspaceRoot, ['renamed-docs-server.js'])
-  const updateResult = runGenerate(workspaceRoot, ['--text'])
-
-  expect(updateResult.status).toBe(0)
-  expect(updateResult.stdout).toMatch(/written\s+\.cursor\/mcp\.json :: docs/)
+  // The unproven byte-identical entry is preserved as the user's, not re-adopted.
+  expect(readoptResult.stdout).toMatch(
+    /preserved\s+\.cursor\/mcp\.json :: docs/,
+  )
+  // The file is left exactly as found: preserved, never clobbered.
   expect(
     realFs.readFileSync(
       realPath.join(workspaceRoot, '.cursor/mcp.json'),
       'utf8',
     ),
-  ).not.toBe(managedContent)
+  ).toBe(managedContent)
+
+  const readoptedLock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
+
+  // No ownership record is restored: the entry stays unclaimed (orphaned).
+  expect(ownedEntryLockRecord(readoptedLock, 'cursor')).toBeUndefined()
+  expect(runAgentplan(workspaceRoot, ['doctor']).status).toBe(0)
+
+  // Ownership is NOT re-established, so a config change is DECLINED, not written:
+  // agentplan cannot prove the on-disk entry is its own, so it leaves it as found
+  // rather than clobbering what could be user-authored. The rename does not land.
+  writeWorkspaceConfig(workspaceRoot, ['renamed-docs-server.js'])
+  const updateResult = runGenerate(workspaceRoot, ['--text'])
+
+  expect(updateResult.status).toBe(0)
+  expect(updateResult.stdout).not.toMatch(
+    /written\s+\.cursor\/mcp\.json :: docs/,
+  )
+  expect(
+    realFs.readFileSync(
+      realPath.join(workspaceRoot, '.cursor/mcp.json'),
+      'utf8',
+    ),
+  ).toBe(managedContent)
 })
 
 test('generate protects lock-owned Claude Code MCP artifacts through lifecycle changes', () => {
@@ -1506,17 +1526,22 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   // A disabled server is omitted from every surface that cannot persist
   // disablement; opencode persists it as an owned `{ enabled: false }` entry,
   // so it still materializes there.
-  expect(disabledList.mcp.servers).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        name: 'docs',
-        enabled: false,
-        desiredTargets: ['opencode', 'claudeCode', 'cursor'],
-        materializedTargets: ['opencode'],
-        omittedTargets: ['claudeCode', 'cursor'],
-      }),
-    ]),
+  // Order-insensitive (design-07 `.3`): the projection is surfaceId-sorted, so the
+  // per-server target arrays are compared as sets (sort before compare).
+  const disabledDocs = disabledList.mcp.servers.find(
+    (server: { name: string }) => server.name === 'docs',
   )
+  expect(disabledDocs).toMatchObject({ name: 'docs', enabled: false })
+  expect([...disabledDocs.desiredTargets].sort()).toEqual([
+    'claudeCode',
+    'cursor',
+    'opencode',
+  ])
+  expect([...disabledDocs.materializedTargets].sort()).toEqual(['opencode'])
+  expect([...disabledDocs.omittedTargets].sort()).toEqual([
+    'claudeCode',
+    'cursor',
+  ])
 
   const disabledDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
@@ -1553,16 +1578,17 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
     args: ['enabled-docs-server.js'],
   })
   expect(reenabledListResult.status).toBe(0)
-  expect(reenabledList.mcp.servers).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        name: 'docs',
-        enabled: true,
-        materializedTargets: ['opencode', 'claudeCode', 'cursor'],
-        omittedTargets: [],
-      }),
-    ]),
+  // Order-insensitive (design-07 `.3`): sort before compare.
+  const reenabledDocs = reenabledList.mcp.servers.find(
+    (server: { name: string }) => server.name === 'docs',
   )
+  expect(reenabledDocs).toMatchObject({ name: 'docs', enabled: true })
+  expect([...reenabledDocs.materializedTargets].sort()).toEqual([
+    'claudeCode',
+    'cursor',
+    'opencode',
+  ])
+  expect(reenabledDocs.omittedTargets).toEqual([])
 })
 
 test('MCP artifact lock list and verify state stay consistent across surfaces', () => {
@@ -1609,28 +1635,34 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
 
-  expect(listOutput.mcp.materializedTargets).toEqual([
+  // Order-insensitive (design-07 `.3`): sort before compare.
+  expect([...listOutput.mcp.materializedTargets].sort()).toEqual([
+    'claudeCode',
+    'cursor',
     'opencode',
+  ])
+  // Order-insensitive (design-07 `.3`): sort the per-server target arrays before
+  // compare (the projection is surfaceId-sorted).
+  const archivedRow = listOutput.mcp.servers.find(
+    (server: { name: string }) => server.name === 'archived',
+  )
+  expect(archivedRow).toMatchObject({ name: 'archived', enabled: false })
+  // opencode persists the disabled stub as an owned entry.
+  expect([...archivedRow.materializedTargets].sort()).toEqual(['opencode'])
+  expect([...archivedRow.omittedTargets].sort()).toEqual([
     'claudeCode',
     'cursor',
   ])
-  expect(listOutput.mcp.servers).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        name: 'archived',
-        enabled: false,
-        // opencode persists the disabled stub as an owned entry.
-        materializedTargets: ['opencode'],
-        omittedTargets: ['claudeCode', 'cursor'],
-      }),
-      expect.objectContaining({
-        name: 'docs',
-        enabled: true,
-        materializedTargets: ['opencode', 'claudeCode', 'cursor'],
-        omittedTargets: [],
-      }),
-    ]),
+  const docsRow = listOutput.mcp.servers.find(
+    (server: { name: string }) => server.name === 'docs',
   )
+  expect(docsRow).toMatchObject({ name: 'docs', enabled: true })
+  expect([...docsRow.materializedTargets].sort()).toEqual([
+    'claudeCode',
+    'cursor',
+    'opencode',
+  ])
+  expect(docsRow.omittedTargets).toEqual([])
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
   expect(doctorResult.status).toBe(0)
@@ -2096,15 +2128,18 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   expect(listAfterServerRemoval.status).toBe(0)
   const serverRemovalList = JSON.parse(listAfterServerRemoval.stdout)
 
-  expect(serverRemovalList.mcp.materializedTargets).toEqual([
-    'opencode',
+  // Order-insensitive (design-07 `.3`): sort before compare.
+  expect([...serverRemovalList.mcp.materializedTargets].sort()).toEqual([
     'cursor',
+    'opencode',
   ])
-  expect(serverRemovalList.mcp.servers).toEqual([
-    expect.objectContaining({
-      name: 'docs',
-      materializedTargets: ['opencode', 'cursor'],
-    }),
+  expect(serverRemovalList.mcp.servers).toHaveLength(1)
+  const removalDocs = serverRemovalList.mcp.servers[0]
+  expect(removalDocs).toMatchObject({ name: 'docs' })
+  // Order-insensitive (design-07 `.3`): sort before compare.
+  expect([...removalDocs.materializedTargets].sort()).toEqual([
+    'cursor',
+    'opencode',
   ])
   expect(runAgentplan(workspaceRoot, ['doctor']).status).toBe(0)
 

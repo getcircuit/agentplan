@@ -115,8 +115,18 @@ function statIs(kind: 'file' | 'dir', absolutePath: string): boolean {
  * resolved transparently by readdir. Only the wildcard tail is walked segment by
  * segment; statSync (which follows symlinks) decides file-vs-directory so a
  * symlinked source directory or file is still matched.
+ *
+ * `opts.rejectSymlinkedDirs` (default off, so every existing caller is byte-for-
+ * byte unchanged) makes the walk throw the moment it would descend into a
+ * symlinked directory, naming the path. The native-file surface needs this to
+ * close a `loop -> .` infinite recursion and an external-symlink tree escape;
+ * see `native-source.ts`.
  */
-function resolveGlobFiles(rootDir: string, pattern: string): string[] {
+function resolveGlobFiles(
+  rootDir: string,
+  pattern: string,
+  opts?: { rejectSymlinkedDirs?: boolean },
+): string[] {
   const expanded = expandHome(pattern)
   const absolute = path.isAbsolute(expanded)
   // For an absolute pattern the split leaves a leading '' (from the root slash);
@@ -139,6 +149,28 @@ function resolveGlobFiles(rootDir: string, pattern: string): string[] {
 
   const matches = new Set<string>()
 
+  // Refuse to descend into a symlinked directory when the caller asked for it.
+  // lstat (not stat) so the link itself is inspected, not its target. Called at
+  // the single moment before any recursion into a directory, so it guards both
+  // the `**` fan-out and a plain wildcard segment.
+  const guardDescent = (dirAbsolute: string): void => {
+    if (!opts?.rejectSymlinkedDirs) return
+    let isLink = false
+    try {
+      isLink = fs.lstatSync(dirAbsolute).isSymbolicLink()
+    } catch {
+      // lstat lost a race with a concurrent unlink; the subsequent readdir just
+      // yields nothing, so let the walk continue rather than treating it as a
+      // symlink.
+      return
+    }
+    if (isLink) {
+      throw new Error(
+        `Refusing to follow symlinked directory during native source traversal: ${dirAbsolute}`,
+      )
+    }
+  }
+
   const walk = (dirAbsolute: string, remaining: string[]): void => {
     const [segment, ...rest] = remaining
     const isLast = rest.length === 0
@@ -149,7 +181,10 @@ function resolveGlobFiles(rootDir: string, pattern: string): string[] {
       walk(dirAbsolute, rest)
       for (const name of readNames(dirAbsolute)) {
         const childAbsolute = path.join(dirAbsolute, name)
-        if (statIs('dir', childAbsolute)) walk(childAbsolute, remaining)
+        if (statIs('dir', childAbsolute)) {
+          guardDescent(childAbsolute)
+          walk(childAbsolute, remaining)
+        }
       }
       return
     }
@@ -162,6 +197,7 @@ function resolveGlobFiles(rootDir: string, pattern: string): string[] {
       if (isLast) {
         if (statIs('file', childAbsolute)) matches.add(childAbsolute)
       } else if (statIs('dir', childAbsolute)) {
+        guardDescent(childAbsolute)
         walk(childAbsolute, rest)
       }
     }

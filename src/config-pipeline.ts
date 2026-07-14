@@ -88,15 +88,17 @@ type ConfigEditOutcome =
     }
   | { ok: false; status: number; error: string }
 
+type ConfigEditOptions = {
+  configPath: string
+  op: ConfigOp
+  dryRun?: boolean
+}
+
 function applyConfigEdit({
   configPath,
   op,
   dryRun = false,
-}: {
-  configPath: string
-  op: ConfigOp
-  dryRun?: boolean
-}): ConfigEditOutcome {
+}: ConfigEditOptions): ConfigEditOutcome {
   const resolved = path.resolve(configPath)
 
   if (!fs.existsSync(resolved)) {
@@ -123,9 +125,8 @@ function applyConfigEdit({
   // describe the overrides the new rule collides with, not the post-write state.
   const warnings = skillEditConflicts(op, configText)
 
-  // ponytail: atomic rename prevents a corrupt config, but two edits racing
-  // across separate processes can still lose an update. A lock file is the
-  // upgrade path if concurrent CLI+UI editing becomes real.
+  // The workspace mutation lock spans this config write and the regeneration
+  // below. Atomic rename keeps the individual config replacement crash-safe.
   writeAtomic(resolved, edited.text)
 
   // Regenerate only what this op can affect. A target/instruction/MCP op rewrites

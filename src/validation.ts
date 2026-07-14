@@ -39,6 +39,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * True ONLY for a plain object literal: a non-null object that is not an array
+ * and whose prototype is `Object.prototype` or `null`. Unlike {@link isRecord},
+ * this EXCLUDES `Date` (and smol-toml's `TomlDate`), `Map`, `RegExp`, and any
+ * class instance, whose prototype is not `Object.prototype`. A value is a plain
+ * data bag only when its prototype is the object literal's or a null-prototype
+ * parser bag's.
+ *
+ * The settings array-element merge uses this to decide whether to RECURSE INTO a
+ * value: a plain object is walked key-by-key, but a `Date`/`TomlDate` is an
+ * ATOMIC scalar leaf owned or preserved whole. Recursing into a datetime would
+ * rebuild it from its zero enumerable keys as `{}` and destroy it, so the
+ * classifier must reject it here.
+ */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false
+  }
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
 /** Escapes a string for literal use inside a regular expression. */
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -306,6 +328,7 @@ export {
   formatObjectKey,
   formatValidationIssues,
   hashText,
+  isPlainObject,
   isRecord,
   normalizeSourceContent,
   ok,

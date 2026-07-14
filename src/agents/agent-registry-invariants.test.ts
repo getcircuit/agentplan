@@ -59,6 +59,40 @@ describe('Agentplan registry invariants', () => {
     }
   })
 
+  test('every nativeFiles root is a dot-prefixed single segment, unique across agents', () => {
+    // A nativeFiles surface's `root` is the attribution key native-target matches
+    // an expanded `to` against (design-05/07). Two invariants keep that matching
+    // sound: (1) a root must be a SINGLE dot-prefixed segment — a non-dot or
+    // multi-segment root would either miss the harness dot-dir or widen the
+    // anti-dumping allowlist past one home; (2) no two agents may declare the same
+    // root — a shared root would make one owner silently shadow the other in the
+    // first-match attribution loop. Both were implicit in the old leading-segment
+    // derivation; pin them now that the root is declared.
+    const rootOwner = new Map<string, string>()
+
+    for (const agent of AGENTS) {
+      for (const surface of agent.surfaces) {
+        if (surface.kind !== 'nativeFiles') continue
+
+        expect(
+          surface.root.startsWith('.'),
+          `${agent.id} nativeFiles root '${surface.root}' must be dot-prefixed (a harness-private dot-dir).`,
+        ).toBe(true)
+        expect(
+          surface.root.includes('/'),
+          `${agent.id} nativeFiles root '${surface.root}' must be a single segment, not a nested path.`,
+        ).toBe(false)
+
+        const prior = rootOwner.get(surface.root)
+        expect(
+          prior,
+          `nativeFiles root '${surface.root}' is declared by both '${prior}' and '${agent.id}'; a native root must have exactly one owner so attribution is unambiguous.`,
+        ).toBeUndefined()
+        rootOwner.set(surface.root, agent.id)
+      }
+    }
+  })
+
   test('no two surfaces of the same kind materialize to the same path', () => {
     // Two agents writing the same file (a bridge copy, a skills symlink, an mcp
     // artifact, a custom-agents dir) would clobber each other and corrupt the

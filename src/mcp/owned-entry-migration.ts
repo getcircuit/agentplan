@@ -49,8 +49,8 @@ import type { OwnedArtifact, OwnedEntryHashes } from '../artifacts/ledger.ts'
 import { mapMcpToCodexEntries } from '../agents/codex/index.ts'
 import { warning as diagWarning } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
-import { OWNED_ENTRY_MCP_SURFACES } from './owned-entry-surfaces.ts'
-import type { OwnedEntryMcpSurface } from './owned-entry-surfaces.ts'
+import { OWNED_ENTRY_MCP_TARGETS } from './owned-entry-targets.ts'
+import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
 import {
   mcpLedgerId,
   mcpOwnedEntriesLedgerId,
@@ -78,7 +78,7 @@ type WholeFileClaim = {
  * missing its proof hash carries no authority and is ignored.
  */
 function readWholeFileClaim(
-  surface: OwnedEntryMcpSurface,
+  surface: OwnedEntryMcpTarget,
   lock: unknown,
 ): WholeFileClaim | undefined {
   const artifacts = isRecord(lock) ? parseOwnedArtifacts(lock.artifacts) : []
@@ -109,7 +109,7 @@ function readWholeFileClaim(
  * `mapMcpToCodexEntries`, so its desired values are precomputed by the caller.
  */
 function desiredValueMap(
-  surface: OwnedEntryMcpSurface,
+  surface: OwnedEntryMcpTarget,
   mcp: McpConfig,
 ): Map<string, unknown> {
   const desired = new Map<string, unknown>()
@@ -140,7 +140,7 @@ function desiredValueMap(
  * the entry self-heals to `unchanged` rather than re-writing.
  */
 function adoptEntries(
-  surface: OwnedEntryMcpSurface,
+  surface: OwnedEntryMcpTarget,
   doc: unknown,
   fileMatchedRecord: boolean,
   desired: Map<string, unknown>,
@@ -186,7 +186,7 @@ function adoptEntries(
  * reachable generically here through the strategy-agnostic document shape.
  */
 function onDiskEntryNames(
-  strategy: ReturnType<OwnedEntryMcpSurface['createStrategy']>,
+  strategy: ReturnType<OwnedEntryMcpTarget['createStrategy']>,
   doc: unknown,
   desired: Map<string, unknown>,
 ): Set<string> {
@@ -285,7 +285,7 @@ function migrateOwnedEntryLock(
   const dropWholeFileIds = new Set<string>()
   const addedRecords: OwnedArtifact[] = []
 
-  for (const surface of OWNED_ENTRY_MCP_SURFACES) {
+  for (const surface of OWNED_ENTRY_MCP_TARGETS) {
     const claim = readWholeFileClaim(surface, lock)
     if (!claim) continue
 

@@ -295,6 +295,84 @@ test('a removed source agent plans a removal of its stale owned file', () => {
   ])
 })
 
+test('a forged custom-agent record at an owned-entry surface path is never removed, but retained', () => {
+  // Data-safety (design-04/06, the 4th removal path from the PR review): a
+  // forged/stale/migrated custom-agent record whose PATH is a co-authored
+  // owned-entry surface — `.claude/settings.json` (a settings surface) or
+  // `opencode.json` (an MCP surface) — must NEVER be whole-file removed on
+  // generate. agentplan owns those files per key / per entry, never as a whole
+  // file, and renders custom agents only into `.../agents/` dirs, so such a
+  // record is only ever a forged/corrupt claim. `operations.removals` is exactly
+  // what the executor unlinks, so a path absent from it is never unlinked. The
+  // record is retained in the ledger so the stale claim keeps guarding the file,
+  // mirroring the native-files guard.
+  const forgedSettings: OwnedArtifact = {
+    id: 'custom-agent:claudeCode:evil',
+    path: '.claude/settings.json',
+    kind: 'file',
+    contentHash: 'matching-on-disk-hash-a',
+  }
+  const forgedMcp: OwnedArtifact = {
+    id: 'custom-agent:opencode:evil',
+    path: 'opencode.json',
+    kind: 'file',
+    contentHash: 'matching-on-disk-hash-b',
+  }
+
+  const plan = planCustomAgentArtifacts({
+    agents: [],
+    enabledTargets: new Set<AgentId>(['claudeCode', 'opencode']),
+    previousArtifacts: [forgedSettings, forgedMcp],
+  })
+
+  // Neither path is scheduled for a whole-file removal, so the executor never
+  // unlinks the user's co-authored file.
+  const removedPaths = plan.operations.removals.map((r) => r.rootRelativePath)
+
+  expect(removedPaths).not.toContain('.claude/settings.json')
+  expect(removedPaths).not.toContain('opencode.json')
+
+  // Both records are retained in the ledger, so the claims keep guarding the
+  // files until a real migration removes them.
+  expect(plan.ledger).toContainEqual(forgedSettings)
+  expect(plan.ledger).toContainEqual(forgedMcp)
+
+  // Each preserved claim raised the stale-claim warning naming its path.
+  const staleSources = plan.diagnostics
+    .filter((d) => d.code === 'custom-agent-owned-entry-stale-claim')
+    .map((d) => d.source)
+    .sort()
+
+  expect(staleSources).toEqual(['.claude/settings.json', 'opencode.json'])
+})
+
+test('a stale custom-agent record at a normal agents-dir path is still removed', () => {
+  // The guard fires ONLY on owned-entry surface paths: a genuinely stale record at
+  // a real custom-agent output path (`.claude/agents/gone.md`) must still be
+  // removed, so legitimate cleanup is byte-identical to before the guard.
+  const stale: OwnedArtifact = {
+    id: ownedArtifactId('claudeCode', 'gone'),
+    path: '.claude/agents/gone.md',
+    kind: 'file',
+    contentHash: 'abc',
+  }
+
+  const plan = planCustomAgentArtifacts({
+    agents: [],
+    enabledTargets: new Set<AgentId>(['claudeCode']),
+    previousArtifacts: [stale],
+  })
+
+  expect(plan.operations.removals.map((r) => r.rootRelativePath)).toEqual([
+    '.claude/agents/gone.md',
+  ])
+  expect(
+    plan.diagnostics.some(
+      (d) => d.code === 'custom-agent-owned-entry-stale-claim',
+    ),
+  ).toBe(false)
+})
+
 test('an existing owned file carries its previous hash so the executor can update it in place', () => {
   const previous: OwnedArtifact = {
     id: ownedArtifactId('claudeCode', 'scout'),

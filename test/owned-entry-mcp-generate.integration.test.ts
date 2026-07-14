@@ -44,7 +44,8 @@ import type { Lock } from '../src/lock.ts'
  * - unparseable file declines the whole surface;
  * - the whole-file-record migration guard diagnostic;
  * - secrets doctor rows (literal errors; env-indirected passes);
- * - crash between file write and lock write self-heals at the CLI level.
+ * - crash between file write and lock write orphans the entry at the CLI level
+ *   (declined on rerun: squatter protection over crash recovery).
  */
 
 const OPENCODE_SCHEMA = 'https://opencode.ai/config.json'
@@ -1035,12 +1036,18 @@ test('mixed-lock migration: unified mcp:opencode + legacy mcp.targets[] gemini b
   expect(fs.readFileSync(geminiPath(), 'utf8')).toBe(geminiAuthored)
 })
 
-test('crash between file write and lock write self-heals: rerun adopts the on-disk entries without divorce', () => {
+test('crash between file write and lock write orphans the entry: rerun declines it (squatter protection over crash recovery), never clobbers the user file', () => {
   writeConfig({ linear: { url: 'https://linear.example' } })
   runGenerate()
 
   // Simulate the crash: the opencode.json is on disk (as agentplan wrote it), but
-  // the lock is truncated so it carries NO owned-entry record for it.
+  // the lock is truncated so it carries NO owned-entry record for it. On rerun the
+  // entry is indistinguishable from a user-authored squatter that coincidentally
+  // equals the desired value — agentplan cannot PROVE it wrote it. Provenance-first
+  // ownership DECLINES it (the accepted design-05:27-34 tradeoff: squatter
+  // protection over crash recovery). The entry is orphaned — left on disk,
+  // unclaimed — rather than silently re-adopted, because adopting a same-value
+  // entry with no ledger record could later delete a user's own key.
   const survived = fs.readFileSync(opencodePath(), 'utf8')
   const emptyLock: Lock = {
     schemaVersion: 1,
@@ -1052,18 +1059,19 @@ test('crash between file write and lock write self-heals: rerun adopts the on-di
 
   const { applyResult } = runGenerate()
 
-  // The re-run adopts the byte-identical entry as unchanged (no clobber) and the
-  // lock re-records it, closing the crash window.
+  // The re-run declines the entry (no provenance) and never touches the file.
   const opencodeOutcome = applyResult.ownedEntryOutcomes.find(
     (o) => o.rootRelativePath === 'opencode.json',
   )
   expect(opencodeOutcome?.entries).toMatchObject([
-    { name: 'linear', result: 'unchanged' },
+    { name: 'linear', result: 'declined' },
   ])
+  // The user's file is preserved byte-for-byte: an orphan is never clobbered.
   expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(survived)
+  // Nothing is claimed: the outcome-aware lock records no entry for the orphan.
   const record = ownedEntryRecord('opencode')
   expect(record?.kind === 'owned-entries' && 'linear' in record.entries).toBe(
-    true,
+    false,
   )
 })
 

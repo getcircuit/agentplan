@@ -93,8 +93,89 @@ function normalizedRelativePath(value: string): string {
   return value.split(path.sep).join('/')
 }
 
+/**
+ * Whether `candidate` is `dir` itself or a path nested under it, tested on
+ * SEGMENT boundaries (not a naive substring prefix). Both inputs are
+ * root-relative POSIX paths, so `.claude/x` is under `.claude` while `.clauderc`
+ * is not. Shared by the gitignore-block folder collapse and the nativeFiles
+ * target attribution so the two agree on what "under a directory" means.
+ */
+function isUnderDir(candidate: string, dir: string): boolean {
+  return candidate === dir || candidate.startsWith(`${dir}/`)
+}
+
+/**
+ * Canonicalizes a root-relative path into the single form a membership or
+ * containment check compares against: forward slashes, collapsed `.` and `//`
+ * segments, and a trimmed leading `./` and trailing `/`. Separator-normalizing
+ * alone is NOT enough — `.cursor/./mcp.json`, `.codex//config.toml`, and
+ * `.claude/./agents/x.md` all alias a protected path, so a bare exact-membership
+ * or prefix test would miss them. `path.posix.normalize` collapses `.` segments
+ * and `//`; the leading-`./` and trailing-`/` trims fold the remaining spellings
+ * of one location. Matching stays CASE-SENSITIVE by design (a case-insensitive
+ * volume could still alias `.MCP.json`; case folding is deferred to the caller's
+ * containment layer). Shared by native-file target attribution and settings-target
+ * attribution so both fold path aliases identically.
+ */
+function canonicalizeRootRelativePath(to: string): string {
+  const normalized = path.posix.normalize(normalizedRelativePath(to))
+  const withoutLeadingDot = normalized.startsWith('./')
+    ? normalized.slice(2)
+    : normalized
+  return withoutLeadingDot.endsWith('/') && withoutLeadingDot !== '/'
+    ? withoutLeadingDot.slice(0, -1)
+    : withoutLeadingDot
+}
+
+/**
+ * Probes whether `rootDir` sits on a case-insensitive filesystem, once per call.
+ *
+ * Probes WITHOUT writing anything, so nothing can be left behind in the user's
+ * workspace if the process dies mid-run. It case-flips `rootDir`'s own last path
+ * segment and asks whether that variant is the SAME directory — by inode+device,
+ * NOT by path string: `realpathSync` on macOS preserves the input casing rather
+ * than canonicalizing it, so a string compare wrongly reports case-sensitive. On a
+ * case-insensitive volume (macOS/Windows default) both spellings `stat` to one
+ * inode; on a case-sensitive volume the variant either does not exist (throws) or
+ * is a genuinely distinct directory (different inode). `rootDir` itself must exist
+ * (it always does — it is the workspace root).
+ *
+ * Conservative default: when the last segment has no letter to flip (nothing to
+ * probe with) or the resolve throws, it returns case-SENSITIVE — the assumption
+ * that never invents a false collision between two genuinely distinct paths.
+ *
+ * Shared by the nativeFiles expansion-collision check and apply's cross-surface
+ * disjointness preflight so both fold path case identically to the real
+ * filesystem: two targets differing only in case are the SAME file on a
+ * case-insensitive volume and must collide.
+ */
+function isCaseInsensitiveFilesystem(rootDir: string): boolean {
+  const base = path.basename(rootDir)
+  const flipped =
+    base === base.toLowerCase() ? base.toUpperCase() : base.toLowerCase()
+  // No letter to flip (e.g. a purely numeric basename): cannot probe, so assume
+  // case-sensitive rather than guess.
+  if (flipped === base) return false
+
+  const flippedPath = path.join(path.dirname(rootDir), flipped)
+  try {
+    const variant = fs.statSync(flippedPath)
+    const actual = fs.statSync(rootDir)
+    // Same inode on the same device = one physical directory answering both
+    // spellings = case-insensitive. A distinct dir (case-sensitive volume that
+    // happens to hold both spellings) has a different inode.
+    return variant.ino === actual.ino && variant.dev === actual.dev
+  } catch {
+    // The case-variant does not exist → case-sensitive volume.
+    return false
+  }
+}
+
 export {
+  canonicalizeRootRelativePath,
   expandHome,
+  isCaseInsensitiveFilesystem,
+  isUnderDir,
   normalizedRelativePath,
   packageRoot,
   resolveUserPath,

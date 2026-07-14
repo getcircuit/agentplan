@@ -25,4 +25,12 @@ function mapCursorServerEntry(
   return mapMcpServersEntry(server, {})
 }
 
-export { mapCursorServerEntry }
+/**
+ * Cursor substitutes `${env:VAR}` in `.cursor/mcp.json` string values
+ * (forum.cursor.com "How to use environment variables in mcp.json"). A bare
+ * `${VAR}` (no `env:` prefix) or `$VAR` is a literal for Cursor, so only the
+ * `${env:...}` form passes.
+ */
+const CURSOR_ENV_REFERENCE = /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}/
+
+export { CURSOR_ENV_REFERENCE, mapCursorServerEntry }

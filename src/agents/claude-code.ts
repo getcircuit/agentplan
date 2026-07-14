@@ -42,4 +42,15 @@ function collectClaudeCodeMcpDiagnostics(input: AgentMcpDiagnosticInput) {
   ]
 }
 
-export { collectClaudeCodeMcpDiagnostics, mapClaudeCodeServerEntry }
+/**
+ * Claude Code expands `${VAR}` and `${VAR:-default}` anywhere in a `.mcp.json`
+ * string value (code.claude.com/docs/en/mcp). It does NOT expand `$VAR` (no
+ * braces) or `{env:VAR}`, so those stay literals and must not pass the gate here.
+ */
+const CLAUDE_CODE_ENV_REFERENCE = /\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}/
+
+export {
+  CLAUDE_CODE_ENV_REFERENCE,
+  collectClaudeCodeMcpDiagnostics,
+  mapClaudeCodeServerEntry,
+}

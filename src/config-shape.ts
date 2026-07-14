@@ -182,6 +182,53 @@ function checkShapeBody(
           }
         }
       }
+
+      // `sources.files` is the whole-file (native-file) surface: an array of
+      // `{ from, to }` / `{ to, drop }` entries. Only the array-ness is checked
+      // here; the per-entry `from`-xor-`drop` shape is validated later by
+      // `resolveNativeFiles`, which owns the extends fold and its diagnostics.
+      if (
+        config.sources.files !== undefined &&
+        !Array.isArray(config.sources.files)
+      ) {
+        diagnostics.push(
+          diagError(
+            'config-shape-sources-files',
+            'agentplan config "sources.files" must be an array',
+          ),
+        )
+      }
+
+      // `sources.settings` is the per-key (co-authored) surface: an array of
+      // `{ from, to }` / `{ from, to, keys }` / `{ to, drop: [...] }` entries.
+      // Structural only — the array must hold objects that each carry a string
+      // `to` (the only field the resolver can key an entry on). The resolver owns
+      // ALL the rest: `keys`/`drop` reach it RAW, so their shape (non-array, the
+      // removed `"*"` wildcard, a non-string member), the keys-xor-drop coexist
+      // rule, and the reserved / non-scalar rules are validated there, not here.
+      if (config.sources.settings !== undefined) {
+        if (!Array.isArray(config.sources.settings)) {
+          diagnostics.push(
+            diagError(
+              'config-shape-sources-settings',
+              'agentplan config "sources.settings" must be an array',
+            ),
+          )
+        } else {
+          for (const [index, item] of (
+            config.sources.settings as unknown[]
+          ).entries()) {
+            if (!isPlainObject(item) || typeof item.to !== 'string') {
+              diagnostics.push(
+                diagError(
+                  'config-shape-sources-settings',
+                  `agentplan config sources.settings[${index}] must be an object with a string "to"`,
+                ),
+              )
+            }
+          }
+        }
+      }
     }
   }
 

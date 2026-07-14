@@ -1,11 +1,12 @@
 // Wires the generic source↔output overlap engine (source-output-guard.ts) to
 // agentplan's actual config surface: every source family a user can declare
 // (`sources.skills.global`, `sources.skills.scoped`, `sources.customAgents`,
-// `sources.instructions`) checked against every materialized output path
-// (materialized-outputs.ts). This is the ONE place that decides what counts as
-// a "declared source" for the safety check; every other caller that needs the
-// check (the full generate pipeline, doctor) calls this single function so the
-// two can never diverge on coverage.
+// `sources.instructions`, `sources.files`, `sources.settings`) checked against
+// every materialized output path (materialized-outputs.ts) plus the dynamic
+// native-file and settings destinations declared per-config. This is the ONE
+// place that decides what counts as a "declared source" for the safety check;
+// every other caller that needs the check (the full generate pipeline, doctor)
+// calls this single function so the two can never diverge on coverage.
 //
 // Only user-declared config sources are checked here. The skills SOURCE cache,
 // internal generated paths, configPath, packageRoot, and ledger artifact paths
@@ -28,6 +29,7 @@ import { runtimeSkillsRoot } from './skills/index.ts'
 import { resolveSourcePath } from './skills/skill-helpers.ts'
 import { candidateDir, detectOverlaps } from './source-output-guard.ts'
 import type { LabeledCandidate } from './source-output-guard.ts'
+import { resolveEffectiveNativeFiles } from './native-files-outputs.ts'
 
 /**
  * True when `candidate` is the universal skills root `.agents/skills` or a path
@@ -167,9 +169,92 @@ function declaredSourceCandidates(
 }
 
 /**
+ * The nativeFiles surface's contribution to the overlap check (design-05,
+ * "Ownership and lifecycle"): each fold-resolved `from` is a SOURCE candidate
+ * (agentplan reads it) and each declared `to` is a dynamic OUTPUT candidate
+ * (agentplan writes it). Routing both through the shared engine rejects a
+ * `from`==`to`, a `from` that reads an agentplan-generated file, and any other
+ * source overlapping a native destination — before any native source is read.
+ *
+ * The `to` outputs are DYNAMIC: unlike the registry's static materialized
+ * outputs they are declared per-config, so they are enumerated here from the
+ * effective entry list rather than from `materializedOutputs`. The fold's own
+ * diagnostics (entry-shape, duplicate-`to`) are discarded here; the surface
+ * builder surfaces them once, so the guard reads only the resolved pairs.
+ */
+function nativeFileGuardCandidates(
+  rootDir: string,
+  userConfig: unknown,
+): { sources: LabeledCandidate[]; outputs: LabeledCandidate[] } {
+  const { effective } = resolveEffectiveNativeFiles(rootDir, userConfig)
+
+  return {
+    sources: effective.map((entry) => ({
+      label: `sources.files: ${entry.from}`,
+      dir: candidateDir(resolveUserPath(rootDir, entry.from)),
+    })),
+    outputs: effective.map((entry) => ({
+      label: `sources.files output: ${entry.to}`,
+      dir: candidateDir(resolveUserPath(rootDir, entry.to)),
+    })),
+  }
+}
+
+/**
+ * The settings surface's contribution to the overlap check (design-06, major 5):
+ * each declared `sources.settings` `from` fragment is a SOURCE candidate
+ * (agentplan reads it) and each declared `to` config file is a dynamic OUTPUT
+ * candidate (agentplan writes keys into it). Routing both through the shared
+ * engine rejects `from == to` — a settings fragment that IS its own target,
+ * which would let a user's drifted owned key become the desired fragment value
+ * and be re-adopted by the executor's semantic self-heal — plus any other source
+ * overlapping a settings destination, BEFORE any fragment is read.
+ *
+ * Read straight off the DECLARED entries (base…self merged, one-level `extends`),
+ * never through `resolveSettings`, so no fragment is opened to enumerate them —
+ * the guard runs strictly before the surface reads anything. `keys`/shape/fold
+ * diagnostics are the surface's to raise; the guard reads only the `from`/`to`
+ * paths. A tombstone entry (no `from`) contributes only its `to` output.
+ */
+function settingsGuardCandidates(
+  rootDir: string,
+  userConfig: unknown,
+): { sources: LabeledCandidate[]; outputs: LabeledCandidate[] } {
+  const extendsValue =
+    typeof userConfig === 'object' && userConfig !== null
+      ? (userConfig as { extends?: unknown }).extends
+      : undefined
+  const merged = mergeLayers(
+    loadInheritedConfig(rootDir, extendsValue),
+    configLayer(userConfig ?? {}),
+  )
+
+  const sources: LabeledCandidate[] = []
+  const outputs: LabeledCandidate[] = []
+
+  for (const entry of merged.settings) {
+    outputs.push({
+      label: `sources.settings output: ${entry.to}`,
+      dir: candidateDir(resolveUserPath(rootDir, entry.to)),
+    })
+
+    if (typeof entry.from === 'string') {
+      sources.push({
+        label: `sources.settings: ${entry.from}`,
+        dir: candidateDir(resolveUserPath(rootDir, entry.from)),
+      })
+    }
+  }
+
+  return { sources, outputs }
+}
+
+/**
  * Runs the source↔output overlap guard for one workspace root: every declared
- * source (skills, custom agents, instructions — base and user, one-level
- * `extends` resolved) against every materialized output path in the registry.
+ * source (skills, custom agents, instructions, native files, settings fragments
+ * — base and user, one-level `extends` resolved) against every materialized
+ * output path in the registry plus every declared native and settings
+ * destination.
  * Returns one error diagnostic per overlapping pair; an empty array means the
  * configuration is safe and generation may proceed. MUST run before any scan,
  * plan, or materialize step, in both the generate pipeline and doctor, so a
@@ -191,7 +276,14 @@ function guardMaterializableSources(
   // collide with every bridge output on the second run. The exemption is lexical
   // (see isWithinUniversalSkillsRoot), so a bridge source like `.claude/skills`
   // is still rejected.
-  const sources = declaredSourceCandidates(resolvedRoot, userConfig).filter(
+  const native = nativeFileGuardCandidates(resolvedRoot, userConfig)
+  const settings = settingsGuardCandidates(resolvedRoot, userConfig)
+
+  const sources = [
+    ...declaredSourceCandidates(resolvedRoot, userConfig),
+    ...native.sources,
+    ...settings.sources,
+  ].filter(
     (source) =>
       !isWithinUniversalSkillsRoot(source.dir.lexical, universalSkillsRoot),
   )
@@ -199,7 +291,11 @@ function guardMaterializableSources(
   return detectOverlaps({
     code: 'source-output-overlap',
     sources,
-    outputs: materializedOutputs(resolvedRoot),
+    outputs: [
+      ...materializedOutputs(resolvedRoot),
+      ...native.outputs,
+      ...settings.outputs,
+    ],
     buildMessage: ({ sourceLabel, outputLabel, relation }) => ({
       summary: `Configured source ${sourceLabel} overlaps a materialized output: ${outputLabel}`,
       detail:

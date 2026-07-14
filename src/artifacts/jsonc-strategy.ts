@@ -13,11 +13,12 @@
 
 import {
   applyEdits,
+  createScanner,
   findNodeAtLocation,
   modify,
   parseTree,
 } from '../vendor/jsonc-parser.mjs'
-import type { Node, ParseError } from '../vendor/jsonc-parser.mjs'
+import type { Edit, Node, ParseError } from '../vendor/jsonc-parser.mjs'
 import { hashCanonicalValue } from './canonical-value.ts'
 import type { OwnedEntryFormatStrategy } from './owned-entry.ts'
 
@@ -52,14 +53,16 @@ type JsoncBirthScaffolding = {
 /**
  * Config for one JSONC owned-entry strategy instance.
  *
- * - `containerKey` names the top-level object whose members are the managed
- *   entries: `mcp` for opencode, `mcpServers` for Gemini. An entry lives at path
- *   `[containerKey, name]`.
+ * - `containerPath` addresses the object whose members are the managed entries.
+ *   `['mcp']` for opencode, `['mcpServers']` for Gemini — an entry then lives at
+ *   jsonc path `[...containerPath, name]`. `[]` means the DOCUMENT ROOT: the
+ *   managed entries are top-level keys of the file itself (an entry lives at
+ *   `[name]`), which is how a settings surface owns declared keys like `model`.
  * - `birth` is the optional birth scaffolding (see {@link JsoncBirthScaffolding}).
  *   opencode passes `{ schema }`; Gemini omits it.
  */
 type JsoncStrategyConfig = {
-  containerKey: string
+  containerPath: string[]
   birth?: JsoncBirthScaffolding
 }
 
@@ -77,24 +80,51 @@ function asDocument(doc: unknown): JsoncDocument {
   return {}
 }
 
+/** True for a non-null, non-array plain object. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 /**
  * The container object's members, or `{}` when the container is absent or not an
  * object. A managed entry is a member of this; a value here is the entry value
- * the caller canonicalizes and proves.
+ * the caller canonicalizes and proves. `containerPath` navigates from the root:
+ * an empty path returns the document itself (the root IS the container), so a
+ * root-owned surface reads its entries as top-level keys.
  */
 function containerMembers(
   doc: JsoncDocument,
-  containerKey: string,
+  containerPath: string[],
 ): Record<string, unknown> {
-  const container = doc[containerKey]
-  if (
-    container !== null &&
-    typeof container === 'object' &&
-    !Array.isArray(container)
-  ) {
-    return container as Record<string, unknown>
+  let node: unknown = doc
+  for (const segment of containerPath) {
+    if (!isPlainObject(node)) return {}
+    node = node[segment]
   }
-  return {}
+  return isPlainObject(node) ? node : {}
+}
+
+/**
+ * Sets `value` at `path` inside `target`, creating null-prototype objects for
+ * any missing intermediate segment (only reached with a non-empty path, so the
+ * final segment always exists). Null prototype for the same reason as nodeValue:
+ * an intermediate segment literally named `__proto__` must be data, not a
+ * prototype rewrite.
+ */
+function assignAtPath(
+  target: Record<string, unknown>,
+  path: string[],
+  value: unknown,
+): void {
+  let node = target
+  for (let i = 0; i < path.length - 1; i++) {
+    const segment = path[i]
+    if (!isPlainObject(node[segment])) {
+      node[segment] = Object.create(null) as Record<string, unknown>
+    }
+    node = node[segment] as Record<string, unknown>
+  }
+  node[path[path.length - 1]] = value
 }
 
 /**
@@ -197,6 +227,110 @@ function nodeValue(node: Node): unknown {
   }
 }
 
+// jsonc-parser SyntaxKind token codes, inlined as plain numbers. The vendored
+// `SyntaxKind` is an ambient `const enum` its `.d.mts` declares, which erasable /
+// isolatedModules TypeScript cannot reference by name; the scanner returns these
+// same numeric codes at runtime, so naming them here keeps the token checks
+// readable without importing the enum. (OpenBracket 3, CloseBracket 4.)
+const TOKEN_COMMA = 5
+const TOKEN_LINE_COMMENT = 12
+const TOKEN_BLOCK_COMMENT = 13
+const TOKEN_EOF = 17
+
+/**
+ * The offset of the first comma token in the half-open text range `[start, end)`,
+ * or `-1` when the range holds none. Scanned with a TRIVIA-preserving jsonc
+ * scanner so a comma written inside a comment (`// a, b`) or a string is never
+ * mistaken for a structural comma — the comment-aware array removal relies on
+ * this to find the exact delimiter comma that binds an element.
+ */
+function firstCommaOffsetInRange(
+  text: string,
+  start: number,
+  end: number,
+): number {
+  const scanner = createScanner(text, false)
+  scanner.setPosition(start)
+  for (;;) {
+    const token = scanner.scan()
+    const offset = scanner.getTokenOffset()
+    if (token === TOKEN_EOF || offset >= end) return -1
+    if (token === TOKEN_COMMA) return offset
+  }
+}
+
+/**
+ * True when a comment token overlaps the half-open text range `[start, end)`.
+ * Used to detect a comment wedged INSIDE an array element's own token span (an
+ * annotated array/object element), which cannot be removed without deleting the
+ * comment — the one case the comment-aware removal declines instead of eating it.
+ */
+function rangeContainsComment(
+  text: string,
+  start: number,
+  end: number,
+): boolean {
+  const scanner = createScanner(text, false)
+  scanner.setPosition(start)
+  for (;;) {
+    const token = scanner.scan()
+    const offset = scanner.getTokenOffset()
+    if (token === TOKEN_EOF || offset >= end) return false
+    if (
+      (token === TOKEN_LINE_COMMENT || token === TOKEN_BLOCK_COMMENT) &&
+      offset + scanner.getTokenLength() > start
+    ) {
+      return true
+    }
+  }
+}
+
+/**
+ * The offset of the single delimiter comma that binds the array element at
+ * `index`, or `-1` when there is none to remove. design-08 comment-aware removal:
+ *
+ * - A NON-last element is bound by the comma AFTER it (before the next element).
+ * - The LAST of several elements is bound by the comma BEFORE it (after the
+ *   previous element), so removing it never leaves a dangling leading comma.
+ * - A SOLE element has no separating comma; a TRAILING comma after it (before the
+ *   `]`) is still returned so removing the element does not leave `[,]`.
+ *
+ * The comma is located by scanning ONLY the gap between the relevant sibling
+ * boundaries, which holds nothing but whitespace, comments, and that one comma —
+ * so a comment in the gap is left untouched (the element and comma are removed as
+ * two disjoint spans around it).
+ */
+function bindingCommaOffset(
+  text: string,
+  arrayNode: Node,
+  children: Node[],
+  index: number,
+): number {
+  const target = children[index]
+  const targetEnd = target.offset + target.length
+
+  if (children.length === 1) {
+    // Sole element: only a trailing comma (if any) up to the closing bracket.
+    return firstCommaOffsetInRange(
+      text,
+      targetEnd,
+      arrayNode.offset + arrayNode.length,
+    )
+  }
+  if (index === children.length - 1) {
+    // Last of several: the comma between the previous element and this one.
+    const previous = children[index - 1]
+    return firstCommaOffsetInRange(
+      text,
+      previous.offset + previous.length,
+      target.offset,
+    )
+  }
+  // A non-last element: the comma between this element and the next.
+  const next = children[index + 1]
+  return firstCommaOffsetInRange(text, targetEnd, next.offset)
+}
+
 /**
  * Creates a JSONC owned-entry format strategy for one container key. opencode and
  * Gemini each instantiate one; the executor drives it exactly like the plain-JSON
@@ -209,7 +343,7 @@ function nodeValue(node: Node): unknown {
 function createJsoncOwnedEntryStrategy(
   config: JsoncStrategyConfig,
 ): OwnedEntryFormatStrategy {
-  const { containerKey, birth } = config
+  const { containerPath, birth } = config
 
   const formattingOptions = { tabSize: 2, insertSpaces: true, eol: '\n' }
 
@@ -231,7 +365,7 @@ function createJsoncOwnedEntryStrategy(
   }
 
   function extractEntryValue(doc: unknown, name: string): unknown {
-    const members = containerMembers(asDocument(doc), containerKey)
+    const members = containerMembers(asDocument(doc), containerPath)
     // Object.hasOwn, never `in`: an entry exists only as an OWN key. With `in`,
     // inherited names (`constructor`, `toString`) would read as present entries
     // on any container, returning prototype junk instead of `undefined`.
@@ -245,14 +379,14 @@ function createJsoncOwnedEntryStrategy(
   ): string {
     let output = text
     for (const { name, value } of upserts) {
-      const edits = modify(output, [containerKey, name], value, {
+      const edits = modify(output, [...containerPath, name], value, {
         formattingOptions,
       })
       output = applyEdits(output, edits)
     }
 
     for (const name of removals) {
-      const edits = modify(output, [containerKey, name], undefined, {
+      const edits = modify(output, [...containerPath, name], undefined, {
         formattingOptions,
       })
       output = applyEdits(output, edits)
@@ -264,7 +398,11 @@ function createJsoncOwnedEntryStrategy(
     // never destroying that outranks removing the section — the container is
     // kept, emptied. A container still holding a cohabiting user server is left
     // exactly as is (non-empty, never dropped).
-    if (removals.length > 0) {
+    //
+    // NEVER for a root container (`containerPath` is `[]`): there is no container
+    // key to drop, the document itself is the user's and is always kept. Removing
+    // the last root-owned key leaves the (possibly empty) document intact.
+    if (containerPath.length > 0 && removals.length > 0) {
       output = dropEmptiedContainer(output)
     }
 
@@ -285,7 +423,7 @@ function createJsoncOwnedEntryStrategy(
     const tree = parseTree(output, errors, { allowTrailingComma: true })
     if (errors.length > 0 || tree === undefined) return output
 
-    const containerNode = findNodeAtLocation(tree, [containerKey])
+    const containerNode = findNodeAtLocation(tree, containerPath)
     if (
       containerNode === undefined ||
       containerNode.type !== 'object' ||
@@ -301,7 +439,7 @@ function createJsoncOwnedEntryStrategy(
     // Non-whitespace inside an empty object can only be comments: keep them.
     if (innerText.trim() !== '') return output
 
-    const edits = modify(output, [containerKey], undefined, {
+    const edits = modify(output, containerPath, undefined, {
       formattingOptions,
     })
     return applyEdits(output, edits)
@@ -309,19 +447,28 @@ function createJsoncOwnedEntryStrategy(
 
   function birthDocument(upserts: { name: string; value: unknown }[]): string {
     // Compose the initial document directly (design-04): a user-owned file
-    // holding only the managed container plus any birth scaffolding. Built as an
+    // holding only the managed entries plus any birth scaffolding. Built as an
     // object and serialized, not by editing an empty file, so scaffolding needs
     // no second edit pass. Null prototype for the same reason as nodeValue: an
     // entry named `__proto__` must land as data, not rewrite the prototype.
-    const container: Record<string, unknown> = Object.create(null) as Record<
+    const document: Record<string, unknown> = Object.create(null) as Record<
       string,
       unknown
     >
-    for (const { name, value } of upserts) container[name] = value
-
-    const document: Record<string, unknown> = {}
     if (birth?.schema !== undefined) document.$schema = birth.schema
-    document[containerKey] = container
+
+    if (containerPath.length === 0) {
+      // Root container: the managed entries ARE the document's top-level keys.
+      for (const { name, value } of upserts) document[name] = value
+    } else {
+      // Nested container (e.g. opencode `mcp`): one object holds the members.
+      const container: Record<string, unknown> = Object.create(null) as Record<
+        string,
+        unknown
+      >
+      for (const { name, value } of upserts) container[name] = value
+      assignAtPath(document, containerPath, container)
+    }
 
     return `${JSON.stringify(document, null, 2)}\n`
   }
@@ -338,6 +485,17 @@ function createJsoncOwnedEntryStrategy(
 
   function residueWithoutEntries(doc: unknown, names: string[]): unknown {
     const document = asDocument(doc)
+
+    if (containerPath.length === 0) {
+      // Root container: the owned entries are top-level keys. Drop them and keep
+      // every other key. There is no container to drop — the document is the
+      // user's and always survives, so an all-owned-keys removal reduces to `{}`,
+      // never to a deleted file.
+      const rest: Record<string, unknown> = { ...document }
+      for (const name of names) delete rest[name]
+      return rest
+    }
+
     // Everything except the named managed entries, canonically comparable. The
     // container object with the named members deleted, alongside every other
     // top-level key untouched. If dropping the named members empties the
@@ -347,8 +505,12 @@ function createJsoncOwnedEntryStrategy(
     // `applyEntries` dropping the emptied container key, or keeping it as
     // `"mcp": {}` because user comments remain inside it (comments are invisible
     // to the value tree, so the kept-empty shape must not read as new residue).
+    //
+    // The MCP surfaces all use a single-level container (`mcp`, `mcpServers`,
+    // `servers`); deep-path ownership is a deferred design-06 extension.
+    const containerKey = containerPath[0]
     const rest: Record<string, unknown> = { ...document }
-    const members = { ...containerMembers(document, containerKey) }
+    const members = { ...containerMembers(document, containerPath) }
     for (const name of names) delete members[name]
 
     if (Object.keys(members).length === 0) {
@@ -359,7 +521,110 @@ function createJsoncOwnedEntryStrategy(
     return rest
   }
 
+  /**
+   * Design-08 surgical splice primitives. Each is one position-aware `modify`
+   * against the given text, so the user's untouched element nodes AND their
+   * comments survive (unlike `applyEntries`, which re-serializes a whole owned
+   * value). Paths are ABSOLUTE from the document root; a settings surface's
+   * container IS the root, so its leaf paths pass through unprefixed.
+   */
+  function setValueAtPath(
+    text: string,
+    entryPath: string[],
+    value: unknown,
+  ): string {
+    return applyEdits(
+      text,
+      modify(text, entryPath, value, { formattingOptions }),
+    )
+  }
+
+  function removeValueAtPath(text: string, entryPath: string[]): string {
+    return applyEdits(
+      text,
+      modify(text, entryPath, undefined, { formattingOptions }),
+    )
+  }
+
+  function removeArrayElementAtPath(
+    text: string,
+    entryPath: string[],
+    index: number,
+  ): string {
+    // COMMENT-AWARE removal (design-08 BLOCKER fix). The vendored `modify(..., index,
+    // undefined)` removes a generic span from the previous element's end to the
+    // array's inner end (last element) or to the NEXT element's start (middle) — a
+    // span that SWALLOWS any comment sitting on the neighbor or inside the array.
+    // The post-edit net only compares parsed values, so that comment loss is
+    // invisible to it. Instead, locate the element and its single binding comma via
+    // the parse tree and scanner, and remove EXACTLY those two token spans as
+    // DISJOINT edits, so a comment between them (or elsewhere in the array) survives.
+    const errors: ParseError[] = []
+    const tree = parseTree(text, errors, { allowTrailingComma: true })
+    const arrayNode =
+      tree === undefined ? undefined : findNodeAtLocation(tree, entryPath)
+    const children = arrayNode?.children
+    if (
+      errors.length > 0 ||
+      arrayNode === undefined ||
+      arrayNode.type !== 'array' ||
+      children === undefined ||
+      index < 0 ||
+      index >= children.length
+    ) {
+      // The element is not confidently locatable. DECLINE (throw) rather than fall
+      // back to the comment-eating vendored removal; the settings-merge caller nets
+      // the throw into a whole-operation decline that touches nothing.
+      throw new Error(
+        `jsonc array element removal declined: no array element at ${JSON.stringify(
+          [...entryPath, index],
+        )}`,
+      )
+    }
+
+    const target = children[index]
+    // A comment wedged INSIDE the element's own token span (an annotated array/
+    // object element the user commented within) cannot be removed without deleting
+    // the comment. design-08: never delete a comment — DECLINE this removal instead,
+    // leaving the element in place. The caller nets the throw into a decline.
+    if (
+      rangeContainsComment(text, target.offset, target.offset + target.length)
+    ) {
+      throw new Error(
+        `jsonc array element removal declined: a comment lives inside the element at ${JSON.stringify(
+          [...entryPath, index],
+        )}`,
+      )
+    }
+
+    const edits: Edit[] = [
+      { offset: target.offset, length: target.length, content: '' },
+    ]
+    const commaOffset = bindingCommaOffset(text, arrayNode, children, index)
+    if (commaOffset !== -1) {
+      edits.push({ offset: commaOffset, length: 1, content: '' })
+    }
+    // Two disjoint, non-overlapping edits: applyEdits sorts and applies them from
+    // the end, so removing the element and its comma never disturbs a comment
+    // between them.
+    return applyEdits(text, edits)
+  }
+
+  function appendArrayElementAtPath(
+    text: string,
+    entryPath: string[],
+    value: unknown,
+  ): string {
+    // `-1` is jsonc-parser's append sentinel: it inserts at the array's end,
+    // whether the array is empty or already holds the user's elements.
+    return applyEdits(
+      text,
+      modify(text, [...entryPath, -1], value, { formattingOptions }),
+    )
+  }
+
   return {
+    containerPath,
     parse,
     extractEntryValue,
     applyEntries,
@@ -367,6 +632,12 @@ function createJsoncOwnedEntryStrategy(
     emptyDocument,
     residueWithoutEntries,
     hashCanonicalValue,
+    splice: {
+      setValueAtPath,
+      removeValueAtPath,
+      removeArrayElementAtPath,
+      appendArrayElementAtPath,
+    },
   }
 }
 

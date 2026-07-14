@@ -13,14 +13,17 @@ import {
 
 const OPENCODE_SCHEMA = 'https://opencode.ai/config.json'
 
-/** opencode-shaped: container key `mcp`, birth writes `$schema`. */
+/** opencode-shaped: container path `['mcp']`, birth writes `$schema`. */
 const opencode = createJsoncOwnedEntryStrategy({
-  containerKey: 'mcp',
+  containerPath: ['mcp'],
   birth: { schema: OPENCODE_SCHEMA },
 })
 
-/** Gemini-shaped: container key `mcpServers`, no birth scaffolding. */
-const gemini = createJsoncOwnedEntryStrategy({ containerKey: 'mcpServers' })
+/** Gemini-shaped: container path `['mcpServers']`, no birth scaffolding. */
+const gemini = createJsoncOwnedEntryStrategy({ containerPath: ['mcpServers'] })
+
+/** Settings-shaped: root container (`[]`), managed entries are top-level keys. */
+const settings = createJsoncOwnedEntryStrategy({ containerPath: [] })
 
 /**
  * Narrows the strategy's opaque parsed document to a plain record so tests can
@@ -331,6 +334,177 @@ test('residueWithoutEntries reflects a change to a non-managed sibling', () => {
   )
 })
 
+// Root container (`containerPath: []`): the managed entries are the document's
+// OWN top-level keys — the shape a settings surface owns. The document itself is
+// the user's and is never dropped, however many owned keys are removed.
+
+test('root strategy upserts and reads a top-level key, leaving user siblings intact', () => {
+  const text = `{
+  "theme": "dark",
+  "model": "old"
+}
+`
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'model', value: 'new' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('new')
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy adds a brand-new top-level key beside the user keys', () => {
+  const text = `{
+  "theme": "dark"
+}
+`
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'model', value: 'sonnet' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('sonnet')
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy removes the last owned key without dropping the document or user keys', () => {
+  const text = `{
+  "theme": "dark",
+  "model": "sonnet"
+}
+`
+  const output = settings.applyEntries(text, [], ['model'])
+  const doc = settings.parse(output)
+  expect(doc).toBeDefined()
+  expect(settings.extractEntryValue(doc, 'model')).toBeUndefined()
+  // The root is never dropped: the document and the user's sibling both survive.
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy removing the ONLY key leaves an empty document, never deletes it', () => {
+  const output = settings.applyEntries(
+    '{\n  "model": "sonnet"\n}\n',
+    [],
+    ['model'],
+  )
+  const doc = settings.parse(output)
+  expect(doc).toBeDefined()
+  expect(settings.extractEntryValue(doc, 'model')).toBeUndefined()
+  expect(Object.keys(asRecord(doc))).toEqual([])
+})
+
+test('root strategy births a document of only top-level owned keys', () => {
+  const text = settings.birthDocument([{ name: 'model', value: 'sonnet' }])
+  const doc = settings.parse(text)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('sonnet')
+  expect(Object.keys(asRecord(doc))).toEqual(['model'])
+})
+
+test('root strategy residue drops owned keys but reflects a user sibling change (never a container)', () => {
+  const a = settings.parse('{ "theme": "dark", "model": "sonnet" }')
+  const b = settings.parse('{ "theme": "dark", "model": "opus" }')
+  // Minus the owned `model`, the two residues hash identically.
+  expect(hashCanonicalValue(settings.residueWithoutEntries(a, ['model']))).toBe(
+    hashCanonicalValue(settings.residueWithoutEntries(b, ['model'])),
+  )
+  // A change to the user's sibling still shows up in the residue.
+  const c = settings.parse('{ "theme": "light", "model": "sonnet" }')
+  expect(
+    hashCanonicalValue(settings.residueWithoutEntries(a, ['model'])),
+  ).not.toBe(hashCanonicalValue(settings.residueWithoutEntries(c, ['model'])))
+})
+
+// Comment-aware array element removal (design-08 splice primitive). The root
+// settings strategy exposes `splice.removeArrayElementAtPath`; it must delete only
+// the element and its binding comma, never an adjacent or interior comment.
+
+/** The strategy's splice primitives, asserted present (settings strategies have them). */
+function splice(): NonNullable<
+  ReturnType<typeof createJsoncOwnedEntryStrategy>['splice']
+> {
+  const value = settings.splice
+  if (value === undefined) throw new Error('expected splice primitives')
+  return value
+}
+
+test('removeArrayElementAtPath drops the last element but keeps a trailing comment on the neighbor', () => {
+  const text = [
+    '{',
+    '  "permissions": {',
+    '    "allow": [',
+    '      "UserRule", // keep this note',
+    '      "BaseRule"',
+    '    ]',
+    '  }',
+    '}',
+    '',
+  ].join('\n')
+  const output = splice().removeArrayElementAtPath(
+    text,
+    ['permissions', 'allow'],
+    1,
+  )
+  expect(output).toContain('// keep this note')
+  const doc = asRecord(asRecord(settings.parse(output)).permissions)
+  expect(doc.allow).toEqual(['UserRule'])
+})
+
+test('removeArrayElementAtPath drops the sole element but keeps a comment inside the array', () => {
+  const text = [
+    '{',
+    '  "permissions": {',
+    '    "allow": [',
+    '      // policy note',
+    '      "BaseRule"',
+    '    ]',
+    '  }',
+    '}',
+    '',
+  ].join('\n')
+  const output = splice().removeArrayElementAtPath(
+    text,
+    ['permissions', 'allow'],
+    0,
+  )
+  expect(output).toContain('// policy note')
+  const doc = asRecord(asRecord(settings.parse(output)).permissions)
+  expect(doc.allow).toEqual([])
+})
+
+test('removeArrayElementAtPath removes a middle element and its trailing comma cleanly', () => {
+  const text = '{ "permissions": { "allow": ["a", "b", "c"] } }'
+  const output = splice().removeArrayElementAtPath(
+    text,
+    ['permissions', 'allow'],
+    1,
+  )
+  const doc = asRecord(asRecord(settings.parse(output)).permissions)
+  expect(doc.allow).toEqual(['a', 'c'])
+})
+
+test('removeArrayElementAtPath drops a trailing comma so the sole-element array stays valid', () => {
+  const text = '{ "permissions": { "allow": ["only",] } }'
+  const output = splice().removeArrayElementAtPath(
+    text,
+    ['permissions', 'allow'],
+    0,
+  )
+  const doc = asRecord(asRecord(settings.parse(output)).permissions)
+  expect(doc.allow).toEqual([])
+})
+
+test('removeArrayElementAtPath declines (throws) when a comment lives INSIDE the element', () => {
+  // An annotated composite element cannot be removed without deleting the comment
+  // inside its own span, so the primitive declines rather than eat it. The caller
+  // nets the throw into a whole-operation decline (file untouched, comment safe).
+  const text = '{ "permissions": { "allow": [ [1 /* inner */], "keep" ] } }'
+  expect(() =>
+    splice().removeArrayElementAtPath(text, ['permissions', 'allow'], 0),
+  ).toThrow()
+})
+
 // The strategy driven through the REAL executor against real files, mirroring
 // the executor's own test scenarios but with the production JSONC strategy.
 
@@ -427,10 +601,13 @@ test('executor births a real opencode.json with $schema when the file is absent'
   expect(opencode.extractEntryValue(doc, 'linear')).toEqual({ url: 'u' })
 })
 
-test('executor adopts a semantically-equal on-disk entry with no previous hash (crash self-heal)', () => {
+test('executor declines a semantically-equal on-disk entry with no previous hash: the squatter is preserved, not adopted', () => {
   // The entry is on disk, key-reordered relative to the desired value, with no
-  // ledger record. The self-heal must adopt it (unchanged), not clobber it,
-  // because canonicalization makes the two hash identically.
+  // ledger record. Even though canonicalization makes the two hash identically,
+  // agentplan cannot PROVE it wrote the entry, so provenance-first ownership
+  // DECLINES it (preserved, unclaimed) rather than adopting it. Value-equality
+  // proves continued ownership, never initial ownership — adopting here would
+  // claim a user entry a later declaration could then remove.
   const filePath = path.join(rootDir, 'opencode.json')
   const original = `{
   "mcp": {
@@ -449,9 +626,38 @@ test('executor adopts a semantically-equal on-disk entry with no previous hash (
     previousHashes: {},
   })
 
+  // Nothing else in this operation needs a write, so the file is left untouched.
   expect(outcome.fileResult).toBe('unchanged')
   expect(outcome.entries).toMatchObject([
-    { name: 'linear', result: 'unchanged' },
+    { name: 'linear', result: 'declined' },
   ])
   expect(fs.statSync(filePath).mtimeMs).toBe(mtime)
+  // The user's entry is preserved exactly as found.
+  expect(fs.readFileSync(filePath, 'utf8')).toBe(original)
+})
+
+test('root strategy: executor declines an upsert over a pre-existing user top-level key', () => {
+  // The user already authored `model` at the root; agentplan holds no previous
+  // hash for it. The touch-time proof fails (present + no prior hash), so the
+  // entry is declined and the file is left exactly as the user wrote it.
+  const filePath = path.join(rootDir, 'settings.json')
+  const original = `{
+  "model": "user-authored"
+}
+`
+  fs.writeFileSync(filePath, original)
+
+  const outcome = executeOwnedEntryOperation(
+    {
+      ledgerId: 'settings:test',
+      rootRelativePath: 'settings.json',
+      desiredEntries: [{ name: 'model', removed: false, value: 'ours' }],
+      previousHashes: {},
+      strategy: settings,
+    },
+    rootDir,
+  )
+
+  expect(outcome.entries).toMatchObject([{ name: 'model', result: 'declined' }])
+  expect(fs.readFileSync(filePath, 'utf8')).toBe(original)
 })

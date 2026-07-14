@@ -15,6 +15,7 @@ import { emptyOperations } from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
 import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
+import { isOwnedEntrySurfacePath } from '../owned-entry-paths.ts'
 import { hashText } from '../validation.ts'
 import type { CanonicalAgent } from './parse.ts'
 import { activeRestrictingFields, renderAgent } from './renderers/markdown.ts'
@@ -306,6 +307,37 @@ function planCustomAgentArtifacts({
     if (!previous.id.startsWith('custom-agent:')) continue
     if (desiredIds.has(previous.id)) continue
     if (previous.kind !== 'file') continue
+
+    // Owned-entry guard (design-04/06): a prior record whose PATH is an
+    // owned-entry surface (opencode.json / .gemini/settings.json /
+    // .codex/config.toml / .claude/settings.json / .vscode/settings.json) is NEVER
+    // scheduled for a whole-file removal, whatever its id. agentplan never
+    // legitimately writes a custom-agent file at such a path (custom agents render
+    // into `.../agents/` dirs, and attribution rejects owned-entry paths), so this
+    // only ever fires on a forged/corrupt/migrated lock — the same
+    // never-whole-file-delete invariant clean, native-files, and the MCP
+    // orphan-cleanup enforce against the same shared path set. The record is left
+    // off `removals` and retained in the ledger (custom-agent records are
+    // plan-derived, so retention is explicit here, unlike the outcome-derived
+    // native-file ledger), so the stale claim keeps guarding the user's
+    // co-authored file until a real migration removes it.
+    if (isOwnedEntrySurfacePath(previous.path)) {
+      ledger.push(previous)
+      diagnostics.push(
+        diagWarning(
+          'custom-agent-owned-entry-stale-claim',
+          `Ignoring stale whole-file lock claim over ${previous.path}`,
+          {
+            source: previous.path,
+            detail:
+              `The lock carried a custom-agent record (id "${previous.id}") for a file agentplan owns per entry or per key, never as a whole file. ` +
+              'The file is preserved untouched; the claim is retained so it keeps guarding the file until a migration removes it.',
+          },
+        ),
+      )
+      continue
+    }
+
     operations.removals.push({
       rootRelativePath: previous.path,
       previousContentHash: previous.contentHash,

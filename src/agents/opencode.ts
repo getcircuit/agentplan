@@ -2,6 +2,22 @@ import type { McpConfig, McpOAuthConfig } from '../mcp/validator.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
 
+/**
+ * The single top-level container key opencode owns its MCP server entries under.
+ * Placed in the opencode surface's `entryLocation.containerPath`, so the same
+ * value builds the splice strategy and is exposed (as the head segment) via the
+ * projected `mcpContainerKey` the settings-target registry reserves — they can
+ * never drift.
+ */
+const OPENCODE_MCP_CONTAINER_KEY = 'mcp'
+
+/**
+ * opencode substitutes `{env:VAR}` anywhere in a config string value
+ * (opencode.ai/docs/mcp-servers). `$VAR` is NOT substitution for opencode; it
+ * stays a literal, so it must not pass the secrets gate there.
+ */
+const OPENCODE_ENV_REFERENCE = /\{env:[A-Za-z_][A-Za-z0-9_]*\}/
+
 type OpencodeLocalMcpEntry = {
   type: 'local'
   command?: string[]
@@ -167,6 +183,8 @@ export {
   collectOpencodeMcpDiagnostics,
   mapMcpToOpencodeConfig,
   mapOpencodeServerEntry,
+  OPENCODE_ENV_REFERENCE,
+  OPENCODE_MCP_CONTAINER_KEY,
   OPENCODE_SCHEMA_URL,
 }
 export type { OpencodeMcpConfig, OpencodeMcpEntry }

@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
-import { writeIfChanged } from './write-atomic.ts'
+import { writeAtomic, writeIfChanged } from './write-atomic.ts'
 
 let rootDir = ''
 
@@ -47,6 +47,25 @@ test('creates the file when it is absent', () => {
   writeIfChanged(filePath, '{"created":true}\n')
 
   expect(fs.readFileSync(filePath, 'utf8')).toBe('{"created":true}\n')
+})
+
+test('applies the given mode so the written file lands executable', () => {
+  const filePath = path.join(rootDir, 'statusline.sh')
+
+  writeAtomic(filePath, '#!/bin/sh\n', { mode: 0o755 })
+
+  expect(fs.statSync(filePath).mode & 0o111).toBe(0o111)
+  expect(fs.readFileSync(filePath, 'utf8')).toBe('#!/bin/sh\n')
+})
+
+test('leaves the mode at the process default when no mode is given', () => {
+  // Every existing caller passes no mode; the file must keep the umask-masked
+  // default and never gain an exec bit.
+  const filePath = path.join(rootDir, 'plain.txt')
+
+  writeAtomic(filePath, 'plain\n')
+
+  expect(fs.statSync(filePath).mode & 0o111).toBe(0)
 })
 
 test('leaves no temp file behind after a real write', () => {

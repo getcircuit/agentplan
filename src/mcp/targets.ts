@@ -13,7 +13,7 @@ import {
 } from '../artifacts/ledger.ts'
 import type { ArtifactLedgerRecord } from '../artifacts/ledger.ts'
 import { isRecord } from '../validation.ts'
-import { OWNED_ENTRY_MCP_SURFACE_IDS } from './owned-entry-surfaces.ts'
+import { OWNED_ENTRY_MCP_TARGET_IDS } from './owned-entry-targets.ts'
 
 /** Lock ledger ids for whole-file MCP surfaces are namespaced with this prefix. */
 const MCP_LEDGER_PREFIX = 'mcp:'
@@ -79,7 +79,7 @@ function readUnifiedMcpOwnership(lock: unknown): ArtifactLedgerRecord[] {
     // scheduled as a removal that deletes the user's file. The owned-entry
     // migration guard owns those records instead — it leaves the file untouched
     // and tells the user to migrate.
-    if (OWNED_ENTRY_MCP_SURFACE_IDS.has(surfaceId)) continue
+    if (OWNED_ENTRY_MCP_TARGET_IDS.has(surfaceId)) continue
 
     bySurface.set(surfaceId, {
       targetId: surfaceId,
@@ -93,7 +93,7 @@ function readUnifiedMcpOwnership(lock: unknown): ArtifactLedgerRecord[] {
   // those surfaces is not resurrected as a removable whole-file orphan.
   for (const record of readLegacyMcpTargets(lock)) {
     if (bySurface.has(record.targetId)) continue
-    if (OWNED_ENTRY_MCP_SURFACE_IDS.has(record.targetId)) continue
+    if (OWNED_ENTRY_MCP_TARGET_IDS.has(record.targetId)) continue
     bySurface.set(record.targetId, record)
   }
 
@@ -137,6 +137,7 @@ function readLegacyMcpTargets(lock: unknown): ArtifactLedgerRecord[] {
 }
 
 export {
+  MCP_OWNED_ENTRIES_LEDGER_PREFIX,
   mcpLedgerId,
   mcpOwnedEntriesLedgerId,
   readLegacyMcpTargets,

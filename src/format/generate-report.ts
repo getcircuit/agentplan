@@ -8,6 +8,11 @@ import type {
   OwnedEntryOperation,
   OwnedEntryOutcome,
 } from '../artifacts/owned-entry.ts'
+import type { SurfacedOwnedEntryOutcome } from '../apply.ts'
+import type {
+  SettingsArrayDeclined,
+  SettingsMergeOperation,
+} from '../settings/settings-merge.ts'
 import type { GenerateResult } from '../generate.ts'
 import type { GenerateReportData } from '../generate-workspace.ts'
 import { stdoutColor } from './colors.ts'
@@ -38,15 +43,36 @@ type GenerateReport = {
    * Owned MCP entry rows (opencode, Gemini): one row per managed server entry,
    * in `file :: entry` form, verbed per entry ('written' | 'removed' |
    * 'preserved' | 'unchanged'). Sourced from the executor's per-entry outcomes
-   * on a real run and from the planned operations on a dry run.
+   * (surfaceId 'mcp') on a real run and from the planned MCP operations on a dry
+   * run. Settings keys ride `settingsOwnedEntryArtifacts`, never this list.
    */
   ownedEntryArtifacts: GenerateSurfaceRow[]
+  /**
+   * Owned settings key rows (design-06): one row per managed top-level key spliced
+   * into a user-owned harness config file, in `file :: key` form, verbed per key
+   * like the MCP rows. Sourced from the executor's per-entry outcomes (surfaceId
+   * 'settings') on a real run and from the planned settings operations on a dry
+   * run. Kept separate from `ownedEntryArtifacts` so a settings write is reported
+   * under "Settings keys:" and is visible in `--dry-run`, not mislabeled as MCP.
+   */
+  settingsOwnedEntryArtifacts: GenerateSurfaceRow[]
+  /**
+   * Array elements the design-08 merge preserved and left to the user, tagged
+   * with their target file, key, path, and reason. Rendered as a "Settings array
+   * merge:" note grouped by reason. Empty on a dry run (no merge executes) and in
+   * the common case (every element merged cleanly).
+   */
+  settingsArrayMergeDeclined: (SettingsArrayDeclined & {
+    rootRelativePath: string
+  })[]
   /** Harness surface rows: instruction file copies and bridge symlinks. */
   harnessArtifacts: GenerateSurfaceRow[]
   /** Skills runtime rows: package symlinks, proxy packages, legacy cleanup. */
   skillArtifacts: GenerateSurfaceRow[]
   /** Custom-agent rows: per-harness subagent definition files. */
   customAgentArtifacts: GenerateSurfaceRow[]
+  /** Native-file rows: whole-file harness artifacts (design-05). */
+  nativeFileArtifacts: GenerateSurfaceRow[]
 }
 
 /** Projects engine results into the structured generate report consumed by JSON and text output. */
@@ -75,12 +101,37 @@ export function buildGenerateReport(
       )
     : outcomeRows(applied?.customAgentOutcomes ?? [])
 
+  const nativeFileArtifacts = result.dryRun
+    ? planRowsFromOperations(
+        dryRunPlans?.nativeFileOperations ?? emptyArtifactOperations(),
+      )
+    : outcomeRows(applied?.nativeFileOutcomes ?? [])
+
   // Owned MCP entries (opencode, Gemini): the executor's per-entry outcomes on
-  // a real run; the planned per-entry edits on a dry run (the surface plans
-  // carry the operations in both modes).
+  // a real run (only the 'mcp'-surface outcomes; settings ride their own list
+  // below); the planned per-entry edits on a dry run (the mcp surface plan carries
+  // the operations in both modes).
   const ownedEntryArtifacts = result.dryRun
     ? ownedEntryPlanRows(mcpOwnedEntryOperations(result))
-    : ownedEntryOutcomeRows(applied?.ownedEntryOutcomes ?? [])
+    : ownedEntryOutcomeRows(
+        ownedEntryOutcomesForSurface(applied?.ownedEntryOutcomes, 'mcp'),
+      )
+
+  // Owned settings keys (design-06): the same split, from the 'settings'-surface
+  // outcomes on a real run and the planned settings operations on a dry run. Kept
+  // apart from the MCP rows so a settings write reports under its own header and
+  // shows up in a dry run, instead of being lumped under the MCP section.
+  const settingsOwnedEntryArtifacts = result.dryRun
+    ? [
+        ...ownedEntryPlanRows(dryRunPlans?.settingsOperations ?? []),
+        ...settingsMergePlanRows(dryRunPlans?.settingsMergeOperations ?? []),
+      ]
+    : ownedEntryOutcomeRows(
+        ownedEntryOutcomesForSurface(applied?.ownedEntryOutcomes, 'settings'),
+      )
+
+  // design-08 declined elements come only from a real run's merge execution.
+  const settingsArrayMergeDeclined = applied?.settingsArrayMergeDeclined ?? []
 
   const agents = applied?.agentsOutcome ?? null
 
@@ -103,12 +154,28 @@ export function buildGenerateReport(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
 
+  // A settings-only change (a new/updated/removed owned settings key) must flip
+  // noOp too: its file changes through settings owned-entry outcomes, so without
+  // this a run whose only change was a settings key would report "No changes".
+  const settingsEntriesChanged = settingsOwnedEntryArtifacts.some(
+    (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
+  )
+
+  // A native-file-only change (a new/updated/removed nativeFiles pair) likewise
+  // must flip noOp: without this a run whose only change was a native source
+  // edit would report "No changes" while disk changed.
+  const nativeFilesChanged = nativeFileArtifacts.some(
+    (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
+  )
+
   const noOp =
     agents !== 'updated' &&
     !ownedEntriesChanged &&
+    !settingsEntriesChanged &&
     !harnessChanged &&
     !skillsChanged &&
-    !customAgentsChanged
+    !customAgentsChanged &&
+    !nativeFilesChanged
 
   return {
     configPath: path.resolve(configPath),
@@ -116,9 +183,12 @@ export function buildGenerateReport(
     noOp,
     agents,
     ownedEntryArtifacts,
+    settingsOwnedEntryArtifacts,
+    settingsArrayMergeDeclined,
     harnessArtifacts,
     skillArtifacts,
     customAgentArtifacts,
+    nativeFileArtifacts,
   }
 }
 
@@ -133,6 +203,18 @@ function mcpOwnedEntryOperations(
   const mcp = result.surfacePlans.find((surface) => surface.surfaceId === 'mcp')
 
   return mcp?.ownedEntryOperations ?? []
+}
+
+/**
+ * The owned-entry outcomes produced by ONE surface ('mcp' or 'settings'), from
+ * the flat tagged list apply returns. Splitting on the surface tag is what keeps
+ * a settings write out of the MCP section (and vice versa) on a real run.
+ */
+function ownedEntryOutcomesForSurface(
+  outcomes: SurfacedOwnedEntryOutcome[] | undefined,
+  surfaceId: string,
+): OwnedEntryOutcome[] {
+  return (outcomes ?? []).filter((outcome) => outcome.surfaceId === surfaceId)
 }
 
 /**
@@ -187,6 +269,29 @@ function ownedEntryPlanRows(
       rows.push({
         state: entry.removed ? 'removed' : 'written',
         artifactPath: `${operation.rootRelativePath} :: ${entry.name}`,
+      })
+    }
+  }
+
+  return rows
+}
+
+/**
+ * Derives planned per-key pseudo-rows for the dry-run report from the array-merge
+ * operations (design-08), in the executed rows' vocabulary. Ownership decisions
+ * (per-element proofs) run at touch time, so a dry run shows each array-containing
+ * key as a plain 'written' row under "Settings keys:", beside the whole-value ones.
+ */
+function settingsMergePlanRows(
+  operations: SettingsMergeOperation[],
+): GenerateSurfaceRow[] {
+  const rows: GenerateSurfaceRow[] = []
+
+  for (const operation of operations) {
+    for (const desire of operation.desired) {
+      rows.push({
+        state: 'written',
+        artifactPath: `${operation.rootRelativePath} :: ${desire.key}`,
       })
     }
   }
@@ -316,13 +421,62 @@ export function formatGenerateReportText(report: GenerateReport): string {
   appendSurfaceSection(lines, 'Harness surfaces:', report.harnessArtifacts)
   appendSurfaceSection(lines, 'Skills runtime:', report.skillArtifacts)
   appendSurfaceSection(lines, 'Custom agents:', report.customAgentArtifacts)
+  appendSurfaceSection(lines, 'Native files:', report.nativeFileArtifacts)
   appendSurfaceSection(
     lines,
     'Managed MCP entries:',
     report.ownedEntryArtifacts,
   )
+  appendSurfaceSection(
+    lines,
+    'Settings keys:',
+    report.settingsOwnedEntryArtifacts,
+  )
+
+  appendSettingsArrayMergeNote(lines, report.settingsArrayMergeDeclined)
 
   return lines.join('\n')
+}
+
+/** The human-readable label for each design-08 decline reason. */
+const ARRAY_MERGE_REASON_LABEL: Record<
+  SettingsArrayDeclined['reason'],
+  string
+> = {
+  'user-squatter-collision': 'You already wrote these (left to you):',
+  'owned-element-removed': 'You removed these, so they were not re-added:',
+  'owned-duplicate-ambiguous':
+    'These appear more than once, so they were left to you (no longer claimed):',
+}
+
+/**
+ * Appends the "Settings array merge:" note (design-08): the array elements the
+ * merge preserved and left to the user, grouped by reason so a reader sees at a
+ * glance what was NOT touched and why. Suppressed when nothing was declined.
+ */
+function appendSettingsArrayMergeNote(
+  lines: string[],
+  declined: (SettingsArrayDeclined & { rootRelativePath: string })[],
+): void {
+  if (declined.length === 0) return
+
+  lines.push('', 'Settings array merge:')
+
+  const reasons: SettingsArrayDeclined['reason'][] = [
+    'user-squatter-collision',
+    'owned-element-removed',
+    'owned-duplicate-ambiguous',
+  ]
+  for (const reason of reasons) {
+    const forReason = declined.filter((item) => item.reason === reason)
+    if (forReason.length === 0) continue
+
+    lines.push(`  ${ARRAY_MERGE_REASON_LABEL[reason]}`)
+    for (const item of forReason) {
+      const location = `${item.rootRelativePath} :: ${item.path.join('.')}`
+      lines.push(`    ${location}  ${JSON.stringify(item.conflict)}`)
+    }
+  }
 }
 
 /**

@@ -4,6 +4,7 @@ import { stdoutColor } from './colors.ts'
 import {
   appendHarnessesSection,
   appendMcpSectionText,
+  appendNativeFilesSection,
   appendSkillsSection,
   appendSourcesSection,
   appendStatusFooter,
@@ -22,7 +23,7 @@ function skillsTreeHintCommand(): string {
   return isWorkspaceMakeWrapped() ? 'make skills' : 'agentplan skills list'
 }
 
-/** Renders the full `list` text overview: sources, agents, MCP, skills, and the status footer. */
+/** Renders the full `list` text overview: sources, agents, MCP, native files, skills, and the status footer. */
 export function formatInstructionListText(
   result: ListResult,
   skillsDetail: ListSkillsResult | null,
@@ -33,6 +34,7 @@ export function formatInstructionListText(
   lines.push('')
   appendHarnessesSection(lines, result)
   appendMcpSectionText(lines, result)
+  appendNativeFilesSection(lines, result)
   appendSkillsSection(lines, result, skillsDetail)
   appendStatusFooter(lines, result)
 

@@ -53,6 +53,8 @@ type DiagnosticCode =
   | 'config-shape-sources-instructions'
   | 'config-shape-sources-skills'
   | 'config-shape-sources-custom-agents'
+  | 'config-shape-sources-files'
+  | 'config-shape-sources-settings'
   | 'config-unknown-key'
   // Instruction verify: lock (verify.ts)
   | 'lock-not-loaded'
@@ -75,6 +77,7 @@ type DiagnosticCode =
   | 'agents-not-managed'
   // Owned-artifact ledger (verify.ts)
   | 'owned-artifact-diverged'
+  | 'owned-artifact-exec-drift'
   | 'owned-artifact-missing'
   | 'owned-artifact-stale'
   | 'owned-symlink-retargeted'
@@ -198,6 +201,10 @@ type DiagnosticCode =
   | 'custom-agent-invalid-surface'
   | 'custom-agent-surface-afford'
   | 'custom-agent-surface-dropped'
+  // A prior custom-agent lock record over an owned-entry surface path (a forged/
+  // corrupt/migrated claim) preserved instead of whole-file removed, mirroring
+  // the native-files and MCP orphan-cleanup guards.
+  | 'custom-agent-owned-entry-stale-claim'
   // Adapter-owned MCP runtime compatibility (agents/opencode.ts, agents/claude-code.ts).
   // Emitter-agnostic codes: the harness identity already rides in each
   // diagnostic's message/source, so the code names the condition, not the harness.
@@ -208,6 +215,69 @@ type DiagnosticCode =
   | 'codex-project-untrusted'
   | 'codex-blocked-key'
   | 'codex-secret-literal'
+  // nativeFiles extends-resolution fold (native-files-resolve.ts, design-05).
+  // Structural and fold-level config errors, raised before any expansion.
+  | 'native-file-entry-shape'
+  | 'native-file-duplicate-to'
+  | 'native-file-drop-no-match'
+  // nativeFiles planner (native-files-plan.ts, design-05). Source-classification,
+  // expansion, and expanded-set validation errors, raised after the fold.
+  | 'native-file-source-missing'
+  | 'native-file-source-is-dir'
+  | 'native-file-source-unreadable'
+  | 'native-file-source-empty-match'
+  | 'native-file-source-binary'
+  | 'native-file-dir-to-file'
+  | 'native-file-target-uncontained'
+  | 'native-file-target-reserved'
+  | 'native-file-target-rejected'
+  | 'native-file-expanded-collision'
+  // A prior native-file lock record over an owned-entry surface path (a forged/
+  // corrupt/migrated claim) preserved instead of whole-file removed, mirroring
+  // the MCP path's `mcp-owned-entry-stale-claim`.
+  | 'native-file-owned-entry-stale-claim'
+  // settings extends-resolution fold (settings/settings-resolve.ts, design-06).
+  // Structural, target-attribution, and per-key semantic errors raised while
+  // folding `sources.settings` into the effective owned `(to, key)` set.
+  | 'settings-entry-shape'
+  | 'settings-target-rejected'
+  | 'settings-keys-required'
+  | 'settings-keys-invalid'
+  | 'settings-reserved-key'
+  | 'settings-source-missing'
+  | 'settings-source-unreadable'
+  | 'settings-key-missing'
+  | 'settings-duplicate-key'
+  | 'settings-drop-no-match'
+  // settings planner (settings/settings-plan.ts, design-06). Raised after the
+  // fold, when two DECLARED `to` spellings of one config layer canonicalize to
+  // the same settings file — an ambiguous ownership identity the fold cannot
+  // dedupe (it keys on the exact declared `to`), mirroring the nativeFiles
+  // expansion collision.
+  | 'settings-target-collision'
+  // settings apply (apply.ts, design-06). Raised AFTER execution when a settings
+  // owned-entry operation was DECLINED at the file level (the target could not be
+  // parsed, a containment guard refused it, or its layout prevented a clean
+  // per-key splice — e.g. an owned object key whose sub-table is non-contiguous).
+  // Zero bytes were written for that file's owned keys; without this the failure
+  // would be silent. Distinct from a per-key drift decline, which is expected and
+  // stays quiet.
+  | 'settings-write-declined'
+  // settings array-element merge (settings/settings-merge.ts, design-08). Raised
+  // per DISPUTED array element the merge preserved and left to the user instead
+  // of merging: a `user-squatter-collision` (the user independently wrote an
+  // element equal to one we desire, never owned on disk) or an
+  // `owned-element-removed` (an element we previously owned is gone, so we do not
+  // re-add it). A warning, never fatal — the merge continues and every other
+  // element lands.
+  | 'settings-array-merge-declined'
+  // settings array-element merge (settings/settings-merge.ts, design-08). Raised
+  // per owned top-level key left UNTOUCHED because rewriting it would re-serialize
+  // a TOML datetime (a `Date`/`TomlDate`) and lose its precision or offset.
+  // agentplan retains no source literal, so a datetime is handled fail-closed:
+  // the key is never rewritten and the user's value survives byte-for-byte. A
+  // warning, never fatal — every other key on the file still processes.
+  | 'settings-array-merge-datetime-unsupported'
 
 /**
  * One emitted diagnostic. `code` is the stable identifier (a member of the

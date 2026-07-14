@@ -66,15 +66,17 @@ Exit codes: `0` on success (including dry runs and no-ops), `1` on error.
 
 ### clean
 
-Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: every artifact the lock owns (instruction copies, harness bridge symlinks, skill runtime symlinks, and custom-agent files) is removed and every managed MCP entry is spliced out of its user-owned config file (the file itself is never deleted), then `AGENTS.md`, then the schema and the lock.
+Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: clean first rewrites or deletes manifest authority, then removes approved instruction copies, harness bridge symlinks, skill runtime symlinks, and custom-agent files; splices managed MCP/settings content from user-owned config files; and removes a matching `AGENTS.md`.
 
 ```
 agentplan clean [--config <path>] [--dry-run] [--json | --text]
 ```
 
-Removal re-proves ownership at the moment of each unlink, exactly as `generate` does: a file whose content no longer hashes to the lock proof (you edited it), a symlink retargeted by hand, or an `AGENTS.md` that no longer matches the deterministic re-assembly is preserved, never deleted. `agentplan.jsonc` (your source config) is never touched.
+Removal re-proves ownership and Phase-A path identity immediately before each commit step, exactly as `generate` does: a file whose content no longer hashes to the lock proof (you edited it), a symlink retargeted by hand, or an `AGENTS.md` that no longer matches the deterministic re-assembly is preserved, never deleted. `agentplan.jsonc` (your source config) is never touched. The supported concurrency model serializes agentplan mutation commands; external editors and filesystem tools should finish atomic replacements before clean starts.
 
-Ordering is safety-critical: artifacts are removed first, and the schema and lock are deleted last, only when nothing was preserved. If any artifact (or `AGENTS.md`) was preserved, the lock and schema are retained so a later run still owns the survivors. Clean never orphans a file the lock owns.
+Clean runs as one transaction that always revokes authority before it strips the content that authority covers. First it predicts, read-only, what each lock record would do and which claims survive: a record it strips or finds already absent ends its claim, while a drifted or unresolvable record keeps its claim. Then it writes the new lock (or deletes it when nothing survives) BEFORE touching any file. Only then does it strip the content. So a crash between the lock write and the strips, or a strip that re-proves-and-declines, leaves agentplan's own content orphaned but never leaves a stale claim that a later clean could turn on a file you re-created. This is the same for every record kind: whole files, symlinks, MCP entries, settings keys, and settings array elements.
+
+Two consequences worth knowing. A partial clean (something drifted, so the lock survives) REWRITES the lock, dropping the removed and already-missing records' claims and keeping only the survivors' claims, rather than keeping the old lock verbatim. And if the lock holds a record clean cannot parse, or overlapping valid records claim the same physical file or logical entry/array path, or a record reaches its target through a symlinked parent, the lock cannot be safely rewritten, so clean fails closed: it strips nothing at all and leaves the lock byte-for-byte, so you can repair or regenerate. Clean never orphans a file the lock owns and never deletes a file it cannot prove it owns.
 
 Requires a prior `generate`. With no lock present, clean reports `Nothing to clean` and exits `0`.
 
@@ -118,7 +120,7 @@ lock retained (2 path(s) preserved)
 
 Report vocabulary: per artifact `removed` / `preserved (user-edited)` / `missing`; per managed entry `removed` / `preserved (user-edited)`; for `AGENTS.md`, `removed (matched generated)` / `preserved (you edited it)`; and a final `deleted lock + schema` or `lock retained (N path(s) preserved)`. `--dry-run` prints the same plan with `would delete lock + schema` and writes nothing.
 
-Exit codes: `0` on a full clean (or nothing to clean), `1` when any path was preserved, so a script can tell a complete uninstall from one that left your edits behind.
+Exit codes: `0` on a full clean (or nothing to clean), `1` when any path was preserved or a malformed managed `.gitignore` block needs repair, so a script can tell a complete uninstall from one that left residue behind.
 
 ### list
 
@@ -296,15 +298,17 @@ Names that include whitespace, path separators, or control characters are reject
 
 ### Target table
 
-All five targets share one default rule: a target is enabled when servers are declared in the merged config and the target's tool is detected installed (its `globalConfigPaths` exist under the home directory). Servers declared in the shared base config count, since extending the base config is itself the opt-in, so your own `agentplan.jsonc` needs no `mcp` key. An explicit root `targets.<agentId>` entry overrides the default in either direction.
+All seven targets share one default rule: a target is enabled when servers are declared in the merged config and the target's tool is detected installed (its `globalConfigPaths` exist under the home directory). Servers declared in the shared base config count, since extending the base config is itself the opt-in, so your own `agentplan.jsonc` needs no `mcp` key. An explicit root `targets.<agentId>` entry overrides the default in either direction.
 
-| Target id    | Artifact              | Notes                                                                                               |
-| ------------ | --------------------- | --------------------------------------------------------------------------------------------------- |
-| `opencode`   | `opencode.json`       | Detected via `~/.config/opencode`                                                                   |
-| `claudeCode` | `.mcp.json`           | Local stdio and remote http servers; remote entries are written as `{ "type": "http", "url": ... }` |
-| `cursor`     | `.cursor/mcp.json`    | Detected via `~/.cursor`                                                                            |
-| `junie`      | `.junie/mcp/mcp.json` | Detected via `~/.junie`                                                                             |
-| `codex`      | `.codex/config.toml`  | Detected via `~/.codex`                                                                             |
+| Target id    | Artifact                | Notes                                                                                                                                                               |
+| ------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opencode`   | `opencode.json`         | Detected via `~/.config/opencode`. Entries live under `mcp`                                                                                                         |
+| `claudeCode` | `.mcp.json`             | Local stdio and remote http servers; remote entries are written as `{ "type": "http", "url": ... }`                                                                 |
+| `cursor`     | `.cursor/mcp.json`      | Detected via `~/.cursor`. Entries live under `mcpServers`                                                                                                           |
+| `junie`      | `.junie/mcp/mcp.json`   | Detected via `~/.junie`. Entries live under `mcpServers`                                                                                                            |
+| `codex`      | `.codex/config.toml`    | Detected via `~/.codex`. Entries live in `[mcp_servers.<name>]` TOML tables                                                                                         |
+| `gemini`     | `.gemini/settings.json` | Detected via `~/.gemini`. Entries live under `mcpServers` in the shared settings file; disabled servers are omitted (enablement lives outside `settings.json`)      |
+| `copilot`    | `.vscode/mcp.json`      | GitHub Copilot / VS Code, detected via `~/.copilot`. Entries live under `servers`; the file also carries user `inputs`/`sandbox` content, so ownership is per entry |
 
 ### extends and base/user merge
 
@@ -321,6 +325,206 @@ Merge rules for `targets` and `mcp`:
 - Agentplan does not deep-merge `env`, `headers`, or OAuth objects. Changing connection details means restating the full server.
 - A user override of `{ "enabled": true }` with no other fields restores the inherited base server (re-enable shorthand).
 - A user override of `{ "enabled": false }` suppresses an inherited server. The disabled stub must not include connection fields.
+
+## sources.files
+
+`sources.files` distributes whole harness-native files — a Claude output style, a `statusline.sh`, a `.cursor/sandbox.json`, a harness-specific agent definition the portable custom-agent schema deliberately rejects — into their shared harness directories, owned per file and auto-updated on `generate`. These are files with no translation need: copied verbatim, byte for byte. The point over a manual `cp`/`git pull` is that a shared base config can declare the set once and every downstream config inherits it, and a source change flows on the next `generate` instead of going stale silently. The deep reference is [design/design-05-native-files.md](design/design-05-native-files.md).
+
+It lives under `sources` because `sources` is **external content pulled from a file on disk** — instructions, skills, custom agents, and these whole files all read their bytes from a source path. Top-level keys are reserved for inline declarations and local knobs (`mcp` server objects, `targets`, the `skills` toggle map). The user-facing key is `sources.files`; internally the surface is still called `native-file` (ownership kind, lock record, id namespace).
+
+### Config shape
+
+`sources.files` is an array of `{ from, to }` pairs. Read each left to right — where the file lives, then where it goes, the `cp`/`rsync` direction:
+
+```jsonc
+{
+  "sources": {
+    "files": [
+      { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" }, // file -> file
+      {
+        "from": "shared/.claude/output-styles/**/*.md",
+        "to": ".claude/output-styles/",
+      }, // glob -> folder
+      { "from": "shared/.cursor/", "to": ".cursor/" }, // folder -> folder
+    ],
+  },
+}
+```
+
+- `from` is a literal file path, a glob (any `*`), or a folder (a trailing `/`, copied recursively). A folder is sugar for `<dir>/**/*` — every file under the directory at any depth. It resolves against the workspace config root with the same source-glob machinery instructions, skills, and custom agents use; under `extends` it still resolves against the config root, not the declaring base file. Brace alternation (`config.{a,b}.md`) is NOT glob syntax here (only `*` is recognized), so such a `from` is treated as a plain literal filename.
+- `to` is a root-relative, containment-checked destination. A trailing `/` means a directory target; otherwise a file target. The trailing-`/` = directory convention is symmetric with `from`.
+- A bare `from` that resolves to a directory on disk is a config error with a hint to add the trailing `/` — a directory is always spelled explicitly, never inferred.
+
+### Mapping cases
+
+The `from` shape and whether `to` is a directory decide the mapping:
+
+| `from`         | `to`            | Result                                                                      |
+| -------------- | --------------- | --------------------------------------------------------------------------- |
+| literal file   | file            | 1:1 (`shared/x.sh` -> `.claude/x.sh`)                                        |
+| literal file   | directory (`/`) | lands at the basename (`shared/x.sh` -> `.claude/x.sh` for `to: ".claude/"`) |
+| glob or folder | directory (`/`) | mirrors the subtree below the fixed (non-wildcard) prefix, never flattened  |
+| glob or folder | file            | config error — many sources cannot share one filename                       |
+
+Mirroring is by segment, so two same-named files in different source directories land at distinct targets. `shared/styles/**/*.md` matching `a/one.md` and `b/one.md` into `to: ".claude/styles/"` produces `.claude/styles/a/one.md` and `.claude/styles/b/one.md`, not a collision.
+
+A literal `from` naming a missing file is a config error (you named a specific thing). A glob or folder that currently matches nothing is a warning, not an error — a valid pattern before its source directory is populated is legitimate and simply materializes nothing.
+
+### Override and drop under extends
+
+A downstream config adjusts an inherited set by declaring the same `to`. Resolution is a single left-to-right fold over the merge-order entries (base first), keyed on the exact declared `to` string: a `from` entry sets or repoints that binding, a `{ to, drop: true }` tombstone deletes it, and a later declaration supersedes an earlier one.
+
+```jsonc
+// base config
+"sources": { "files": [
+  { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" },
+  { "from": "shared/.cursor/sandbox.json",  "to": ".cursor/sandbox.json" },
+] }
+
+// downstream config
+"sources": { "files": [
+  { "from": "./ci/statusline.sh", "to": ".claude/statusline.sh" }, // repoint: same `to`, own source
+  { "to": ".cursor/sandbox.json", "drop": true },                  // drop the inherited sandbox
+] }
+```
+
+An entry declares exactly one of `from` or `drop: true`; both, or neither, is an error. A same-layer duplicate `to` is an error (a genuine mistake); a cross-layer duplicate is the legal override. A tombstone matching no live binding is a warning (a no-op drop).
+
+Granularity is the exact declared `to` string, so a drop does not reach inside a directory mapping. A base `{ to: ".cursor/" }` and a child `{ to: ".cursor/sandbox.json" }` have different keys, so the fold keeps both — and they then collide at expansion, which is a hard error. To shadow one file inside an inherited `dir -> dir` mapping, drop the whole directory declaration and redeclare the subset you want.
+
+### What you can target
+
+Targets are restricted to known harness directories (the anti-dumping-ground guard), derived from the agent registry rather than declared, which is why there is no `target` field. The concrete rules, each a hard error when violated:
+
+- The destination must be under a registered harness dot-dir: `.claude`, `.codex`, `.cursor`, `.gemini`, `.junie`, `.opencode`, or `.pi`. A path under no harness home (`.prettierrc`, `.devcontainer/…`, a bare root file) is rejected as `not-a-harness-dir`.
+- NOT an owned-entry MCP config file — `opencode.json`, `.mcp.json`, `.codex/config.toml`, `.cursor/mcp.json`, `.gemini/settings.json`, `.junie/mcp/mcp.json`, `.vscode/mcp.json`. agentplan splices individual MCP server entries into these (design-04); their managed content travels via the MCP surface, never a whole-file copy.
+- NOT a cross-read custom-agent directory — `.claude/agents` and `.codex/agents` — in v1. Cursor auto-reads both beyond its own `.cursor/agents`, and a verbatim copy cannot be proven valid for those other readers, so it is excluded. (A harness's own agent dir that no other harness reads, such as `.cursor/agents`, is a fine target.)
+- NOT `.github/*` (shared repo-hosting infrastructure, not a harness-private home) and NOT `.vscode/*` (no registered agent owns it; VS Code appears only as the `.vscode/mcp.json` owned-entry surface).
+- NOT a reserved agentplan output — `AGENTS.md`, `agentplan.jsonc`/`agentplan.json`, `agentplan.lock.json`, `agentplan.schema.json`, `.gitignore`, or anything under `.agents/skills`.
+
+### The executable bit
+
+An executable target (a `statusline.sh` that must run) takes its bit from the source file's mode on disk, not a config field. `chmod +x` the source once and the executable bits (`mode & 0o111`) ride along with the verbatim copy; a non-executable source lands non-executable. There is no `executable: true` field and no filename convention. Only the executable bits are carried, never the full read/write mode, so unrelated permission state does not leak. `doctor` reports a drifted exec bit even when the file's bytes are unchanged.
+
+> A `git core.fileMode=false` clone loses the source bit, so the copy lands non-executable and `doctor` reports permanent mode drift. Known ceiling, not blocked.
+
+## sources.settings
+
+`sources.settings` distributes individual settings keys into a harness's own config file: an `outputStyle` in `.claude/settings.json`, a `model` in `.codex/config.toml`, a `theme` in `opencode.json`. These files are co-authored. You write your keys, and agentplan contributes a few. agentplan owns ONLY the keys you declare; every other key in the file stays yours, untouched. The point over a manual edit is the same as `sources.files`: a shared base config declares the key set once, every downstream config inherits it, and a source change flows on the next `generate` instead of going stale silently. Where `sources.files` owns a whole file and `mcp` owns per-server entries under one block key, `sources.settings` owns arbitrary top-level keys at the document root.
+
+It lives under `sources` because `sources` is **external content pulled from a file on disk**: each entry has a `from` fragment whose keys are read at generate, the same as instructions, skills, custom agents, and whole files. Ownership mode (whole-file versus per-key) is a separate per-surface property, not what the namespace organizes.
+
+### Config shape
+
+`sources.settings` is an array of `{ from, to }` entries. `from` is the fragment file that holds the keys, and `to` is the co-authored target config file. By default an entry owns every top-level key in the fragment; an optional `keys` array narrows ownership to a subset:
+
+```jsonc
+{
+  "sources": {
+    "settings": [
+      // Own the whole fragment: every top-level key it holds.
+      {
+        "from": "shared/.claude/settings.keys.json",
+        "to": ".claude/settings.json",
+      },
+      // Narrow with `keys`: own only these top-level keys of the fragment.
+      {
+        "from": "shared/.codex/config.keys.toml",
+        "to": ".codex/config.toml",
+        "keys": ["model", "approval_policy"],
+      },
+    ],
+  },
+}
+```
+
+- `from` is a source file resolved against the workspace config root, like every other source. It is read in the target's format: a JSON target parses it with the JSONC reader (comments and trailing commas allowed), a codex TOML target parses it as TOML. Its root must be a table or object of top-level keys; a bare array or scalar document is a config error.
+- `to` is the co-authored target config file. Its harness, format, reserved keys, and gate are resolved from the registry, so there is no `target` field.
+- `keys` is OPTIONAL (see below). Omit it to own the whole fragment; list an array to narrow.
+
+### The keys list
+
+By default (`keys` omitted) an entry owns every top-level key present in the fragment. The `from` file is a curated fragment authored to be distributed, so its top-level keys ARE the set to own. It tracks the fragment across regenerates: a key added to the fragment is picked up, a key removed is spliced back out.
+
+An optional `keys` array narrows ownership to exactly those top-level keys of the fragment. Each member must be a string naming a top-level key. A non-string member is a hard config error: the list is the ownership identity, so a malformed member is rejected loud, never silently dropped. An empty list is an error too (omit `keys` for own-all instead).
+
+Owning a key owns its value at the right grain. A scalar (`model`) or an object with no array inside (`statusLine`) is owned whole: its value is written as one unit and preserved on drift. A key whose value CONTAINS an array — a top-level array, or an object with arrays inside like Claude's `permissions` (`allow`/`deny`) — is co-authored WITHIN the value, so agentplan MERGES it by element instead of owning it whole (see [Array-element merge](#array-element-merge) below). Owning `permissions` therefore keeps every element you appended and adds the fragment's beside them. This element-level merge, together with the reserved-key rejection below, is what makes own-all safe on a full settings file: pointing `from` at your whole `.claude/settings.json` merges its `permissions` and never touches its MCP block.
+
+### Array-element merge
+
+When an owned key's value contains an array, agentplan owns the individual ELEMENTS it wrote, identified by content hash, and merges them with yours rather than owning the whole array (design-08). On each `generate`, for every array leaf (e.g. `permissions.allow`):
+
+- Your elements — anything agentplan never wrote — are kept, in place, untouched.
+- The fragment's elements are added after yours, in fragment order (`allow`/`deny` are order-insensitive sets, so this is stable).
+
+Both JSON and TOML targets write element-level surgical: agentplan edits single elements at their exact path and never re-serializes an owned key's whole value, so everything OUTSIDE the edited value's span survives verbatim — a comment beside an unrelated key, a datetime sibling, other keys' values, and the blank lines between them. What is NOT guaranteed is the exact blank-line or whitespace layout immediately around an edited value: a single-line TOML array's value span is re-emitted when an element is added or removed, so spacing inside that span may shift. A container key you authored is never deleted, even when teardown strips the last agentplan element out of it (`permissions: []` / `permissions: {}`, or a TOML `allow = []` under `[policy]`, stays as you wrote it): agentplan owns elements, never your container. One TOML-only difference: a comment written INSIDE a merged SINGLE-LINE TOML array is re-rendered away (the array's value span is re-emitted), while the JSON path preserves in-array comments too. (A multi-line TOML array is declined whole rather than merged — see below — so this only affects arrays on one line.)
+
+- An element the fragment drops that agentplan owned is removed; your elements stay.
+- An element you removed that agentplan previously owned is NOT re-added — removing an owned element reads like deleting an owned key.
+- An element you wrote by hand that equals one the fragment wants (a squatter) is left as yours, not duplicated or claimed.
+- An element agentplan owns that you duplicated (two identical copies on disk) is ambiguous — agentplan cannot tell its copy from yours — so both copies are kept and agentplan stops claiming that element rather than risk deleting your copy.
+
+Those three are the ambiguous cases. They never fail the run and never overwrite your element; each emits one `settings-array-merge-declined` warning naming the key, the array path, and the reason (`user-squatter-collision`, `owned-element-removed`, or `owned-duplicate-ambiguous`), grouped in the report under "Settings array merge:". A scalar or object leaf inside an array-containing key is owned whole, proof-checked exactly like a key: written when new or provably agentplan's, preserved on drift. A present value of a different KIND than the fragment wants (you wrote a string where the fragment brings an object or array) is unproven and left exactly as you wrote it. A key that is a scalar one run and an array the next migrates cleanly between the whole-value and element-level records.
+
+`clean` splices agentplan's owned array elements back out too, re-proving ownership per element: your elements and the file survive, and a single owned element is removed while a duplicated or hand-edited one is left to you. Settings-array records go through the same transaction as every other record kind. When the lock survives (something else drifted), `clean` strips the element and REWRITES the lock, dropping that record's claim, so a later `clean` never turns a stale element hash on a matching element you re-add. If it cannot splice the element (a reformatted or otherwise unspliceable layout), it re-proves ownership against the live file and keeps only what is still there, leaving the element orphaned in place rather than claiming one that is gone. The one exception is a lock holding a record `clean` cannot parse at all: then the lock cannot be safely rewritten, so `clean` strips nothing and leaves everything, including the settings-array records, byte-for-byte until you repair or regenerate.
+
+Four TOML shapes are handled fail-closed (the affected key is left untouched, no data loss). A fifth TOML ceiling is not a decline but a lossy re-render: a comment written INSIDE a merged single-line TOML array is re-rendered away (described above). The four fail-closed shapes:
+
+- **TOML datetimes agentplan would OWN.** agentplan cannot rewrite a TOML datetime (`expires = 2024-01-02T03:04:05+02:30`) without losing its precision or offset — it retains no source literal and would re-serialize a normalized, millisecond-truncated value. Because the surgical write edits only owned leaves, a datetime you wrote as a SIBLING of a merged array is preserved byte-for-byte and the array still merges — no decline. The fail-close is narrow: only a datetime agentplan would itself write declines — a fragment shipping a datetime as an owned scalar or as an element of an owned array. That key is left untouched and one `settings-array-merge-datetime-unsupported` warning fires. (An array-free owned key whose value is a datetime is declined the same way, before it reaches the writer.) If a datetime is the whole owned value, the underlying write declines with a `settings-write-declined` error instead.
+- **TOML array-of-tables** (`[[x]]`). The conservative splicer cannot delimit an array-of-tables span, so any file containing one declines the whole settings write (`settings-write-declined`); nothing is written.
+- **TOML arrays of object (inline-table) elements.** agentplan has no inline-TOML representation for a plain object, so an owned TOML array containing one (`rules = [{ name = "..." }]`) cannot be merged: the write declines whole (`settings-write-declined`) and the file is left untouched. (JSON arrays of object elements DO merge, by whole-content hash.)
+- **Multi-line TOML arrays.** The line-oriented TOML splicer only edits an array written on a single line. If you reformat an owned array across several lines (`allow = [` … `]`), a merge that needs to touch it declines the whole settings write (`settings-write-declined`) and the file is left untouched — but agentplan re-proves ownership against the file (which still parses) and RETAINS the element still present there, so nothing it already placed is orphaned. Put the array back on one line to let the merge resume.
+
+### Reserved keys
+
+A settings entry may not target a key another surface of the file owns. On a file that also holds MCP servers (`opencode.json`, `.codex/config.toml`, `.gemini/settings.json`), the MCP block key (`mcp`, `mcp_servers`, or `mcpServers`) is reserved by the `mcp` surface. On `.vscode/settings.json`, VS Code's `inputs` array is reserved. Targeting a reserved key is a hard error, whether you are owning it or dropping it with a tombstone.
+
+### Ownership lifecycle
+
+The keys ride design-04's owned-entry engine, the unit widened from a server entry to a top-level key:
+
+- On `generate`, each declared key is spliced into `to` and its value is recorded under a per-key hash. The file is created if absent, holding only the owned keys, and is yours from birth.
+- When the fragment changes, the owned key's value is rewritten on the next `generate`.
+- If you edit an owned key by hand, the hash no longer matches, and agentplan relinquishes that one key rather than clobbering it, warning once. Sibling owned keys keep updating. A key of the same name you wrote before agentplan first owned it (a squatter) is likewise preserved, unclaimed.
+- Removing the declaration while the harness is enabled splices the key back out of `to`, proving ownership first (the value still matches the recorded hash), and leaves your other keys.
+- `clean` removes only the owned keys, re-proving ownership per key. It never deletes the file, never prunes its directory, and never touches a co-hosted MCP block (that is a separate owned-entry record).
+
+### The gate
+
+A settings entry writes only to an ENABLED harness, the same `targets` gate every surface honors: an explicit `targets.<agentId>` preference, or the detection default when omitted. Disabling a harness REMOVES its owned settings keys, the same disable lifecycle MCP and native files follow: agentplan splices out the keys it owns and drops the claim, re-proving ownership at each removal so a key you edited by hand is preserved. The file's other keys are never touched. Re-enabling re-materializes the owned keys. Keys also leave a file when their declaration is removed while the harness is enabled.
+
+### Override and drop under extends
+
+`sources.settings` exists for base-config distribution, so it inherits the same override and drop fold as `sources.files`, one level finer: the ownership identity is the pair `(to, key)`, not `to` alone. Resolution is a single left-to-right fold over the merge-order entries (base first): a `from` entry binds each of its keys, a later entry for the same `(to, key)` supersedes it, and a `{ to, drop: [...] }` tombstone cancels each key it names.
+
+```jsonc
+// base config
+"sources": { "settings": [
+  { "from": "shared/.claude/settings.keys.json", "to": ".claude/settings.json", "keys": ["outputStyle", "statusLine"] },
+] }
+
+// downstream config
+"sources": { "settings": [
+  { "from": "./ci/settings.keys.json", "to": ".claude/settings.json", "keys": ["outputStyle"] }, // override: own outputStyle from a different fragment
+  { "to": ".claude/settings.json", "drop": ["statusLine"] },                                      // drop the inherited statusLine, keep the rest
+] }
+```
+
+Disjoint keys of one file compose: a base owning `.claude/settings.json` `outputStyle` and a child owning its `statusLine` both land, both owned. The same `(to, key)` twice in ONE config layer is an error (a genuine mistake); the same pair across layers is the legal override. A tombstone that matches no live key is a warning (a no-op drop). An entry declares exactly one of `from` or `drop`; both, or neither, is an error. `keys` and `drop` never coexist: `keys` narrows what a `from` entry OWNS, `drop` lists the inherited keys a tombstone suppresses, and there is no drop-all form (a tombstone always names its keys, and an empty `drop` is an error).
+
+### What a settings entry can target
+
+`to` must be one of the five harness settings files. Anything else is rejected as not a settings file.
+
+| Target file             | Harness           | Format     |
+| ----------------------- | ----------------- | ---------- |
+| `.claude/settings.json` | Claude Code       | JSON       |
+| `.codex/config.toml`    | Codex             | codex TOML |
+| `opencode.json`         | opencode          | JSON       |
+| `.gemini/settings.json` | Gemini            | JSON       |
+| `.vscode/settings.json` | VS Code (Copilot) | JSON       |
+
+Four of the five parse as JSON (read with the JSONC reader); `.codex/config.toml` is the one TOML target. Three of them (`opencode.json`, `.codex/config.toml`, `.gemini/settings.json`) also hold MCP servers, so their MCP block key is reserved (above); the settings keys and the MCP entries cohabit the file and stay disjoint by key.
 
 ## Worked recipes
 
@@ -547,9 +751,9 @@ To suppress an inherited server, add a disabled stub with only `enabled: false`.
 
 To remove a server entirely, delete its key from `mcp` and run `agentplan generate`. Agentplan will remove it from all managed artifacts only if the artifact hash still matches the lock.
 
-### Disable opencode materialization
+### Disable a harness's MCP entries
 
-Set root `targets.opencode` explicitly to `"disabled"`:
+Set the harness's root `targets.<agentId>` explicitly to `"disabled"` (here `opencode`):
 
 ```jsonc
 {
@@ -559,7 +763,7 @@ Set root `targets.opencode` explicitly to `"disabled"`:
 }
 ```
 
-Agentplan will not write `opencode.json`. The server registry still resolves for `list` and `doctor`.
+Disabling a harness follows the uniform disable lifecycle every surface honors: agentplan removes the managed entries it previously wrote into the harness's user-owned file (for opencode, its `mcp` entries in `opencode.json`) and drops the claim, re-proving ownership at each removal so an entry you edited by hand declines removal and is preserved. The file itself is never deleted and its other keys are never touched. When the harness never materialized any entries, nothing is written and nothing is removed. Either way the server registry still resolves for `list` and `doctor`, and re-enabling re-materializes the owned entries.
 
 ### Recover a drifted entry
 
@@ -570,6 +774,126 @@ Warning: managed MCP entry opencode.json :: docs was edited and is now preserved
 ```
 
 The edited entry is yours now: generate declines to overwrite it while sibling managed entries keep updating, and nothing else in the file is touched. To hand ownership back, either restore the entry's lock-owned value or delete the entry from the file, then run `agentplan generate` — a missing or matching entry is (re)written and re-claimed in the lock. The containing file itself is always yours; Agentplan never deletes or wholly rewrites it.
+
+### Distribute a curated native-file set via a base config
+
+A shared base config ships a curated native-file set; every repo that extends it inherits the files and re-materializes them on `generate`. This is the justifying consumer for `sources.files`. The example uses the carryable subset of [`example-org/shared`](https://github.com/example-org/shared)'s native residue: a Claude output style, a `statusline.sh`, and a `.cursor/sandbox.json`.
+
+```jsonc
+// .acme-workspace/agentplan.base.json (the shared base)
+{
+  "sources": {
+    "files": [
+      {
+        "from": "shared/.claude/output-styles/shared.md",
+        "to": ".claude/output-styles/shared.md",
+      },
+      { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" },
+      { "from": "shared/.cursor/sandbox.json", "to": ".cursor/sandbox.json" },
+    ],
+  },
+}
+```
+
+```jsonc
+// a downstream repo's agentplan.jsonc
+{
+  "extends": ".acme-workspace/agentplan.base.json",
+  // Inherits all three native files. Repoint or drop individually as needed:
+  "sources": {
+    "files": [
+      { "to": ".cursor/sandbox.json", "drop": true }, // this repo opts out of the sandbox config
+    ],
+  },
+}
+```
+
+`chmod +x` the source `statusline.sh` once so it lands executable. Run `agentplan generate` in the downstream repo and the two remaining files materialize under `.claude/`, join the managed `.gitignore` block, and update whenever the base's sources change.
+
+The subset is deliberately narrow. Shared's `.codex/config.toml` and any `opencode.json` are owned-entry MCP config files — forbidden as a `to`, since their managed content travels via the MCP surface. `.vscode/settings.json` has no owning agent, so it is not a harness target. And the `.claude/agents/Explore.md` override is a cross-read agent directory, excluded in v1.
+
+### Distribute settings across harnesses from one base config
+
+A shared base config owns a few settings keys in each harness's own config file, sourced from per-harness fragments. Every repo that extends it inherits the keys and re-splices them on `generate`; the user's own keys in those files are left intact. This is the justifying consumer for `sources.settings`.
+
+```jsonc
+// .acme-workspace/agentplan.base.json (the shared base)
+{
+  "sources": {
+    "settings": [
+      {
+        "from": "shared/.claude/settings.keys.json",
+        "to": ".claude/settings.json",
+        "keys": ["outputStyle"],
+      },
+      {
+        "from": "shared/.codex/config.keys.toml",
+        "to": ".codex/config.toml",
+        "keys": ["model", "approval_policy"],
+      },
+      {
+        "from": "shared/opencode.keys.json",
+        "to": "opencode.json",
+        "keys": ["theme"],
+      },
+    ],
+  },
+}
+```
+
+The three fragments hold just the owned keys:
+
+```jsonc
+// shared/.claude/settings.keys.json
+{ "outputStyle": "shared" }
+```
+
+```toml
+# shared/.codex/config.keys.toml
+model = "gpt-5.6"
+approval_policy = "on-request"
+```
+
+```jsonc
+// shared/opencode.keys.json
+{ "theme": "shared-dark" }
+```
+
+A downstream repo just extends the base:
+
+```jsonc
+// a downstream repo's agentplan.jsonc
+{
+  "extends": ".acme-workspace/agentplan.base.json",
+  // Inherits all four keys. Override or drop individually as needed:
+  "sources": {
+    "settings": [
+      { "to": ".codex/config.toml", "drop": ["approval_policy"] }, // this repo keeps its own approval policy
+    ],
+  },
+}
+```
+
+Run `agentplan generate` in the downstream repo. Assuming the three harnesses are enabled (detected, or set in `targets`), the owned keys are spliced into each file, next to whatever you already have there. A pre-existing `.claude/settings.json` keeps its keys and gains `outputStyle`:
+
+```json
+{
+  "permissions": { "allow": ["Bash(git status)"] },
+  "outputStyle": "shared"
+}
+```
+
+`.codex/config.toml` gains `model` only (the downstream repo dropped `approval_policy`), beside your own tables:
+
+```toml
+model = "gpt-5.6"
+
+# your own keys and tables are untouched
+[history]
+persistence = "save-all"
+```
+
+`opencode.json` gains `theme` the same way. Edit an owned key by hand and agentplan relinquishes just that key on the next run (a `doctor` warning names it), leaving your edit in place while the sibling owned keys keep updating.
 
 ### Preview without writing
 

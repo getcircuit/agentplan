@@ -13,6 +13,16 @@ type ArtifactWrite = {
   content: string
   /** Ledger hash of the previous content; absent for never-written paths. */
   previousContentHash?: string
+  /**
+   * Desired executable state for the written file. Only the exec bits matter:
+   * `true` lands mode `0o755`, `false` lands `0o644`. When absent the file keeps
+   * the process default (umask-masked), which is every existing caller's
+   * behaviour. Present only for native-file writes, whose exec bit is a property
+   * of the source file on disk (see design-05). When the content is unchanged
+   * but the on-disk exec bits disagree with this state, the mode is reconciled
+   * and the outcome reported as `applied` rather than `unchanged`.
+   */
+  executable?: boolean
 }
 
 /**
@@ -351,11 +361,32 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
     fs.statSync(absolutePath).isFile() &&
     fs.readFileSync(absolutePath, 'utf8') === write.content
   ) {
+    // Content matches, but a native file also carries an exec bit that can drift
+    // on disk or flip in the source without any content change. The short-circuit
+    // above would no-op that, so reconcile the mode here: chmod only when the
+    // exec bits disagree with the desired state, and report `applied` because the
+    // filesystem was changed. With no exec state desired the mode is left alone.
+    if (write.executable !== undefined) {
+      const desiredExecBits = write.executable ? 0o111 : 0
+      if ((fs.statSync(absolutePath).mode & 0o111) !== desiredExecBits) {
+        fs.chmodSync(absolutePath, 0o644 | desiredExecBits)
+        return outcome('applied')
+      }
+    }
     return outcome('unchanged')
   }
 
   fs.mkdirSync(parentDir, { recursive: true })
-  writeAtomic(absolutePath, write.content)
+  // Base mode is 0o644; only the exec bits ride along with a native file, so the
+  // source's read/write bits are never copied or leaked (design-05). Absent an
+  // exec state, no mode is passed and the process default applies as before.
+  writeAtomic(
+    absolutePath,
+    write.content,
+    write.executable === undefined
+      ? undefined
+      : { mode: 0o644 | (write.executable ? 0o111 : 0) },
+  )
   return outcome('applied')
 }
 

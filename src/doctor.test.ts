@@ -888,7 +888,7 @@ test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocat
   // excluded up front by readUnifiedMcpOwnership and instead flows through
   // the owned-entry migration path, which adopts it silently with no
   // "orphaned path" warning (see src/mcp/targets.ts's
-  // OWNED_ENTRY_MCP_SURFACE_IDS exclusion). The whole-file "relocated path"
+  // OWNED_ENTRY_MCP_TARGET_IDS exclusion). The whole-file "relocated path"
   // scenario this test covers can only still arise for a surface id that no
   // longer exists in the registry at all — e.g. one retired in a past
   // agentplan version. That is what this fixture simulates.

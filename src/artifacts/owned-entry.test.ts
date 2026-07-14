@@ -2,12 +2,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { hashText } from '../validation.ts'
+import { createJsoncOwnedEntryStrategy } from './jsonc-strategy.ts'
 import {
   buildOwnedEntryLedgerRecord,
   executeOwnedEntryOperation,
+  executeOwnedEntryOperationsForFile,
   type OwnedEntryDesire,
   type OwnedEntryFormatStrategy,
   type OwnedEntryOperation,
@@ -53,6 +55,7 @@ function serversOf(doc: unknown): Record<string, unknown> {
 }
 
 const jsonStrategy: OwnedEntryFormatStrategy = {
+  containerPath: ['servers'],
   parse(text) {
     if (text.trim() === '') return {}
     try {
@@ -354,11 +357,15 @@ test('reports a byte-identical no-op as unchanged without touching mtime', () =>
   expect(fs.statSync(filePath).mtimeMs).toBe(originalMtime)
 })
 
-test('adopts a byte-identical entry with no previous hash as unchanged (crash self-heal)', () => {
-  // A crash between file write and lock write leaves the entry on disk with no
-  // ledger record. The per-entry self-heal (design-04 "Proofs are semantic")
-  // adopts an on-disk entry that already equals the desired canonical value, so
-  // it does not divorce: reported unchanged, file untouched, no clobber.
+test('declines a same-value entry with no previous hash: a squatter is preserved, never adopted', () => {
+  // A pre-existing on-disk entry with NO ledger record whose value happens to
+  // equal the desired canonical value is the USER'S: agentplan cannot prove it
+  // wrote it. Provenance-first ownership (design-04 "Proofs are semantic"; the
+  // squatter-protection choice native files made in design-05) DECLINES it and
+  // leaves it exactly as found — never adopts it. Adopting it would silently
+  // claim a user key that a later declaration could then REMOVE. This is also
+  // the crash-before-lock case: a write that landed before the lock did is
+  // indistinguishable from a squatter, and squatter protection wins (design-05).
   const filePath = writeFile(
     'opencode.json',
     `${JSON.stringify({ servers: { linear: { url: 'same' } } }, null, 2)}\n`,
@@ -372,10 +379,13 @@ test('adopts a byte-identical entry with no previous hash as unchanged (crash se
   })
 
   expect(outcome.entries).toMatchObject([
-    { name: 'linear', result: 'unchanged' },
+    { name: 'linear', result: 'declined' },
   ])
   expect(outcome.fileResult).toBe('unchanged')
+  // The user's entry is untouched: no write, mtime preserved, value intact.
   expect(fs.statSync(filePath).mtimeMs).toBe(originalMtime)
+  const written = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  expect(written.servers.linear).toEqual({ url: 'same' })
 })
 
 test('declines an upsert over a user-authored entry with no previous hash and different value', () => {
@@ -658,6 +668,264 @@ function operationWith(
     strategy: jsonStrategy,
   }
 }
+
+/** Builds one owned-entry operation over `opencode.json` with explicit hashes. */
+function operationFor(
+  ledgerId: string,
+  desiredEntries: OwnedEntryDesire[],
+  previousHashes: Record<string, string> = {},
+): OwnedEntryOperation {
+  return {
+    ledgerId,
+    rootRelativePath: 'opencode.json',
+    desiredEntries,
+    previousHashes,
+    strategy: jsonStrategy,
+  }
+}
+
+/** Runs `body` with a renameSync spy installed and returns how many atomic writes
+ * writeAtomic made to `filePath` (one renameSync onto the target per write). The
+ * spy is always restored, and the count is captured BEFORE restore so the recorded
+ * calls are still present. */
+function countWritesTo(filePath: string, body: () => void): number {
+  const spy = vi.spyOn(fs, 'renameSync')
+  try {
+    body()
+    return spy.mock.calls.filter(([, destination]) => destination === filePath)
+      .length
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+test('co-hosted file: two operations on one file write it exactly ONCE', () => {
+  // The transactional guarantee: two owned-entry operations (an MCP-like op and a
+  // settings-like op) sharing one file are folded in memory and written a single
+  // time, not once per operation. Both edits still land.
+  const filePath = writeFile(
+    'opencode.json',
+    `${JSON.stringify({ servers: {} }, null, 2)}\n`,
+  )
+
+  let outcomes: OwnedEntryOutcome[] = []
+  const writeCount = countWritesTo(filePath, () => {
+    outcomes = executeOwnedEntryOperationsForFile(
+      [
+        operationFor('mcp-entries:opencode', [upsert('linear', { url: 'l' })]),
+        operationFor('settings-entries:opencode', [
+          upsert('github', { url: 'g' }),
+        ]),
+      ],
+      rootDir,
+    )
+  })
+
+  // Exactly one containing-file write for the whole group.
+  expect(writeCount).toBe(1)
+  expect(outcomes.map((outcome) => outcome.fileResult)).toEqual([
+    'applied',
+    'applied',
+  ])
+  // Both operations' edits are present in the single written result.
+  const written = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  expect(written.servers).toEqual({
+    linear: { url: 'l' },
+    github: { url: 'g' },
+  })
+})
+
+test('coordinator throws when its operations target different files', () => {
+  // The coordinator folds every op against operations[0]'s file and writes that
+  // one file. A mixed-file group would silently edit the first file with the
+  // second's content and never touch the second — a programming error the guard
+  // must catch loudly rather than corrupt config.
+  expect(() =>
+    executeOwnedEntryOperationsForFile(
+      [
+        operationFor('mcp-entries:opencode', [upsert('linear', { url: 'l' })]),
+        {
+          ledgerId: 'settings-entries:other',
+          rootRelativePath: 'other.json',
+          desiredEntries: [upsert('model', 'x')],
+          previousHashes: {},
+          strategy: jsonStrategy,
+        },
+      ],
+      rootDir,
+    ),
+  ).toThrow(/target.*one file/i)
+})
+
+test('co-hosted file: a real MCP strategy and a real settings strategy write it exactly ONCE', () => {
+  // A FAITHFUL co-host, not two ops sharing one container: a REAL MCP strategy
+  // owning members of the `mcp` container and a REAL settings strategy owning a
+  // root-level key, both real JSONC strategies, on one file. They must fold into
+  // a single physical write and land in disjoint regions.
+  const mcpStrategy = createJsoncOwnedEntryStrategy({ containerPath: ['mcp'] })
+  const settingsStrategy = createJsoncOwnedEntryStrategy({ containerPath: [] })
+
+  const filePath = writeFile(
+    'opencode.json',
+    `${JSON.stringify({}, null, 2)}\n`,
+  )
+
+  let outcomes: OwnedEntryOutcome[] = []
+  const writeCount = countWritesTo(filePath, () => {
+    outcomes = executeOwnedEntryOperationsForFile(
+      [
+        {
+          ledgerId: 'mcp-entries:opencode',
+          rootRelativePath: 'opencode.json',
+          desiredEntries: [upsert('linear', { url: 'l' })],
+          previousHashes: {},
+          strategy: mcpStrategy,
+        },
+        {
+          ledgerId: 'settings-entries:opencode',
+          rootRelativePath: 'opencode.json',
+          desiredEntries: [upsert('model', 'claude-opus')],
+          previousHashes: {},
+          strategy: settingsStrategy,
+        },
+      ],
+      rootDir,
+    )
+  })
+
+  // Exactly one containing-file write for the whole group.
+  expect(writeCount).toBe(1)
+  expect(outcomes.map((outcome) => outcome.fileResult)).toEqual([
+    'applied',
+    'applied',
+  ])
+  // Both regions land disjointly and the file parses with BOTH present: the MCP
+  // op's member sits under `mcp`, the settings op's key at the root.
+  const written = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  expect(written).toEqual({
+    mcp: { linear: { url: 'l' } },
+    model: 'claude-opus',
+  })
+})
+
+test('co-hosted file: a single-op group writes exactly once and matches the wrapper', () => {
+  // The overwhelming majority of files carry ONE operation. A one-element group
+  // must write exactly once, and byte-for-byte what the single-op wrapper writes.
+  const groupPath = writeFile(
+    'opencode.json',
+    `${JSON.stringify({ servers: {} }, null, 2)}\n`,
+  )
+  const writeCount = countWritesTo(groupPath, () => {
+    executeOwnedEntryOperationsForFile(
+      [operationFor('mcp-entries:opencode', [upsert('linear', { url: 'l' })])],
+      rootDir,
+    )
+  })
+  expect(writeCount).toBe(1)
+  const viaGroup = fs.readFileSync(groupPath, 'utf8')
+
+  // Same operation through the single-op wrapper, in a fresh dir, must be identical.
+  const wrapperRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-wrap-'))
+  try {
+    const wrapperPath = path.join(wrapperRoot, 'opencode.json')
+    fs.writeFileSync(
+      wrapperPath,
+      `${JSON.stringify({ servers: {} }, null, 2)}\n`,
+    )
+    executeOwnedEntryOperation(
+      {
+        ledgerId: 'mcp-entries:opencode',
+        rootRelativePath: 'opencode.json',
+        desiredEntries: [upsert('linear', { url: 'l' })],
+        previousHashes: {},
+        strategy: jsonStrategy,
+      },
+      wrapperRoot,
+    )
+    expect(fs.readFileSync(wrapperPath, 'utf8')).toBe(viaGroup)
+  } finally {
+    fs.rmSync(wrapperRoot, { force: true, recursive: true })
+  }
+})
+
+test('co-hosted decline: op2 declines, op1 STILL lands, in one write', () => {
+  // A drift decline of the second op must not roll back the first op's edit — the
+  // exact same outcome the old two-write path produced (op2 declined its entry, so
+  // it wrote nothing, and op1's write stayed).
+  const filePath = writeFile(
+    'opencode.json',
+    `${JSON.stringify(
+      { servers: { github: { url: 'user-edited' } } },
+      null,
+      2,
+    )}\n`,
+  )
+
+  let outcomes: OwnedEntryOutcome[] = []
+  const writeCount = countWritesTo(filePath, () => {
+    outcomes = executeOwnedEntryOperationsForFile(
+      [
+        operationFor('mcp-entries:opencode', [upsert('linear', { url: 'l' })]),
+        // github is present but drifted from its recorded hash: it declines.
+        operationFor(
+          'settings-entries:opencode',
+          [upsert('github', { url: 'ours' })],
+          { github: entryHash({ url: 'ORIGINAL' }) },
+        ),
+      ],
+      rootDir,
+    )
+  })
+
+  expect(writeCount).toBe(1)
+  expect(outcomes[0].fileResult).toBe('applied')
+  expect(outcomes[1].fileResult).toBe('unchanged')
+  expect(outcomes[1].entries[0].result).toBe('declined')
+  const written = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  // op1 landed; op2's drifted entry is preserved as the user's.
+  expect(written.servers.linear).toEqual({ url: 'l' })
+  expect(written.servers.github).toEqual({ url: 'user-edited' })
+})
+
+test('co-hosted decline: op1 declines, op2 STILL lands, in one write', () => {
+  // The mirror case: the first op declines (its entry drifted) and the second op
+  // applies. op2 must fold onto the ORIGINAL text (op1 left it untouched) and land.
+  const filePath = writeFile(
+    'opencode.json',
+    `${JSON.stringify(
+      { servers: { linear: { url: 'user-edited' } } },
+      null,
+      2,
+    )}\n`,
+  )
+
+  let outcomes: OwnedEntryOutcome[] = []
+  const writeCount = countWritesTo(filePath, () => {
+    outcomes = executeOwnedEntryOperationsForFile(
+      [
+        // linear is present but drifted from its recorded hash: it declines.
+        operationFor(
+          'mcp-entries:opencode',
+          [upsert('linear', { url: 'ours' })],
+          { linear: entryHash({ url: 'ORIGINAL' }) },
+        ),
+        operationFor('settings-entries:opencode', [
+          upsert('github', { url: 'g' }),
+        ]),
+      ],
+      rootDir,
+    )
+  })
+
+  expect(writeCount).toBe(1)
+  expect(outcomes[0].fileResult).toBe('unchanged')
+  expect(outcomes[0].entries[0].result).toBe('declined')
+  expect(outcomes[1].fileResult).toBe('applied')
+  const written = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  // op1's drifted entry is preserved as the user's; op2 landed.
+  expect(written.servers.linear).toEqual({ url: 'user-edited' })
+  expect(written.servers.github).toEqual({ url: 'g' })
+})
 
 test('buildOwnedEntryLedgerRecord claims only applied and unchanged upserts', () => {
   const operation = operationWith([

@@ -23,7 +23,8 @@ import type { OwnedEntryOperation } from '../src/artifacts/owned-entry.ts'
  * - a user file with settings + comments keeps both through an entry upsert;
  * - a harness-style whole-file re-serialization (reordered keys, stripped
  *   comments) does NOT divorce the managed entry (semantic proof);
- * - a crash between file write and lock write self-heals (adopt, no divorce);
+ * - a crash between file write and lock write orphans the entry (declined on
+ *   rerun: squatter protection over crash recovery, never re-adopted);
  * - clean, with the DEFAULT production resolver, splices managed entries out of a
  *   real opencode.json while preserving the user's content and never deleting the
  *   file.
@@ -34,7 +35,7 @@ import type { OwnedEntryOperation } from '../src/artifacts/owned-entry.ts'
 const OPENCODE_SCHEMA = 'https://opencode.ai/config.json'
 
 const opencode = createJsoncOwnedEntryStrategy({
-  containerKey: 'mcp',
+  containerPath: ['mcp'],
   birth: { schema: OPENCODE_SCHEMA },
 })
 
@@ -184,7 +185,9 @@ test('a user file with settings + comments keeps both through an entry upsert', 
 test('a harness re-serialization (reordered keys, stripped comments) does NOT divorce the managed entry', () => {
   writeConfig()
 
-  // First generate writes the entry and records the lock.
+  // First generate owns the entry and records the lock. agentplan legitimately
+  // owns `linear` here: the on-disk value hashes to the previous hash, so the
+  // proof passes (provenance), not the removed adopt-by-value-equality path.
   fs.writeFileSync(
     opencodePath(),
     `{
@@ -199,7 +202,9 @@ test('a harness re-serialization (reordered keys, stripped comments) does NOT di
       ledgerId: 'mcp-entries:opencode',
       rootRelativePath: 'opencode.json',
       desiredEntries: [upsert('linear', { type: 'remote', url: 'https://x' })],
-      previousHashes: {},
+      previousHashes: {
+        linear: hashCanonicalValue({ type: 'remote', url: 'https://x' }),
+      },
       strategy: opencode,
     }),
     skillOutputs: null,
@@ -222,11 +227,15 @@ test('a harness re-serialization (reordered keys, stripped comments) does NOT di
   expect(linearRow?.state).toBe('managed')
 })
 
-test('crash between file write and lock write self-heals (adopt on next generate, no divorce)', () => {
+test('crash between file write and lock write orphans the entry (declined on rerun, never clobbered)', () => {
   writeConfig()
 
   // Simulate the crash: the entry is on disk (key-reordered vs desired) but the
-  // lock has NO record for it. The next generate must adopt it, not clobber it.
+  // lock has NO record for it. On rerun the entry is indistinguishable from a
+  // user-authored squatter that coincidentally equals the desired value — no
+  // provenance. Provenance-first ownership DECLINES it, the accepted design-05
+  // squatter-protection-over-crash-recovery tradeoff: the entry is orphaned (left
+  // on disk, unclaimed), never re-adopted by value-equality.
   fs.writeFileSync(
     opencodePath(),
     `{
@@ -234,6 +243,7 @@ test('crash between file write and lock write self-heals (adopt on next generate
 }
 `,
   )
+  const survived = fs.readFileSync(opencodePath(), 'utf8')
   const mtimeBefore = fs.statSync(opencodePath()).mtimeMs
 
   const result = applyGenerateOutputs({
@@ -249,16 +259,17 @@ test('crash between file write and lock write self-heals (adopt on next generate
   })
 
   expect(result.ownedEntryOutcomes[0].entries).toMatchObject([
-    { name: 'linear', result: 'unchanged' },
+    { name: 'linear', result: 'declined' },
   ])
-  // The file was not rewritten (mtime preserved): adopted, not clobbered.
+  // The file was not rewritten (mtime preserved) and the orphan is preserved.
   expect(fs.statSync(opencodePath()).mtimeMs).toBe(mtimeBefore)
-  // And the lock now claims it, so the crash window is closed.
+  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(survived)
+  // Nothing is claimed: the outcome-aware lock records no entry for the orphan.
   const record = readLock().artifacts.find(
     (entry) => entry.kind === 'owned-entries',
   )
   expect(record?.kind === 'owned-entries' && 'linear' in record.entries).toBe(
-    true,
+    false,
   )
 })
 

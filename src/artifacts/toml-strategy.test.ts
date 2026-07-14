@@ -11,7 +11,10 @@ import {
   type OwnedEntryOperation,
 } from './owned-entry.ts'
 
-const toml = createTomlOwnedEntryStrategy()
+const toml = createTomlOwnedEntryStrategy({ containerPath: ['mcp_servers'] })
+
+/** Settings-shaped: root container (`[]`), managed entries are top-level keys. */
+const settings = createTomlOwnedEntryStrategy({ containerPath: [] })
 
 /**
  * Narrows the strategy's opaque parsed document to a plain record so tests can
@@ -415,6 +418,197 @@ test("a user's own cohabiting [mcp_servers.foo] is preserved on a confident file
   expect(toml.extractEntryValue(doc, 'linear')).toEqual({ url: 'updated' })
 })
 
+// Root container (`containerPath: []`): the managed entries are top-level TOML
+// keys (`model = "..."` for a scalar, `[<name>]` for an object) — the shape a
+// settings surface owns. The document itself is the user's and is never dropped.
+
+test('root strategy upserts and reads a top-level scalar key, leaving user keys intact', () => {
+  const text = ['theme = "dark"', 'model = "old"', ''].join('\n')
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'model', value: 'new' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('new')
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy appends a brand-new top-level key beside the user keys', () => {
+  const output = settings.applyEntries(
+    'theme = "dark"\n',
+    [{ name: 'model', value: 'sonnet' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('sonnet')
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy inserts a new scalar key BEFORE existing tables so it stays top-level', () => {
+  // A top-level assignment placed after a `[table]` binds to that table; the
+  // splicer must put a new scalar key before the first table header to keep it a
+  // top-level key.
+  const text = ['theme = "dark"', '', '[tui]', 'color = "blue"', ''].join('\n')
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'model', value: 'sonnet' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  // `model` is a ROOT key, not `tui.model`, and the user's table is untouched.
+  expect(settings.extractEntryValue(doc, 'model')).toBe('sonnet')
+  expect(asRecord(doc).tui).toEqual({ color: 'blue' })
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy removes the last owned key without dropping the document or user keys', () => {
+  const text = ['theme = "dark"', 'model = "sonnet"', ''].join('\n')
+  const output = settings.applyEntries(text, [], ['model'])
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBeUndefined()
+  // The root is never dropped: the user's sibling key survives.
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy births a document of only top-level owned keys', () => {
+  const text = settings.birthDocument([
+    { name: 'model', value: 'sonnet' },
+    { name: 'approval', value: 'on' },
+  ])
+  const doc = settings.parse(text)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('sonnet')
+  expect(settings.extractEntryValue(doc, 'approval')).toBe('on')
+})
+
+test('root strategy residue drops owned keys but reflects a user sibling change (never a container)', () => {
+  const a = settings.parse('theme = "dark"\nmodel = "sonnet"')
+  const b = settings.parse('theme = "dark"\nmodel = "opus"')
+  expect(hashCanonicalValue(settings.residueWithoutEntries(a, ['model']))).toBe(
+    hashCanonicalValue(settings.residueWithoutEntries(b, ['model'])),
+  )
+  const c = settings.parse('theme = "light"\nmodel = "sonnet"')
+  expect(
+    hashCanonicalValue(settings.residueWithoutEntries(a, ['model'])),
+  ).not.toBe(hashCanonicalValue(settings.residueWithoutEntries(c, ['model'])))
+})
+
+test('root strategy spans an unowned dotted top-level table ([a.b]) verbatim while owning a scalar', () => {
+  // `[profiles.fast]` is a user table agentplan does not own. A root splicer must
+  // keep it (and its content) byte-verbatim WHATEVER its dotted arity, and still
+  // land the owned top-level `model` key.
+  const text = [
+    'model = "old"',
+    '',
+    '[profiles.fast]',
+    'speed = 10',
+    'model = "not-a-root-key"',
+    '',
+  ].join('\n')
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'model', value: 'new' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('new')
+  // The unowned dotted table survived intact — its own `model` was NOT hijacked
+  // as a root key and its members are unchanged.
+  expect(asRecord(doc).profiles).toEqual({
+    fast: { speed: 10, model: 'not-a-root-key' },
+  })
+})
+
+test('root strategy spans a deeper unowned dotted table ([a.b.c]) verbatim', () => {
+  // `theme` is a genuine ROOT key (it precedes any table); `[tool.ruff.lint]` is
+  // a deep unowned table. Upserting a brand-new owned key must land it and keep
+  // the deep table byte-verbatim.
+  const text = [
+    'theme = "dark"',
+    '',
+    '[tool.ruff.lint]',
+    'select = ["E"]',
+  ].join('\n')
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'model', value: 'sonnet' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('sonnet')
+  expect(asRecord(doc).tool).toEqual({ ruff: { lint: { select: ['E'] } } })
+  expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('root strategy keeps a dotted top-level assignment (a.b = c) verbatim while owning a key', () => {
+  const text = ['owner.name = "kai"', 'model = "old"', ''].join('\n')
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'model', value: 'new' }],
+    [],
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'model')).toBe('new')
+  // The unowned dotted assignment is untouched.
+  expect(asRecord(doc).owner).toEqual({ name: 'kai' })
+})
+
+test('root strategy owns a scalar key even when an unowned dotted table precedes it (the codex blocker)', () => {
+  // The exact Blocker-1 shape: an MCP-style dotted table sits in the file, and a
+  // settings surface (root container) must still upsert a top-level key past it
+  // instead of declining the whole write.
+  const text = [
+    'model = "old"',
+    '',
+    '[mcp_servers."linear"]',
+    'url = "https://linear.example"',
+    '',
+  ].join('\n')
+  const output = settings.applyEntries(
+    text,
+    [
+      { name: 'model', value: 'gpt-5' },
+      { name: 'approval_policy', value: 'on-request' },
+    ],
+    [],
+  )
+  // The write is NOT declined: output differs from input and everything survives.
+  expect(output).not.toBe(text)
+  const doc = settings.parse(output)
+  // The pre-existing owned key updated, and a brand-new owned key was inserted as
+  // a ROOT key (before the mcp table) rather than the whole write declining.
+  expect(settings.extractEntryValue(doc, 'model')).toBe('gpt-5')
+  expect(settings.extractEntryValue(doc, 'approval_policy')).toBe('on-request')
+  expect(asRecord(doc).mcp_servers).toEqual({
+    linear: { url: 'https://linear.example' },
+  })
+})
+
+test('root strategy declines EXPLICITLY when an owned object key has a non-contiguous sub-table', () => {
+  // `a` is an owned root OBJECT key; its `[a]` opens, but an unowned `[c.d]`
+  // intervenes before `[a.b]`, so the entry's sub-table is non-contiguous. A span
+  // cannot cover `[a.b]` without swallowing `[c.d]`, so the scanner declines the
+  // whole splice (returns the input unchanged) rather than emit a duplicate table
+  // or leave stale residue. This mirrors the mcp_servers out-of-order-sub-table
+  // decline; it is the design-06 v1 ceiling (consolidate the table).
+  const text = [
+    '[a]',
+    'mode = "old"',
+    '[c.d]',
+    'keep = "user"',
+    '[a.b]',
+    'flag = "old"',
+  ].join('\n')
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'a', value: { mode: 'new', b: { flag: 'new' } } }],
+    [],
+  )
+  // Declined: the file is returned byte-for-byte unchanged (the executor's
+  // edit-landed net then refuses the write).
+  expect(output).toBe(text)
+})
+
 // The strategy driven through the REAL executor against real files.
 
 let rootDir = ''
@@ -485,6 +679,43 @@ test('executor births a real .codex/config.toml when the file is absent', () => 
   })
 })
 
+test('executor declines a birth whose MCP server value carries a lone surrogate, never throwing', () => {
+  // Robustness (fail-closed contract): birthing an absent .codex/config.toml with
+  // an unrepresentable value (a lone UTF-16 surrogate has no TOML representation)
+  // must DECLINE gracefully, exactly as the EDIT path already does. Before the
+  // guard, serializeEntrySpan threw straight out of birthDocument, propagating out
+  // of the executor and crashing the whole generate run after AGENTS.md was
+  // written but before the lock.
+  const outcome = run({
+    rootRelativePath: '.codex/config.toml',
+    desiredEntries: [
+      { name: 'linear', removed: false, value: { command: 'ok\uD800bad' } },
+    ],
+  })
+
+  expect(outcome.fileResult).toBe('declined')
+  expect(outcome.entries).toMatchObject([
+    { name: 'linear', result: 'declined' },
+  ])
+  // Nothing corrupt written: the birth produced no file at all.
+  expect(fs.existsSync(path.join(rootDir, '.codex/config.toml'))).toBe(false)
+})
+
+test('root strategy declines a birth whose settings value carries a lone surrogate, never throwing', () => {
+  // The same fail-closed guard on the settings-key vector (root container `[]`):
+  // a top-level key whose scalar value holds a lone surrogate declines the birth
+  // instead of throwing.
+  const outcome = run({
+    rootRelativePath: '.codex/config.toml',
+    strategy: settings,
+    desiredEntries: [{ name: 'model', removed: false, value: 'ok\uDC00bad' }],
+  })
+
+  expect(outcome.fileResult).toBe('declined')
+  expect(outcome.entries).toMatchObject([{ name: 'model', result: 'declined' }])
+  expect(fs.existsSync(path.join(rootDir, '.codex/config.toml'))).toBe(false)
+})
+
 test('executor declines the whole surface on an unparseable file (fail closed)', () => {
   const filePath = path.join(rootDir, 'config.toml')
   fs.writeFileSync(filePath, 'x = [')
@@ -528,7 +759,11 @@ test('executor declines the write when the splicer cannot span the file', () => 
   expect(fs.readFileSync(filePath, 'utf8')).toBe(original)
 })
 
-test('executor adopts a semantically-equal on-disk entry with no previous hash', () => {
+test('executor declines a semantically-equal on-disk entry with no previous hash: the squatter is preserved, not adopted', () => {
+  // With no ledger record agentplan cannot PROVE it wrote the entry, so even a
+  // value that hashes identically to the desired one is DECLINED (preserved,
+  // unclaimed) rather than adopted — provenance-first ownership. Value-equality
+  // proves continued ownership, never initial ownership.
   const original = '[mcp_servers.linear]\nurl = "u"\ntype = "remote"\n'
   const filePath = path.join(rootDir, 'config.toml')
   fs.writeFileSync(filePath, original)
@@ -542,11 +777,14 @@ test('executor adopts a semantically-equal on-disk entry with no previous hash',
     previousHashes: {},
   })
 
+  // No other entry needs a write, so the file is left untouched.
   expect(outcome.fileResult).toBe('unchanged')
   expect(outcome.entries).toEqual([
-    { name: 'linear', result: 'unchanged', removed: false },
+    { name: 'linear', result: 'declined', removed: false },
   ])
   expect(fs.statSync(filePath).mtimeMs).toBe(mtime)
+  // The user's entry is preserved exactly as found.
+  expect(fs.readFileSync(filePath, 'utf8')).toBe(original)
 })
 
 test('executor removes the last managed entry without deleting the file', () => {
@@ -565,4 +803,148 @@ test('executor removes the last managed entry without deleting the file', () => 
   const doc = toml.parse(fs.readFileSync(filePath, 'utf8'))
   expect(toml.extractEntryValue(doc, 'linear')).toBeUndefined()
   expect(asRecord(doc).model).toBe('gpt')
+})
+
+test('root strategy: executor declines an upsert over a pre-existing user top-level key', () => {
+  // The user already authored `model` at the root; agentplan holds no previous
+  // hash for it. The touch-time proof fails (present + no prior hash), so the
+  // entry is declined and the file is left exactly as the user wrote it.
+  const original = 'model = "user-authored"\n'
+  const filePath = path.join(rootDir, 'config.toml')
+  fs.writeFileSync(filePath, original)
+
+  const outcome = executeOwnedEntryOperation(
+    {
+      ledgerId: 'settings:test',
+      rootRelativePath: 'config.toml',
+      desiredEntries: [{ name: 'model', removed: false, value: 'ours' }],
+      previousHashes: {},
+      strategy: settings,
+    },
+    rootDir,
+  )
+
+  expect(outcome.entries).toMatchObject([{ name: 'model', result: 'declined' }])
+  expect(fs.readFileSync(filePath, 'utf8')).toBe(original)
+})
+
+// ── design-08 phase 2: surgical path-level splice primitives ───────────────────
+
+/**
+ * The splice capability of the settings (root-container) strategy. Present on every
+ * real strategy after phase 2; asserted here so the tests fail loud rather than
+ * silently skip if it is ever dropped.
+ */
+function splice() {
+  const capability = settings.splice
+  if (capability === undefined) throw new Error('expected a splice capability')
+  return capability
+}
+
+test('splice.setValueAtPath replaces a nested value in place, preserving a sibling and its comment', () => {
+  const original = [
+    '[policy]',
+    '# keep this note',
+    'timeout = 30',
+    'allow = ["UserRule"]',
+    '',
+  ].join('\n')
+
+  const next = splice().setValueAtPath(
+    original,
+    ['policy', 'allow'],
+    ['UserRule', 'BaseRule'],
+  )
+
+  // Only the `allow` value span changed; the comment and sibling are byte-intact.
+  expect(next).toContain('# keep this note')
+  expect(next).toContain('timeout = 30')
+  expect(next).toContain('allow = ["UserRule", "BaseRule"]')
+})
+
+test('splice.setValueAtPath preserves a trailing comment on the edited line', () => {
+  const next = splice().setValueAtPath(
+    '[policy]\nallow = ["UserRule"] # mine\n',
+    ['policy', 'allow'],
+    ['UserRule', 'BaseRule'],
+  )
+  expect(next).toContain('allow = ["UserRule", "BaseRule"] # mine')
+})
+
+test('splice.setValueAtPath inserts an absent nested key under its existing table', () => {
+  const next = splice().setValueAtPath(
+    '[policy]\nexpires = 1\n',
+    ['policy', 'allow'],
+    ['BaseRule'],
+  )
+  expect(
+    (settings.parse(next) as { policy: { allow: string[]; expires: number } })
+      .policy,
+  ).toEqual({ expires: 1, allow: ['BaseRule'] })
+})
+
+test('splice.setValueAtPath creates the table header when the nested table is absent', () => {
+  const next = splice().setValueAtPath(
+    'model = "gpt"\n',
+    ['policy', 'allow'],
+    ['BaseRule'],
+  )
+  expect(next).toContain('[policy]')
+  expect(
+    (settings.parse(next) as { policy: { allow: string[] } }).policy.allow,
+  ).toEqual(['BaseRule'])
+})
+
+test('splice.appendArrayElementAtPath re-renders only the array value span', () => {
+  const original =
+    '[policy]\nallow = ["UserRule"]\nexpires = 2024-01-02T03:04:05Z\n'
+  const next = splice().appendArrayElementAtPath(
+    original,
+    ['policy', 'allow'],
+    'BaseRule',
+  )
+  expect(next).toContain('allow = ["UserRule", "BaseRule"]')
+  // The datetime sibling line is byte-for-byte untouched.
+  expect(next).toContain('expires = 2024-01-02T03:04:05Z')
+})
+
+test('splice.removeArrayElementAtPath drops one element by index, keeping the empty array', () => {
+  const next = splice().removeArrayElementAtPath(
+    '[policy]\nallow = ["BaseRule"]\n',
+    ['policy', 'allow'],
+    0,
+  )
+  expect(
+    (settings.parse(next) as { policy: { allow: string[] } }).policy.allow,
+  ).toEqual([])
+  // The container key and table survive (never deleted).
+  expect(next).toContain('[policy]')
+  expect(next).toContain('allow = []')
+})
+
+test('splice.removeValueAtPath removes only the assignment line, keeping siblings', () => {
+  const next = splice().removeValueAtPath(
+    '[policy]\nallow = ["BaseRule"]\ntimeout = 30\n',
+    ['policy', 'allow'],
+  )
+  expect(next).not.toContain('allow')
+  expect(next).toContain('timeout = 30')
+  expect(next).toContain('[policy]')
+})
+
+test('splice.appendArrayElementAtPath throws on a datetime element (declined upstream)', () => {
+  expect(() =>
+    splice().appendArrayElementAtPath(
+      '[policy]\nallow = []\n',
+      ['policy', 'allow'],
+      new Date(),
+    ),
+  ).toThrow()
+})
+
+test('splice throws on a non-confident file (a multi-line array), declining the write', () => {
+  const multiline = '[policy]\nallow = [\n  "a",\n]\n'
+  expect(() =>
+    splice().setValueAtPath(multiline, ['policy', 'allow'], ['b']),
+  ).toThrow()
 })

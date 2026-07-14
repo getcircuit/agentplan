@@ -8,10 +8,12 @@ import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
 import {
+  collectChanges,
   computeResolvedSkillsWorkspace,
   generateSkillsWorkspace,
   generateWorkspace,
 } from './generate-workspace.ts'
+import type { ApplyResult } from './apply.ts'
 
 const tempDirs: string[] = []
 
@@ -20,6 +22,14 @@ afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+function readJsonFile(filePath: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  } catch {
+    expect.fail(`Expected valid JSON at ${filePath}`)
+  }
+}
 
 function tempWorkspace(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-gen-'))
@@ -190,17 +200,17 @@ test('the lock never claims a skill artifact the run did not materialize', () =>
   const result = generateWorkspace({ configPath })
 
   expect(result.ok).toBe(true)
-  const lock: unknown = JSON.parse(
-    fs.readFileSync(path.join(root, 'agentplan.lock.json'), 'utf8'),
-  )
+  const lock = readJsonFile(path.join(root, 'agentplan.lock.json'))
+  const hasArtifacts =
+    typeof lock === 'object' && lock !== null && 'artifacts' in lock
 
-  if (typeof lock !== 'object' || lock === null || !('artifacts' in lock)) {
-    throw new Error('lock has no artifacts section')
-  }
+  expect(hasArtifacts).toBe(true)
+  if (!hasArtifacts) return
 
-  const { artifacts } = lock as { artifacts: unknown }
+  const { artifacts } = lock
 
-  if (!Array.isArray(artifacts)) throw new Error('artifacts is not an array')
+  expect(Array.isArray(artifacts)).toBe(true)
+  if (!Array.isArray(artifacts)) return
 
   const skillEntries = artifacts.filter(
     (entry): entry is { id: string; path: string } =>
@@ -471,4 +481,51 @@ test('the read recompute exposes skills and schema from a single consistent reso
   for (const skill of computed.skills) {
     expect(schemaKeys.has(skill.name)).toBe(true)
   }
+})
+
+test('the change summary reports a co-hosted file as written ONCE while both entries stay in detail', () => {
+  // A co-hosted file carries TWO applied owned-entry outcomes for ONE physical
+  // file (an MCP op and a settings op), each with its own per-entry detail. The
+  // single grouped write must surface as ONE "written" summary row, not two,
+  // while the per-entry detail on the outcomes stays intact for the report.
+  const applied: ApplyResult = {
+    mcpOutcomes: [],
+    harnessOutcomes: [],
+    skillOutcomes: [],
+    customAgentOutcomes: [],
+    nativeFileOutcomes: [],
+    ownedEntryOutcomes: [
+      {
+        surfaceId: 'mcp',
+        rootRelativePath: 'opencode.json',
+        fileResult: 'applied',
+        entries: [{ name: 'linear', result: 'applied', removed: false }],
+      },
+      {
+        surfaceId: 'settings',
+        rootRelativePath: 'opencode.json',
+        fileResult: 'applied',
+        entries: [{ name: 'model', result: 'applied', removed: false }],
+      },
+    ],
+    agentsOutcome: null,
+    gitignoreDiagnostic: null,
+    settingsDeclinedDiagnostics: [],
+    settingsArrayMergeDeclined: [],
+    settingsArrayMergeDatetimeDeclined: [],
+  }
+
+  const changes = collectChanges(applied)
+
+  // The file appears exactly once in the flat written summary.
+  const writtenRows = changes.filter(
+    (change) => change.path === 'opencode.json' && change.verb === 'written',
+  )
+  expect(writtenRows).toHaveLength(1)
+
+  // The per-entry detail from BOTH surfaces is untouched by the summary dedupe.
+  const detailEntries = applied.ownedEntryOutcomes.flatMap((outcome) =>
+    outcome.entries.map((entry) => entry.name),
+  )
+  expect(detailEntries).toEqual(['linear', 'model'])
 })

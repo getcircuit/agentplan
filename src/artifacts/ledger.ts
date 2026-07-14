@@ -27,7 +27,28 @@ type ArtifactLedgerRecord = {
 type OwnedEntryHashes = Record<string, string>
 
 /**
- * One entry in the unified `artifacts` lock section. Three ownership shapes, all
+ * The KIND-tagged proof one array-merge path is owned by (design-08). A path is
+ * owned either as an `array` (one content hash per owned ELEMENT, one or more) or
+ * as a `scalar` (a single whole-value hash). Recording the kind is what stops
+ * teardown from confusing the two: an array's element hash must never authorize
+ * deleting a scalar node whose value happens to hash the same (the BLOCKER-1 data
+ * loss), and a scalar proof must never be read against an array's element list.
+ */
+type OwnedArrayPathRecord = { kind: 'array' | 'scalar'; hashes: string[] }
+
+/**
+ * The per-path ownership proofs a settings array-merge record carries (design-08):
+ * a map from a canonical JSON-path string (e.g. `["permissions", "allow"]`) to the
+ * KIND-tagged hash proof agentplan owns at that path. One grain below
+ * `OwnedEntryHashes` — there the identity is a KEY name, here it is a per-path
+ * `OwnedArrayPathRecord` (an array of element hashes, or a single scalar hash). The
+ * user's own elements never enter this set, so they are never removed on a later
+ * run. An empty map is not authority, exactly like `OwnedEntryHashes`.
+ */
+type OwnedArrayEntryPaths = Record<string, OwnedArrayPathRecord>
+
+/**
+ * One entry in the unified `artifacts` lock section. Four ownership shapes, all
  * discriminated by `kind`:
  *
  * - `file`: agentplan wrote the whole file; ownership proven by content hash.
@@ -38,12 +59,24 @@ type OwnedEntryHashes = Record<string, string>
  *   .codex/config.toml). The file belongs to the user; `entries` proves which
  *   server entries are agentplan's, each by the hash of its canonical
  *   serialization (design-04). No whole-file hash exists for these targets.
+ * - `native-file`: like `file` (whole-file content ownership proven by content
+ *   hash) PLUS a recorded `executable` flag, since a native file's exec bit is a
+ *   managed property that can drift on its own (design-05). Ownership semantics
+ *   are identical to `file`; the extra flag only drives exec-bit reconciliation.
+ * - `owned-array-entries`: agentplan owns individual ELEMENTS of arrays inside an
+ *   owned settings key of a user-owned config file (design-08). The file belongs
+ *   to the user; `paths` proves which array elements (and scalar/object leaves)
+ *   are agentplan's, each by its canonical content hash, keyed by the JSON path
+ *   of the array leaf. A DISTINCT namespace from `owned-entries` (which proves a
+ *   whole KEY value), so a key that is a scalar today and an array tomorrow
+ *   migrates cleanly between the two record kinds.
  *
  * Anything on disk that fails its proof belongs to the user. This shape is
  * additive under `schemaVersion` 1 (no bump), mirroring the whole-file to
  * unified-`artifacts[]` migration: an older reader that only knows `file` and
- * `symlink` drops the `owned-entries` record as an unknown kind and resolves
- * those targets as user-owned, degrading to preserve rather than corrupting.
+ * `symlink` drops the `owned-entries`, `native-file`, and `owned-array-entries`
+ * records as unknown kinds and resolves those targets as user-owned, degrading to
+ * preserve rather than corrupting.
  */
 type OwnedArtifact =
   | { id: string; path: string; kind: 'file'; contentHash: string }
@@ -53,6 +86,19 @@ type OwnedArtifact =
       path: string
       kind: 'owned-entries'
       entries: OwnedEntryHashes
+    }
+  | {
+      id: string
+      path: string
+      kind: 'native-file'
+      contentHash: string
+      executable: boolean
+    }
+  | {
+      id: string
+      path: string
+      kind: 'owned-array-entries'
+      paths: OwnedArrayEntryPaths
     }
 
 /**
@@ -102,6 +148,71 @@ function parseOwnedEntryHashes(value: unknown): OwnedEntryHashes | undefined {
 }
 
 /**
+ * Parses a settings array-merge proof map: a record from a canonical JSON-path key
+ * to the NONEMPTY set of element hashes agentplan owns at that path. Returns
+ * `undefined` (no authority) for a non-record or empty map. Every path key AND its
+ * hash list is validated; a single malformed member poisons the whole record
+ * (declined, not silently narrowed), mirroring `parseOwnedEntryHashes`. A record
+ * that survives this is trustworthy authority to remove elements from a user's
+ * file, so the bar is strict:
+ *
+ * - each path key must `JSON.parse` to a NONEMPTY array of strings AND be in
+ *   canonical `JSON.stringify` form (re-stringify equals the key), so a forged or
+ *   non-canonical encoding cannot alias, escape, or smuggle authority;
+ * - each value must be a KIND-tagged record: a `kind` of exactly `'array'` or
+ *   `'scalar'`, and a NONEMPTY, DE-DUPLICATED array of NONEMPTY string `hashes`, so
+ *   an empty-hash path (which `[].every(...)` used to accept as authority to delete
+ *   a whole key) is rejected as the no-authority record it is; and
+ * - a `scalar` path must carry EXACTLY ONE hash (a whole-value proof) while an
+ *   `array` path carries one or more (per-element proofs), so the kind and the hash
+ *   count can never disagree.
+ */
+function parseOwnedArrayEntryPaths(
+  value: unknown,
+): OwnedArrayEntryPaths | undefined {
+  if (!isRecord(value)) return undefined
+  const paths: OwnedArrayEntryPaths = {}
+  for (const [pathKey, rawRecord] of Object.entries(value)) {
+    // The path key must be the canonical JSON stringification of a nonempty
+    // string array. Parse it, require that shape, and require the re-stringified
+    // form to equal the key exactly (rejects `[ "a" ]`, `["a",]`, and friends).
+    let parsedPath: unknown
+    try {
+      parsedPath = JSON.parse(pathKey)
+    } catch {
+      return undefined
+    }
+    if (!Array.isArray(parsedPath) || parsedPath.length === 0) return undefined
+    if (!parsedPath.every((seg): seg is string => typeof seg === 'string')) {
+      return undefined
+    }
+    if (JSON.stringify(parsedPath) !== pathKey) return undefined
+
+    // The value must be a KIND-tagged proof: `{ kind, hashes }` with a valid kind
+    // and a nonempty, de-duplicated list of nonempty string hashes. An empty list,
+    // an empty-string hash, a non-string member, a duplicate, a bad/missing kind,
+    // or a scalar carrying more than one hash all poison the whole record.
+    if (!isRecord(rawRecord)) return undefined
+    const kind = rawRecord.kind
+    if (kind !== 'array' && kind !== 'scalar') return undefined
+    const hashes = rawRecord.hashes
+    if (!Array.isArray(hashes) || hashes.length === 0) return undefined
+    if (
+      !hashes.every(
+        (hash): hash is string => typeof hash === 'string' && hash.length > 0,
+      )
+    ) {
+      return undefined
+    }
+    if (new Set(hashes).size !== hashes.length) return undefined
+    if (kind === 'scalar' && hashes.length !== 1) return undefined
+
+    paths[pathKey] = { kind, hashes }
+  }
+  return Object.keys(paths).length > 0 ? paths : undefined
+}
+
+/**
  * Parses the lock's unified artifacts section structurally. Entries missing
  * their proof field, malformed entries, and entries whose path escapes the
  * root are dropped: they carry no authority. Kinds this reader does not know
@@ -134,6 +245,22 @@ function parseOwnedArtifacts(value: unknown): OwnedArtifact[] {
         kind: 'symlink',
         linkTarget: record.linkTarget,
       })
+    } else if (
+      record.kind === 'native-file' &&
+      typeof record.contentHash === 'string' &&
+      typeof record.executable === 'boolean'
+    ) {
+      // A native-file record needs BOTH proofs: a content hash (whole-file
+      // ownership) and the recorded exec bit. A malformed or missing either
+      // drops the record, the same authority-or-nothing discipline the other
+      // kinds follow.
+      entries.push({
+        id: record.id,
+        path: record.path,
+        kind: 'native-file',
+        contentHash: record.contentHash,
+        executable: record.executable,
+      })
     } else if (record.kind === 'owned-entries') {
       const parsedEntries = parseOwnedEntryHashes(record.entries)
       if (!parsedEntries) continue
@@ -143,6 +270,15 @@ function parseOwnedArtifacts(value: unknown): OwnedArtifact[] {
         kind: 'owned-entries',
         entries: parsedEntries,
       })
+    } else if (record.kind === 'owned-array-entries') {
+      const parsedPaths = parseOwnedArrayEntryPaths(record.paths)
+      if (!parsedPaths) continue
+      entries.push({
+        id: record.id,
+        path: record.path,
+        kind: 'owned-array-entries',
+        paths: parsedPaths,
+      })
     }
   }
   return entries
@@ -150,6 +286,12 @@ function parseOwnedArtifacts(value: unknown): OwnedArtifact[] {
 
 /** The owned-entries variant of the ledger union, narrowed for its builder. */
 type OwnedEntryArtifact = Extract<OwnedArtifact, { kind: 'owned-entries' }>
+
+/** The owned-array-entries variant of the ledger union (design-08). */
+type OwnedArrayArtifact = Extract<
+  OwnedArtifact,
+  { kind: 'owned-array-entries' }
+>
 
 /**
  * Serializes an owned-entry ledger record into its stable on-disk shape: server
@@ -174,15 +316,49 @@ function serializeOwnedEntryRecord(record: {
   }
 }
 
+/**
+ * Serializes a settings array-merge record into its stable on-disk shape: path
+ * keys sorted, and each path's element-hash set sorted, so the emitted proof map
+ * is deterministic across runs and the lock stays diff-clean when a user commits
+ * these files (design-04's "safe to commit" guarantee, at design-08's finer
+ * grain). Element order is semantic in the FILE but not in this proof set, so
+ * sorting the hashes here never affects what is written to the target.
+ */
+function serializeOwnedArrayEntryRecord(record: {
+  id: string
+  path: string
+  paths: OwnedArrayEntryPaths
+}): OwnedArrayArtifact {
+  const sortedPaths: OwnedArrayEntryPaths = {}
+  for (const pathKey of Object.keys(record.paths).sort()) {
+    const entry = record.paths[pathKey]
+    sortedPaths[pathKey] = {
+      kind: entry.kind,
+      hashes: [...entry.hashes].sort(),
+    }
+  }
+  return {
+    id: record.id,
+    path: record.path,
+    kind: 'owned-array-entries',
+    paths: sortedPaths,
+  }
+}
+
 export {
   isContainedRelativePath,
   isSafeRuntimeName,
   parseOwnedArtifacts,
+  parseOwnedArrayEntryPaths,
   parseOwnedEntryHashes,
+  serializeOwnedArrayEntryRecord,
   serializeOwnedEntryRecord,
 }
 export type {
   ArtifactLedgerRecord,
+  OwnedArrayArtifact,
+  OwnedArrayEntryPaths,
+  OwnedArrayPathRecord,
   OwnedArtifact,
   OwnedEntryArtifact,
   OwnedEntryHashes,

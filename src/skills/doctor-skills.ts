@@ -310,13 +310,27 @@ function validateSourcesObject({
     return
   }
 
-  if ('instructions' in value || 'skills' in value || 'customAgents' in value) {
-    // The full agentplan `sources` object. `customAgents` is owned by the
-    // custom-agents surface, not the skills surface, but the skills doctor reads
-    // the same top-level `sources` object, so it must accept the key rather than
-    // flag it unknown. Its shape is validated by the custom-agents doctor.
+  if (
+    'instructions' in value ||
+    'skills' in value ||
+    'customAgents' in value ||
+    'files' in value ||
+    'settings' in value
+  ) {
+    // The full agentplan `sources` object. `customAgents`, `files`, and
+    // `settings` are owned by the custom-agents, native-file, and settings
+    // surfaces, not the skills surface, but the skills doctor reads the same
+    // top-level `sources` object, so it must accept those keys rather than flag
+    // them unknown. Their shapes are validated by their own surfaces (`files`
+    // and `settings` by config-shape + their resolvers).
     validateNoExtraKeys({
-      allowedKeys: ['instructions', 'skills', 'customAgents'],
+      allowedKeys: [
+        'instructions',
+        'skills',
+        'customAgents',
+        'files',
+        'settings',
+      ],
       diagnostics,
       label,
       value,

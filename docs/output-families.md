@@ -411,17 +411,17 @@ function mapClaudeCodeServerEntry(
 }
 ```
 
-The per-agent file is the place for target-specific rendering knobs (like Claude Code's `type: "http"` remote transport) and the disabled-server rule (return `undefined` to omit). `mapMcpServersEntry` holds the shared mapping logic and exposes per-harness differences through its option rather than separate code paths. Each wrapper is registered as a surface's `mapServer` in `OWNED_ENTRY_MCP_SURFACES`.
+The per-agent file is the place for target-specific rendering knobs (like Claude Code's `type: "http"` remote transport) and the disabled-server rule (return `undefined` to omit). `mapMcpServersEntry` holds the shared mapping logic and exposes per-harness differences through its option rather than separate code paths. Each wrapper is declared as its surface's `mapServer` on the harness adapter's `McpSurface` row, and the `OWNED_ENTRY_MCP_TARGETS` projection carries it through by reference.
 
 ### Adding a new per-server shape
 
-Write a per-server mapper (analogous to `mapMcpServersEntry` or `mapOpencodeServerEntry`) that maps one canonical `McpServer` to the target's entry value, returning `undefined` for a disabled server the format cannot represent. Register the surface in `OWNED_ENTRY_MCP_SURFACES` (`mcp/owned-entry-surfaces.ts`) with its container key, that mapper, an env-reference regex, and a format strategy (`createJsoncOwnedEntryStrategy({ containerKey })` for a JSON root key, or a TOML strategy). No output-family registry or whole-file builder is involved.
+Write a per-server mapper (analogous to `mapMcpServersEntry` or `mapOpencodeServerEntry`) that maps one canonical `McpServer` to the target's entry value, returning `undefined` for a disabled server the format cannot represent. Declare the surface ON the harness adapter's `McpSurface` row: its `entryLocation` (the container path, `format`, and opencode-only birth scaffolding), that `mapServer`, and an `envReference` regex. `OWNED_ENTRY_MCP_TARGETS` (`mcp/owned-entry-targets.ts`) is a projection of those rows, so the splice strategy (built by `buildMcpStrategy`) and the reserved container key both derive from the same `entryLocation`. You never restate the container key or hand-build a strategy. No output-family registry or whole-file builder is involved.
 
 ### Reusing an existing shape
 
-If the new target uses `mcpServers` JSON (same root key, same `command`/`args`/`env` + `url`/`headers` shapes), add a per-agent wrapper over `mapMcpServersEntry` (with or without `remoteTransportType`) and register the surface with `containerKey: 'mcpServers'`. No changes to `mapMcpServersEntry` are needed.
+If the new target uses `mcpServers` JSON (same root key, same `command`/`args`/`env` + `url`/`headers` shapes), add a per-agent wrapper over `mapMcpServersEntry` (with or without `remoteTransportType`) and declare the surface's `entryLocation.containerPath` as `['mcpServers']`. No changes to `mapMcpServersEntry` are needed.
 
-If the new target uses a root key other than `mcpServers` but is otherwise JSON, give it its own mapper and container key (example: GitHub Copilot for VS Code uses `servers` and `mapVscodeServersEntry`).
+If the new target uses a root key other than `mcpServers` but is otherwise JSON, give it its own mapper and `entryLocation.containerPath` (example: GitHub Copilot for VS Code uses `['servers']` and `mapVscodeServersEntry`).
 
 ## See also
 

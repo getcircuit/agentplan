@@ -20,6 +20,7 @@
     "check": "yarn format:check && yarn lint && yarn knip && yarn typecheck && yarn test",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
+    "gen:support-table": "node scripts/gen-support-table.ts --write",
     "knip": "knip",
     "lint": "oxlint",
     "prepare": "husky && yarn build",

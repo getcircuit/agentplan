@@ -30,6 +30,7 @@ import { hashText, parseJsonc } from './validation.ts'
 import { list } from './list.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import { loadInheritedConfig } from './declared-config.ts'
+import { SETTINGS_OWNED_ENTRIES_LEDGER_PREFIX } from './settings/settings-owned-entry.ts'
 import {
   error as diagError,
   warning as diagWarning,
@@ -44,19 +45,20 @@ import {
 } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
-import { resolveOwnedEntryStrategy } from './mcp/owned-entry-resolver.ts'
+import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
 import { scanManagedEntryForSecrets } from './mcp/owned-entry-secrets.ts'
-import { OWNED_ENTRY_MCP_SURFACE_BY_ID } from './mcp/owned-entry-surfaces.ts'
+import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
 import {
-  CODEX_CONFIG_PATH,
   codexUntrustedDiagnostic,
   collectCodexSecretDiagnostics,
   resolveCodexProjectTrust,
 } from './agents/codex/checks.ts'
-import { createTomlOwnedEntryStrategy } from './artifacts/toml-strategy.ts'
-import { mcpOwnedEntriesLedgerId } from './mcp/targets.ts'
+import {
+  MCP_OWNED_ENTRIES_LEDGER_PREFIX,
+  mcpOwnedEntriesLedgerId,
+} from './mcp/targets.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { isPlainObject, validateUserConfig } from './config-shape.ts'
 
@@ -226,7 +228,10 @@ function validateOwnedArtifacts(
   // diverged/missing error from the on-disk proof check. Owned-entry records were
   // already split out above.
   const entries = parsed.filter(
-    (entry) => !entry.id.startsWith('mcp:') && entry.kind !== 'owned-entries',
+    (entry) =>
+      !entry.id.startsWith('mcp:') &&
+      entry.kind !== 'owned-entries' &&
+      entry.kind !== 'owned-array-entries',
   )
 
   if (entries.length === 0) return
@@ -253,6 +258,19 @@ function validateOwnedArtifacts(
               kind: 'note',
               text: 'Restore the lock-owned content or remove the file before regenerating.',
             },
+          },
+        ),
+      )
+    } else if (issue.state === 'exec-drift') {
+      diagnostics.push(
+        diagError(
+          'owned-artifact-exec-drift',
+          `executable-bit drift on managed native file ${issue.entry.path}`,
+          {
+            source: issue.entry.path,
+            detail:
+              "The file content matches the lock, but its executable bit no longer matches the recorded state. A `git core.fileMode=false` clone or a manual chmod can cause this; re-run generate to restore the recorded mode, or update the source file's bit.",
+            fix: RUN_GENERATE,
           },
         ),
       )
@@ -360,9 +378,6 @@ function validateOwnedEntries(
  * entry agentplan is responsible for. A non-git-tracked file is skipped: a secret
  * there cannot leak into history, so the gate stays quiet.
  */
-/** Ledger id prefix of an owned-entry MCP record (`mcp-entries:<surfaceId>`). */
-const MCP_OWNED_ENTRIES_LEDGER_PREFIX = 'mcp-entries:'
-
 function checkOwnedEntrySecrets(
   ctx: DoctorContext,
   records: OwnedEntryArtifact[],
@@ -371,6 +386,11 @@ function checkOwnedEntrySecrets(
   gitTracks: GitTrackedProbe,
 ): void {
   for (const record of records) {
+    // The generic MCP secrets scan judges MCP server entries only. A settings
+    // record (`settings-entries:<id>`) resolves to a strategy too now, so skip it
+    // by prefix here — settings values are not env-referencing server configs and
+    // the surface lookup below is keyed on the `mcp-entries:` id.
+    if (!record.id.startsWith(MCP_OWNED_ENTRIES_LEDGER_PREFIX)) continue
     if (!gitTracks(ctx.rootDir, record.path)) continue
 
     const strategy = resolveOwnedEntryStrategy(record)
@@ -381,7 +401,7 @@ function checkOwnedEntrySecrets(
     // `mcp-entries:<id>` id via the same registry the resolver reads; a record
     // whose surface is not registered has no strategy either (the resolver
     // failed above), so this lookup cannot miss once the strategy resolved.
-    const surface = OWNED_ENTRY_MCP_SURFACE_BY_ID.get(
+    const surface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(
       record.id.slice(MCP_OWNED_ENTRIES_LEDGER_PREFIX.length),
     )
     if (!surface) continue
@@ -447,22 +467,41 @@ function ownedEntrySecretDiagnostic(
   )
 }
 
+/**
+ * The doctor wording for one owned-entry row, keyed on the record's ledger-id
+ * surface so a drifted SETTINGS key reads as a settings key and a drifted MCP
+ * entry reads as an MCP server entry (design-06). Both surfaces share the same
+ * owned-entry engine and the same diagnostic codes; only the human-facing nouns
+ * differ. `noun` is the subject ("managed settings key" / "managed MCP entry"),
+ * `owned` is what agentplan owns ("settings key" / "server entry"), and `unit` is
+ * the thing to restore or remove ("key" / "entry").
+ */
+function ownedEntrySurfaceWording(record: OwnedEntryArtifact): {
+  noun: string
+  owned: string
+  unit: string
+} {
+  return record.id.startsWith(SETTINGS_OWNED_ENTRIES_LEDGER_PREFIX)
+    ? { noun: 'managed settings key', owned: 'settings key', unit: 'key' }
+    : { noun: 'managed MCP entry', owned: 'server entry', unit: 'entry' }
+}
+
 /** The diagnostic for one owned-entry doctor row, or none for an intact entry. */
 function ownedEntryDiagnostic(
   row: OwnedEntryDoctorRow,
   diagnostics: Diagnostic[],
 ): void {
   const label = `${row.record.path} :: ${row.name}`
+  const { noun, owned, unit } = ownedEntrySurfaceWording(row.record)
 
   if (row.state === 'drifted') {
     diagnostics.push(
       diagWarning(
         'owned-entry-drifted',
-        `managed MCP entry ${label} was edited and is now preserved as yours`,
+        `${noun} ${label} was edited and is now preserved as yours`,
         {
           source: row.record.path,
-          detail:
-            'agentplan owns this server entry only while it matches the lock. You edited it, so it is yours now and updates stop flowing to it. Restore the lock-owned value or remove the entry to hand ownership back.',
+          detail: `agentplan owns this ${owned} only while it matches the lock. You edited it, so it is yours now and updates stop flowing to it. Restore the lock-owned value or remove the ${unit} to hand ownership back.`,
         },
       ),
     )
@@ -470,23 +509,31 @@ function ownedEntryDiagnostic(
     diagnostics.push(
       diagWarning(
         'owned-entry-absent',
-        `managed MCP entry ${label} is missing from the file`,
-        { source: row.record.path, fix: RUN_GENERATE },
+        `${noun} ${label} is missing from the file`,
+        {
+          source: row.record.path,
+          fix: RUN_GENERATE,
+          detail: `The lock records agentplan owning this ${owned}, but it is not in the file — removed by hand, or a failed write. Re-run generate to rewrite it, or drop the ${unit} from your config if you no longer want it.`,
+        },
       ),
     )
   } else if (row.state === 'file-unreadable') {
     diagnostics.push(
       diagWarning(
         'owned-entry-unreadable',
-        `cannot read managed MCP entry ${label}: its file is missing or does not parse`,
-        { source: row.record.path, fix: RUN_GENERATE },
+        `cannot read ${noun} ${label}: its file is missing or does not parse`,
+        {
+          source: row.record.path,
+          fix: RUN_GENERATE,
+          detail: `The lock records agentplan owning this ${owned}, but its file is missing or does not parse, so its state cannot be judged. Re-run generate to rewrite the file, or restore and repair it by hand if you edited it.`,
+        },
       ),
     )
   } else if (row.state === 'strategy-unresolvable') {
     diagnostics.push(
       diagWarning(
         'owned-entry-strategy-unresolvable',
-        `cannot judge managed MCP entry ${label}: this build has no format strategy for its file`,
+        `cannot judge ${noun} ${label}: this build has no format strategy for its file`,
         {
           source: row.record.path,
           detail:
@@ -902,11 +949,19 @@ function validateCodexOwnedEntrySurface(
   readCodexGlobalConfig: () => string | undefined,
   isPathGitTracked: (rootRelativePath: string) => boolean,
 ): void {
+  // Codex's config path and TOML splice strategy come from the registered codex
+  // MCP surface (design-07 `.3`), never re-stated here — only codex-specific
+  // VALIDATION (trust, secrets) lives in this function. A missing surface is a
+  // registry-wiring bug, not a user condition, so bail quietly.
+  const codexSurface = OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')
+  if (!codexSurface) return
+  const codexConfigPath = codexSurface.artifactPath
+
   const codexRecord = parseOwnedArtifacts(lock.artifacts).find(
     (entry): entry is OwnedEntryArtifact =>
       entry.kind === 'owned-entries' &&
       entry.id === mcpOwnedEntriesLedgerId('codex') &&
-      entry.path === CODEX_CONFIG_PATH,
+      entry.path === codexConfigPath,
   )
   if (!codexRecord) return
 
@@ -919,13 +974,13 @@ function validateCodexOwnedEntrySurface(
   // the file is git-tracked (a committed leak). Read the claimed entries' current
   // values off disk through the TOML strategy; a missing/unparseable file yields
   // no managed entries to scan (the owned-entry drift/unreadable checks cover it).
-  if (!isPathGitTracked(CODEX_CONFIG_PATH)) return
+  if (!isPathGitTracked(codexConfigPath)) return
 
-  const strategy = createTomlOwnedEntryStrategy()
+  const strategy = codexSurface.createStrategy()
   let doc: unknown
   try {
     doc = strategy.parse(
-      fs.readFileSync(path.join(ctx.rootDir, CODEX_CONFIG_PATH), 'utf8'),
+      fs.readFileSync(path.join(ctx.rootDir, codexConfigPath), 'utf8'),
     )
   } catch {
     doc = undefined
@@ -1109,7 +1164,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
 type DoctorArtifactReport = {
   id: string
   path: string
-  kind: 'file' | 'symlink'
+  kind: 'file' | 'symlink' | 'native-file'
   ownerProof: string
   diskProof: string | null
   match: boolean
@@ -1179,12 +1234,18 @@ type DoctorReport = {
  * their design-04 increment lands; they are filtered before reaching here.
  */
 function readArtifactDiskProof(
-  entry: Exclude<OwnedArtifact, { kind: 'owned-entries' }>,
+  entry: Exclude<
+    OwnedArtifact,
+    { kind: 'owned-entries' | 'owned-array-entries' }
+  >,
   rootDir: string,
 ): string | null {
   const absolutePath = path.join(rootDir, entry.path)
 
-  if (entry.kind === 'file') {
+  // A native file's whole-file ownership proof is a content hash, exactly like a
+  // plain file; only its exec-bit reconciliation differs, which this content
+  // report does not cover.
+  if (entry.kind === 'file' || entry.kind === 'native-file') {
     try {
       if (!fs.lstatSync(absolutePath).isFile()) return null
 
@@ -1284,12 +1345,17 @@ function buildDoctorReport(
     // whole-file/symlink proof this report pairs against disk; they are reported
     // per entry in `ownedEntries` below.
     .filter(
-      (entry): entry is Exclude<OwnedArtifact, { kind: 'owned-entries' }> =>
-        entry.kind !== 'owned-entries',
+      (
+        entry,
+      ): entry is Exclude<
+        OwnedArtifact,
+        { kind: 'owned-entries' | 'owned-array-entries' }
+      > =>
+        entry.kind !== 'owned-entries' && entry.kind !== 'owned-array-entries',
     )
     .map((entry) => {
       const ownerProof =
-        entry.kind === 'file' ? entry.contentHash : entry.linkTarget
+        entry.kind === 'symlink' ? entry.linkTarget : entry.contentHash
 
       const diskProof = readArtifactDiskProof(entry, rootDir)
 

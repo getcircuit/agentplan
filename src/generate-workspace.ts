@@ -25,12 +25,25 @@ import {
   applySkillOutputs,
   readLockOwnedArtifacts,
 } from './apply.ts'
-import type { ApplyResult, SkillOutputs } from './apply.ts'
+import type {
+  ApplyResult,
+  NativeFilesOutputs,
+  SettingsOutputs,
+  SkillOutputs,
+} from './apply.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
+import { buildNativeFilesOutputs } from './native-files-outputs.ts'
+import { buildSettingsOutputs } from './settings/settings-outputs.ts'
 import { parseJsonc } from './validation.ts'
 import { hasErrors } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
+import type { OwnedEntryOperation } from './artifacts/owned-entry.ts'
+import {
+  settingsArrayMergeDatetimeDiagnostic,
+  settingsArrayMergeDeclinedDiagnostic,
+} from './settings/settings-merge.ts'
+import type { SettingsMergeOperation } from './settings/settings-merge.ts'
 
 /** One file Generate touched, for the UI's result summary. */
 type GenerateChange = {
@@ -53,6 +66,7 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
     applied.harnessOutcomes,
     applied.skillOutcomes,
     applied.customAgentOutcomes,
+    applied.nativeFileOutcomes,
   ]
 
   for (const outcomes of outcomeGroups) {
@@ -69,8 +83,16 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
   // Owned-entry operations (opencode, Gemini) change their containing file in
   // one grouped splice: report the FILE as written once, matching the flat
   // per-path vocabulary of this summary (per-entry detail lives in the report).
+  // A co-hosted file carries TWO applied outcomes for ONE physical file (an MCP
+  // op and a settings op), so dedupe by path — the single grouped write must not
+  // show up as two "written" rows.
+  const writtenOwnedFiles = new Set<string>()
   for (const outcome of applied.ownedEntryOutcomes) {
-    if (outcome.fileResult === 'applied') {
+    if (
+      outcome.fileResult === 'applied' &&
+      !writtenOwnedFiles.has(outcome.rootRelativePath)
+    ) {
+      writtenOwnedFiles.add(outcome.rootRelativePath)
       changes.push({ path: outcome.rootRelativePath, verb: 'written' })
     }
   }
@@ -202,6 +224,24 @@ function formatCustomAgentErrors(diagnostics: Diagnostic[]): string {
   return ['custom-agent generation failed', ...lines].join('\n')
 }
 
+/** Renders native-file error diagnostics into one UserFacingError message. */
+function formatNativeFileErrors(diagnostics: Diagnostic[]): string {
+  const lines = diagnostics
+    .filter((d) => d.severity === 'error')
+    .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
+
+  return ['native-file generation failed', ...lines].join('\n')
+}
+
+/** Renders settings error diagnostics into one UserFacingError message. */
+function formatSettingsErrors(diagnostics: Diagnostic[]): string {
+  const lines = diagnostics
+    .filter((d) => d.severity === 'error')
+    .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
+
+  return ['settings generation failed', ...lines].join('\n')
+}
+
 /** Renders one non-error custom-agent diagnostic into a single warning line. */
 function formatCustomAgentNotice(diagnostic: Diagnostic): string {
   return diagnostic.detail
@@ -217,6 +257,21 @@ function formatCustomAgentNotice(diagnostic: Diagnostic): string {
 type GenerateDryRunPlans = {
   skillOperations: ArtifactOperations
   customAgentOperations: ArtifactOperations
+  nativeFileOperations: ArtifactOperations
+  /**
+   * The settings surface's planned per-key owned-entry operations. Threaded here
+   * (unlike the MCP operations, which ride the GenerateResult's surfacePlans) so
+   * the dry-run report can show a planned settings write under "Settings keys:".
+   * Empty when no `sources.settings` are configured.
+   */
+  settingsOperations: OwnedEntryOperation[]
+  /**
+   * The settings surface's planned array-element merge operations (design-08),
+   * threaded here for the same reason as `settingsOperations`, so the dry-run
+   * report shows a planned array-containing settings key under "Settings keys:".
+   * Empty when no owned key contains an array.
+   */
+  settingsMergeOperations: SettingsMergeOperation[]
 }
 
 const emptyArtifactOperations: ArtifactOperations = {
@@ -262,6 +317,11 @@ type GenerateWorkspaceResult =
     }
   | { ok: false; error: string; diagnostics: Diagnostic[] }
 
+type GenerateWorkspaceOptions = {
+  configPath: string
+  dryRun?: boolean
+}
+
 /**
  * Runs the full `agentplan generate`: instruction, MCP, harness, skill, and
  * custom-agent surfaces, then applies them (or, with `dryRun`, plans them
@@ -284,10 +344,7 @@ type GenerateWorkspaceResult =
 function generateWorkspace({
   configPath,
   dryRun = false,
-}: {
-  configPath: string
-  dryRun?: boolean
-}): GenerateWorkspaceResult {
+}: GenerateWorkspaceOptions): GenerateWorkspaceResult {
   const resolved = path.resolve(configPath)
 
   // Read + validate agentplan.jsonc ONCE for the whole run, then thread that
@@ -371,10 +428,43 @@ function generateWorkspace({
     ? buildCustomAgentsResult(surfaceInputs, result)
     : null
 
+  // The native-files surface (design-05): the fold-resolved `extends` chain
+  // planned into whole-file writes/removals plus the prior lock's native records.
+  // Built here beside custom agents, using the same shared surface inputs, so its
+  // errors abort before any write exactly as a custom-agent error does. Gated on
+  // the SAME resolved harness set every other surface uses (result.enabledTargets):
+  // a `to` under a disabled harness's root is not materialized and any prior one
+  // is cleaned up, like every whole-file surface (design-05 gate, now implemented).
+  const nativeFilesSurface =
+    surfaceInputs && userConfig
+      ? buildNativeFilesOutputs({
+          rootDir: surfaceInputs.rootDir,
+          userConfig,
+          previousArtifacts: surfaceInputs.previousArtifacts,
+          enabledTargets: result.enabledTargets,
+        })
+      : null
+
+  // The settings surface (design-06): the `(to, key)` fold planned into per-key
+  // owned-entry operations. Gated on the SAME resolved harness set generate
+  // computed (result.enabledTargets), and reading the same prior lock artifacts,
+  // so its errors abort before any write exactly as a native-file error does.
+  const settingsSurface =
+    surfaceInputs && userConfig
+      ? buildSettingsOutputs({
+          rootDir: surfaceInputs.rootDir,
+          userConfig,
+          enabledTargets: result.enabledTargets,
+          previousArtifacts: surfaceInputs.previousArtifacts,
+        })
+      : null
+
   const diagnostics = [
     ...result.diagnostics,
     ...(skillResult?.diagnostics ?? []),
     ...(customAgentsResult?.diagnostics ?? []),
+    ...(nativeFilesSurface?.diagnostics ?? []),
+    ...(settingsSurface?.diagnostics ?? []),
   ]
 
   // A custom-agent error aborts after every diagnostic is gathered (so the
@@ -383,6 +473,30 @@ function generateWorkspace({
     return {
       ok: false,
       error: formatCustomAgentErrors(customAgentsResult.diagnostics),
+      diagnostics,
+    }
+  }
+
+  // A native-file config error (a reserved/unattributed `to`, a missing literal
+  // source, a binary source, an expansion collision, a bad entry shape) aborts
+  // before any write, mirroring the source↔output guard and the custom-agent
+  // abort: nothing lands on disk on a rejected native config.
+  if (nativeFilesSurface && hasErrors(nativeFilesSurface.diagnostics)) {
+    return {
+      ok: false,
+      error: formatNativeFileErrors(nativeFilesSurface.diagnostics),
+      diagnostics,
+    }
+  }
+
+  // A settings config error (a reserved/unattributed `to`, a missing/unreadable
+  // fragment, a missing key, a non-scalar value, a same-layer duplicate, or a
+  // two-spelling target collision) aborts before any write, exactly like the
+  // native-file abort: nothing lands on disk on a rejected settings config.
+  if (settingsSurface && hasErrors(settingsSurface.diagnostics)) {
+    return {
+      ok: false,
+      error: formatSettingsErrors(settingsSurface.diagnostics),
       diagnostics,
     }
   }
@@ -403,6 +517,10 @@ function generateWorkspace({
           skillResult?.runtime.operations ?? emptyArtifactOperations,
         customAgentOperations:
           customAgentsResult?.operations ?? emptyArtifactOperations,
+        nativeFileOperations:
+          nativeFilesSurface?.operations ?? emptyArtifactOperations,
+        settingsOperations: settingsSurface?.operations ?? [],
+        settingsMergeOperations: settingsSurface?.mergeOperations ?? [],
       },
       changes: [],
       notices,
@@ -412,6 +530,20 @@ function generateWorkspace({
   }
 
   const skillOutputs: SkillOutputs | null = skillResult
+  const nativeFilesOutputs: NativeFilesOutputs | null = nativeFilesSurface
+    ? {
+        operations: nativeFilesSurface.operations,
+        desired: nativeFilesSurface.desired,
+        prior: nativeFilesSurface.prior,
+      }
+    : null
+  const settingsOutputs: SettingsOutputs | null = settingsSurface
+    ? {
+        operations: settingsSurface.operations,
+        mergeOperations: settingsSurface.mergeOperations,
+        datetimeRetentions: settingsSurface.datetimeRetentions,
+      }
+    : null
   const applied = applyGenerateOutputs({
     configPath: resolved,
     result,
@@ -422,15 +554,33 @@ function generateWorkspace({
           ledger: customAgentsResult.ledger,
         }
       : null,
+    nativeFilesOutputs,
+    settingsOutputs,
   })
 
-  // The managed `.gitignore` reconcile happens inside apply (the owned paths are
-  // settled only there), so its fail-closed warning is known only afterward.
-  // Merge it into the same diagnostics list every other surface fed, so the CLI
-  // emits it through the one diagnostic channel.
-  const appliedDiagnostics = applied.gitignoreDiagnostic
-    ? [...diagnostics, applied.gitignoreDiagnostic]
-    : diagnostics
+  // The managed `.gitignore` reconcile and the settings owned-entry executor both
+  // run inside apply (the owned paths and per-file outcomes are settled only
+  // there), so their diagnostics are known only afterward. Merge both into the
+  // same diagnostics list every other surface fed, so the CLI emits them through
+  // the one diagnostic channel. A declined settings write is an error the user
+  // must see; the gitignore signal is a fail-closed warning.
+  const appliedDiagnostics = [
+    ...diagnostics,
+    ...applied.settingsDeclinedDiagnostics,
+    // design-08: one non-fatal warning per array element left to the user.
+    ...applied.settingsArrayMergeDeclined.map((declined) =>
+      settingsArrayMergeDeclinedDiagnostic(declined.rootRelativePath, declined),
+    ),
+    // design-08: one non-fatal warning per owned key left untouched because
+    // rewriting it would re-serialize a TOML datetime (fail-closed).
+    ...applied.settingsArrayMergeDatetimeDeclined.map((declined) =>
+      settingsArrayMergeDatetimeDiagnostic(
+        declined.rootRelativePath,
+        declined.key,
+      ),
+    ),
+    ...(applied.gitignoreDiagnostic ? [applied.gitignoreDiagnostic] : []),
+  ]
 
   const changes = collectChanges(applied)
   const report: GenerateReportData = {

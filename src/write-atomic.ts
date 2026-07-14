@@ -9,13 +9,23 @@ import path from 'node:path'
  *
  * The rename replaces the target with a fresh regular file. If `file` currently
  * exists as a symlink it is replaced (not followed), which is the intended
- * behaviour for agentplan-owned generated files. File mode is the process
- * default (umask-masked 0o666).
+ * behaviour for agentplan-owned generated files.
+ *
+ * When `opts.mode` is given it is applied with `fs.chmodSync` to the TEMP file
+ * BEFORE the rename, so the published file always carries the intended mode in a
+ * single atomic step. A `chmod` after the rename would open a crash window in
+ * which correct bytes are already visible under the wrong mode. With no
+ * `opts.mode` the file keeps the process default (umask-masked 0o666), unchanged
+ * from before this option existed.
  *
  * The temp file is cleaned up on rename failure so it does not accumulate as a
  * leftover sibling.
  */
-function writeAtomic(file: string, content: string): void {
+function writeAtomic(
+  file: string,
+  content: string,
+  opts?: { mode?: number },
+): void {
   // The temp file must be a sibling of the target so renameSync stays on one
   // filesystem and is therefore atomic; a temp file elsewhere could land on a
   // different mount and degrade to a non-atomic copy.
@@ -25,6 +35,12 @@ function writeAtomic(file: string, content: string): void {
   )
 
   fs.writeFileSync(tmp, content)
+  // Set the mode on the temp file before it is published; renaming an
+  // already-chmodded file makes the correct bytes and correct mode appear
+  // together, never bytes-first-then-mode.
+  if (opts?.mode !== undefined) {
+    fs.chmodSync(tmp, opts.mode)
+  }
   try {
     fs.renameSync(tmp, file)
   } catch (renameError) {

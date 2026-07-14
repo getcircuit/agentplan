@@ -30,7 +30,7 @@ import {
 } from './mcp/owned-entry-planner.ts'
 import type { OwnedEntryTargetProjection } from './mcp/owned-entry-planner.ts'
 import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
-import { OWNED_ENTRY_MCP_SURFACE_BY_ID } from './mcp/owned-entry-surfaces.ts'
+import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { readUnifiedMcpOwnership } from './mcp/targets.ts'
 import { planCodexOwnedEntrySurface } from './agents/codex/owned-entry.ts'
 import { collectCodexBlockedKeyDiagnostics } from './agents/codex/checks.ts'
@@ -817,7 +817,7 @@ function collectAgentMcpDiagnostics(
     )
     if (gate.value !== 'enabled') continue
 
-    const ownedEntrySurface = OWNED_ENTRY_MCP_SURFACE_BY_ID.get(
+    const ownedEntrySurface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(
       surface.surfaceId,
     )
 
@@ -856,7 +856,8 @@ function buildUserSchema(): Record<string, unknown> {
       },
       sources: {
         type: 'object',
-        description: 'Where instructions and skills come from.',
+        description:
+          'External content pulled from disk: instructions, skills, custom agents, whole harness-native files, and co-authored settings keys.',
         additionalProperties: false,
         properties: {
           instructions: {
@@ -890,6 +891,8 @@ function buildUserSchema(): Record<string, unknown> {
               'Custom-agent (subagent) source roots. Each directory holds markdown+frontmatter agent files. Global-only: scanned with no repo-scoped namespacing. Supports glob patterns for multi-repo workspaces.',
             items: { type: 'string' },
           },
+          files: buildNativeFilesSchema(),
+          settings: buildSettingsSchema(),
         },
       },
       skills: {
@@ -929,6 +932,133 @@ function buildUserSchema(): Record<string, unknown> {
         description:
           'Whether generate maintains the managed `.gitignore` block that keeps agentplan-owned generated files ignored. Defaults to true. Set false to turn it off; the next generate then strips any block a prior run left.',
       },
+    },
+  }
+}
+
+/**
+ * JSON Schema for the `sources.files` array (design-05; the internal concept name
+ * stays `native-file`). Each entry is either a materializing `{ from, to }` pair
+ * or a `{ to, drop: true }` tombstone that suppresses an inherited destination.
+ * The two shapes are modeled as a `oneOf` so editor autocomplete offers the right
+ * fields for each; the entry shape (from-xor-drop) is re-validated at resolve
+ * time by `resolveNativeFiles`, not here, so the schema stays a convenience
+ * surface, not the source of truth.
+ */
+function buildNativeFilesSchema(): Record<string, unknown> {
+  return {
+    type: 'array',
+    description:
+      'Harness-native whole files to materialize verbatim, declared as source → destination pairs (the cp/rsync direction). `from` is a file, a glob, or a folder (trailing `/`); `to` is a file or a folder (trailing `/`). Targets are restricted to known harness directories. Under `extends`, a downstream entry repoints an inherited `to` (same `to`, own `from`) or drops it (`{ to, drop: true }`).',
+    items: {
+      oneOf: [
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['from', 'to'],
+          properties: {
+            from: {
+              type: 'string',
+              description:
+                'Source path, resolved against the config root: a literal file, a glob (any `*`), or a folder (trailing `/`, copied recursively). Content is copied verbatim.',
+            },
+            to: {
+              type: 'string',
+              description:
+                'Root-relative destination. Trailing `/` = a directory target; otherwise a file target. Must land inside a known harness directory.',
+            },
+          },
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['to', 'drop'],
+          properties: {
+            to: {
+              type: 'string',
+              description:
+                'The exact declared destination of an inherited entry to suppress.',
+            },
+            drop: {
+              const: true,
+              description:
+                'Suppress the inherited entry whose declared `to` exactly matches this one.',
+            },
+          },
+        },
+      ],
+    },
+  }
+}
+
+/**
+ * JSON Schema for the `sources.settings` array (design-06). Each entry is either
+ * a materializing `{ from, to }` (write keys of the source fragment into the
+ * co-authored target `to`) or a `{ to, drop: [...] }` per-key tombstone (stop
+ * inheriting those keys of `to`). The two shapes are a `oneOf` so editor
+ * autocomplete offers the right fields for each. On a materializing entry `keys`
+ * is OPTIONAL: omitted, it owns every top-level key in the fragment; an array
+ * narrows to a subset. `keys` and `drop` never coexist: `keys` narrows OWNING
+ * (only alongside `from`), `drop` lists the inherited keys a tombstone suppresses.
+ * This is a convenience surface only: reserved-key rejection and the non-scalar
+ * stance are re-validated by the settings resolver, not here.
+ */
+function buildSettingsSchema(): Record<string, unknown> {
+  const keysList = {
+    type: 'array',
+    items: { type: 'string' },
+    description:
+      'The top-level keys of the source to own in the target, at `(to, key)` granularity.',
+  }
+
+  return {
+    type: 'array',
+    description:
+      'Co-authored settings keys to own inside a harness’s own config file, sourced from a fragment. Each entry writes keys of `from` into the user-owned `to`, owning only those keys (per-key hash, drift-preserve, removal). `keys` is optional: omitted, the entry owns every top-level key in the fragment; an array narrows to a subset. Under `extends`, a downstream entry overrides an inherited `(to, key)` (own it again) or drops it (`{ to, drop: [...] }`).',
+    items: {
+      oneOf: [
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['from', 'to'],
+          properties: {
+            from: {
+              type: 'string',
+              description:
+                'Source fragment path, resolved against the config root. Holds the keys to own; content is read at generate.',
+            },
+            to: {
+              type: 'string',
+              description:
+                'Root-relative destination config file (e.g. `.claude/settings.json`, `.codex/config.toml`). Its harness, format, reserved keys, and gate come from the registry.',
+            },
+            keys: {
+              ...keysList,
+              description:
+                'Optional. The top-level keys of the source to own in the target. Omit to own every top-level key present in the fragment; list an array to own exactly that subset.',
+            },
+          },
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          required: ['to', 'drop'],
+          properties: {
+            to: {
+              type: 'string',
+              description:
+                'The exact declared destination of the inherited entry whose keys to suppress.',
+            },
+            drop: {
+              type: 'array',
+              items: { type: 'string' },
+              minItems: 1,
+              description:
+                'The inherited top-level keys of `to` to stop inheriting, keeping the sibling keys.',
+            },
+          },
+        },
+      ],
     },
   }
 }

@@ -15,9 +15,11 @@ type OwnedArtifactIssue = {
    * missing: nothing at the path; diverged: a file whose content no longer
    * hashes to the proof (or a non-file where a file should be); retargeted: a
    * symlink pointing somewhere other than the recorded target (or a
-   * non-symlink where a link should be).
+   * non-symlink where a link should be); exec-drift: a native file whose bytes
+   * still match the proof but whose on-disk exec bit (`mode & 0o111`) no longer
+   * matches the recorded `executable` state (design-05).
    */
-  state: 'missing' | 'diverged' | 'retargeted'
+  state: 'missing' | 'diverged' | 'retargeted' | 'exec-drift'
 }
 
 /**
@@ -125,7 +127,9 @@ function doctorOwnedArtifactsOnDisk(
   for (const entry of entries) {
     const absolutePath = path.join(rootDir, entry.path)
 
-    if (entry.kind === 'file') {
+    // A native file's content ownership is proven by hash exactly like a plain
+    // file; its exec bit is an additional recorded proof checked below.
+    if (entry.kind === 'file' || entry.kind === 'native-file') {
       let stats
       try {
         stats = fs.lstatSync(absolutePath)
@@ -140,6 +144,17 @@ function doctorOwnedArtifactsOnDisk(
       const content = fs.readFileSync(absolutePath, 'utf8')
       if (hashText(content) !== entry.contentHash) {
         issues.push({ entry, state: 'diverged' })
+        continue
+      }
+      // Bytes match, but a native file also records an exec bit. A drift there
+      // (a chmod after materialization, or a `core.fileMode=false` clone that
+      // dropped the source bit) is real ownership drift even on identical bytes,
+      // so report it distinctly rather than passing the file as intact.
+      if (
+        entry.kind === 'native-file' &&
+        ((stats.mode & 0o111) !== 0) !== entry.executable
+      ) {
+        issues.push({ entry, state: 'exec-drift' })
       }
       continue
     }
@@ -148,7 +163,12 @@ function doctorOwnedArtifactsOnDisk(
     // or symlink disk proof, so the file-vs-symlink integrity check here does not
     // apply. Their per-entry doctoring lives in doctorOwnedEntriesOnDisk; callers
     // route them there, so this skip is only a defensive backstop.
-    if (entry.kind === 'owned-entries') continue
+    if (
+      entry.kind === 'owned-entries' ||
+      entry.kind === 'owned-array-entries'
+    ) {
+      continue
+    }
 
     let target: string
     try {

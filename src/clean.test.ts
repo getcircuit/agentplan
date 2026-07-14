@@ -7,16 +7,48 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { generateWorkspace } from './generate-workspace.ts'
 import { cleanWorkspace } from './clean.ts'
 import { readLockOwnedArtifacts } from './apply.ts'
-import { hashText } from './validation.ts'
+import { hashCanonicalValue } from './artifacts/canonical-value.ts'
+import { createJsoncOwnedEntryStrategy } from './artifacts/jsonc-strategy.ts'
+import { hashText, isRecord } from './validation.ts'
+import { emitCleanReport } from './cli/format.ts'
 
 const tempDirs: string[] = []
 
+type MutableLock = Record<string, unknown> & { artifacts: unknown[] }
+
+type FileIdentity = {
+  dev: bigint
+  ino: bigint
+  ctimeNs: bigint
+}
+
+function readJsonValue(filePath: string): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  } catch (error) {
+    expect(error).toBeUndefined()
+    return undefined
+  }
+}
+
+function readMutableLock(filePath: string): MutableLock {
+  const parsed = readJsonValue(filePath)
+
+  expect(isRecord(parsed) && Array.isArray(parsed.artifacts)).toBe(true)
+  if (!isRecord(parsed) || !Array.isArray(parsed.artifacts)) {
+    return { artifacts: [] }
+  }
+
+  return { ...parsed, artifacts: parsed.artifacts }
+}
+
 afterEach(() => {
+  vi.restoreAllMocks()
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -170,13 +202,9 @@ test('clean preserves a drifted artifact and retains the lock', () => {
   // `.mcp.json` and cursor's `.cursor/mcp.json` survive clean, with the managed
   // `demo-server` entry spliced out rather than the file deleted.
   expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true)
-  expect(
-    JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8')),
-  ).toEqual({})
+  expect(readJsonValue(path.join(root, '.mcp.json'))).toEqual({})
   expect(fs.existsSync(path.join(root, '.cursor', 'mcp.json'))).toBe(true)
-  expect(
-    JSON.parse(fs.readFileSync(path.join(root, '.cursor', 'mcp.json'), 'utf8')),
-  ).toEqual({})
+  expect(readJsonValue(path.join(root, '.cursor', 'mcp.json'))).toEqual({})
 
   // The lock is retained so a future run still owns the survivor; schema too.
   expect(result.meta.state).toBe('retained')
@@ -186,6 +214,23 @@ test('clean preserves a drifted artifact and retains the lock', () => {
 
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
   expect(fs.existsSync(path.join(root, 'agentplan.schema.json'))).toBe(true)
+
+  // The lock was REWRITTEN, not retained byte-for-byte: the removed records' claims
+  // are dropped and only the drifted survivor's claim remains. This is the revoke-first
+  // invariant at rest: the persisted lock never claims a record whose content was
+  // stripped this run.
+  const claims = readLockOwnedArtifacts(configPath)
+  // The drifted instruction copy's claim survives.
+  expect(claims.some((artifact) => artifact.path === 'CLAUDE.md')).toBe(true)
+  // The removed custom-agent file's claim is dropped.
+  expect(
+    claims.some((artifact) => artifact.path === '.claude/agents/scout.md'),
+  ).toBe(false)
+  // The MCP owned-entry records (their `demo-server` entry spliced out) are dropped
+  // entirely: no stale hash can later delete a user's re-added identical server.
+  expect(claims.some((artifact) => artifact.kind === 'owned-entries')).toBe(
+    false,
+  )
 })
 
 test('clean preserves a hand-edited AGENTS.md and retains the lock', () => {
@@ -341,7 +386,7 @@ test('clean retains the lock when some lock entries cannot be accounted for', ()
   // than delete it and risk orphaning them.
   const { configPath, root } = generatedWorkspace()
   const lockPath = path.join(root, 'agentplan.lock.json')
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+  const lock = readMutableLock(lockPath)
 
   // Append a proof-less file entry: a real-looking path with no contentHash, so
   // parseOwnedArtifacts drops it as carrying no authority.
@@ -398,6 +443,227 @@ test('clean preserves a managed file replaced by a symlink, even at matching byt
   // The lock is retained because a path was preserved.
   expect(result.meta.state).toBe('retained')
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
+})
+
+test('clean never whole-file-removes a settings surface path, for file OR native-file records', () => {
+  // Major 3 (tracked task): the never-whole-file-delete guard is the
+  // SHARED union of MCP surface paths AND settings surface paths, and it covers
+  // BOTH whole-file kinds. A stale/malformed lock record — kind `file` OR
+  // `native-file` — whose hash matches a settings-only target must NOT unlink the
+  // user's `.claude/settings.json` / `.vscode/settings.json`. The removal proof
+  // would otherwise PASS (the on-disk bytes match the recorded hash), so it is
+  // the PATH guard, not the proof, that saves the file.
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lock = readMutableLock(lockPath)
+
+  const claudeSettings = {
+    rel: '.claude/settings.json',
+    body: '{\n  "outputStyle": "dark"\n}\n',
+  }
+  const vscodeSettings = {
+    rel: '.vscode/settings.json',
+    body: '{\n  "editor.tabSize": 2\n}\n',
+  }
+
+  for (const { rel, body } of [claudeSettings, vscodeSettings]) {
+    const absolute = path.join(root, rel)
+
+    fs.mkdirSync(path.dirname(absolute), { recursive: true })
+    fs.writeFileSync(absolute, body)
+  }
+
+  // A stale whole-file `file` record over .claude/settings.json and a stale
+  // `native-file` record over .vscode/settings.json, each with a hash that
+  // matches the on-disk bytes so the proof alone would green-light the unlink.
+  lock.artifacts.push({
+    id: 'mcp:claude-old',
+    path: claudeSettings.rel,
+    kind: 'file',
+    contentHash: hashText(claudeSettings.body),
+  })
+  lock.artifacts.push({
+    id: 'native-file:vscode-old',
+    path: vscodeSettings.rel,
+    kind: 'native-file',
+    contentHash: hashText(vscodeSettings.body),
+    executable: false,
+  })
+  fs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+
+  // Both user settings files survive byte-for-byte.
+  for (const { rel, body } of [claudeSettings, vscodeSettings]) {
+    const absolute = path.join(root, rel)
+
+    expect(fs.existsSync(absolute)).toBe(true)
+    expect(fs.readFileSync(absolute, 'utf8')).toBe(body)
+  }
+
+  // Neither path was ever actioned as a removal (set aside by path, so it never
+  // even produced a removal report row).
+  const removedPaths = result.artifacts
+    .filter((report) => report.state === 'removed')
+    .map((report) => report.path)
+
+  expect(removedPaths).not.toContain(claudeSettings.rel)
+  expect(removedPaths).not.toContain(vscodeSettings.rel)
+
+  // The preserved whole-file records keep the lock alive for a future migration.
+  expect(result.meta.state).toBe('retained')
+  expect(fs.existsSync(lockPath)).toBe(true)
+})
+
+test('clean guards a settings surface path even when the lock record spells it with a path alias', () => {
+  // Major 3 follow-up (sol review of tracked task): the guard decides
+  // membership on CANONICAL identity, so an aliased lock record — a leading `./`
+  // or an embedded `.` segment — must still be caught. The ledger parser
+  // preserves whatever spelling a record carries (it only checks containment),
+  // so a forged/migrated whole-file record spelled `./.claude/settings.json`
+  // would slip past a raw `.has()` and unlink the user's file. The on-disk file
+  // is written at its canonical path; only the record aliases it.
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lock = readMutableLock(lockPath)
+
+  const claudeSettings = {
+    rel: '.claude/settings.json',
+    body: '{\n  "outputStyle": "dark"\n}\n',
+  }
+  const vscodeSettings = {
+    rel: '.vscode/settings.json',
+    body: '{\n  "editor.tabSize": 2\n}\n',
+  }
+
+  for (const { rel, body } of [claudeSettings, vscodeSettings]) {
+    const absolute = path.join(root, rel)
+
+    fs.mkdirSync(path.dirname(absolute), { recursive: true })
+    fs.writeFileSync(absolute, body)
+  }
+
+  // Aliased spellings that canonicalize back to the protected paths: a leading
+  // `./` on the `file` record and an embedded `.` segment on the `native-file`
+  // record. Each hash matches the on-disk bytes, so only the path guard saves it.
+  lock.artifacts.push({
+    id: 'mcp:claude-old',
+    path: './.claude/settings.json',
+    kind: 'file',
+    contentHash: hashText(claudeSettings.body),
+  })
+  lock.artifacts.push({
+    id: 'native-file:vscode-old',
+    path: '.vscode/./settings.json',
+    kind: 'native-file',
+    contentHash: hashText(vscodeSettings.body),
+    executable: false,
+  })
+  fs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+
+  // Both user settings files survive byte-for-byte despite the aliased records.
+  for (const { rel, body } of [claudeSettings, vscodeSettings]) {
+    const absolute = path.join(root, rel)
+
+    expect(fs.existsSync(absolute)).toBe(true)
+    expect(fs.readFileSync(absolute, 'utf8')).toBe(body)
+  }
+
+  const removedPaths = result.artifacts
+    .filter((report) => report.state === 'removed')
+    .map((report) => report.path)
+
+  expect(removedPaths).not.toContain(claudeSettings.rel)
+  expect(removedPaths).not.toContain(vscodeSettings.rel)
+  expect(removedPaths).not.toContain('./.claude/settings.json')
+  expect(removedPaths).not.toContain('.vscode/./settings.json')
+})
+
+test('clean never whole-path-removes a settings surface path for a forged symlink record', () => {
+  // Data-safety (the never-whole-file-delete guard extended to the `symlink`
+  // kind): the guard must cover EVERY whole-path-removal kind, not just file /
+  // native-file. A forged `symlink` lock record at a protected owned-entry path
+  // (`.claude/settings.json`), even one whose recorded link target matches the
+  // on-disk symlink so the link-target proof would PASS, must NOT be unlinked. An
+  // aliased spelling (`.vscode/./settings.json`) must be caught too, since the
+  // guard decides membership on canonical identity.
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lock = readMutableLock(lockPath)
+
+  // The user swapped each settings file for a symlink (a legitimate user choice).
+  // Each points at a real sidecar so lstat sees a valid link.
+  const claudeSettings = {
+    rel: '.claude/settings.json',
+    lockSpelling: '.claude/settings.json',
+    target: 'claude-settings-target.json',
+  }
+  const vscodeSettings = {
+    rel: '.vscode/settings.json',
+    lockSpelling: '.vscode/./settings.json',
+    target: 'vscode-settings-target.json',
+  }
+
+  for (const { rel, target } of [claudeSettings, vscodeSettings]) {
+    const absolute = path.join(root, rel)
+
+    fs.mkdirSync(path.dirname(absolute), { recursive: true })
+    fs.writeFileSync(path.join(root, target), '{ "mine": true }\n')
+    fs.symlinkSync(target, absolute)
+  }
+
+  // Forge a `symlink` record at each protected path, recording the SAME link
+  // target the on-disk symlink holds so the link-target proof would green-light
+  // the unlink. Only the by-PATH guard saves the user's symlink. The vscode
+  // record uses an aliased spelling to prove canonical membership.
+  lock.artifacts.push({
+    id: 'skill:claude-old',
+    path: claudeSettings.lockSpelling,
+    kind: 'symlink',
+    linkTarget: claudeSettings.target,
+  })
+  lock.artifacts.push({
+    id: 'skill:vscode-old',
+    path: vscodeSettings.lockSpelling,
+    kind: 'symlink',
+    linkTarget: vscodeSettings.target,
+  })
+  fs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+
+  // Both user symlinks survive: still symlinks on disk, still pointing at their
+  // own targets, never unlinked.
+  for (const { rel, target } of [claudeSettings, vscodeSettings]) {
+    const absolute = path.join(root, rel)
+
+    expect(fs.lstatSync(absolute).isSymbolicLink()).toBe(true)
+    expect(fs.readlinkSync(absolute)).toBe(target)
+  }
+
+  // Neither path was ever actioned as a removal (set aside by path, so it never
+  // produced a removal report row).
+  const removedPaths = result.artifacts
+    .filter((report) => report.state === 'removed')
+    .map((report) => report.path)
+
+  expect(removedPaths).not.toContain(claudeSettings.lockSpelling)
+  expect(removedPaths).not.toContain(vscodeSettings.lockSpelling)
+
+  // The preserved symlink records keep the lock alive for a future migration.
+  expect(result.meta.state).toBe('retained')
+  expect(fs.existsSync(lockPath)).toBe(true)
 })
 
 test('clean honors the shared-parent prune model: skills prune, shared dirs do not', () => {
@@ -549,9 +815,796 @@ test('clean reports a malformed .gitignore as malformed and leaves it untouched'
   expect(result.status).toBe('cleaned')
   if (result.status !== 'cleaned') return
   expect(result.gitignore.state).toBe('malformed')
+  vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  expect(emitCleanReport(configPath, result, 'text')).toBe(1)
   // The file is byte-for-byte unchanged; the user line survives.
   expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(corrupted)
   expect(fs.readFileSync(gitignorePath, 'utf8')).toContain(
     'keep-this-user-line',
   )
+})
+
+test('clean removes an MCP server, keeps a drifted sibling, and a later user-recreated identical server SURVIVES', () => {
+  // The round-12 data-safety sequence, the headline this rework fixes. agentplan owns
+  // `demo-server` in `.mcp.json` (an owned-entry splice) alongside a whole-file
+  // instruction copy. The user drifts the instruction copy, so the lock must survive
+  // the clean. Under the old model the lock was retained BYTE-FOR-BYTE, so
+  // `demo-server`'s ownership hash stayed in it; when the user later re-added an
+  // identical `demo-server`, a second clean proved it against that stale hash and
+  // DELETED the user's server. The three-phase model REWRITES the lock dropping the
+  // spliced-out server's claim, so the re-added server is never agentplan's to delete.
+  const { configPath, root } = generatedWorkspace()
+  const mcpPath = path.join(root, '.mcp.json')
+
+  // The generated `.mcp.json` holds the managed `demo-server` entry.
+  const generatedMcp = fs.readFileSync(mcpPath, 'utf8')
+
+  expect(generatedMcp).toContain('demo-server')
+
+  // Drift a whole-file sibling so the lock is retained (rewritten), not deleted.
+  fs.appendFileSync(path.join(root, 'CLAUDE.md'), '\nUser edit.\n')
+
+  // First clean: splices `demo-server` out and DROPS its owned-entry claim.
+  const first = cleanWorkspace({ configPath })
+
+  expect(first.status).toBe('cleaned')
+  if (first.status !== 'cleaned') return
+  expect(first.meta.state).toBe('retained')
+  expect(readJsonValue(mcpPath)).toEqual({})
+  // The rewritten lock no longer claims any owned-entry record.
+  expect(
+    readLockOwnedArtifacts(configPath).some(
+      (artifact) => artifact.kind === 'owned-entries',
+    ),
+  ).toBe(false)
+
+  // The user manually re-creates the identical `demo-server`.
+  fs.writeFileSync(mcpPath, generatedMcp)
+
+  // Second clean: with no claim over `demo-server`, the user's re-added server SURVIVES.
+  const second = cleanWorkspace({ configPath })
+
+  expect(second.status).toBe('cleaned')
+  expect(fs.readFileSync(mcpPath, 'utf8')).toBe(generatedMcp)
+  expect(fs.readFileSync(mcpPath, 'utf8')).toContain('demo-server')
+})
+
+test('clean removes a custom-agent file, keeps a drifted sibling, and a later user-recreated identical file SURVIVES', () => {
+  // The same recreate-survives cycle for a whole-file record (a custom-agent file).
+  // The old byte-for-byte retention kept the removed file's content hash live, so a
+  // user who re-created an identical file had it deleted by the next clean. The rewrite
+  // drops the removed file's claim, so the re-created file is never agentplan's.
+  const { configPath, root } = generatedWorkspace()
+  const scoutPath = path.join(root, '.claude', 'agents', 'scout.md')
+  const scoutContent = fs.readFileSync(scoutPath, 'utf8')
+
+  // Drift a sibling so the lock is retained (rewritten), not deleted.
+  fs.appendFileSync(path.join(root, 'CLAUDE.md'), '\nUser edit.\n')
+
+  const first = cleanWorkspace({ configPath })
+
+  expect(first.status).toBe('cleaned')
+  if (first.status !== 'cleaned') return
+  expect(first.meta.state).toBe('retained')
+  expect(fs.existsSync(scoutPath)).toBe(false)
+  // The removed file's whole-file claim is dropped from the rewritten lock.
+  expect(
+    readLockOwnedArtifacts(configPath).some(
+      (artifact) => artifact.path === '.claude/agents/scout.md',
+    ),
+  ).toBe(false)
+
+  // The user re-creates the identical custom-agent file.
+  fs.mkdirSync(path.dirname(scoutPath), { recursive: true })
+  fs.writeFileSync(scoutPath, scoutContent)
+
+  // Second clean: no claim over it, so the user's re-created file SURVIVES.
+  const second = cleanWorkspace({ configPath })
+
+  expect(second.status).toBe('cleaned')
+  expect(fs.existsSync(scoutPath)).toBe(true)
+  expect(fs.readFileSync(scoutPath, 'utf8')).toBe(scoutContent)
+})
+
+test('clean with an UNKNOWN lock record strips nothing and retains the lock byte-for-byte', () => {
+  // Fail-closed: a raw lock artifact clean cannot parse (a malformed or future-version
+  // record) means the lock cannot be safely rewritten, so clean strips NOTHING and
+  // leaves the lock file byte-for-byte. Every owned artifact, the MCP entry, and
+  // AGENTS.md survive untouched.
+  const { configPath, root } = generatedWorkspace()
+  const ownedBefore = ownedAbsolutePaths(configPath, root)
+  const mcpPath = path.join(root, '.mcp.json')
+  const mcpBefore = fs.readFileSync(mcpPath, 'utf8')
+  const agentsPath = path.join(root, 'AGENTS.md')
+  const agentsBefore = fs.readFileSync(agentsPath, 'utf8')
+  const gitignorePath = path.join(root, '.gitignore')
+  const gitignoreBefore = fs.readFileSync(gitignorePath, 'utf8')
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lock = readMutableLock(lockPath)
+
+  // A future-version record kind `parseOwnedArtifacts` drops as unaccounted.
+  lock.artifacts.push({
+    id: 'future:thing',
+    path: 'future.json',
+    kind: 'quantum-record',
+  })
+  const lockBytes = `${JSON.stringify(lock, null, 2)}\n`
+
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.meta.state).toBe('retained')
+  if (result.meta.state === 'retained') {
+    expect(result.meta.unaccountedCount).toBeGreaterThanOrEqual(1)
+  }
+  expect(result.gitignore.state).toBe('retained')
+  expect(
+    result.ownedEntries.some((report) =>
+      report.entries.some((entry) => entry.result === 'declined'),
+    ),
+  ).toBe(true)
+
+  // Nothing was stripped anywhere.
+  for (const ownedPath of ownedBefore) {
+    expect(pathPresent(ownedPath)).toBe(true)
+  }
+
+  expect(fs.readFileSync(mcpPath, 'utf8')).toBe(mcpBefore)
+  expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBefore)
+  // The gitignore block is not stripped on the fail-closed path either.
+  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(gitignoreBefore)
+  // The lock is byte-for-byte unchanged (never rewritten).
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+})
+
+test('after a partial clean the rewritten lock never claims a record whose content was stripped', () => {
+  // The revoke-first ORDERING invariant, checked structurally at rest: every path or
+  // owned-entry record the clean reported stripped must be absent from the persisted
+  // lock's claims, so a later clean can never turn a stale hash on a user's re-created
+  // element.
+  const { configPath, root } = generatedWorkspace()
+
+  // Drift one whole-file artifact so the lock is retained (rewritten).
+  fs.appendFileSync(path.join(root, 'CLAUDE.md'), '\nUser edit.\n')
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.meta.state).toBe('retained')
+
+  const claims = readLockOwnedArtifacts(configPath)
+  const claimedPaths = new Set(claims.map((artifact) => artifact.path))
+
+  // No stripped whole-file artifact remains claimed.
+  for (const report of result.artifacts) {
+    if (report.state === 'removed') {
+      expect(claimedPaths.has(report.path)).toBe(false)
+    }
+  }
+
+  // A fully-spliced owned-entry record is dropped entirely, not left claiming the
+  // servers it just removed.
+  for (const report of result.ownedEntries) {
+    if (report.unresolvedStrategy) continue
+    const everyEntryStripped = report.entries.every(
+      (entry) => entry.result === 'applied' || entry.result === 'missing',
+    )
+    if (everyEntryStripped) {
+      expect(
+        claims.some(
+          (artifact) =>
+            artifact.kind === 'owned-entries' && artifact.path === report.path,
+        ),
+      ).toBe(false)
+    }
+  }
+})
+
+test('clean ends authority for a whole-file artifact already missing before clean', () => {
+  const { configPath, root } = generatedWorkspace()
+  const scoutPath = path.join(root, '.claude', 'agents', 'scout.md')
+  const scoutContent = fs.readFileSync(scoutPath, 'utf8')
+
+  fs.rmSync(scoutPath)
+  fs.appendFileSync(path.join(root, 'CLAUDE.md'), '\nUser edit.\n')
+
+  const first = cleanWorkspace({ configPath })
+
+  expect(first.status).toBe('cleaned')
+  expect(
+    readLockOwnedArtifacts(configPath).some(
+      (artifact) => artifact.path === '.claude/agents/scout.md',
+    ),
+  ).toBe(false)
+
+  fs.mkdirSync(path.dirname(scoutPath), { recursive: true })
+  fs.writeFileSync(scoutPath, scoutContent)
+
+  cleanWorkspace({ configPath })
+
+  expect(fs.readFileSync(scoutPath, 'utf8')).toBe(scoutContent)
+})
+
+test('clean ends authority for an owned entry already missing before clean', () => {
+  const { configPath, root } = generatedWorkspace()
+  const mcpPath = path.join(root, '.mcp.json')
+  const generatedMcp = fs.readFileSync(mcpPath, 'utf8')
+
+  fs.writeFileSync(mcpPath, '{}\n')
+  fs.appendFileSync(path.join(root, 'CLAUDE.md'), '\nUser edit.\n')
+
+  const first = cleanWorkspace({ configPath })
+
+  expect(first.status).toBe('cleaned')
+  expect(
+    readLockOwnedArtifacts(configPath).some(
+      (artifact) =>
+        artifact.kind === 'owned-entries' && artifact.path === '.mcp.json',
+    ),
+  ).toBe(false)
+
+  fs.writeFileSync(mcpPath, generatedMcp)
+  cleanWorkspace({ configPath })
+
+  expect(fs.readFileSync(mcpPath, 'utf8')).toBe(generatedMcp)
+})
+
+test('clean never executes a whole-file removal whose claim survived planning', () => {
+  const { configPath, root } = generatedWorkspace()
+  const scoutPath = path.join(root, '.claude', 'agents', 'scout.md')
+  const generatedScout = fs.readFileSync(scoutPath, 'utf8')
+
+  fs.writeFileSync(scoutPath, `${generatedScout}\nUser edit.\n`)
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => fs.writeFileSync(scoutPath, generatedScout),
+  })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(scoutPath, 'utf8')).toBe(generatedScout)
+  expect(
+    readLockOwnedArtifacts(configPath).some(
+      (artifact) => artifact.path === '.claude/agents/scout.md',
+    ),
+  ).toBe(true)
+})
+
+test('clean never executes an owned-entry removal against bytes changed after planning', () => {
+  const { configPath, root } = generatedWorkspace()
+  const mcpPath = path.join(root, '.mcp.json')
+  const generatedMcp = fs.readFileSync(mcpPath, 'utf8')
+  const driftedMcp = generatedMcp.replace('x.js', 'user.js')
+
+  expect(driftedMcp).not.toBe(generatedMcp)
+  fs.writeFileSync(mcpPath, driftedMcp)
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => fs.writeFileSync(mcpPath, generatedMcp),
+  })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(mcpPath, 'utf8')).toBe(generatedMcp)
+  expect(
+    readLockOwnedArtifacts(configPath).some(
+      (artifact) =>
+        artifact.kind === 'owned-entries' && artifact.path === '.mcp.json',
+    ),
+  ).toBe(true)
+})
+
+test('clean re-proves AGENTS.md immediately before unlinking it', () => {
+  const { configPath, root } = generatedWorkspace()
+  const agentsPath = path.join(root, 'AGENTS.md')
+  const generatedAgents = fs.readFileSync(agentsPath, 'utf8')
+  const editedAgents = `${generatedAgents}\nUser edit before commit.\n`
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => fs.writeFileSync(agentsPath, editedAgents),
+  })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.agents.state).toBe('preserved')
+  expect(result.meta.state).toBe('retained')
+  expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
+  expect(fs.existsSync(path.join(root, 'agentplan.schema.json'))).toBe(true)
+  expect(fs.readFileSync(agentsPath, 'utf8')).toBe(editedAgents)
+})
+
+test('clean checks raw unknown records before owned-entry migration', () => {
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lock = readMutableLock(lockPath)
+  const opencodeText =
+    '{\n  "mcp": {\n    "linear": { "type": "remote", "url": "https://x" }\n  }\n}\n'
+
+  fs.writeFileSync(path.join(root, 'opencode.json'), opencodeText)
+  lock.artifacts.push({
+    id: 'mcp:opencode',
+    path: 'opencode.json',
+    kind: 'file',
+    contentHash: hashText(opencodeText),
+  })
+  lock.artifacts.push({
+    id: 'mcp:opencode',
+    path: 'future.json',
+    kind: 'future-owned-entry',
+  })
+  const lockBytes = `${JSON.stringify(lock, null, 2)}\n`
+
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+  expect(fs.readFileSync(path.join(root, 'opencode.json'), 'utf8')).toBe(
+    opencodeText,
+  )
+})
+
+test('clean skips an array strip when the target changes after planning', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-array-clean-'))
+  const configPath = path.join(root, 'agentplan.jsonc')
+  const settingsPath = path.join(root, '.claude', 'settings.json')
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const plannedBytes = '{\n  "plugins": ["owned", "user"]\n}\n'
+  const changedBytes = '{\n  "plugins": ["owned", "user", "late"]\n}\n'
+  const paths = {
+    '["plugins"]': {
+      kind: 'array' as const,
+      hashes: [hashCanonicalValue('owned')],
+    },
+  }
+
+  tempDirs.push(root)
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+  fs.writeFileSync(configPath, '{"sources":{"instructions":[]}}\n')
+  fs.writeFileSync(settingsPath, plannedBytes)
+  fs.writeFileSync(
+    lockPath,
+    `${JSON.stringify(
+      {
+        version: 1,
+        artifacts: [
+          {
+            id: 'settings-array:test',
+            path: '.claude/settings.json',
+            kind: 'owned-array-entries',
+            paths,
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  const result = cleanWorkspace({
+    configPath,
+    resolveArrayCleanOperation: (record) => ({
+      ledgerId: record.id,
+      surfaceId: 'test',
+      rootRelativePath: record.path,
+      strategy: createJsoncOwnedEntryStrategy({ containerPath: [] }),
+      desired: [],
+      previousArrays: record.paths,
+    }),
+    beforeCommit: () => fs.writeFileSync(settingsPath, changedBytes),
+  })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(settingsPath, 'utf8')).toBe(changedBytes)
+  expect(fs.existsSync(lockPath)).toBe(false)
+})
+
+test('clean fails closed on conflicting whole-path claims', () => {
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const scoutPath = path.join(root, '.claude', 'agents', 'scout.md')
+  const scoutContent = fs.readFileSync(scoutPath, 'utf8')
+  const lock = readMutableLock(lockPath)
+
+  lock.artifacts.push({
+    id: 'custom-agent:conflict',
+    path: '.claude/agents/scout.md',
+    kind: 'file',
+    contentHash: hashText(`${scoutContent}\nconflict\n`),
+  })
+  const lockBytes = `${JSON.stringify(lock, null, 2)}\n`
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.meta.state).toBe('retained')
+  if (result.meta.state === 'retained') {
+    expect(result.meta.unaccountedCount).toBeGreaterThan(0)
+  }
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+  expect(fs.readFileSync(scoutPath, 'utf8')).toBe(scoutContent)
+})
+
+test('clean fails closed on conflicting claims for one owned entry', () => {
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const mcpPath = path.join(root, '.mcp.json')
+  const mcpContent = fs.readFileSync(mcpPath, 'utf8')
+  const lock = readMutableLock(lockPath)
+  const record = lock.artifacts.find(
+    (artifact) =>
+      isRecord(artifact) &&
+      artifact.kind === 'owned-entries' &&
+      artifact.path === '.mcp.json',
+  )
+
+  expect(isRecord(record) && isRecord(record.entries)).toBe(true)
+  if (!isRecord(record) || !isRecord(record.entries)) return
+
+  lock.artifacts.push({
+    ...record,
+    entries: { ...record.entries, 'demo-server': 'f'.repeat(64) },
+  })
+  const lockBytes = `${JSON.stringify(lock, null, 2)}\n`
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+  expect(fs.readFileSync(mcpPath, 'utf8')).toBe(mcpContent)
+})
+
+test('clean ends unresolved claims when their containing files are missing', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-unresolved-'))
+  const configPath = path.join(root, 'agentplan.jsonc')
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const entryPath = path.join(root, 'future-entry.json')
+  const arrayPath = path.join(root, 'future-array.json')
+  const entryBytes = '{"mine":{"command":"user"}}\n'
+  const arrayBytes = '{"plugins":["owned"]}\n'
+
+  tempDirs.push(root)
+  fs.writeFileSync(configPath, '{"sources":{"instructions":[]}}\n')
+  fs.writeFileSync(
+    lockPath,
+    `${JSON.stringify(
+      {
+        version: 1,
+        artifacts: [
+          {
+            id: 'future-entries:test',
+            path: 'future-entry.json',
+            kind: 'owned-entries',
+            entries: {
+              mine: hashCanonicalValue({ command: 'user' }),
+            },
+          },
+          {
+            id: 'future-array:test',
+            path: 'future-array.json',
+            kind: 'owned-array-entries',
+            paths: {
+              '["plugins"]': {
+                kind: 'array',
+                hashes: [hashCanonicalValue('owned')],
+              },
+            },
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  const first = cleanWorkspace({ configPath })
+
+  expect(first.status).toBe('cleaned')
+  if (first.status !== 'cleaned') return
+  expect(first.meta.state).toBe('deleted')
+  expect(fs.existsSync(lockPath)).toBe(false)
+
+  fs.writeFileSync(entryPath, entryBytes)
+  fs.writeFileSync(arrayPath, arrayBytes)
+
+  const second = cleanWorkspace({ configPath })
+
+  expect(second.status).toBe('nothing-to-clean')
+  expect(fs.readFileSync(entryPath, 'utf8')).toBe(entryBytes)
+  expect(fs.readFileSync(arrayPath, 'utf8')).toBe(arrayBytes)
+})
+
+test('clean fails closed when a whole-file record traverses an in-root symlinked parent', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-alias-clean-'))
+  const configPath = path.join(root, 'agentplan.jsonc')
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const settingsDir = path.join(root, '.gemini')
+  const settingsPath = path.join(settingsDir, 'settings.json')
+  const settingsBytes = '{"theme":"user"}\n'
+
+  tempDirs.push(root)
+  fs.mkdirSync(settingsDir)
+  fs.writeFileSync(configPath, '{"sources":{"instructions":[]}}\n')
+  fs.writeFileSync(settingsPath, settingsBytes)
+  fs.symlinkSync('.gemini', path.join(root, 'alias'))
+  const lockBytes = `${JSON.stringify(
+    {
+      version: 1,
+      artifacts: [
+        {
+          id: 'custom-agent:alias',
+          path: 'alias/settings.json',
+          kind: 'file',
+          contentHash: hashText(settingsBytes),
+        },
+      ],
+    },
+    null,
+    2,
+  )}\n`
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(settingsPath, 'utf8')).toBe(settingsBytes)
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+})
+
+test('clean accepts same-named MCP and settings claims at disjoint logical paths', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-grain-clean-'))
+  const configPath = path.join(root, 'agentplan.jsonc')
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const opencodePath = path.join(root, 'opencode.json')
+  const server = { type: 'local', command: ['node', 'x.js'] }
+  const opencodeBytes = `${JSON.stringify(
+    { mcp: { theme: server }, theme: 'dark', user: true },
+    null,
+    2,
+  )}\n`
+
+  tempDirs.push(root)
+  fs.writeFileSync(configPath, '{"sources":{"instructions":[]}}\n')
+  fs.writeFileSync(opencodePath, opencodeBytes)
+  fs.writeFileSync(
+    lockPath,
+    `${JSON.stringify(
+      {
+        version: 1,
+        artifacts: [
+          {
+            id: 'mcp-entries:opencode',
+            path: 'opencode.json',
+            kind: 'owned-entries',
+            entries: { theme: hashCanonicalValue(server) },
+          },
+          {
+            id: 'settings-entries:opencode',
+            path: 'opencode.json',
+            kind: 'owned-entries',
+            entries: { theme: hashCanonicalValue('dark') },
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  const result = cleanWorkspace({ configPath })
+  const cleaned = readJsonValue(opencodePath)
+
+  expect(result.status).toBe('cleaned')
+  expect(isRecord(cleaned)).toBe(true)
+  if (!isRecord(cleaned)) return
+  expect(cleaned.user).toBe(true)
+  expect(cleaned.theme).toBeUndefined()
+  if (isRecord(cleaned.mcp)) expect(cleaned.mcp.theme).toBeUndefined()
+  expect(fs.existsSync(lockPath)).toBe(false)
+})
+
+test('clean skips a whole-file strip when its parent identity changes after planning', () => {
+  const { configPath, root } = generatedWorkspace()
+  const agentsDir = path.join(root, '.claude', 'agents')
+  const oldAgentsDir = path.join(root, '.claude', 'agents-old')
+  const userDir = path.join(root, 'user-agents')
+  const scoutPath = path.join(agentsDir, 'scout.md')
+  const scoutContent = fs.readFileSync(scoutPath, 'utf8')
+  const userScoutPath = path.join(userDir, 'scout.md')
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => {
+      fs.renameSync(agentsDir, oldAgentsDir)
+      fs.mkdirSync(userDir)
+      fs.writeFileSync(userScoutPath, scoutContent)
+      fs.symlinkSync('../user-agents', agentsDir)
+    },
+  })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(userScoutPath, 'utf8')).toBe(scoutContent)
+  expect(fs.lstatSync(agentsDir).isSymbolicLink()).toBe(true)
+})
+
+test('clean resolves case-variant protected paths by directory-entry identity', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-case-clean-'))
+  const root = path.join(parent, '12345')
+  const configPath = path.join(root, 'agentplan.jsonc')
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const settingsDir = path.join(root, '.claude')
+  const settingsPath = path.join(settingsDir, 'settings.json')
+  const probePath = path.join(root, '.case-probe')
+  const settingsBytes = '{"theme":"user"}\n'
+
+  tempDirs.push(parent)
+  fs.mkdirSync(settingsDir, { recursive: true })
+  fs.writeFileSync(configPath, '{"sources":{"instructions":[]}}\n')
+  fs.writeFileSync(probePath, 'probe\n')
+
+  let caseVariantResolves = false
+  try {
+    const lower = fs.statSync(probePath)
+    const upper = fs.statSync(path.join(root, '.CASE-PROBE'))
+    caseVariantResolves = lower.dev === upper.dev && lower.ino === upper.ino
+  } catch {
+    caseVariantResolves = false
+  }
+  if (!caseVariantResolves) return
+
+  fs.writeFileSync(settingsPath, settingsBytes)
+  const lockBytes = `${JSON.stringify(
+    {
+      version: 1,
+      artifacts: [
+        {
+          id: 'native-file:case-alias',
+          path: '.CLAUDE/settings.json',
+          kind: 'native-file',
+          contentHash: hashText(settingsBytes),
+          executable: false,
+        },
+      ],
+    },
+    null,
+    2,
+  )}\n`
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result.status).toBe('cleaned')
+  expect(fs.readFileSync(settingsPath, 'utf8')).toBe(settingsBytes)
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+})
+
+test('clean fails closed when the lock is replaced with identical bytes after planning', () => {
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const scoutPath = path.join(root, '.claude', 'agents', 'scout.md')
+  const lockBytes = fs.readFileSync(lockPath, 'utf8')
+  const scoutBytes = fs.readFileSync(scoutPath, 'utf8')
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => {
+      fs.rmSync(lockPath)
+      fs.writeFileSync(lockPath, lockBytes)
+    },
+  })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.meta.state).toBe('retained')
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+  expect(fs.readFileSync(scoutPath, 'utf8')).toBe(scoutBytes)
+})
+
+test('clean preserves a same-byte AGENTS replacement after planning', () => {
+  const { configPath, root } = generatedWorkspace()
+  const agentsPath = path.join(root, 'AGENTS.md')
+  const agentsBytes = fs.readFileSync(agentsPath, 'utf8')
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => {
+      fs.rmSync(agentsPath)
+      fs.writeFileSync(agentsPath, agentsBytes)
+    },
+  })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.agents.state).toBe('preserved')
+  expect(result.meta.state).toBe('retained')
+  expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBytes)
+  expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
+})
+
+test('clean preserves a same-byte AGENTS replacement when an inode is reused', () => {
+  const { configPath, root } = generatedWorkspace()
+  const agentsPath = path.join(root, 'AGENTS.md')
+  const agentsBytes = fs.readFileSync(agentsPath, 'utf8')
+  const realLstatSync = fs.lstatSync.bind(fs)
+  let replaced = false
+  let plannedIdentity: FileIdentity | undefined
+
+  vi.spyOn(fs, 'lstatSync').mockImplementation((filePath, options) => {
+    const stats = realLstatSync(filePath, options)
+    if (
+      path.resolve(String(filePath)) !== agentsPath ||
+      typeof options !== 'object' ||
+      options?.bigint !== true ||
+      !('ctimeNs' in stats)
+    ) {
+      return stats
+    }
+
+    if (!replaced) {
+      plannedIdentity = {
+        dev: stats.dev,
+        ino: stats.ino,
+        ctimeNs: stats.ctimeNs,
+      }
+      return stats
+    }
+
+    const replacementIdentity = plannedIdentity
+    if (replacementIdentity === undefined) return stats
+
+    // Model a filesystem that reuses the old inode after unlink. The replacement
+    // still has a newer ctime, which must prevent AGENTS.md deletion.
+    return new Proxy(stats, {
+      get(currentStats, property, receiver) {
+        if (property === 'dev') return replacementIdentity.dev
+        if (property === 'ino') return replacementIdentity.ino
+        if (property === 'ctimeNs') return replacementIdentity.ctimeNs + 1n
+        return Reflect.get(currentStats, property, receiver)
+      },
+    })
+  })
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => {
+      fs.rmSync(agentsPath)
+      fs.writeFileSync(agentsPath, agentsBytes)
+      replaced = true
+    },
+  })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.agents.state).toBe('preserved')
+  expect(result.meta.state).toBe('retained')
+  expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBytes)
+  expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
+})
+
+test('clean reports a managed gitignore block that becomes malformed at commit', () => {
+  const { configPath, root } = generatedWorkspace()
+  const gitignorePath = path.join(root, '.gitignore')
+  const generated = fs.readFileSync(gitignorePath, 'utf8')
+  const malformed = `# BEGIN agentplan (managed - do not edit)\n${generated}`
+
+  const result = cleanWorkspace({
+    configPath,
+    beforeCommit: () => fs.writeFileSync(gitignorePath, malformed),
+  })
+
+  expect(result.status).toBe('cleaned')
+  if (result.status !== 'cleaned') return
+  expect(result.gitignore.state).toBe('malformed')
+  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(malformed)
+  vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  expect(emitCleanReport(configPath, result, 'text')).toBe(1)
 })

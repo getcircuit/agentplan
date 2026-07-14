@@ -43,4 +43,23 @@ function mapGeminiServerEntry(
   return mapMcpServersEntry(server, { remoteTransportType: 'http' })
 }
 
-export { mapGeminiServerEntry }
+/**
+ * The owned-entry surface mapper for Gemini: omits disabled servers (enablement
+ * lives in a separate file, not settings.json) by returning `undefined`, and maps
+ * every enabled server through {@link mapGeminiServerEntry}. The planner treats
+ * `undefined` as "omit", so a disabled server is neither upserted nor left behind.
+ */
+function mapGeminiOwnedEntry(
+  server: McpConfig['servers'][string],
+): McpServersEntry | undefined {
+  return server.enabled ? mapGeminiServerEntry(server) : undefined
+}
+
+/**
+ * Gemini substitutes `$VAR` and `${VAR}` in env/headers values
+ * (google-gemini.github.io/gemini-cli MCP docs). `{env:VAR}` carries no `$`
+ * and is a literal for Gemini, so it must not pass the secrets gate there.
+ */
+const GEMINI_ENV_REFERENCE = /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/
+
+export { GEMINI_ENV_REFERENCE, mapGeminiOwnedEntry, mapGeminiServerEntry }

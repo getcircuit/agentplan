@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest'
 
 import { scanManagedEntryForSecrets } from './owned-entry-secrets.ts'
-import { OWNED_ENTRY_MCP_SURFACE_BY_ID } from './owned-entry-surfaces.ts'
+import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './owned-entry-targets.ts'
 
 /** The production per-surface env-reference patterns the doctor gate uses. */
 function envReference(surfaceId: string): RegExp {
-  const surface = OWNED_ENTRY_MCP_SURFACE_BY_ID.get(surfaceId)
+  const surface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(surfaceId)
   // Every JSONC surface carries an env-reference pattern (its generic secrets
   // gate needs it); only Codex omits it, and it is not tested here.
   if (!surface?.envReference) {

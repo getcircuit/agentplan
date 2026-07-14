@@ -66,15 +66,15 @@ sources. Everything else is generated — never edit it directly (see
 `agentplan.jsonc` accepts these top-level keys. `doctor` rejects unknown keys;
 `generate` tolerates them (so a shared config survives branch switches).
 
-| Key         | Type                                     | Purpose                                                                                                                     |
-| ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `$schema`   | string                                   | Editor schema pointer. Use `"./agentplan.schema.json"`.                                                                     |
-| `extends`   | `string \| string[]`                     | Base config(s) to inherit, resolved relative to this file. **One level only** — a base that itself `extends` is not chased. |
-| `sources`   | object                                   | Where instructions, skills, and subagents are read from.                                                                    |
-| `skills`    | `Record<string, "enabled"\|"disabled">`  | Which skills are on (cascade, see [Skills](#skills)).                                                                       |
-| `targets`   | `Record<AgentId, "enabled"\|"disabled">` | The one gate per harness (see [Harnesses](#supported-harnesses)).                                                           |
-| `mcp`       | `Record<name, server>`                   | MCP server registry (see [MCP servers](#mcp-servers)).                                                                      |
-| `gitignore` | boolean                                  | Whether agentplan writes a managed `.gitignore` block for its outputs.                                                      |
+| Key         | Type                                     | Purpose                                                                                                                                                    |
+| ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$schema`   | string                                   | Editor schema pointer. Use `"./agentplan.schema.json"`.                                                                                                    |
+| `extends`   | `string \| string[]`                     | Base config(s) to inherit, resolved relative to this file. **One level only** — a base that itself `extends` is not chased.                                |
+| `sources`   | object                                   | External content pulled from disk: instructions, skills, custom agents, [whole harness-native files](#native-files), and [owned settings keys](#settings). |
+| `skills`    | `Record<string, "enabled"\|"disabled">`  | Which skills are on (cascade, see [Skills](#skills)).                                                                                                      |
+| `targets`   | `Record<AgentId, "enabled"\|"disabled">` | The one gate per harness (see [Harnesses](#supported-harnesses)).                                                                                          |
+| `mcp`       | `Record<name, server>`                   | MCP server registry (see [MCP servers](#mcp-servers)).                                                                                                     |
+| `gitignore` | boolean                                  | Whether agentplan writes a managed `.gitignore` block for its outputs.                                                                                     |
 
 Merge order is **base → your config → built-in defaults** (defaults last, so
 they never erase your intent). `targets` and `mcp` merge by key; an `mcp`
@@ -170,6 +170,58 @@ agent is skipped (with a notice) instead of silently shipped as writable.
 elsewhere, never skipped. See [docs/custom-agents.md](docs/custom-agents.md) for
 the full per-harness translation table.
 
+### Native files
+
+`sources.files` distributes whole harness-native files — a Claude output style, a
+`statusline.sh`, a `.cursor/sandbox.json` — copied verbatim into their shared
+harness directories, owned per file and re-materialized on `generate`. Each entry
+is a `{ from, to }` pair (the `cp`/`rsync` direction); targets are restricted to
+known harness directories.
+
+```jsonc
+"sources": {
+  "files": [
+    { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" }
+  ]
+}
+```
+
+A shared base config can declare the set once and every downstream config
+inherits it (repoint or drop individual entries under `extends`). See
+[docs/usage.md](docs/usage.md#sourcesfiles) for the mapping, allowlist, and
+override rules.
+
+### Settings
+
+`sources.settings` owns individual top-level keys inside a harness's own config
+file: an `outputStyle` in `.claude/settings.json`, a `model` in
+`.codex/config.toml`, a `theme` in `opencode.json`. These files are co-authored.
+You write your keys, agentplan contributes only the keys you declare, and every
+other key stays yours. Each entry is a `{ from, to, keys }` triple: `from` is the
+fragment file holding the keys, `to` is the co-authored target config file (its
+harness and format are resolved from the registry, so there is no `target`
+field), and `keys` is the required list of top-level keys to own.
+
+```jsonc
+"sources": {
+  "settings": [
+    {
+      "from": "shared/.claude/settings.keys.json",
+      "to": ".claude/settings.json",
+      "keys": ["outputStyle", "statusLine"]
+    }
+  ]
+}
+```
+
+Ownership is per key: the identity is the pair `(to, key)`, so a base config can
+declare the set once and every downstream config inherits it (repoint or drop
+individual keys under `extends`). Hand-edit an owned key and agentplan
+relinquishes that one key rather than overwrite it. Targeting a reserved key (the
+MCP block key on a co-hosted file, or VS Code's `inputs`) is an error. See
+[docs/usage.md](docs/usage.md#sourcessettings) for the keys list, reserved keys,
+and override rules.
+
 ### MCP servers
 
 `mcp` is a flat map from server name to definition. **Type is inferred** —
@@ -208,21 +260,25 @@ emits each server in the right shape per tool (`.mcp.json`, `.cursor/mcp.json`,
 ### Supported harnesses
 
 `targets` is the single gate per agent — one entry controls every surface that
-agent owns (instructions, skills, subagents, MCP). Values are `"enabled"` or
+agent owns (instructions, skills, subagents, native files, settings, MCP). Values are `"enabled"` or
 `"disabled"`. **Omit** an agent to follow auto-detection (the tool is
 "installed" if its global config dir exists under `$HOME`); an explicit value
 always wins over detection.
 
-| `AgentId`    | Instruction file       | Skills           | MCP artifact                         |
-| ------------ | ---------------------- | ---------------- | ------------------------------------ |
-| `opencode`   | native `AGENTS.md`     | —                | `opencode.json`                      |
-| `claudeCode` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`                          |
-| `codex`      | native `AGENTS.md`     | —                | `.codex/config.toml`                 |
-| `cursor`     | native `AGENTS.md`     | —                | `.cursor/mcp.json`                   |
-| `junie`      | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`                |
-| `gemini`     | `GEMINI.md`            | —                | `.gemini/settings.json`              |
-| `copilot`    | native `AGENTS.md`     | —                | `.vscode/mcp.json`                   |
-| `pi`         | native `AGENTS.md`     | —                | — (via the `pi-subagents` extension) |
+<!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
+
+| `AgentId`    | Instruction file       | Skills           | MCP artifact                         | Settings                |
+| ------------ | ---------------------- | ---------------- | ------------------------------------ | ----------------------- |
+| `opencode`   | native `AGENTS.md`     | —                | `opencode.json`                      | `opencode.json`         |
+| `claudeCode` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`                          | `.claude/settings.json` |
+| `codex`      | native `AGENTS.md`     | —                | `.codex/config.toml`                 | `.codex/config.toml`    |
+| `cursor`     | native `AGENTS.md`     | —                | `.cursor/mcp.json`                   | —                       |
+| `junie`      | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`                | —                       |
+| `gemini`     | `GEMINI.md`            | —                | `.gemini/settings.json`              | `.gemini/settings.json` |
+| `copilot`    | native `AGENTS.md`     | —                | `.vscode/mcp.json`                   | `.vscode/settings.json` |
+| `pi`         | native `AGENTS.md`     | —                | — (via the `pi-subagents` extension) | —                       |
+
+<!-- END GENERATED support-table -->
 
 An MCP file is only written when servers are declared **and** the tool is
 enabled/detected — an enabled agent with no servers gets bridges but no empty

@@ -16,6 +16,18 @@ afterEach(() => {
   }
 })
 
+/**
+ * The rendered owned-entry targets for one server's arrow line (`name -> a, b, c`)
+ * in the text list output, split and SORTED. The list projection is now
+ * surfaceId-sorted (design-07 `.3`), so tests compare the target set, not the
+ * exact rendered position.
+ */
+function arrowTargets(stdout: string, serverName: string): string[] {
+  const match = stdout.match(new RegExp(`${serverName} -> ([^\\n]+)`))
+  if (!match) throw new Error(`no arrow line for server '${serverName}'`)
+  return match[1].split(', ').sort()
+}
+
 function makeTempWorkspace(): string {
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-list-'),
@@ -115,7 +127,9 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
   )
   // A declared server renders one line with its materialized owned-entry
   // targets (opencode + cursor are detection-defaulted via the fake home).
-  expect(result.stdout).toMatch(/docs -> opencode, cursor/)
+  // Order-insensitive (design-07 `.3`): the projection is surfaceId-sorted, so the
+  // rendered target list is compared as a set (split + sort before compare).
+  expect(arrowTargets(result.stdout, 'docs')).toEqual(['cursor', 'opencode'])
   // Every MCP surface is owned-entries (design-04): the whole-file target-status
   // block is gone, so no per-target or inactive rows appear.
   expect(result.stdout).not.toContain('inactive-target')
@@ -158,26 +172,31 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   expect(textList.stdout).not.toContain('.junie/mcp/mcp.json')
   // A declared-but-disabled server renders without an arrow.
   expect(textList.stdout).toMatch(/archived \(disabled\)/)
-  // The enabled server renders with its materialized owned-entry targets, in
-  // owned-entry registry order.
-  expect(textList.stdout).toMatch(/docs -> opencode, claudeCode, cursor/)
+  // The enabled server renders with its materialized owned-entry targets.
+  // Order-insensitive (design-07 `.3`): split + sort before compare.
+  expect(arrowTargets(textList.stdout, 'docs')).toEqual([
+    'claudeCode',
+    'cursor',
+    'opencode',
+  ])
 
   const jsonList = runAgentplan(workspaceRoot, ['list', '--json'])
 
   expect(jsonList.status).toBe(0)
   const output = JSON.parse(jsonList.stdout)
 
-  // All three enabled surfaces project through the owned-entry path, in
-  // owned-entry registry order; the whole-file target table is empty.
-  expect(output.mcp.desiredTargets).toEqual([
-    'opencode',
+  // All three enabled surfaces project through the owned-entry path; the
+  // whole-file target table is empty. Order-insensitive (design-07 `.3`): the
+  // projection is surfaceId-sorted, so compare the target sets (sort before compare).
+  expect([...output.mcp.desiredTargets].sort()).toEqual([
     'claudeCode',
     'cursor',
+    'opencode',
   ])
-  expect(output.mcp.materializedTargets).toEqual([
-    'opencode',
+  expect([...output.mcp.materializedTargets].sort()).toEqual([
     'claudeCode',
     'cursor',
+    'opencode',
   ])
   // Per-entry ownership rows replace the whole-file managed-in-sync state.
   expect(output.managedEntries).toEqual(
@@ -240,9 +259,13 @@ test('list JSON exposes MCP artifact status collections', () => {
   // invisible to list until the next generate updates the entries in place.
   expect(output.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
-    desiredTargets: ['opencode', 'cursor'],
-    materializedTargets: ['opencode', 'cursor'],
   })
+  // Order-insensitive (design-07 `.3`): sort before compare.
+  expect([...output.mcp.desiredTargets].sort()).toEqual(['cursor', 'opencode'])
+  expect([...output.mcp.materializedTargets].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
   // The per-entry ownership rows carry the managed state instead.
   expect(output.managedEntries).toEqual(
     expect.arrayContaining([

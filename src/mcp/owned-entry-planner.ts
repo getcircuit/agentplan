@@ -27,12 +27,13 @@ import { resolveAgentGate } from '../gate.ts'
 import type { TargetPreference } from '../gate.ts'
 import { isRecord } from '../validation.ts'
 import type { AgentId } from '../agents/index.ts'
-import { OWNED_ENTRY_MCP_SURFACES } from './owned-entry-surfaces.ts'
-import { mcpOwnedEntriesLedgerId } from './targets.ts'
+import { OWNED_ENTRY_MCP_TARGETS } from './owned-entry-targets.ts'
+import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
+import {
+  MCP_OWNED_ENTRIES_LEDGER_PREFIX,
+  mcpOwnedEntriesLedgerId,
+} from './targets.ts'
 import type { McpConfig } from './validator.ts'
-
-/** Ledger id prefix for an owned-entry MCP record (this increment's shape). */
-const MCP_OWNED_ENTRIES_LEDGER_PREFIX = 'mcp-entries:'
 
 type OwnedEntryMcpPlan = {
   /**
@@ -53,6 +54,13 @@ type OwnedEntryMcpPlanInput = {
    * here for removal derivation and touch-time proofs.
    */
   lock: unknown
+  /**
+   * The surfaces to plan over. Defaults to the registered owned-entry MCP
+   * surfaces, so production behavior is unchanged. A test injects a synthetic
+   * surface (e.g. `surfaceId !== targetId`) to prove the gate keys on `targetId`,
+   * not `surfaceId`.
+   */
+  surfaces?: readonly OwnedEntryMcpTarget[]
 }
 
 /**
@@ -63,7 +71,7 @@ type OwnedEntryMcpPlanInput = {
  * built from it, is deterministic and diff-clean.
  */
 function desiredUpserts(
-  surface: (typeof OWNED_ENTRY_MCP_SURFACES)[number],
+  surface: (typeof OWNED_ENTRY_MCP_TARGETS)[number],
   mcp: McpConfig,
 ): Array<{ name: string; value: unknown }> {
   const upserts: Array<{ name: string; value: unknown }> = []
@@ -118,7 +126,10 @@ function previousEntryHashes(
  *   for an undetected agent): remove every previously-claimed entry, upsert
  *   none. The file stays; only the surface's own entries leave. (This is the
  *   owned-entry analogue of "a disabled target removes its artifact" — but never
- *   the file.)
+ *   the file.) The SETTINGS planner now MATCHES this exactly (`settings-plan.ts`):
+ *   a disabled settings target removes every previously-owned key too, so the
+ *   disable lifecycle is uniform across every surface (design-06 §"the gate";
+ *   design-07's abstraction-evaluation byproduct, resolved).
  * - Surface ENABLED with desired servers: upsert each, remove any previously
  *   claimed entry no longer desired.
  * - Surface ENABLED with zero desired servers but a prior record: removals only
@@ -130,19 +141,24 @@ function buildOwnedEntryMcpPlan(
   input: OwnedEntryMcpPlanInput,
 ): OwnedEntryMcpPlan {
   const { mcp, targets, detectedTargets, lock } = input
+  const surfaces = input.surfaces ?? OWNED_ENTRY_MCP_TARGETS
   const operations: OwnedEntryOperation[] = []
 
-  for (const surface of OWNED_ENTRY_MCP_SURFACES) {
+  for (const surface of surfaces) {
     // The generic planner handles only surfaces with a per-server mapper
     // (opencode, Gemini). Codex plans through its own mapMcpToCodexEntries path.
     if (!surface.mapServer) continue
-    const { surfaceId, artifactPath } = surface
+    const { surfaceId, targetId, artifactPath } = surface
 
     const previousHashes = previousEntryHashes(surfaceId, artifactPath, lock)
+    // Gate on `targetId` (the `targets.<agentId>` key), NEVER on `surfaceId`.
+    // The lock record is keyed by `surfaceId`; the gate is keyed by the owning
+    // agent. They coincide for every harness today but are deliberately
+    // decoupled so one agent can own several surfaces.
     const gate = resolveAgentGate(
-      surfaceId as AgentId,
+      targetId,
       targets,
-      detectedTargets.has(surfaceId as AgentId),
+      detectedTargets.has(targetId),
     )
 
     // A disabled surface upserts nothing; an enabled one upserts every desired
@@ -202,7 +218,7 @@ function projectOwnedEntryMcpTargets(
   mcp: McpConfig,
   enabledTargets: Set<AgentId>,
 ): OwnedEntryTargetProjection[] {
-  return OWNED_ENTRY_MCP_SURFACES.map((surface) => {
+  return OWNED_ENTRY_MCP_TARGETS.map((surface) => {
     const emittedServers: string[] = []
     const omittedServers: string[] = []
 
@@ -220,9 +236,12 @@ function projectOwnedEntryMcpTargets(
 
     return {
       surfaceId: surface.surfaceId,
-      targetId: surface.surfaceId,
+      // Report (and gate `enabled`) on the surface's own `targetId`, not its
+      // `surfaceId`. list keys its target rows by this, so a decoupled surface
+      // is labelled and enabled by its owning agent.
+      targetId: surface.targetId,
       artifactPath: surface.artifactPath,
-      enabled: enabledTargets.has(surface.surfaceId as AgentId),
+      enabled: enabledTargets.has(surface.targetId),
       emittedServers,
       omittedServers,
     }

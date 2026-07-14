@@ -475,3 +475,116 @@ test('retargets a managed symlink and reports it applied', () => {
   ])
   expect(fs.readlinkSync(linkPath)).toBe('../../sources/example')
 })
+
+test('lands an executable write with the exec bits set', () => {
+  const content = '#!/bin/sh\necho hi\n'
+  const operations = emptyOperations()
+  operations.writes.push({
+    rootRelativePath: '.claude/statusline.sh',
+    content,
+    executable: true,
+  })
+
+  const outcomes = materializeArtifacts({ operations, rootDir })
+
+  expect(outcomes).toEqual([
+    {
+      rootRelativePath: '.claude/statusline.sh',
+      operation: 'write',
+      result: 'applied',
+    },
+  ])
+  const filePath = path.join(rootDir, '.claude/statusline.sh')
+  expect(fs.statSync(filePath).mode & 0o111).toBe(0o111)
+  // Only the exec bits ride along; the source's read/write bits are never
+  // leaked, so the file lands at the fixed 0o755, not some copied mode.
+  expect(fs.statSync(filePath).mode & 0o777).toBe(0o755)
+})
+
+test('reconciles a non-exec file with identical bytes back to executable and reports applied', () => {
+  const content = '#!/bin/sh\necho hi\n'
+  const filePath = path.join(rootDir, '.claude/statusline.sh')
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, content)
+  // The exec bit was lost (e.g. a core.fileMode=false checkout), but the bytes
+  // are already correct — the unchanged short-circuit must still fix the mode.
+  fs.chmodSync(filePath, 0o644)
+
+  const operations = emptyOperations()
+  operations.writes.push({
+    rootRelativePath: '.claude/statusline.sh',
+    content,
+    executable: true,
+    previousContentHash: hashText(content),
+  })
+
+  const outcomes = materializeArtifacts({ operations, rootDir })
+
+  expect(outcomes).toEqual([
+    {
+      rootRelativePath: '.claude/statusline.sh',
+      operation: 'write',
+      result: 'applied',
+    },
+  ])
+  expect(fs.statSync(filePath).mode & 0o111).toBe(0o111)
+})
+
+test('reports unchanged when identical bytes already carry the desired exec bits', () => {
+  const content = '#!/bin/sh\necho hi\n'
+  const filePath = path.join(rootDir, '.claude/statusline.sh')
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, content)
+  fs.chmodSync(filePath, 0o755)
+  const originalMtime = fs.statSync(filePath).mtimeMs
+
+  const operations = emptyOperations()
+  operations.writes.push({
+    rootRelativePath: '.claude/statusline.sh',
+    content,
+    executable: true,
+    previousContentHash: hashText(content),
+  })
+
+  const outcomes = materializeArtifacts({ operations, rootDir })
+
+  expect(outcomes).toEqual([
+    {
+      rootRelativePath: '.claude/statusline.sh',
+      operation: 'write',
+      result: 'unchanged',
+    },
+  ])
+  // Nothing was touched, not even a chmod, so the mtime is preserved.
+  expect(fs.statSync(filePath).mtimeMs).toBe(originalMtime)
+})
+
+test('leaves the mode at the default and never chmods when executable is undefined', () => {
+  const content = 'managed instructions\n'
+  const operations = emptyOperations()
+  operations.writes.push({ rootRelativePath: 'AGENTS.md', content })
+
+  const outcomes = materializeArtifacts({ operations, rootDir })
+
+  expect(outcomes).toEqual([
+    { rootRelativePath: 'AGENTS.md', operation: 'write', result: 'applied' },
+  ])
+  const filePath = path.join(rootDir, 'AGENTS.md')
+  // No exec bit is ever introduced for the ordinary write path.
+  expect(fs.statSync(filePath).mode & 0o111).toBe(0)
+
+  // A second identical run still short-circuits to unchanged, exactly as before.
+  const rerun = materializeArtifacts({
+    operations: (() => {
+      const ops = emptyOperations()
+      ops.writes.push({
+        rootRelativePath: 'AGENTS.md',
+        content,
+        previousContentHash: hashText(content),
+      })
+      return ops
+    })(),
+    rootDir,
+  })
+  expect(rerun[0].result).toBe('unchanged')
+})

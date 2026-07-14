@@ -74,6 +74,17 @@ type ManagedEntryListEntry = {
   name: string
 }
 
+/**
+ * One native file agentplan owns (design-05): a whole-file harness artifact
+ * materialized from a `nativeFiles` source→destination pair. `path` is the
+ * materialized destination; `executable` is the recorded exec-bit state.
+ * Reporting-only (the lock's recorded ownership); doctor judges disk drift.
+ */
+type NativeFileListEntry = {
+  path: string
+  executable: boolean
+}
+
 /** Resolved instruction sources and harness status from the lock file. */
 type ListResult = {
   configPath: string
@@ -88,6 +99,12 @@ type ListResult = {
    * owned-entry records (opencode, Gemini).
    */
   managedEntries: ManagedEntryListEntry[]
+  /**
+   * Native files agentplan owns inside harness directories, one row per
+   * materialized destination, sorted by path. Read from the lock's `native-file`
+   * records (design-05).
+   */
+  nativeFiles: NativeFileListEntry[]
   skills: ListSkillsSummary
 }
 
@@ -195,6 +212,24 @@ function buildManagedEntries(lock: Lock): ManagedEntryListEntry[] {
   )
 }
 
+/**
+ * Flattens the lock's `native-file` records into one sorted row per owned native
+ * file. Reads through `parseOwnedArtifacts`, so a malformed record carries no
+ * row, matching every other lock reader.
+ */
+function buildNativeFiles(lock: Lock): NativeFileListEntry[] {
+  const rows: NativeFileListEntry[] = []
+
+  for (const record of parseOwnedArtifacts(
+    (lock as { artifacts?: unknown }).artifacts,
+  )) {
+    if (record.kind !== 'native-file') continue
+    rows.push({ path: record.path, executable: record.executable })
+  }
+
+  return rows.sort((left, right) => left.path.localeCompare(right.path))
+}
+
 function readLockFile(lockFile: string): Lock | null {
   if (!fs.existsSync(lockFile)) {
     return null
@@ -241,6 +276,7 @@ function list({
       }),
     ),
     managedEntries: buildManagedEntries(lock),
+    nativeFiles: buildNativeFiles(lock),
     skills: buildSkillsSummary(configPath),
   }
 }
@@ -250,5 +286,6 @@ export {
   type ListResult,
   type ListSkillsSummary,
   type ManagedEntryListEntry,
+  type NativeFileListEntry,
   type UniversalAgentListEntry,
 }

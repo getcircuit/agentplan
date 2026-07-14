@@ -5,6 +5,14 @@
 
 import type { McpConfig } from '../mcp/validator.ts'
 
+/**
+ * The single top-level container key the whole `mcpServers` family owns its MCP
+ * server entries under. Claude Code, Cursor, Junie, and Gemini all read servers
+ * from `mcpServers.<name>`, so the family fact lives here once and each adapter
+ * references it for its surface `containerKey` and strategy `containerPath`.
+ */
+const MCP_SERVERS_CONTAINER_KEY = 'mcpServers'
+
 type McpServersLocalEntry = {
   command: string
   args?: string[]
@@ -101,5 +109,9 @@ function mapMcpServersEntry(
   return entry
 }
 
-export { mapMcpServersEntry, mapMcpToMcpServersConfig }
+export {
+  MCP_SERVERS_CONTAINER_KEY,
+  mapMcpServersEntry,
+  mapMcpToMcpServersConfig,
+}
 export type { McpServersBuildOptions, McpServersConfig, McpServersEntry }

@@ -2,6 +2,7 @@ import { type Diagnostic } from '../diagnostics.ts'
 import { type OwnedArtifact } from './ledger.ts'
 import { type ArtifactOperations } from './materialize.ts'
 import { type OwnedEntryOperation } from './owned-entry.ts'
+import { type SettingsMergeOperation } from '../settings/settings-merge.ts'
 
 /**
  * One materialized surface's contribution to a generate run: its apply-time
@@ -27,6 +28,15 @@ type SurfacePlan = {
   ledger: OwnedArtifact[]
   diagnostics: Diagnostic[]
   ownedEntryOperations?: OwnedEntryOperation[]
+  /**
+   * Grouped array-element merge operations (design-08): the settings surface's
+   * array-containing owned keys, spliced by element-level provenance rather than
+   * whole value. They fold into the SAME per-file `executeFileSteps` read-modify-
+   * write as `ownedEntryOperations`, so a co-hosted file (an array-free key AND an
+   * array-containing key) still lands in one write. Only the settings surface
+   * emits them; absent everywhere else.
+   */
+  settingsMergeOperations?: SettingsMergeOperation[]
 }
 
 export type { SurfacePlan }

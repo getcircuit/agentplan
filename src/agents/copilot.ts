@@ -2,6 +2,15 @@ import { mapVscodeServersEntry } from './vscode-servers.ts'
 import type { VscodeServersEntry } from './vscode-servers.ts'
 import type { McpConfig } from '../mcp/validator.ts'
 
+/**
+ * The single top-level container key Copilot/VS Code owns its MCP server entries
+ * under in `.vscode/mcp.json` — `servers`, NOT `mcpServers`
+ * (code.visualstudio.com/docs/agents/reference/mcp-configuration). The SAME value
+ * placed in the copilot surface's `entryLocation.containerPath` and exposed
+ * (as the head segment) via the projected `mcpContainerKey`.
+ */
+const VSCODE_MCP_CONTAINER_KEY = 'servers'
+
 // GitHub Copilot's only project-scoped, file-backed MCP surface is the VS Code
 // config `.vscode/mcp.json`, whose root key is `servers` (not `mcpServers`)
 // (https://code.visualstudio.com/docs/agents/reference/mcp-configuration,
@@ -34,4 +43,31 @@ function mapCopilotServerEntry(
   return mapVscodeServersEntry(server)
 }
 
-export { mapCopilotServerEntry }
+/**
+ * VS Code resolves `${input:id}` variables from a top-level `inputs` array
+ * (code.visualstudio.com/docs/agents/reference/mcp-configuration). It is
+ * user-authored indirection that other keys reference, so a settings entry must
+ * not claim it. This is the FILE-SPECIFIC reserved extra for Copilot's settings
+ * surface (`.vscode/settings.json`) — it is NOT an MCP container key (VS Code's
+ * MCP servers live in the separate `.vscode/mcp.json`), so it cannot be derived
+ * from the MCP registry by-path scan and must be declared on this adapter.
+ */
+const VSCODE_INPUTS_KEY = 'inputs'
+
+/**
+ * VS Code (Copilot) resolves two indirection forms in `.vscode/mcp.json`:
+ * `${input:id}` prompts for a value from the top-level `inputs` array
+ * (code.visualstudio.com/docs/agents/reference/mcp-configuration), and
+ * `${env:VAR}` reads an environment variable (the general VS Code variable
+ * reference, code.visualstudio.com/docs/reference/variables-reference). Either
+ * form is indirection; a bare `$VAR` or `${VAR}` is a literal for VS Code.
+ */
+const VSCODE_ENV_REFERENCE =
+  /\$\{(input:[A-Za-z0-9_-]+|env:[A-Za-z_][A-Za-z0-9_]*)\}/
+
+export {
+  mapCopilotServerEntry,
+  VSCODE_ENV_REFERENCE,
+  VSCODE_INPUTS_KEY,
+  VSCODE_MCP_CONTAINER_KEY,
+}

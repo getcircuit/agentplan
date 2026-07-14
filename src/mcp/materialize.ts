@@ -1,7 +1,7 @@
 import { emptyOperations } from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
 import type { ArtifactLedgerRecord } from '../artifacts/ledger.ts'
-import { OWNED_ENTRY_SURFACE_PATHS } from './owned-entry-surfaces.ts'
+import { isOwnedEntrySurfacePath } from '../owned-entry-paths.ts'
 
 type McpOrphanRemovalPlan = {
   /** The whole-file removals to execute, one per record in `removable`. */
@@ -42,7 +42,7 @@ function planMcpOrphanRemovals(
   const preserved: ArtifactLedgerRecord[] = []
 
   for (const orphan of orphaned) {
-    if (OWNED_ENTRY_SURFACE_PATHS.has(orphan.artifactPath)) {
+    if (isOwnedEntrySurfacePath(orphan.artifactPath)) {
       preserved.push(orphan)
       continue
     }

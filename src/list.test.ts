@@ -118,16 +118,25 @@ test('list reports managed MCP artifacts and server materialization', () => {
   // (opencode + cursor via the fake home markers) ride the owned-entry
   // projections — desired and materialized targets plus one managed-entry row
   // per file.
-  expect(result?.mcp.servers).toContainEqual(
-    expect.objectContaining({
-      name: 'docs',
-      enabled: true,
-      desiredTargets: ['opencode', 'cursor'],
-      materializedTargets: ['opencode', 'cursor'],
-      omittedTargets: [],
-    }),
+  // Order-insensitive (design-07 `.3`): the owned-entry projection is now sorted
+  // by surfaceId, so the target arrays are compared as sets (sort before compare).
+  const docsServer = result?.mcp.servers.find(
+    (server) => server.name === 'docs',
   )
-  expect(result?.mcp.materializedTargets).toEqual(['opencode', 'cursor'])
+  expect(docsServer).toMatchObject({ name: 'docs', enabled: true })
+  expect([...(docsServer?.desiredTargets ?? [])].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
+  expect([...(docsServer?.materializedTargets ?? [])].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
+  expect(docsServer?.omittedTargets).toEqual([])
+  expect([...(result?.mcp.materializedTargets ?? [])].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
   // The lock records per-entry ownership; list flattens it to one row per
   // managed server entry in each user-owned file.
   expect(result?.managedEntries).toContainEqual({
@@ -169,7 +178,11 @@ test('list keeps owned MCP entries listed as managed when the config changed but
 
   const result = list({ configPath })
 
-  expect(result?.mcp.materializedTargets).toEqual(['opencode', 'cursor'])
+  // Order-insensitive (design-07 `.3`): sort before compare.
+  expect([...(result?.mcp.materializedTargets ?? [])].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
   expect(result?.managedEntries).toContainEqual({
     file: '.cursor/mcp.json',
     name: 'docs',

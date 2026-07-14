@@ -20,7 +20,7 @@ import type { Lock } from '../src/lock.ts'
  * per-server `[mcp_servers.*]` entries; the user owns the file.
  */
 
-const toml = createTomlOwnedEntryStrategy()
+const toml = createTomlOwnedEntryStrategy({ containerPath: ['mcp_servers'] })
 
 function asRecord(doc: unknown): Record<string, unknown> {
   if (doc !== null && typeof doc === 'object') {

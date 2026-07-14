@@ -1,8 +1,65 @@
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 
-import { expandHome, resolveUserPath } from './paths.ts'
+import {
+  expandHome,
+  isCaseInsensitiveFilesystem,
+  resolveUserPath,
+} from './paths.ts'
+
+const tmpDirs: string[] = []
+afterEach(() => {
+  for (const dir of tmpDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+function makeTmpDir(suffix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `agentplan-fs-${suffix}-`))
+  tmpDirs.push(dir)
+  return dir
+}
+
+test('isCaseInsensitiveFilesystem probes without writing any file into the root', () => {
+  const dir = makeTmpDir('probe')
+  const before = fs.readdirSync(dir)
+
+  isCaseInsensitiveFilesystem(dir)
+
+  // The old probe wrote a temp file into the root that a crash could leave
+  // behind (committable). The inode-based probe must touch nothing.
+  expect(fs.readdirSync(dir)).toEqual(before)
+})
+
+test('isCaseInsensitiveFilesystem agrees with the actual filesystem it runs on', () => {
+  const dir = makeTmpDir('truth')
+
+  // Ground truth, computed independently: create a lowercase-named entry and see
+  // whether its uppercased spelling resolves to the same inode.
+  fs.writeFileSync(path.join(dir, 'casecheck'), '')
+  let groundTruth = false
+  try {
+    groundTruth =
+      fs.statSync(path.join(dir, 'casecheck')).ino ===
+      fs.statSync(path.join(dir, 'CASECHECK')).ino
+  } catch {
+    groundTruth = false
+  }
+
+  expect(isCaseInsensitiveFilesystem(dir)).toBe(groundTruth)
+})
+
+test('isCaseInsensitiveFilesystem defaults to case-sensitive for an unflippable basename', () => {
+  // A purely numeric last segment has no letter to case-flip, so the probe
+  // cannot run — it must assume case-sensitive rather than guess a collision.
+  const parent = makeTmpDir('numeric')
+  const numeric = path.join(parent, '12345')
+  fs.mkdirSync(numeric)
+
+  expect(isCaseInsensitiveFilesystem(numeric)).toBe(false)
+})
 
 test('expandHome expands a leading ~ to the home directory and leaves other paths alone', () => {
   expect(expandHome('~')).toBe(os.homedir())

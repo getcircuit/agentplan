@@ -21,17 +21,36 @@ import { parseOwnedArtifacts } from '../../artifacts/ledger.ts'
 import type { OwnedEntryArtifact } from '../../artifacts/ledger.ts'
 import type {
   OwnedEntryDesire,
+  OwnedEntryFormatStrategy,
   OwnedEntryOperation,
 } from '../../artifacts/owned-entry.ts'
-import { createTomlOwnedEntryStrategy } from '../../artifacts/toml-strategy.ts'
+import { OWNED_ENTRY_MCP_TARGET_BY_ID } from '../../mcp/owned-entry-targets.ts'
 import { mcpOwnedEntriesLedgerId } from '../../mcp/targets.ts'
 import type { McpConfig } from '../../mcp/validator.ts'
 import { isRecord } from '../../validation.ts'
 import { mapMcpToCodexEntries } from './index.ts'
 
-/** The Codex MCP surface id and its user-owned config path (design-04). */
+/** The Codex MCP surface id; the lookup key into the owned-entry projection. */
 const CODEX_SURFACE_ID = 'codex'
-const CODEX_CONFIG_PATH = '.codex/config.toml'
+
+/**
+ * The registered Codex MCP surface — the single source of its config path and
+ * TOML splice strategy (design-07 `.3`). Read from the owned-entry projection so
+ * this planner never re-states Codex's path/container/strategy; only
+ * Codex-specific VALIDATION (trust, blocked keys, `args`, secrets gate) stays in
+ * Codex's own modules. Throws if Codex is not registered, which is a
+ * registry-wiring bug, never a user condition.
+ */
+function codexMcpSurface(): {
+  artifactPath: string
+  createStrategy: () => OwnedEntryFormatStrategy
+} {
+  const surface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(CODEX_SURFACE_ID)
+  if (!surface) {
+    throw new Error('codex MCP surface is not registered')
+  }
+  return surface
+}
 
 /**
  * The result of planning the Codex owned-entry surface for one generate run:
@@ -52,11 +71,12 @@ type CodexOwnedEntryPlan = {
 function readPreviousCodexEntryHashes(lock: unknown): Record<string, string> {
   const artifacts = isRecord(lock) ? parseOwnedArtifacts(lock.artifacts) : []
   const ledgerId = mcpOwnedEntriesLedgerId(CODEX_SURFACE_ID)
+  const configPath = codexMcpSurface().artifactPath
   const record = artifacts.find(
     (entry): entry is OwnedEntryArtifact =>
       entry.kind === 'owned-entries' &&
       entry.id === ledgerId &&
-      entry.path === CODEX_CONFIG_PATH,
+      entry.path === configPath,
   )
   return record ? { ...record.entries } : {}
 }
@@ -121,19 +141,20 @@ function planCodexOwnedEntrySurface(
     return { operation: null }
   }
 
+  const surface = codexMcpSurface()
+
   return {
     operation: {
       ledgerId: mcpOwnedEntriesLedgerId(CODEX_SURFACE_ID),
-      rootRelativePath: CODEX_CONFIG_PATH,
+      rootRelativePath: surface.artifactPath,
       desiredEntries,
       previousHashes,
-      strategy: createTomlOwnedEntryStrategy(),
+      strategy: surface.createStrategy(),
     },
   }
 }
 
 export {
-  CODEX_CONFIG_PATH,
   CODEX_SURFACE_ID,
   planCodexOwnedEntrySurface,
   readPreviousCodexEntryHashes,

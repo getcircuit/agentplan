@@ -49,6 +49,7 @@ function serversOf(doc: unknown): Record<string, unknown> {
 }
 
 const jsonStrategy: OwnedEntryFormatStrategy = {
+  containerPath: ['servers'],
   parse(text) {
     if (text.trim() === '') return {}
     try {

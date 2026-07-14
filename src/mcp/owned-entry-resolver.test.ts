@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest'
 
 import type { OwnedEntryArtifact } from '../artifacts/ledger.ts'
-import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
+import { resolveMcpOwnedEntryStrategy } from './owned-entry-resolver.ts'
 
 function record(id: string, filePath: string): OwnedEntryArtifact {
   return { id, path: filePath, kind: 'owned-entries', entries: { a: 'h' } }
 }
 
 test('resolves the opencode record to a strategy keyed on the mcp container', () => {
-  const strategy = resolveOwnedEntryStrategy(
+  const strategy = resolveMcpOwnedEntryStrategy(
     record('mcp-entries:opencode', 'opencode.json'),
   )
   expect(strategy).toBeDefined()
@@ -18,7 +18,7 @@ test('resolves the opencode record to a strategy keyed on the mcp container', ()
 })
 
 test('resolves the gemini record to a strategy keyed on the mcpServers container', () => {
-  const strategy = resolveOwnedEntryStrategy(
+  const strategy = resolveMcpOwnedEntryStrategy(
     record('mcp-entries:gemini', '.gemini/settings.json'),
   )
   expect(strategy).toBeDefined()
@@ -30,7 +30,7 @@ test('resolves the gemini record to a strategy keyed on the mcpServers container
 })
 
 test('resolves the codex record to a TOML strategy keyed on mcp_servers', () => {
-  const strategy = resolveOwnedEntryStrategy(
+  const strategy = resolveMcpOwnedEntryStrategy(
     record('mcp-entries:codex', '.codex/config.toml'),
   )
   expect(strategy).toBeDefined()
@@ -43,7 +43,7 @@ test('resolves nothing for an unregistered surface id', () => {
   // A fabricated surface id no known surface claims: the fail-closed example the
   // pipeline tests use now that codex is a real TOML surface.
   expect(
-    resolveOwnedEntryStrategy(
+    resolveMcpOwnedEntryStrategy(
       record('mcp-entries:nonexistent', 'nowhere.json'),
     ),
   ).toBeUndefined()
@@ -51,7 +51,7 @@ test('resolves nothing for an unregistered surface id', () => {
 
 test('resolves nothing for an id without the mcp-entries prefix', () => {
   expect(
-    resolveOwnedEntryStrategy(record('mcp:opencode', 'opencode.json')),
+    resolveMcpOwnedEntryStrategy(record('mcp:opencode', 'opencode.json')),
   ).toBeUndefined()
 })
 
@@ -59,7 +59,7 @@ test('resolves nothing when the record path disagrees with the known surface pat
   // A tampered or stale lock pointing an opencode id at a different file must
   // not resolve: the id and path have to agree with a registered surface.
   expect(
-    resolveOwnedEntryStrategy(
+    resolveMcpOwnedEntryStrategy(
       record('mcp-entries:opencode', 'somewhere/else.json'),
     ),
   ).toBeUndefined()

@@ -27,6 +27,8 @@ test('configLayer extracts the declared sections, ignoring noise', () => {
     skills: {},
     mcp: { knip: { command: 'npx' } },
     targets: { cursor: 'disabled' },
+    nativeFiles: [],
+    settings: [],
   })
 })
 
@@ -60,7 +62,199 @@ test('configLayer degrades to empty sections for a non-object', () => {
     skills: {},
     mcp: {},
     targets: {},
+    nativeFiles: [],
+    settings: [],
   })
+})
+
+test('configLayer extracts sources.files tagged with the layer id, skipping malformed entries', () => {
+  const layer = configLayer(
+    {
+      sources: {
+        files: [
+          { from: 'src/statusline.sh', to: '.claude/statusline.sh' },
+          { to: '.cursor/sandbox.json', drop: true },
+          42, // non-object → skipped
+          { from: 'x' }, // no string `to` → skipped (cannot be keyed)
+          { to: '.claude/keep', from: 'y', drop: false }, // drop:false is not a tombstone
+        ],
+      },
+    },
+    'base.jsonc',
+  )
+
+  expect(layer.nativeFiles).toEqual([
+    {
+      to: '.claude/statusline.sh',
+      from: 'src/statusline.sh',
+      layer: 'base.jsonc',
+    },
+    { to: '.cursor/sandbox.json', drop: true, layer: 'base.jsonc' },
+    { to: '.claude/keep', from: 'y', layer: 'base.jsonc' },
+  ])
+})
+
+test('configLayer yields empty nativeFiles for a non-array and defaults the layer to self', () => {
+  expect(configLayer({ sources: { files: 'nope' } }).nativeFiles).toEqual([])
+
+  const selfLayer = configLayer({
+    sources: { files: [{ to: '.claude/x', from: 'y' }] },
+  })
+  expect(selfLayer.nativeFiles).toEqual([
+    { to: '.claude/x', from: 'y', layer: 'self' },
+  ])
+})
+
+test('configLayer extracts sources.settings tagged with the layer id, skipping malformed entries', () => {
+  const layer = configLayer(
+    {
+      sources: {
+        settings: [
+          {
+            from: 'shared/.claude/settings.keys.json',
+            to: '.claude/settings.json',
+            keys: ['outputStyle', 'statusLine'],
+          },
+          // No `keys` → own-all: the entry keeps no `keys`, so the resolver
+          // discovers the fragment's top-level keys.
+          { from: 'shared/opencode.keys.json', to: 'opencode.json' },
+          // A per-key tombstone: `drop` is an array, preserved RAW.
+          { to: '.codex/config.toml', drop: ['model'] },
+          42, // non-object → skipped
+          { from: 'x', keys: ['a'] }, // no string `to` → skipped (cannot be keyed)
+          { to: '.gemini/settings.json', keys: ['ok', 7] }, // keys preserved RAW
+          // A non-array `keys` passes through RAW too: it is NOT dropped, so the
+          // resolver can reject the malformed shape loud instead of it silently
+          // normalizing into a live own-all.
+          { from: 'shared/x.keys.json', to: '.vscode/settings.json', keys: 3 },
+          // A non-array `drop` (a bare `true`) likewise passes through RAW so the
+          // resolver rejects it, rather than it vanishing into a live own-all.
+          { to: '.claude/drop-true.json', drop: true },
+        ],
+      },
+    },
+    'base.jsonc',
+  )
+
+  expect(layer.settings).toEqual([
+    {
+      to: '.claude/settings.json',
+      from: 'shared/.claude/settings.keys.json',
+      keys: ['outputStyle', 'statusLine'],
+      layer: 'base.jsonc',
+    },
+    {
+      to: 'opencode.json',
+      from: 'shared/opencode.keys.json',
+      layer: 'base.jsonc',
+    },
+    // `drop` is the tombstone identity: an array passes through RAW (the resolver
+    // validates its members), so the tombstone reaches the fold intact.
+    {
+      to: '.codex/config.toml',
+      drop: ['model'],
+      layer: 'base.jsonc',
+    },
+    // `keys` is the ownership identity: a non-string member is preserved RAW here
+    // (not coerced away) so the resolver can reject the malformed entry LOUD
+    // rather than silently narrowing it to a valid-looking `['ok']`.
+    { to: '.gemini/settings.json', keys: ['ok', 7], layer: 'base.jsonc' },
+    // A non-array `keys` is preserved RAW (not dropped), so the resolver rejects
+    // the malformed shape loud instead of it silently narrowing to a valid own-all.
+    {
+      to: '.vscode/settings.json',
+      from: 'shared/x.keys.json',
+      keys: 3,
+      layer: 'base.jsonc',
+    },
+    // A non-array `drop` (a bare `true`) is preserved RAW so the resolver rejects
+    // it, rather than it vanishing into an entry that looks like a bad own-all.
+    { to: '.claude/drop-true.json', drop: true, layer: 'base.jsonc' },
+  ])
+})
+
+test('configLayer yields empty settings for a non-array and defaults the layer to self', () => {
+  expect(configLayer({ sources: { settings: 'nope' } }).settings).toEqual([])
+
+  const selfLayer = configLayer({
+    sources: {
+      settings: [{ to: '.claude/settings.json', from: 'shared/keys.json' }],
+    },
+  })
+  expect(selfLayer.settings).toEqual([
+    { to: '.claude/settings.json', from: 'shared/keys.json', layer: 'self' },
+  ])
+})
+
+test('loadInheritedConfig preserves settings order and tags each base with its path', () => {
+  const dir = tempDir()
+
+  fs.writeFileSync(
+    path.join(dir, 'a.json'),
+    JSON.stringify({
+      sources: {
+        settings: [
+          {
+            from: 'a/keys.json',
+            to: '.claude/settings.json',
+            keys: ['outputStyle'],
+          },
+        ],
+      },
+    }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'b.json'),
+    JSON.stringify({
+      sources: {
+        settings: [{ to: '.claude/settings.json', drop: ['outputStyle'] }],
+      },
+    }),
+  )
+
+  const merged = loadInheritedConfig(dir, ['a.json', 'b.json'])
+
+  expect(merged.settings).toEqual([
+    {
+      to: '.claude/settings.json',
+      from: 'a/keys.json',
+      keys: ['outputStyle'],
+      layer: 'a.json',
+    },
+    {
+      to: '.claude/settings.json',
+      drop: ['outputStyle'],
+      layer: 'b.json',
+    },
+  ])
+})
+
+test('loadInheritedConfig preserves nativeFiles order and tags each base with its path', () => {
+  const dir = tempDir()
+
+  fs.writeFileSync(
+    path.join(dir, 'a.json'),
+    JSON.stringify({
+      sources: {
+        files: [{ from: 'a/status.sh', to: '.claude/statusline.sh' }],
+      },
+    }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'b.json'),
+    JSON.stringify({
+      sources: { files: [{ to: '.claude/statusline.sh', drop: true }] },
+    }),
+  )
+
+  const merged = loadInheritedConfig(dir, ['a.json', 'b.json'])
+
+  // Order is base-array order (a then b), each tagged with its own path so the
+  // fold can tell them apart.
+  expect(merged.nativeFiles).toEqual([
+    { to: '.claude/statusline.sh', from: 'a/status.sh', layer: 'a.json' },
+    { to: '.claude/statusline.sh', drop: true, layer: 'b.json' },
+  ])
 })
 
 test('loadInheritedConfig reads and merges the extends chain', () => {

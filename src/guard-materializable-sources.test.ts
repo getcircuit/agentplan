@@ -128,3 +128,48 @@ test('a fully disjoint config produces no overlap diagnostics', () => {
     }),
   ).toEqual([])
 })
+
+// Major 5 (tracked task): a settings fragment that IS its own target
+// (`from == to`) is rejected pre-read. Otherwise the executor's semantic
+// self-heal would re-adopt a user's drifted owned key as an agentplan claim.
+test('a settings entry whose from equals its to is rejected as an overlap', () => {
+  const diagnostics = guardMaterializableSources(root, {
+    sources: {
+      settings: [
+        { from: 'opencode.json', to: 'opencode.json', keys: ['theme'] },
+      ],
+    },
+  })
+
+  expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
+})
+
+// The same from==to caught across a path-alias spelling, since both resolve to
+// one absolute path before comparison.
+test('a settings entry from==to is rejected even when the to is spelled differently', () => {
+  const diagnostics = guardMaterializableSources(root, {
+    sources: {
+      settings: [
+        { from: 'opencode.json', to: './opencode.json', keys: ['theme'] },
+      ],
+    },
+  })
+
+  expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
+})
+
+test('a settings entry with a disjoint fragment and target is clean', () => {
+  const diagnostics = guardMaterializableSources(root, {
+    sources: {
+      settings: [
+        {
+          from: 'shared/opencode.keys.json',
+          to: 'opencode.json',
+          keys: ['theme'],
+        },
+      ],
+    },
+  })
+
+  expect(diagnostics).toEqual([])
+})

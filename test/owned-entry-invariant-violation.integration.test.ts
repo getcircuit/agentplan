@@ -36,10 +36,10 @@ vi.mock('../src/artifacts/jsonc-strategy.ts', async (importOriginal) => {
       config: Parameters<typeof actual.createJsoncOwnedEntryStrategy>[0],
     ) => {
       const real = actual.createJsoncOwnedEntryStrategy(config)
-      // Corrupt only the copilot surface ('servers' is its unique container
-      // key); every other surface keeps the real strategy, so the same run
+      // Corrupt only the copilot surface (`['servers']` is its unique container
+      // path); every other surface keeps the real strategy, so the same run
       // proves the decline is bounded to the buggy surface.
-      if (config.containerKey !== 'servers') return real
+      if (config.containerPath[0] !== 'servers') return real
 
       return {
         ...real,

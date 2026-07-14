@@ -25,6 +25,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { customAgentsSurfaces } from './agents/index.ts'
+import { isUnderDir } from './paths.ts'
 import { writeIfChanged } from './write-atomic.ts'
 
 const BEGIN_MARKER = '# BEGIN agentplan (managed - do not edit)'
@@ -48,16 +49,6 @@ const SKILLS_COLLAPSED_DIR = '.agents'
  */
 function customAgentDirs(): string[] {
   return customAgentsSurfaces().map(({ surface }) => surface.dir)
-}
-
-/**
- * Whether `candidate` is `dir` itself or a path nested under it. Used to fold an
- * owned artifact onto the directory pattern that already covers it. Both inputs
- * are root-relative POSIX paths from the lock and the registry, so a plain
- * prefix test on segment boundaries is sufficient and stays platform-agnostic.
- */
-function isUnderDir(candidate: string, dir: string): boolean {
-  return candidate === dir || candidate.startsWith(`${dir}/`)
 }
 
 /**

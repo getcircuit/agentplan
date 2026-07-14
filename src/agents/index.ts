@@ -1,8 +1,48 @@
 import path from 'node:path'
 
-import { collectClaudeCodeMcpDiagnostics } from './claude-code.ts'
-import { collectOpencodeMcpDiagnostics } from './opencode.ts'
+// Each MCP adapter owns its own operational facts (entry location, per-server
+// mapper, env-reference regex) and exports them; this registry imports those
+// values to populate each harness's McpSurface, so the adapter is the single
+// source of truth (design-07 `.3`/`.11`). The entry location (container path +
+// format + optional birth) is now one descriptor from which both the splice
+// strategy and the reserved container key derive — see `entryLocation` below.
+// These are runtime value imports from the adapter modules — the same shape as
+// the diagnostics collectors already imported here — and none of the adapters
+// import this module's AGENTS array back, so there is no runtime cycle.
+import {
+  CLAUDE_CODE_ENV_REFERENCE,
+  collectClaudeCodeMcpDiagnostics,
+  mapClaudeCodeServerEntry,
+} from './claude-code.ts'
+import {
+  mapCopilotServerEntry,
+  VSCODE_ENV_REFERENCE,
+  VSCODE_INPUTS_KEY,
+  VSCODE_MCP_CONTAINER_KEY,
+} from './copilot.ts'
+import { CURSOR_ENV_REFERENCE, mapCursorServerEntry } from './cursor.ts'
+import { GEMINI_ENV_REFERENCE, mapGeminiOwnedEntry } from './gemini.ts'
+import { JUNIE_ENV_REFERENCE, mapJunieServerEntry } from './junie.ts'
+import { MCP_SERVERS_CONTAINER_KEY } from './mcp-servers.ts'
+import {
+  collectOpencodeMcpDiagnostics,
+  mapOpencodeServerEntry,
+  OPENCODE_ENV_REFERENCE,
+  OPENCODE_MCP_CONTAINER_KEY,
+  OPENCODE_SCHEMA_URL,
+} from './opencode.ts'
 import type { AgentMcpDiagnosticCollector } from './mcp-diagnostics.ts'
+// Codex's TOML container key lives with the TOML strategy (its format home);
+// imported here to populate the resolver-only codex McpSurface's entry location.
+// toml-strategy.ts imports nothing from this registry, so no runtime cycle.
+import { CODEX_MCP_CONTAINER_KEY } from '../artifacts/toml-strategy.ts'
+// Type-only (erased at build, so no runtime cycle): the per-server mapper type
+// the McpSurface `mapServer` slot references, and the entry-location descriptor
+// its `entryLocation` slot carries (its shared builder lives in that module).
+import type {
+  McpEntryLocation,
+  OwnedEntryServerMapper,
+} from '../mcp/owned-entry-targets.ts'
 
 type AgentId =
   | 'opencode'
@@ -334,7 +374,7 @@ type CustomAgentExtensionSignal = {
 /**
  * One MCP surface an agent declares. Every MCP surface owns per-server entries
  * inside a user-owned native config file (design-04): the owned-entry planner
- * (see mcp/owned-entry-surfaces.ts) drives materialization from the per-server
+ * (see mcp/owned-entry-targets.ts) drives materialization from the per-server
  * mappers keyed by `surfaceId`. This registry row carries only the surface
  * identity plus its optional runtime diagnostics; the artifact shape lives with
  * the owned-entry surface registry.
@@ -353,6 +393,11 @@ type McpSurface = {
    * gate stays per-agent even when an agent owns multiple surfaces.
    */
   targetId: AgentId
+  /**
+   * The co-authored, USER-owned config file this surface splices its MCP server
+   * entries into. agentplan owns ONLY its managed entries here, NEVER the whole
+   * file (contrast a `*Artifact` path, a file agentplan owns wholesale).
+   */
   artifactPath: string
   /**
    * Per-target runtime compatibility diagnostics for otherwise valid config:
@@ -361,13 +406,145 @@ type McpSurface = {
    * receives and the pre-filtering contract.
    */
   collectDiagnostics?: AgentMcpDiagnosticCollector
+  /**
+   * Where this surface keeps its MCP server entries inside the co-authored config
+   * file: the container path, format, and opencode's birth scaffolding, as ONE
+   * descriptor. Both the splice strategy (via `buildMcpStrategy`) and the reserved
+   * container key (`containerPath[0]`, projected as `mcpContainerKey`) derive from
+   * this single source, so the key the splicer edits and the key the
+   * settings-target registry reserves can never drift. Sourced from the harness
+   * adapter (its container key const + format; opencode's schema URL).
+   */
+  entryLocation: McpEntryLocation
+  /**
+   * Maps one canonical MCP server to the value this surface writes under its
+   * container, or `undefined` to omit it (a disabled server on a harness that
+   * persists enablement outside the config). Present only for surfaces the
+   * generic (JSONC) planner handles; Codex is resolver-only (plans through its
+   * own path) and omits it.
+   */
+  mapServer?: OwnedEntryServerMapper
+  /**
+   * This harness's documented env-reference syntax as a regex, used by the
+   * generic secrets gate. Present only for the JSONC surfaces the generic gate
+   * scans; Codex runs its own TOML-specific gate and omits it.
+   */
+  envReference?: RegExp
 }
 
+/**
+ * One settings surface an agent declares: a co-authored harness config file
+ * agentplan owns per-KEY at the document root (design-06), the same ownership
+ * class as an `mcp` surface but with the document root as its container instead
+ * of a single key. `format` picks the JSON or TOML splicer; `reservedExtras` are
+ * the FILE-SPECIFIC top-level keys a settings entry must never claim (VS Code's
+ * `inputs`) beyond any MCP block key co-hosted on the same file (that key is
+ * derived by-path from the mcp surfaces, not restated here).
+ *
+ * design-07 `.4` moves settings declarations onto each adapter and derives the
+ * central `SETTINGS_TARGETS` list from these rows: the five settings-owning
+ * harnesses (claudeCode, codex, opencode, gemini, copilot) each declare one here,
+ * and `src/settings/settings-targets.ts` projects them (carrying each surface's
+ * `targetId` through onto the `SettingsTarget` and computing `reservedKeys` by
+ * the by-path MCP scan).
+ */
+type SettingsSurface = {
+  kind: 'settings'
+  /**
+   * Stable identity for this settings surface, unique across all surfaces; keys
+   * the lock ledger (`settings-entries:<surfaceId>`) and the doctor/list
+   * projections. Equals the agent id for every harness today.
+   */
+  surfaceId: string
+  /**
+   * The agent id whose `targets.<agentId>` entry gates this surface — the coarse
+   * per-agent gate every surface honors (mirrors the mcp surface's split).
+   */
+  targetId: AgentId
+  /**
+   * The co-authored, USER-owned config file this surface splices its managed
+   * top-level keys into. agentplan owns ONLY its managed keys here, NEVER the
+   * whole file (contrast a `*Artifact` path, a file agentplan owns wholesale).
+   */
+  artifactPath: string
+  /** JSON for every settings target but codex, TOML for `.codex/config.toml`. */
+  format: 'json' | 'toml'
+  /**
+   * File-specific top-level keys a settings entry must NOT target (VS Code's
+   * `inputs`). The MCP block key of a co-hosted file is reserved separately by a
+   * by-path scan over the mcp surfaces, so it is not restated here.
+   */
+  reservedExtras: string[]
+}
+
+/**
+ * One harness's native-file TERRITORY: the dot-dir a `sources.files` `to` may
+ * write into (design-05, "Harness attribution"). This surface is
+ * ATTRIBUTION-ONLY. It declares a territory a native whole-file copy may target
+ * and names the harness that owns it; it materializes NO fixed artifact of its
+ * own. The concrete files that land inside `root` are USER-declared via
+ * `sources.files`, each owned per-file with lock kind `native-file`
+ * (design-05); this surface exists solely so `native-target.ts` can attribute an
+ * expanded `to` to its owning harness without any derivation.
+ *
+ * `root` is a single dot-prefixed root-relative segment (`.claude`, `.opencode`).
+ * It has no fixed materialized output path, so it contributes nothing to
+ * `surfaceWritePaths`/`materializedOutputs` (see the documented no-op arms
+ * there): a native file's containment and collision are checked per-`to` at plan
+ * time (`native-files-plan.ts`), not from this surface.
+ *
+ * Why declared, not derived: design-07 makes every surface family adapter-owned;
+ * this promotes the last one. The former `native-target` derivation read the
+ * leading segment of each harness's `customAgents.dir`/`skills.path` and
+ * hardcoded a `.github` exception (Copilot nests `.github/agents` under shared
+ * repo infra, never a harness-private native root). Making the root an explicit
+ * adapter declaration removes both the heuristic and the exception: Copilot's
+ * native residue is `.github`, shared infra, so Copilot simply declares NO
+ * `nativeFiles` surface — an omission, not a special case.
+ */
+type NativeFilesSurface = {
+  kind: 'nativeFiles'
+  /**
+   * Stable identity for this surface, unique across all surfaces; equals the
+   * agent id for every harness today.
+   */
+  surfaceId: string
+  /**
+   * The owning harness of a `sources.files` `to` resolved under this `root`, and
+   * BOTH the attribution owner AND the gate. A `to` under this root materializes
+   * only when `targets.<targetId>` is enabled; a disabled harness's native files
+   * are skipped and any previously-written one is removed (content-hash-proven,
+   * so a user-edited file is preserved) — exactly like every other whole-file
+   * surface a disabled harness cleans up. Native files were the last surface not
+   * yet gated by `targets`; that gate (design-05 deferred it) is now enforced in
+   * `planNativeFiles`. Equals `surfaceId` for every harness today.
+   */
+  targetId: AgentId
+  /**
+   * The harness's native-file dot-dir: a single dot-prefixed, root-relative
+   * segment (`.claude`, `.opencode`). A `sources.files` `to` under this root
+   * attributes to `targetId`. The registry invariant test pins that every
+   * `root` is a dot-prefixed single segment and no two agents share one.
+   */
+  root: string
+}
+
+// Naming convention across this codebase: `*Surface` is an adapter capability
+// declaration (`McpSurface`, `SettingsSurface`, `InstructionSurface`, …);
+// `*Target` is its resolved/projected destination row (`OwnedEntryMcpTarget`,
+// `SettingsTarget`); `*Outputs` is a per-run built bundle handed to apply.
+// `*Artifact` is a persisted lock/ledger member (`OwnedArtifact`,
+// `OwnedEntryArtifact`, `NativeFileArtifact`), matching the lock's `artifacts`
+// array key. `*Attribution`/`*Record`/`*Outcome`/`*Result`/`*Plan` keep their
+// existing roles (`*Record`, e.g. `ArtifactLedgerRecord`, is a normalized
+// ownership row projected from the lock, not one of the `artifacts[]` variants).
 type Surface =
   | InstructionSurface
   | SkillsSurface
   | McpSurface
   | CustomAgentsSurface
+  | SettingsSurface
+  | NativeFilesSurface
 
 type Agent = {
   id: AgentId
@@ -431,6 +608,15 @@ function customAgents(args: {
   }
 }
 
+/**
+ * Constructs a nativeFiles surface. `surfaceId` and `targetId` both equal the
+ * agent `id` (the 1:1 shape every harness has today); only `root` varies per
+ * harness. See NativeFilesSurface for why the root is declared, not derived.
+ */
+function nativeFiles(id: AgentId, root: string): NativeFilesSurface {
+  return { kind: 'nativeFiles', surfaceId: id, targetId: id, root }
+}
+
 const AGENTS: Agent[] = [
   {
     id: 'opencode',
@@ -446,8 +632,33 @@ const AGENTS: Agent[] = [
         artifactPath: 'opencode.json',
         // opencode owns only its MCP server entries inside the user's
         // opencode.json (design-04); the owned-entry planner drives this surface
-        // via the owned-entry surface registry.
+        // from the operational facts below (all sourced from opencode.ts).
         collectDiagnostics: collectOpencodeMcpDiagnostics,
+        // opencode owns its `mcp` block inside opencode.json and births a
+        // from-scratch file with its `$schema`. This one entry location is the
+        // single source for both the splice strategy and the reserved container
+        // key (design-07 `.11`).
+        entryLocation: {
+          containerPath: [OPENCODE_MCP_CONTAINER_KEY],
+          format: 'json',
+          birth: { schema: OPENCODE_SCHEMA_URL },
+        },
+        // opencode persists disablement, so a disabled server maps to
+        // `{ enabled: false }` and is never omitted (undefined is impossible here).
+        mapServer: mapOpencodeServerEntry,
+        envReference: OPENCODE_ENV_REFERENCE,
+      },
+      {
+        // opencode's `opencode.json` is ALSO its settings surface (design-06): a
+        // co-authored JSON config agentplan owns per top-level key. Its `mcp`
+        // block key is reserved by the by-path scan (same file is an mcp surface),
+        // so no reservedExtras are needed here.
+        kind: 'settings',
+        surfaceId: 'opencode',
+        targetId: 'opencode',
+        artifactPath: 'opencode.json',
+        format: 'json',
+        reservedExtras: [],
       },
       // opencode reads `.opencode/agents/` (plural; the official loader path)
       // and derives the agent identity from the file basename, so the canonical
@@ -475,6 +686,9 @@ const AGENTS: Agent[] = [
         primarySupport: { kind: 'in-file' },
         readonlyFrontmatter: { permission: { edit: 'deny', bash: 'deny' } },
       }),
+      // opencode's native-file territory: a `sources.files` `to` under
+      // `.opencode/` attributes to opencode (design-05). Attribution-only.
+      nativeFiles('opencode', '.opencode'),
     ],
   },
   {
@@ -499,8 +713,27 @@ const AGENTS: Agent[] = [
         // Claude Code owns only its `mcpServers` entries inside the user's
         // project `.mcp.json` (design-04): `claude mcp add --scope project`
         // writes servers into the same file, so agentplan never owns the whole
-        // file. The owned-entry planner drives this surface via the registry.
+        // file. Operational facts below are sourced from claude-code.ts.
         collectDiagnostics: collectClaudeCodeMcpDiagnostics,
+        entryLocation: {
+          containerPath: [MCP_SERVERS_CONTAINER_KEY],
+          format: 'json',
+        },
+        // `.mcp.json` has no in-file disabled stub, so a disabled server is
+        // omitted (mapClaudeCodeServerEntry returns undefined).
+        mapServer: mapClaudeCodeServerEntry,
+        envReference: CLAUDE_CODE_ENV_REFERENCE,
+      },
+      {
+        // Claude Code's `.claude/settings.json` (design-06). Settings-only: its
+        // MCP servers live in the separate `.mcp.json`, so it co-hosts no MCP
+        // block and reserves nothing (empty reservedExtras, no by-path MCP key).
+        kind: 'settings',
+        surfaceId: 'claudeCode',
+        targetId: 'claudeCode',
+        artifactPath: '.claude/settings.json',
+        format: 'json',
+        reservedExtras: [],
       },
       // Claude Code reads `.claude/agents/<name>.md`; identity is the frontmatter
       // `name`. Cursor and Junie also scan `.claude/agents`, but their own-dir
@@ -521,6 +754,11 @@ const AGENTS: Agent[] = [
           command: 'claude --agent <name>',
         },
       }),
+      // Claude Code's native-file territory: a `sources.files` `to` under
+      // `.claude/` attributes to claudeCode (design-05). Attribution-only. Files
+      // inside `.claude/agents/` are still rejected as a cross-read agent dir by
+      // native-target's ordered check, which runs before root attribution.
+      nativeFiles('claudeCode', '.claude'),
     ],
   },
   {
@@ -540,6 +778,27 @@ const AGENTS: Agent[] = [
         // .codex/config.toml (design-04); codex's own owned-entry planner drives
         // the surface. buildCodexMcpArtifact is still called directly by codex's
         // blocked-key diagnostic, not through this registry row.
+        //
+        // Resolver-only: its entry location (TOML `mcp_servers` container) lets the
+        // resolver (clean/doctor) and codex's own planner reach the TOML strategy
+        // from this surface, but it omits `mapServer`/`envReference` — it plans
+        // through mapMcpToCodexEntries and runs its own TOML secrets gate, so the
+        // generic planner and secrets scanner skip it.
+        entryLocation: {
+          containerPath: [CODEX_MCP_CONTAINER_KEY],
+          format: 'toml',
+        },
+      },
+      {
+        // Codex's `.codex/config.toml` (design-06), the one TOML settings
+        // surface. Also the codex MCP owned-entry file, so its `mcp_servers`
+        // block key is reserved by the by-path scan; no reservedExtras here.
+        kind: 'settings',
+        surfaceId: 'codex',
+        targetId: 'codex',
+        artifactPath: '.codex/config.toml',
+        format: 'toml',
+        reservedExtras: [],
       },
       // Codex reads `.codex/agents/<name>.toml`, one agent per file; identity is
       // the frontmatter `name`. Unlike every other harness it is TOML, not
@@ -561,6 +820,11 @@ const AGENTS: Agent[] = [
         // `--agent` launch flag and no in-file primary field (matrix: "Drop").
         primarySupport: { kind: 'none' },
       }),
+      // Codex's native-file territory: a `sources.files` `to` under `.codex/`
+      // attributes to codex (design-05). Attribution-only. `.codex/config.toml`
+      // is still rejected as an owned-entry file, and `.codex/agents/` as a
+      // cross-read agent dir, both before root attribution.
+      nativeFiles('codex', '.codex'),
     ],
   },
   {
@@ -578,7 +842,14 @@ const AGENTS: Agent[] = [
         artifactPath: '.cursor/mcp.json',
         // Cursor owns only its `mcpServers` entries inside the user's
         // `.cursor/mcp.json` (design-04): Cursor's UI writes project-scope
-        // servers into the same file. The owned-entry planner drives it.
+        // servers into the same file. Operational facts below from cursor.ts.
+        entryLocation: {
+          containerPath: [MCP_SERVERS_CONTAINER_KEY],
+          format: 'json',
+        },
+        // Cursor omits disabled servers (no in-file disabled stub).
+        mapServer: mapCursorServerEntry,
+        envReference: CURSOR_ENV_REFERENCE,
       },
       // Cursor reads `.cursor/agents/<name>.md`; identity is the frontmatter
       // `name`. Cursor DOES document `readonly`, so it is the one harness whose
@@ -601,6 +872,10 @@ const AGENTS: Agent[] = [
         primarySupport: { kind: 'none' },
         crossReadsSurfaceIds: ['claudeCode', 'codex'],
       }),
+      // Cursor's native-file territory: a `sources.files` `to` under `.cursor/`
+      // attributes to cursor (design-05). Attribution-only. `.cursor/mcp.json`
+      // is still rejected as an owned-entry file before root attribution.
+      nativeFiles('cursor', '.cursor'),
     ],
   },
   {
@@ -626,7 +901,14 @@ const AGENTS: Agent[] = [
         // `.junie/mcp/mcp.json` (design-04): Junie's MCP Installation Assistant
         // writes servers into the same file. The nested `.junie/mcp/` parent is
         // created at birth by the executor's recursive mkdir; it is never pruned
-        // on removal. The owned-entry planner drives it.
+        // on removal. Operational facts below from junie.ts.
+        entryLocation: {
+          containerPath: [MCP_SERVERS_CONTAINER_KEY],
+          format: 'json',
+        },
+        // Junie omits disabled servers (no in-file disabled stub).
+        mapServer: mapJunieServerEntry,
+        envReference: JUNIE_ENV_REFERENCE,
       },
       // Junie reads `.junie/agents/<name>.md`; identity is the frontmatter
       // `name`. The canonical source lives at `.agents/agents` (the workspace
@@ -651,6 +933,9 @@ const AGENTS: Agent[] = [
         primarySupport: { kind: 'none' },
         crossReadsSurfaceIds: [],
       }),
+      // Junie's native-file territory: a `sources.files` `to` under `.junie/`
+      // attributes to junie (design-05). Attribution-only.
+      nativeFiles('junie', '.junie'),
     ],
   },
   {
@@ -667,8 +952,27 @@ const AGENTS: Agent[] = [
         targetId: 'gemini',
         artifactPath: '.gemini/settings.json',
         // Gemini owns only its mcpServers entries inside the user's
-        // .gemini/settings.json (design-04); the owned-entry planner drives this
-        // surface via the owned-entry surface registry.
+        // .gemini/settings.json (design-04). Operational facts below from
+        // gemini.ts.
+        entryLocation: {
+          containerPath: [MCP_SERVERS_CONTAINER_KEY],
+          format: 'json',
+        },
+        // Gemini omits disabled servers: enablement lives outside settings.json,
+        // so mapGeminiOwnedEntry returns undefined for a disabled server.
+        mapServer: mapGeminiOwnedEntry,
+        envReference: GEMINI_ENV_REFERENCE,
+      },
+      {
+        // Gemini's `.gemini/settings.json` (design-06). Also the Gemini MCP
+        // owned-entry file, so its `mcpServers` block key is reserved by the
+        // by-path scan; no reservedExtras here.
+        kind: 'settings',
+        surfaceId: 'gemini',
+        targetId: 'gemini',
+        artifactPath: '.gemini/settings.json',
+        format: 'json',
+        reservedExtras: [],
       },
       // Gemini reads `.gemini/agents/<name>.md`; identity is the frontmatter
       // `name`. No cross-read of sibling harness dirs. Only the portable core
@@ -684,6 +988,10 @@ const AGENTS: Agent[] = [
         // "Drop").
         primarySupport: { kind: 'none' },
       }),
+      // Gemini's native-file territory: a `sources.files` `to` under `.gemini/`
+      // attributes to gemini (design-05). Attribution-only. `.gemini/settings.json`
+      // is still rejected as an owned-entry file before root attribution.
+      nativeFiles('gemini', '.gemini'),
     ],
   },
   {
@@ -712,8 +1020,31 @@ const AGENTS: Agent[] = [
         // Copilot/VS Code owns only its `servers` entries inside the user's
         // `.vscode/mcp.json` (design-04): VS Code "MCP: Add Server" writes into
         // the same file, AND the file legitimately carries top-level user
-        // content (`inputs`, `sandbox`). The container key is `servers`, wired in
-        // the owned-entry registry, which drives this surface.
+        // content (`inputs`, `sandbox`). The container key is `servers` (not
+        // `mcpServers`). Operational facts below from copilot.ts.
+        // The container key is `servers` (not `mcpServers`); the file also
+        // legitimately carries top-level user content (`inputs`, `sandbox`).
+        entryLocation: {
+          containerPath: [VSCODE_MCP_CONTAINER_KEY],
+          format: 'json',
+        },
+        // VS Code stores enable/disable state outside the file, so a disabled
+        // server is omitted (mapCopilotServerEntry returns undefined).
+        mapServer: mapCopilotServerEntry,
+        envReference: VSCODE_ENV_REFERENCE,
+      },
+      {
+        // VS Code's editor settings `.vscode/settings.json`, the harness
+        // agentplan models as Copilot (design-06). NOT an MCP file (`.vscode/mcp.json`
+        // is the separate MCP surface), so no MCP block key is reserved by the
+        // by-path scan; it reserves only its file-specific `inputs` extra (VS
+        // Code's input-variable array), declared on the copilot adapter.
+        kind: 'settings',
+        surfaceId: 'copilot',
+        targetId: 'copilot',
+        artifactPath: '.vscode/settings.json',
+        format: 'json',
+        reservedExtras: [VSCODE_INPUTS_KEY],
       },
       // Copilot reads `.github/agents/<name>.agent.md` (note the `.agent.md`
       // suffix); identity is the frontmatter `name`. Only the portable core
@@ -733,6 +1064,15 @@ const AGENTS: Agent[] = [
           command: 'copilot --agent=<name>',
         },
       }),
+      // Copilot declares NO nativeFiles surface, on purpose. Its custom-agent
+      // dir is `.github/agents`, and `.github` is shared repo-hosting
+      // infrastructure (Actions workflows, issue templates, CODEOWNERS), not a
+      // harness-private home — attributing all of `.github/*` (including
+      // executable CI workflows) as a native-file target would be a
+      // dumping-ground hole. So Copilot has no native root; there is nothing in
+      // the carryable set that needs one (design-05). This replaces the former
+      // `.github`/SHARED_NON_HARNESS_ROOT hardcode in native-target.ts: the
+      // exception is now expressed as the simple absence of a declaration.
     ],
   },
   {
@@ -780,6 +1120,9 @@ const AGENTS: Agent[] = [
           homePaths: ['extensions/subagent/agents'],
         },
       }),
+      // Pi's native-file territory: a `sources.files` `to` under `.pi/`
+      // attributes to pi (design-05). Attribution-only.
+      nativeFiles('pi', '.pi'),
     ],
   },
 ]
@@ -813,6 +1156,26 @@ function mcpSurfaces(): Array<{ agent: Agent; surface: McpSurface }> {
   for (const agent of AGENTS) {
     for (const surface of agent.surfaces) {
       if (surface.kind === 'mcp') {
+        rows.push({ agent, surface })
+      }
+    }
+  }
+
+  return rows
+}
+
+/**
+ * Every settings surface across all agents, in registry order. The single source
+ * for the derived `SETTINGS_TARGETS` list (`src/settings/settings-targets.ts`),
+ * which projects each row into the settings-target shape and computes reserved
+ * keys by a by-path scan over the mcp surfaces.
+ */
+function settingsSurfaces(): Array<{ agent: Agent; surface: SettingsSurface }> {
+  const rows: Array<{ agent: Agent; surface: SettingsSurface }> = []
+
+  for (const agent of AGENTS) {
+    for (const surface of agent.surfaces) {
+      if (surface.kind === 'settings') {
         rows.push({ agent, surface })
       }
     }
@@ -984,6 +1347,20 @@ function surfaceWritePaths(surface: Surface): string[] {
       return [surface.artifactPath]
     case 'customAgents':
       return [surface.dir]
+    case 'settings':
+      // A settings surface materializes into its fixed co-authored file, so its
+      // write path is `artifactPath` — mirroring mcp (both are owned-entry files
+      // agentplan co-authors, guarded whole-file by OWNED_ENTRY_SURFACE_PATHS).
+      return [surface.artifactPath]
+    case 'nativeFiles':
+      // ATTRIBUTION-ONLY: a nativeFiles surface declares a harness's native-file
+      // TERRITORY (its dot-dir), not a fixed path agentplan writes. The concrete
+      // `to` targets are USER-declared via `sources.files` and each expanded `to`
+      // is containment-checked per-`to` at plan time (native-files-plan.ts), not
+      // from this surface. So it contributes NO write path here. This is a
+      // deliberate no-op, not an omission: the surface owns a territory, not an
+      // artifact.
+      return []
   }
 }
 
@@ -1032,6 +1409,7 @@ export {
   mcpSurfaces,
   primaryInvocationCommand,
   reservedInstructionBasenames,
+  settingsSurfaces,
   skillsSurface,
 }
 export type {
@@ -1043,7 +1421,9 @@ export type {
   CustomAgentsSurface,
   InstructionSurface,
   McpSurface,
+  NativeFilesSurface,
   PrimarySupport,
+  SettingsSurface,
   SkillsSurface,
   Surface,
 }

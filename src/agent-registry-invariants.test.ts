@@ -34,11 +34,16 @@ import {
   instructionSurfaces,
   mcpSurfaces,
   reservedInstructionBasenames,
+  settingsSurfaces,
   skillsSurface,
+  surfaceWritePaths,
 } from './agents/index.ts'
+import { canonicalizeRootRelativePath } from './paths.ts'
+import type { Agent, Surface } from './agents/index.ts'
 import { HARNESSES } from './harnesses.ts'
 import { list } from './list.ts'
-import { OWNED_ENTRY_MCP_SURFACE_IDS } from './mcp/owned-entry-surfaces.ts'
+import { materializedOutputs } from './materialized-outputs.ts'
+import { OWNED_ENTRY_MCP_TARGET_IDS } from './mcp/owned-entry-targets.ts'
 import { validateMcpConfig } from './mcp/validator.ts'
 import { doctor } from './doctor.ts'
 import {
@@ -122,7 +127,7 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
     // today), keeping `targets.<agentId>` the coarse switch over its surfaces.
     expect(surface.targetId).toBe(agent.id)
     // The surface is driven by the owned-entry planner, not a whole-file builder.
-    expect(OWNED_ENTRY_MCP_SURFACE_IDS.has(surface.surfaceId)).toBe(true)
+    expect(OWNED_ENTRY_MCP_TARGET_IDS.has(surface.surfaceId)).toBe(true)
   }
 
   expect(AGENT_MCP_TARGET_IDS.every((id) => AGENT_IDS.includes(id))).toBe(true)
@@ -379,6 +384,69 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   }
 })
 
+test('every materializing surface contributes its write path to both the containment and output-collision guards', () => {
+  // design-07 invariant: a surface kind agentplan MATERIALIZES must contribute its
+  // write path to BOTH guards — the repo-containment guard (`surfaceWritePaths`)
+  // and the source/output-collision guard (`materializedOutputs`) — so a new kind
+  // cannot silently escape either. `surfaceWritePaths` is an exhaustive switch, so
+  // an unhandled kind fails at COMPILE time there. But `materializedOutputs` scans
+  // surfaces with an if/else chain and SILENTLY skips a kind it does not branch on,
+  // so only a runtime assertion catches a missed wiring there.
+  //
+  // The `settings` kind is now declared by five live adapters (design-07 `.4`), so
+  // the LIVE-instance assertion below covers the real registry. The SYNTHETIC
+  // surface stays too: it proves the guards handle a settings kind whose harness
+  // is NOT one of today's five (a future materializing kind copied from this
+  // pattern), independent of which adapters happen to declare one. Both fail if a
+  // materializing kind is wired into one guard but not the other.
+  //
+  // Live instances: every real settings surface's artifactPath must appear in
+  // BOTH guards.
+  const liveOutputLabels = materializedOutputs('/workspace').map(
+    (output) => output.label,
+  )
+  const liveSettings = settingsSurfaces()
+
+  expect(liveSettings.length).toBeGreaterThan(0)
+
+  for (const { surface } of liveSettings) {
+    expect(surfaceWritePaths(surface)).toContain(surface.artifactPath)
+    expect(liveOutputLabels).toContain(surface.artifactPath)
+  }
+
+  const sentinelPath = '.sentinel-harness/settings.json'
+  const syntheticSettings: Surface = {
+    kind: 'settings',
+    surfaceId: 'sentinelSettings',
+    targetId: 'pi',
+    artifactPath: sentinelPath,
+    format: 'json',
+    reservedExtras: [],
+  }
+
+  // Guard 1 (containment): the exhaustive switch classifies the settings write path.
+  expect(surfaceWritePaths(syntheticSettings)).toContain(sentinelPath)
+
+  // Guard 2 (output-collision): register a synthetic agent bearing only the
+  // settings surface, then assert `materializedOutputs` enumerates its write path.
+  // Restored in `finally` so no other test observes the injected agent.
+  const syntheticAgent: Agent = {
+    id: 'pi',
+    label: 'sentinel',
+    detection: null,
+    surfaces: [syntheticSettings],
+  }
+  AGENTS.push(syntheticAgent)
+  try {
+    const labels = materializedOutputs('/workspace').map(
+      (output) => output.label,
+    )
+    expect(labels).toContain(sentinelPath)
+  } finally {
+    AGENTS.pop()
+  }
+})
+
 test('each MCP surface declares a unique artifact path and surface id', () => {
   const artifactPaths = mcpSurfaces().map(({ surface }) => surface.artifactPath)
   const surfaceIds = mcpSurfaces().map(({ surface }) => surface.surfaceId)
@@ -387,6 +455,23 @@ test('each MCP surface declares a unique artifact path and surface id', () => {
   // surfaces sharing a path would silently collide. Keep paths distinct.
   expect(new Set(artifactPaths).size).toBe(artifactPaths.length)
   // Surface ids key the plan, lock, and materialize; they must be unique.
+  expect(new Set(surfaceIds).size).toBe(surfaceIds.length)
+})
+
+test('each settings surface declares a unique canonical artifact path and surface id', () => {
+  // The settings registry attributes a `to` path by CANONICAL identity
+  // (attributeSettingsTarget canonicalizes before lookup) and keys reserved-set
+  // resolution by surface id. Two settings surfaces sharing a canonical path would
+  // collide in SETTINGS_TARGET_BY_PATH (one silently shadowing the other), and a
+  // duplicate surface id would collide in SETTINGS_TARGET_BY_ID. MCP has this
+  // invariant tested; settings did not until adapters began declaring the kind
+  // (design-07 `.4`), so pin it here on the real registry.
+  const canonicalPaths = settingsSurfaces().map(({ surface }) =>
+    canonicalizeRootRelativePath(surface.artifactPath),
+  )
+  const surfaceIds = settingsSurfaces().map(({ surface }) => surface.surfaceId)
+
+  expect(new Set(canonicalPaths).size).toBe(canonicalPaths.length)
   expect(new Set(surfaceIds).size).toBe(surfaceIds.length)
 })
 

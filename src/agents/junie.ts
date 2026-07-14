@@ -24,4 +24,14 @@ function mapJunieServerEntry(
   return mapMcpServersEntry(server, {})
 }
 
-export { mapJunieServerEntry }
+/**
+ * Junie references env vars in `.junie/mcp/mcp.json` two documented ways: bare
+ * `$VAR` in the `env` map, and `${env:VAR}` in remote headers
+ * (junie.jetbrains.com/docs/junie-cli-mcp-configuration.html). Both count as
+ * indirection here; the `${env:...}` alternative is tried first so a header value
+ * is not mis-read as a bare `$env` reference.
+ */
+const JUNIE_ENV_REFERENCE =
+  /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/
+
+export { JUNIE_ENV_REFERENCE, mapJunieServerEntry }

@@ -24,7 +24,7 @@ Three properties set it apart from write-once-apply-everywhere tools:
 - It layers, it does not overwrite. A tracked base config carries the team baseline; your local `agentplan.jsonc` extends it, adds or disables sources, and overrides individual skills. Your setup wins over the shared default, and a file you edited is never clobbered (see [How it works](#how-it-works)).
 - It builds on the standards, per tool. It reads and writes the `AGENTS.md` and `.agents/skills` conventions, then bridges to each tool's own format (`CLAUDE.md`, `.cursor/mcp.json`, Codex TOML, and the rest) rather than inventing a new agent runtime.
 
-The short version: not one rules file pushed to every agent, but many local sources composed, layered, and materialized across four surfaces (instructions, skills, MCP servers, subagents), with your edits preserved.
+The short version: not one rules file pushed to every agent, but many local sources composed, layered, and materialized across six surfaces (instructions, skills, MCP servers, subagents, settings keys, and whole native files), with your edits preserved.
 
 ## Quickstart
 
@@ -58,7 +58,7 @@ Four ideas carry the whole tool.
 
 **One canonical config.** `agentplan.jsonc` is the single source of truth. The bare `mcp` map lists your servers; the root `targets` map, keyed by tool, decides who gets files. You edit this one file, and Agentplan derives everything else from it.
 
-**Surfaces.** A tool needs more than MCP servers, so Agentplan manages up to four surfaces per tool: an MCP config file, an instruction bridge (a managed copy like `CLAUDE.md` for tools that do not read `AGENTS.md` directly), a skills symlink, and subagent definitions. Each tool declares which surfaces it has; any can be absent.
+**Surfaces.** A tool needs more than MCP servers, so Agentplan manages up to six surfaces per tool: an MCP config file, an instruction bridge (a managed copy like `CLAUDE.md` for tools that do not read `AGENTS.md` directly), a skills symlink, subagent definitions, individually owned settings keys, and whole harness-native files. Each tool declares which surfaces it has; any can be absent.
 
 **Detection decides who gets files.** Agentplan checks whether each tool is installed by looking for its global config under your home directory. Installed tools get their instruction and skill bridges automatically. A tool gets MCP config only when it is installed and you have declared servers. Override either way with `targets.<agentId>: "enabled"` or `"disabled"`.
 
@@ -68,9 +68,9 @@ The rest is precise terminology for those ideas:
 
 | Term           | Meaning                                                                                                                                                                                                               |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent          | One entry in `AGENTS` describing a tool: its detection, instruction/skill bridges, and MCP surface. An agent may declare any subset of these.                                                                         |
-| Surface        | One capability an agent declares: an instruction bridge, a skill bridge, or an MCP target. Each is an independent nullable field.                                                                                     |
-| Target         | An agent's MCP surface specifically: the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                                                                         |
+| Agent          | One entry in `AGENTS` describing a tool: its detection and the surfaces it declares (instruction/skill bridges, MCP, subagents, settings keys, native files). An agent may declare any subset of these.               |
+| Surface        | One capability an agent declares, as a typed row in its `surfaces` array: an instruction bridge, a skill bridge, an MCP surface, subagent definitions, owned settings keys, or native files.                          |
+| Target         | A resolved destination row projected from a surface. For an MCP surface it is the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                                |
 | Output family  | The rendering format a target uses (`opencode`, `mcpServers`, `codexToml`, or `vscodeServers`). Multiple targets can share one family.                                                                                |
 | Materialize    | Write, update, or remove the on-disk artifact for a target according to the plan.                                                                                                                                     |
 | Bridge         | A managed instruction copy (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.                                                        |
@@ -150,7 +150,7 @@ You do not need this section to use Agentplan. It is the map for extending it: t
     mcp/                         # MCP planning: pure data in, pure data out
       validator.ts               # McpConfig type + validateMcpConfig (imports only validation.ts)
       config.ts                  # resolveMcpConfig: base/user merge
-      owned-entry-surfaces.ts    # OWNED_ENTRY_MCP_SURFACES registry: container keys, mappers, strategies
+      owned-entry-targets.ts     # OWNED_ENTRY_MCP_TARGETS: projection of the adapter McpSurface rows
       owned-entry-planner.ts     # buildOwnedEntryMcpPlan: grouped per-entry upserts + removals
       owned-entry-migration.ts   # pre-plan whole-file -> per-entry lock migration (design-04)
       owned-entry-resolver.ts    # lock record -> format strategy for clean/doctor
@@ -188,7 +188,7 @@ cli.ts
        -> agents/index.ts  (registry + adapters)
        -> gate.ts  (resolveAgentGate: the shared cross-surface enable/disable gate)
        -> mcp/owned-entry-planner.ts, mcp/targets.ts, mcp/materialize.ts, mcp/config.ts
-            -> mcp/owned-entry-surfaces.ts  (per-surface mappers + strategies)
+            -> mcp/owned-entry-targets.ts  (projection of the adapter McpSurface rows)
             -> artifacts/ledger.ts, artifacts/materialize.ts, artifacts/owned-entry.ts  (surface-neutral engine)
             -> mcp/validator.ts  (imports only validation.ts)
        -> validation.ts
@@ -210,14 +210,14 @@ Editing config is a separate two-phase mutation, not part of the artifact transa
 
 #### Data-object registry, not OOP adapters
 
-`AGENTS` in `agents/index.ts` is a typed plain-object array with one entry per supported tool. The engine projects that array to derive `HARNESSES`, the JSON Schema for `agentplan.schema.json`, the validator's known target-id set, and the lock/list/doctor views; every mcp surface row pairs with its entry in the owned-entry surface registry (`OWNED_ENTRY_MCP_SURFACES`), which carries the container key, per-server mapper, and format strategy that materialize it. No switch statements scattered across files.
+`AGENTS` in `agents/index.ts` is a typed plain-object array with one entry per supported tool. The engine projects that array to derive `HARNESSES`, the JSON Schema for `agentplan.schema.json`, the validator's known target-id set, and the lock/list/doctor views; each mcp surface's artifact shape (container key, per-server mapper, format strategy) lives on its adapter row (via `entryLocation`/`mapServer`), and `OWNED_ENTRY_MCP_TARGETS` is the projection of those rows that materializes them. No switch statements scattered across files.
 
 The invariant test in `agent-registry-invariants.test.ts` proves this single-source property:
 
 ```ts
 expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
 // every registry mcp surface is driven by the owned-entry surface registry
-expect(OWNED_ENTRY_MCP_SURFACE_IDS.has(surface.surfaceId)).toBe(true)
+expect(OWNED_ENTRY_MCP_TARGET_IDS.has(surface.surfaceId)).toBe(true)
 ```
 
 Adding an agent means adding one entry to `AGENTS`. The projections follow automatically.

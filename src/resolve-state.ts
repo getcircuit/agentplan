@@ -33,7 +33,7 @@ import {
 } from './skills/skill-helpers.ts'
 import type { RuleKind } from './skills/skill-helpers.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
-import { resolveOwnedEntryStrategy } from './mcp/owned-entry-resolver.ts'
+import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
 import type { McpServer } from './mcp/validator.ts'
 import { resolveUserPath } from './paths.ts'
 import { resolveGlobFiles } from './source-glob.ts'

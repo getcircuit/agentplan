@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { planMcpOrphanRemovals } from './materialize.ts'
-import { OWNED_ENTRY_SURFACE_PATHS } from './owned-entry-surfaces.ts'
+import { OWNED_ENTRY_SURFACE_PATHS } from '../owned-entry-paths.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
 import type { ArtifactOutcome } from '../artifacts/materialize.ts'
 import type { ArtifactLedgerRecord } from '../artifacts/ledger.ts'

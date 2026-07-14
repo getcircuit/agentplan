@@ -161,6 +161,29 @@ export function appendMcpSectionText(
   appendMcpDiagnosticHints(lines, result)
 }
 
+/**
+ * Renders the Native files section: one line per whole-file harness artifact
+ * agentplan owns (design-05), each an `(exec)`-marked path when its exec bit is
+ * recorded. Nothing is printed when no native files are owned, so a workspace
+ * with no `sources.files` shows no empty header. Without this section a
+ * configured `sources.files` pair leaves no trace in `agentplan list` text even
+ * though it reaches the JSON.
+ */
+export function appendNativeFilesSection(
+  lines: string[],
+  result: ListResult,
+): void {
+  if (result.nativeFiles.length === 0) {
+    return
+  }
+
+  lines.push('', stdoutColor('Native files:', 'bold'))
+  for (const file of result.nativeFiles) {
+    const marker = file.executable ? ` ${stdoutColor('(exec)', 'dim')}` : ''
+    lines.push(`  ${file.path}${marker}`)
+  }
+}
+
 /** The first three names from an alphabetically sorted list, then `+n more`. */
 function summarizeNames(names: string[]): string {
   const sorted = [...names].sort((left, right) => left.localeCompare(right))

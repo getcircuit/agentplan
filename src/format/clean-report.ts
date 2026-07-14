@@ -1,4 +1,5 @@
 import type {
+  CleanArrayEntryReport,
   CleanArtifactReport,
   CleanOwnedEntryReport,
   CleanResult,
@@ -62,6 +63,42 @@ function ownedEntryRows(reports: CleanOwnedEntryReport[]): {
   return rows
 }
 
+/**
+ * One display row per owned-array-entries record (design-08): the managed array
+ * elements agentplan spliced out of a user-owned settings file. 'removed' shows the
+ * strip landed; 'relinquished' shows agentplan gave up the record on the delete path
+ * because it could not splice its element out of a parsed file (the element is left,
+ * the record leaves the lock with it); 'retained' shows the lock is kept byte-for-byte
+ * so the record was left entirely alone (element and claim both in place);
+ * 'unresolved' shows an unknown surface, likewise left and the lock retained.
+ */
+function arrayEntryRows(reports: CleanArrayEntryReport[]): {
+  label: { state: string; color: StyleTextStyle }
+  path: string
+}[] {
+  return reports.map((report) => {
+    if (report.state === 'removed') {
+      return { label: { state: 'removed', color: 'yellow' }, path: report.path }
+    }
+    if (report.state === 'relinquished') {
+      return {
+        label: { state: 'relinquished (could not strip)', color: 'cyan' },
+        path: report.path,
+      }
+    }
+    if (report.state === 'unresolved') {
+      return {
+        label: { state: 'retained (unknown format)', color: 'cyan' },
+        path: report.path,
+      }
+    }
+    return {
+      label: { state: 'retained (lock kept)', color: 'cyan' },
+      path: report.path,
+    }
+  })
+}
+
 /** Renders the clean report as the human-facing text block. */
 export function formatCleanReportText(result: CleanResult): string {
   if (result.status === 'nothing-to-clean') {
@@ -114,6 +151,19 @@ export function formatCleanReportText(result: CleanResult): string {
     }
   }
 
+  const arrayRows = arrayEntryRows(result.arrayEntries)
+
+  if (arrayRows.length > 0) {
+    const stateW = Math.max(...arrayRows.map((row) => row.label.state.length))
+
+    lines.push('', 'Managed settings arrays:')
+    for (const row of arrayRows) {
+      lines.push(
+        `  ${stdoutColor(row.label.state.padEnd(stateW), row.label.color)}  ${row.path}`,
+      )
+    }
+  }
+
   if (result.agents.state === 'removed') {
     lines.push(
       '',
@@ -141,6 +191,11 @@ export function formatCleanReportText(result: CleanResult): string {
           '# BEGIN..# END pair remains.',
         'yellow',
       ),
+    )
+  } else if (result.gitignore.state === 'retained') {
+    lines.push(
+      '',
+      `${stdoutColor('retained', 'cyan')} managed .gitignore block (transaction stopped before stripping)`,
     )
   }
 

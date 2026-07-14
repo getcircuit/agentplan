@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest'
 
 import {
+  parseOwnedArrayEntryPaths,
   parseOwnedArtifacts,
   parseOwnedEntryHashes,
+  serializeOwnedArrayEntryRecord,
   serializeOwnedEntryRecord,
 } from './ledger.ts'
 
@@ -136,4 +138,244 @@ test('parseOwnedEntryHashes rejects a non-record proof value', () => {
   expect(parseOwnedEntryHashes('not-a-map')).toBeUndefined()
   expect(parseOwnedEntryHashes(['linear'])).toBeUndefined()
   expect(parseOwnedEntryHashes(undefined)).toBeUndefined()
+})
+
+test('parses an owned-array-entries record with a path to KIND-tagged hash proof', () => {
+  const records = parseOwnedArtifacts([
+    {
+      id: 'settings-array:claudeCode',
+      path: '.claude/settings.json',
+      kind: 'owned-array-entries',
+      paths: {
+        '["permissions","allow"]': {
+          kind: 'array',
+          hashes: ['hash-a', 'hash-b'],
+        },
+      },
+    },
+  ])
+
+  expect(records).toEqual([
+    {
+      id: 'settings-array:claudeCode',
+      path: '.claude/settings.json',
+      kind: 'owned-array-entries',
+      paths: {
+        '["permissions","allow"]': {
+          kind: 'array',
+          hashes: ['hash-a', 'hash-b'],
+        },
+      },
+    },
+  ])
+})
+
+test('parseOwnedArrayEntryPaths declines a non-record, an empty map, and a non-string hash', () => {
+  const path = '["permissions","allow"]'
+  expect(parseOwnedArrayEntryPaths('not-a-map')).toBeUndefined()
+  expect(parseOwnedArrayEntryPaths({})).toBeUndefined()
+  // A bare array value (no kind tag), or a hash list with a non-string member,
+  // poisons the record.
+  expect(parseOwnedArrayEntryPaths({ [path]: ['a', 'b'] })).toBeUndefined()
+  expect(
+    parseOwnedArrayEntryPaths({ [path]: { kind: 'array', hashes: 'no' } }),
+  ).toBeUndefined()
+  expect(
+    parseOwnedArrayEntryPaths({ [path]: { kind: 'array', hashes: ['ok', 7] } }),
+  ).toBeUndefined()
+  // A well-formed, canonical, KIND-tagged record parses.
+  expect(
+    parseOwnedArrayEntryPaths({
+      [path]: { kind: 'array', hashes: ['a', 'b'] },
+    }),
+  ).toEqual({ [path]: { kind: 'array', hashes: ['a', 'b'] } })
+  // A scalar path with a single whole-value hash parses.
+  expect(
+    parseOwnedArrayEntryPaths({ [path]: { kind: 'scalar', hashes: ['a'] } }),
+  ).toEqual({ [path]: { kind: 'scalar', hashes: ['a'] } })
+})
+
+test('parseOwnedArrayEntryPaths rejects a bad or missing kind, and a scalar with more than one hash', () => {
+  const path = '["permissions","allow"]'
+  // A missing kind, or a kind that is not exactly `array`/`scalar`, poisons it.
+  expect(
+    parseOwnedArrayEntryPaths({ [path]: { hashes: ['a'] } }),
+  ).toBeUndefined()
+  expect(
+    parseOwnedArrayEntryPaths({ [path]: { kind: 'object', hashes: ['a'] } }),
+  ).toBeUndefined()
+  // A scalar proves a WHOLE value, so it must carry exactly one hash; two is a
+  // kind/count contradiction and the whole record is declined.
+  expect(
+    parseOwnedArrayEntryPaths({
+      [path]: { kind: 'scalar', hashes: ['a', 'b'] },
+    }),
+  ).toBeUndefined()
+  // The same rejection at the record level (a forged mismatched record).
+  expect(
+    parseOwnedArtifacts([
+      {
+        id: 'settings-array:claudeCode',
+        path: '.claude/settings.json',
+        kind: 'owned-array-entries',
+        paths: { [path]: { kind: 'scalar', hashes: ['a', 'b'] } },
+      },
+    ]),
+  ).toEqual([])
+})
+
+test('parseOwnedArrayEntryPaths rejects an empty-hash path (no authority to delete a key)', () => {
+  // The lenient `[].every(...)` used to accept this as authority; an empty hash
+  // list proves nothing agentplan owns, so the whole record is declined.
+  expect(
+    parseOwnedArrayEntryPaths({
+      '["permissions","allow"]': { kind: 'array', hashes: [] },
+    }),
+  ).toBeUndefined()
+  // The same at the record level: a forged empty-hash record parses to nothing.
+  expect(
+    parseOwnedArtifacts([
+      {
+        id: 'settings-array:claudeCode',
+        path: '.claude/settings.json',
+        kind: 'owned-array-entries',
+        paths: { '["permissions","allow"]': { kind: 'array', hashes: [] } },
+      },
+    ]),
+  ).toEqual([])
+})
+
+test('parseOwnedArrayEntryPaths rejects a non-canonical or non-array path key', () => {
+  const proof = { kind: 'array', hashes: ['h'] }
+  // A bare string that is not a JSON array (would throw on JSON.parse).
+  expect(parseOwnedArrayEntryPaths({ p: proof })).toBeUndefined()
+  // A JSON scalar, not an array.
+  expect(parseOwnedArrayEntryPaths({ '"permissions"': proof })).toBeUndefined()
+  // A JSON array with a non-string segment.
+  expect(parseOwnedArrayEntryPaths({ '["a",1]': proof })).toBeUndefined()
+  // A non-canonical encoding of the same array (extra spaces) is rejected even
+  // though it parses, so a second spelling can never alias one path.
+  expect(
+    parseOwnedArrayEntryPaths({ '["permissions", "allow"]': proof }),
+  ).toBeUndefined()
+  // An empty path array names no key.
+  expect(parseOwnedArrayEntryPaths({ '[]': proof })).toBeUndefined()
+})
+
+test('parseOwnedArrayEntryPaths rejects a duplicate or empty-string hash', () => {
+  expect(
+    parseOwnedArrayEntryPaths({
+      '["permissions","allow"]': { kind: 'array', hashes: ['h', 'h'] },
+    }),
+  ).toBeUndefined()
+  expect(
+    parseOwnedArrayEntryPaths({
+      '["permissions","allow"]': { kind: 'array', hashes: ['h', ''] },
+    }),
+  ).toBeUndefined()
+})
+
+test('a valid owned-array-entries record round-trips through the parser', () => {
+  const record = serializeOwnedArrayEntryRecord({
+    id: 'settings-array:claudeCode',
+    path: '.claude/settings.json',
+    paths: {
+      '["permissions","allow"]': {
+        kind: 'array',
+        hashes: ['hash-b', 'hash-a'],
+      },
+    },
+  })
+  const [parsed] = parseOwnedArtifacts([record])
+  expect(parsed).toEqual(record)
+})
+
+test('serializeOwnedArrayEntryRecord sorts path keys and each element-hash set', () => {
+  const record = serializeOwnedArrayEntryRecord({
+    id: 'settings-array:claudeCode',
+    path: '.claude/settings.json',
+    paths: {
+      '["permissions","deny"]': { kind: 'array', hashes: ['z', 'a'] },
+      '["permissions","allow"]': { kind: 'array', hashes: ['m', 'b'] },
+    },
+  })
+
+  expect(record).toEqual({
+    id: 'settings-array:claudeCode',
+    path: '.claude/settings.json',
+    kind: 'owned-array-entries',
+    paths: {
+      '["permissions","allow"]': { kind: 'array', hashes: ['b', 'm'] },
+      '["permissions","deny"]': { kind: 'array', hashes: ['a', 'z'] },
+    },
+  })
+  // Object key order is deterministic (paths sorted).
+  expect(Object.keys(record.paths)).toEqual([
+    '["permissions","allow"]',
+    '["permissions","deny"]',
+  ])
+})
+
+test('round-trips a native-file record carrying its exec flag', () => {
+  const records = parseOwnedArtifacts([
+    {
+      id: 'native-file:.claude/statusline.sh',
+      path: '.claude/statusline.sh',
+      kind: 'native-file',
+      contentHash: 'hash-statusline',
+      executable: true,
+    },
+  ])
+
+  expect(records).toEqual([
+    {
+      id: 'native-file:.claude/statusline.sh',
+      path: '.claude/statusline.sh',
+      kind: 'native-file',
+      contentHash: 'hash-statusline',
+      executable: true,
+    },
+  ])
+})
+
+test('drops a native-file record missing its executable flag', () => {
+  const records = parseOwnedArtifacts([
+    {
+      id: 'native-file:.cursor/sandbox.json',
+      path: '.cursor/sandbox.json',
+      kind: 'native-file',
+      contentHash: 'hash-sandbox',
+    },
+  ])
+
+  // A native-file record needs both proofs (content hash + exec bit); a missing
+  // exec flag drops it, the same authority-or-nothing discipline as other kinds.
+  expect(records).toEqual([])
+})
+
+test('drops a native-file record whose contentHash is not a string', () => {
+  const records = parseOwnedArtifacts([
+    {
+      id: 'native-file:.cursor/sandbox.json',
+      path: '.cursor/sandbox.json',
+      kind: 'native-file',
+      contentHash: 42,
+      executable: false,
+    },
+  ])
+
+  expect(records).toEqual([])
+})
+
+test('still drops a record whose kind this reader does not know', () => {
+  const records = parseOwnedArtifacts([
+    {
+      id: 'mystery:thing',
+      path: 'thing.bin',
+      kind: 'future-kind',
+      whatever: true,
+    },
+  ])
+
+  expect(records).toEqual([])
 })

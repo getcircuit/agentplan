@@ -2,10 +2,14 @@
 // point at or nest inside. This is the OUTPUT side of the source↔output overlap
 // guard (source-output-guard.ts).
 //
-// Every surface kind in the registry contributes: every custom-agent surface
+// Every MATERIALIZING surface kind contributes: every custom-agent surface
 // dir, every instruction bridge file (and the canonical AGENTS.md itself),
 // every per-harness skills BRIDGE location (`.claude/skills`, `.junie/skills`,
-// …), and every MCP artifact file. Enumeration is exhaustive over the registry
+// …), every MCP artifact file, and every settings file. The one kind that
+// contributes NOTHING is `nativeFiles`: it is attribution-only (it declares a
+// harness's native-file territory, not a fixed output path), and its
+// user-declared `to` targets are guarded as dynamic output candidates elsewhere
+// (see the no-op arm in the scan below). Enumeration is exhaustive over the registry
 // — EVERY surface, regardless of whether its harness is detected or its target
 // enabled — because enabling a currently-off harness later would start
 // materializing into a dir an existing source already occupies. Detection and
@@ -73,6 +77,24 @@ function materializedOutputs(rootDir: string): LabeledCandidate[] {
         add(surface.path)
       } else if (surface.kind === 'mcp') {
         add(surface.artifactPath)
+      } else if (surface.kind === 'settings') {
+        // A settings surface co-authors a harness config file agentplan owns
+        // per-key. It is the SAME ownership class as an mcp surface (also a
+        // co-authored owned-entry file), so it contributes its `artifactPath`
+        // here exactly as mcp does: no configured SOURCE may point at or nest
+        // inside a file agentplan splices keys into. Per-key protection against
+        // whole-file deletes still rides OWNED_ENTRY_SURFACE_PATHS; this guard is
+        // the source/output overlap check, which the file must not escape.
+        add(surface.artifactPath)
+      } else if (surface.kind === 'nativeFiles') {
+        // ATTRIBUTION-ONLY: a nativeFiles surface declares a harness's native-file
+        // TERRITORY (its dot-dir), not a fixed artifact this surface materializes.
+        // The concrete files are USER-declared via `sources.files`, and each
+        // expanded `to` is guarded as a DYNAMIC output candidate at plan time
+        // (guard-materializable-sources.ts / native-files-plan.ts). There is no
+        // static output path to enumerate here, so this is a deliberate no-op, not
+        // an omission — enumerating the bare dot-dir would wrongly forbid every
+        // source under a shared harness home.
       }
     }
   }
