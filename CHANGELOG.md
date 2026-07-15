@@ -16,6 +16,12 @@
 
 
 
+
+## 0.9.3
+<sub>2026-07-15</sub>
+
+- *(patch)* Parse extended Agentplan profiles as JSONC in skill commands
+
 ## 0.9.2
 <sub>2026-07-15</sub>
 
