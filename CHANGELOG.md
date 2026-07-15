@@ -14,6 +14,15 @@
 
 
 
+
+## 0.9.1
+<sub>2026-07-15</sub>
+
+- *(patch)*
+  Materialize portable custom agents safely through each harness's native trait
+  bindings. Make every adapter the sole declaration of its surfaces, and drive MCP,
+  settings, custom-agent rendering, and generated support docs from that contract.
+
 ## 0.9.0
 <sub>2026-07-14</sub>
 
