@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest'
 
-import { isPlainObject } from './validation.ts'
+import { isPlainObject, parseJsonc } from './validation.ts'
+
+test('parseJsonc rejects empty and comment-only documents', () => {
+  expect(() => parseJsonc('')).toThrow(/ValueExpected/)
+  expect(() => parseJsonc('// no config')).toThrow(/ValueExpected/)
+})
 
 test('isPlainObject accepts an object literal and a null-prototype bag', () => {
   expect(isPlainObject({})).toBe(true)

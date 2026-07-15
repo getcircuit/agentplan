@@ -43,6 +43,7 @@ import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,
 } from '../user-config-contract.ts'
+import { parseJsonc } from '../validation.ts'
 import { generatedProxySkillFile } from './runtime-skill-state.ts'
 import {
   reservedInstructionFileDiagnostics,
@@ -248,12 +249,12 @@ function appendFilePreferenceSelectorWarnings(
 /** Error type for invalid skill config, ambiguous file: pins, or preference conflicts. */
 class UserFacingError extends Error {}
 
-function readJson<T>(filePath: string, fallback: T | null = null): T | null {
+function readJsonc<T>(filePath: string, fallback: T | null = null): T | null {
   if (!fs.existsSync(filePath)) {
     return fallback
   }
 
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
 }
 
 function entrySourceKey(entry: {
@@ -1107,7 +1108,7 @@ function resolvePolicy(
 
   for (const extendsPath of extendsPaths) {
     const absolutePath = resolveUserPath(ctx.rootDir, extendsPath)
-    const base = readJson<WorkspacePolicy>(absolutePath, null)
+    const base = readJsonc<WorkspacePolicy>(absolutePath, null)
 
     if (!base) continue
 

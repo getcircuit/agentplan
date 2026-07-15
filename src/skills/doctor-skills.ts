@@ -616,7 +616,7 @@ function resolvePolicy({
     }
 
     const absolutePath = resolveUserPath(ctx.rootDir, extendsPath)
-    const base = readOptionalJson<WorkspacePolicy>({
+    const base = readOptionalJsonc<WorkspacePolicy>({
       ctx,
       diagnostics,
       filePath: absolutePath,

@@ -664,20 +664,22 @@ test('validator rejects file: preference with empty path', () => {
   )
 })
 
-test('doctor passes when skills are inherited via extends and absent from user config', () => {
+test('generation and doctor accept JSONC syntax in an extended skill policy', () => {
   // Regression: validateUserSkills must not require top-level `skills` when
   // an `extends` base already supplies it. This mirrors generate's behaviour,
   // which resolves skills through resolvePolicy and does not require the user
   // file to repeat them.
   const repoRoot = '/workspace'
 
-  // Base config declares sources and a catch-all skill policy.
-  writeJson({
-    data: {
-      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
-      skills: { '*': 'disabled' },
-    },
-    filePath: path.posix.join(repoRoot, 'agentplan.default.json'),
+  // An extends source is an agentplan config too, so comments and trailing
+  // commas must parse through the same JSONC boundary as the root config.
+  writeText({
+    text: `{
+      // Shared skill policy
+      "sources": { "global": ["skills"], "scoped": ["*/.agents/skills"], },
+      "skills": { "*": "disabled", },
+    }`,
+    filePath: path.posix.join(repoRoot, 'agentplan.default.jsonc'),
   })
 
   // User config only extends the base; no `skills` key of its own.
@@ -686,7 +688,7 @@ test('doctor passes when skills are inherited via extends and absent from user c
   writeJson({
     data: {
       $schema: './agentplan.schema.json',
-      extends: './agentplan.default.json',
+      extends: './agentplan.default.jsonc',
     },
     filePath: configPath,
   })
@@ -695,7 +697,7 @@ test('doctor passes when skills are inherited via extends and absent from user c
   const generateResult = generateSkills({
     rootDir: repoRoot,
     skills: {},
-    extends: './agentplan.default.json',
+    extends: './agentplan.default.jsonc',
   })
 
   executePlans(generateResult)
@@ -707,6 +709,28 @@ test('doctor passes when skills are inherited via extends and absent from user c
   expect(result.messages.join('\n')).not.toContain(
     'skills-policy-preference-required',
   )
+})
+
+test('generation and doctor still reject malformed extended skill policies', () => {
+  const repoRoot = '/workspace'
+  const basePath = path.posix.join(repoRoot, 'agentplan.default.jsonc')
+  const configPath = path.posix.join(repoRoot, 'agentplan.jsonc')
+
+  writeText({ text: '{ "skills": { "*": } }', filePath: basePath })
+  writeJson({
+    data: { extends: './agentplan.default.jsonc' },
+    filePath: configPath,
+  })
+
+  expect(() =>
+    generateSkills({
+      rootDir: repoRoot,
+      skills: {},
+      extends: './agentplan.default.jsonc',
+    }),
+  ).toThrow(/Invalid JSONC/)
+
+  expect(() => doctorSkills({ configPath })).toThrow(/Invalid JSONC/)
 })
 
 test('doctor accepts a file: pin in an extends base policy', () => {
