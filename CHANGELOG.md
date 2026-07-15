@@ -15,6 +15,12 @@
 
 
 
+
+## 0.9.2
+<sub>2026-07-15</sub>
+
+- *(patch)* Support nested TOML settings tables
+
 ## 0.9.1
 <sub>2026-07-15</sub>
 
