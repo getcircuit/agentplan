@@ -29,7 +29,8 @@ beforeEach(() => {
 })
 
 import { generate } from './generate.ts'
-import { list } from './list.ts'
+import type { McpCapabilityPlan } from './generate.ts'
+import { buildMcpListResult, list } from './list.ts'
 import {
   createAgentplanWorkspace,
   executeGenerateResult,
@@ -146,6 +147,97 @@ test('list reports managed MCP artifacts and server materialization', () => {
   expect(result?.managedEntries).toContainEqual({
     file: 'opencode.json',
     name: 'docs',
+  })
+})
+
+test('list folds multiple MCP surfaces into one owning-agent status', () => {
+  const result = buildMcpListResult('/workspace/agentplan.jsonc', {
+    configPath: '/workspace/agentplan.jsonc',
+    mcp: {
+      servers: {
+        docs: {
+          enabled: true,
+          type: 'local',
+          command: 'node',
+          args: ['docs.js'],
+        },
+      },
+    },
+    orphanedMcpArtifacts: [],
+    ownedEntryTargets: [
+      {
+        surfaceId: 'example-primary',
+        targetId: 'example',
+        artifactPath: 'example.json',
+        enabled: true,
+        emittedServers: ['docs'],
+        omittedServers: [],
+      },
+      {
+        surfaceId: 'example-secondary',
+        targetId: 'example',
+        artifactPath: 'example.local.json',
+        enabled: true,
+        emittedServers: [],
+        omittedServers: ['docs'],
+      },
+    ],
+    diagnostics: [],
+  } satisfies McpCapabilityPlan)
+
+  expect(result.desiredTargets).toEqual(['example'])
+  expect(result.materializedTargets).toEqual(['example'])
+  expect(result.servers[0]).toMatchObject({
+    desiredTargets: ['example'],
+    materializedTargets: ['example'],
+    omittedTargets: [],
+  })
+})
+
+test('list sorts MCP target arrays independently of surface projection order', () => {
+  const result = buildMcpListResult('/workspace/agentplan.jsonc', {
+    configPath: '/workspace/agentplan.jsonc',
+    mcp: {
+      servers: {
+        docs: { enabled: true, type: 'local', command: 'node', args: [] },
+      },
+    },
+    orphanedMcpArtifacts: [],
+    ownedEntryTargets: [
+      {
+        surfaceId: 'opencode',
+        targetId: 'opencode',
+        artifactPath: 'opencode.json',
+        enabled: true,
+        emittedServers: ['docs'],
+        omittedServers: [],
+      },
+      {
+        surfaceId: 'cursor',
+        targetId: 'cursor',
+        artifactPath: '.cursor/mcp.json',
+        enabled: true,
+        emittedServers: [],
+        omittedServers: ['docs'],
+      },
+      {
+        surfaceId: 'claudeCode',
+        targetId: 'claudeCode',
+        artifactPath: '.mcp.json',
+        enabled: true,
+        emittedServers: ['docs'],
+        omittedServers: [],
+      },
+    ],
+    diagnostics: [],
+  } satisfies McpCapabilityPlan)
+
+  expect(result.desiredTargets).toEqual(['claudeCode', 'cursor', 'opencode'])
+  expect(result.materializedTargets).toEqual(['claudeCode', 'opencode'])
+  expect(result.servers[0]).toMatchObject({
+    desiredTargets: ['claudeCode', 'cursor', 'opencode'],
+    materializedTargets: ['claudeCode', 'opencode'],
+    omittedTargets: ['cursor'],
   })
 })
 

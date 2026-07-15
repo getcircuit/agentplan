@@ -14,7 +14,7 @@ import {
   assertRegistryWritePathsContained,
   mcpSurfaces,
 } from './agents/index.ts'
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 import { loadInheritedConfig } from './declared-config.ts'
 import type { ConfigLayer } from './declared-config.ts'
 import { warning as diagWarning } from './diagnostics.ts'
@@ -30,11 +30,7 @@ import {
 } from './mcp/owned-entry-planner.ts'
 import type { OwnedEntryTargetProjection } from './mcp/owned-entry-planner.ts'
 import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
-import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { readUnifiedMcpOwnership } from './mcp/targets.ts'
-import { planCodexOwnedEntrySurface } from './agents/codex/owned-entry.ts'
-import { collectCodexBlockedKeyDiagnostics } from './agents/codex/checks.ts'
-import { buildCodexMcpArtifact } from './agents/codex/index.ts'
 import { isContainedRelativePath } from './artifacts/ledger.ts'
 import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
@@ -668,40 +664,6 @@ function buildLock(
 }
 
 /**
- * True when the Codex MCP target is enabled for this run (explicit-enabled, or
- * detection-defaulted). An owned-entry operation is only attached when the
- * target is enabled; a disabled Codex target writes nothing.
- */
-function isCodexMcpTargetEnabled(
-  resolved: { mcp: McpConfig; targets: Record<string, TargetPreference> },
-  packagePlan: { detectedTargets: Set<AgentId> },
-): boolean {
-  return (
-    resolveAgentGate(
-      'codex',
-      resolved.targets,
-      packagePlan.detectedTargets.has('codex'),
-    ).value === 'enabled'
-  )
-}
-
-/**
- * Diagnostics for the Codex owned-entry surface: the blocked-key validation over
- * the whole-file-shaped Codex artifact the mapper would produce (Codex ignores
- * provider/auth/profile/notify/otel top-level keys in project config).
- *
- * The blocked-key check runs against the SAME entries the owned-entry operation
- * upserts, serialized whole via `buildCodexMcpArtifact`, so a future mapper that
- * emitted a blocked top-level key is caught before it lands. With today's mapper
- * (only `[mcp_servers.*]`) it finds nothing, which is correct.
- */
-function codexOwnedEntryDiagnostics(mcp: McpConfig): Diagnostic[] {
-  if (Object.keys(mcp.servers).length === 0) return []
-
-  return collectCodexBlockedKeyDiagnostics(buildCodexMcpArtifact(mcp).content)
-}
-
-/**
  * Reads and parses the lock document once. The readers below
  * (`readPreviousOwnedArtifacts` and `readUnifiedMcpOwnership`) extract their
  * sections from this single parse instead of each reopening and reparsing the
@@ -792,8 +754,7 @@ function readPreviousOwnedArtifacts(lock: unknown): OwnedArtifact[] {
  * Code's pending-approval notice and opencode's remote-OAuth warning went dark).
  *
  * A server is "emitting" for a surface when it is enabled AND the surface's
- * owned-entry mapper produces a value for it (a mapper-less surface — codex —
- * emits every server as a table). This matches the old whole-file
+ * owned-entry mapper produces a value for it. This matches the old whole-file
  * `emit && enabled` server-plan filter: opencode's disabled `{ enabled: false }`
  * stubs are emitted but were never fed to diagnostics. A gated-off surface
  * collects nothing; a surface with zero emitting servers gets an empty input,
@@ -807,27 +768,20 @@ function collectAgentMcpDiagnostics(
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = []
 
-  for (const { surface } of mcpSurfaces()) {
+  for (const { agent, surface } of mcpSurfaces()) {
     if (!surface.collectDiagnostics) continue
 
     const gate = resolveAgentGate(
-      surface.targetId,
+      agent.id,
       targets,
-      detectedTargets.has(surface.targetId),
+      detectedTargets.has(agent.id),
     )
     if (gate.value !== 'enabled') continue
 
-    const ownedEntrySurface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(
-      surface.surfaceId,
-    )
-
     const servers = Object.entries(mcp.servers)
       .filter(
-        ([, server]) =>
-          server.enabled &&
-          (ownedEntrySurface?.mapServer
-            ? ownedEntrySurface.mapServer(server) !== undefined
-            : true),
+        ([name, server]) =>
+          server.enabled && surface.mapServer(server, name) !== undefined,
       )
       .map(([name, server]) => ({ name, server }))
 
@@ -1344,27 +1298,6 @@ function generate(options: GeneratorOptions): GenerateResult {
 
   diagnostics.push(...harnessPlan.diagnostics)
 
-  // The Codex owned-entry surface (design-04): Codex manages `.codex/config.toml`
-  // as per-server `[mcp_servers.*]` entries spliced into the user's file, not as a
-  // whole-file artifact. Planned here from the canonical config plus the lock, and
-  // attached to the mcp surface plan so it executes in the mcp transaction slot.
-  //
-  // The gate is passed INTO the planner: when codex is disabled the planner
-  // upserts nothing and emits removals for every previously-claimed entry, so a
-  // disabled codex splices its managed tables OUT of the file rather than leaving
-  // them orphaned while the lock drops the record. The operation is therefore
-  // appended even when disabled, so those removals execute.
-  const codexEnabled = isCodexMcpTargetEnabled(resolved, packagePlan)
-  const codexOwnedEntry = planCodexOwnedEntrySurface(
-    resolved.mcp,
-    previousLock,
-    codexEnabled,
-  )
-  diagnostics.push(...codexOwnedEntryDiagnostics(resolved.mcp))
-  const mcpOwnedEntryOperations = codexOwnedEntry.operation
-    ? [codexOwnedEntry.operation]
-    : []
-
   // Each surface contributes its apply-time operations in fixed write order.
   const surfacePlans: SurfacePlan[] = [
     {
@@ -1376,16 +1309,12 @@ function generate(options: GeneratorOptions): GenerateResult {
       operations: mcpOrphanPlan.operations,
       ledger: [],
       diagnostics: [],
-      // The owned-entry operations (opencode, Gemini, Cursor, ... from the
-      // generic planner, Codex from its own planner) ride the mcp surface slot.
+      // Every adapter-owned MCP operation rides the mcp surface slot.
       // apply executes them through the owned-entry executor and builds their
       // outcome-aware ledger records after execution. The within-surface
       // disjointness guard enforces that no path appears both here and as an
       // orphan removal.
-      ownedEntryOperations: [
-        ...ownedEntryMcpPlan.operations,
-        ...mcpOwnedEntryOperations,
-      ],
+      ownedEntryOperations: ownedEntryMcpPlan.operations,
     },
     {
       surfaceId: 'harness',

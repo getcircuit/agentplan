@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { playwright } from '@vitest/browser-playwright'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 
 // Browser-mode tests for the dashboard. They mount real Svelte 5 components in
@@ -13,7 +14,7 @@ export default defineConfig({
     include: ['src/**/*.browser.test.ts'],
     browser: {
       enabled: true,
-      provider: 'playwright',
+      provider: playwright(),
       headless: true,
       viewport: { width: 1280, height: 1000 },
       instances: [{ browser: 'chromium' }],

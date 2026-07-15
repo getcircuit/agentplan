@@ -2,15 +2,15 @@ import { expect, test } from 'vitest'
 
 import { customAgentsSurfaces } from '../../agents/index.ts'
 import type { CanonicalAgent } from '../parse.ts'
-import { renderAgent } from './markdown.ts'
+import { renderAgent } from './render-agent.ts'
 
 function surface(surfaceId: string) {
   const found = customAgentsSurfaces().find(
-    ({ surface }) => surface.surfaceId === surfaceId,
+    ({ surface: candidate }) => candidate.surfaceId === surfaceId,
   )
 
   if (!found) throw new Error(`no surface ${surfaceId}`)
-  return found.surface
+  return found
 }
 
 const baseAgent: CanonicalAgent = {
@@ -110,7 +110,7 @@ test('opencode omitting surface renders byte-identical to surface: delegate (mod
 })
 
 test('a non-opencode harness writes no surface or mode field for any surfacing intent', () => {
-  // Only opencode declares a surfacing descriptor today. Every other markdown
+  // Only opencode maps the surface trait to a native field. Every other markdown
   // harness must emit neither `surface` nor `mode`, whatever the agent declares.
   for (const surfaceId of [
     'claudeCode',
@@ -250,14 +250,14 @@ test('pi golden: identity from filename, no name key', () => {
   expect(out.content).not.toContain('name:')
 })
 
-test('cursor readonly is allowlisted, so a readonly-only agent renders, not skips', () => {
+test('cursor binds readonly directly, so a readonly-only agent renders, not skips', () => {
   const out = renderAgent({ ...baseAgent, readonly: false }, surface('cursor'))
 
   expect(out.kind).toBe('file')
 })
 
-test('readonly: false is NOT restricting, so it renders even where readonly is not allowlisted (fix B)', () => {
-  // claudeCode does not allowlist `readonly`. With value-aware restriction,
+test('readonly: false is not restricting, so Claude renders without restriction fields', () => {
+  // Claude emits its read-only tools only for the active value. With value-aware restriction,
   // `readonly: false` (the permissive default) restricts nothing, so the agent
   // renders for claudeCode and simply omits the field. Presence-based detection
   // wrongly skipped it.
@@ -271,24 +271,21 @@ test('readonly: false is NOT restricting, so it renders even where readonly is n
   expect(out.content).not.toContain('readonly')
 })
 
-test('readonly: true IS restricting, so a surface without readonly skips it (fix B)', () => {
-  // claudeCode cannot express `readonly`; `readonly: true` removes write access,
-  // a real restriction, so emitting a writable agent would broaden it. Skip.
+test('readonly: true is restricting and Claude expresses it through its tool binding', () => {
   const out = renderAgent(
     { ...baseAgent, readonly: true },
     surface('claudeCode'),
   )
 
-  expect(out.kind).toBe('skip')
-  if (out.kind !== 'skip') return
-  expect(out.reason).toContain('readonly')
+  expect(out.kind).toBe('file')
+  if (out.kind !== 'file') return
+  expect(out.content).toContain('tools: Read, Grep, Glob')
 })
 
 test('readonly: true IS restricting on non-cursor harnesses without an alternative mechanism (fix B)', () => {
-  // readonly is the only restricting field. Cursor documents it natively; opencode
-  // expresses it via readonlyFrontmatter. Every other markdown harness has neither
-  // mechanism and must skip a readonly:true agent rather than emit a writable one.
-  for (const surfaceId of ['claudeCode', 'junie', 'gemini', 'copilot', 'pi']) {
+  // Claude and Copilot express readonly through registry-owned active field bindings.
+  // These remaining harnesses have no safe equivalent and must still skip.
+  for (const surfaceId of ['junie', 'gemini', 'pi']) {
     const out = renderAgent(
       { ...baseAgent, readonly: true },
       surface(surfaceId),
@@ -301,22 +298,35 @@ test('readonly: true IS restricting on non-cursor harnesses without an alternati
 })
 
 test('opencode readonly: true renders a permission map instead of skipping', () => {
-  // opencode has no native `readonly` field but declares readonlyFrontmatter
-  // { permission: { edit: 'deny', bash: 'deny' } }. A readonly:true agent must
-  // render (not skip) and emit that fragment as a nested YAML map.
+  // opencode has no native `readonly` field but declares an active permission binding
+  // that denies every tool before allowing the documented read/search set. A
+  // readonly agent must not regain mutation through task, custom, or MCP tools.
   const out = renderAgent({ ...baseAgent, readonly: true }, surface('opencode'))
 
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
-  expect(out.content).toContain('permission:')
-  expect(out.content).toContain('  edit: deny')
-  expect(out.content).toContain('  bash: deny')
+  expect(out.content).toContain(
+    [
+      'permission:',
+      '  "*": deny',
+      '  read: allow',
+      '  glob: allow',
+      '  grep: allow',
+      '  list: allow',
+      '  lsp: allow',
+      '  webfetch: allow',
+      '  websearch: allow',
+      '  skill: allow',
+      '  question: allow',
+    ].join('\n'),
+  )
+  expect(out.content).not.toContain('  task: allow')
   expect(out.content).not.toContain('readonly:')
 })
 
 test('opencode readonly: false emits no permission block', () => {
   // readonly: false is the permissive default; no restriction is active, so no
-  // readonlyFrontmatter fragment is emitted.
+  // active permission field is emitted.
   const out = renderAgent(
     { ...baseAgent, readonly: false },
     surface('opencode'),

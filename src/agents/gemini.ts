@@ -1,6 +1,6 @@
-import { mapMcpServersEntry } from './mcp-servers.ts'
-import type { McpServersEntry } from './mcp-servers.ts'
-import type { McpConfig } from '../mcp/validator.ts'
+import { defineAgent } from './define-agent.ts'
+import { MCP_SERVERS_CONTAINER_KEY, mapMcpServersEntry } from './mcp-servers.ts'
+import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 
 // Gemini CLI reads project MCP servers from `.gemini/settings.json` under the
 // common `mcpServers` root. Its modern remote transport is `url` + `type`
@@ -28,38 +28,44 @@ import type { McpConfig } from '../mcp/validator.ts'
 // agentplan owns only the MCP server entries it wrote (owned-entry, design-04),
 // preserving the user's other settings.
 
-/**
- * The per-server value Gemini writes for one canonical MCP server under
- * `mcpServers.<name>` — the same `http`-tagged remote / command-based local
- * shape Claude Code emits. Exposed for the owned-entry planner.
- *
- * Gemini omits disabled servers (enablement lives in a separate file, not
- * settings.json), so the caller must never pass a disabled server here;
- * `mapMcpServersEntry` throws if it does.
- */
-function mapGeminiServerEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry {
-  return mapMcpServersEntry(server, { remoteTransportType: 'http' })
-}
-
-/**
- * The owned-entry surface mapper for Gemini: omits disabled servers (enablement
- * lives in a separate file, not settings.json) by returning `undefined`, and maps
- * every enabled server through {@link mapGeminiServerEntry}. The planner treats
- * `undefined` as "omit", so a disabled server is neither upserted nor left behind.
- */
-function mapGeminiOwnedEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry | undefined {
-  return server.enabled ? mapGeminiServerEntry(server) : undefined
-}
-
-/**
- * Gemini substitutes `$VAR` and `${VAR}` in env/headers values
- * (google-gemini.github.io/gemini-cli MCP docs). `{env:VAR}` carries no `$`
- * and is a literal for Gemini, so it must not pass the secrets gate there.
- */
-const GEMINI_ENV_REFERENCE = /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/
-
-export { GEMINI_ENV_REFERENCE, mapGeminiOwnedEntry, mapGeminiServerEntry }
+export const agent = defineAgent({
+  id: 'gemini',
+  label: 'Gemini',
+  detection: {
+    globalConfigPaths: ['.gemini'],
+  },
+  surfaces: {
+    instructions: [{ path: 'GEMINI.md' }],
+    configs: [
+      {
+        path: '.gemini/settings.json',
+        format: 'json',
+        mcp: {
+          containerKey: MCP_SERVERS_CONTAINER_KEY,
+          // Gemini stores enablement outside settings.json, so the declaration's
+          // default disabled-server policy (omit) is the truthful representation.
+          mapServer: (server) =>
+            mapMcpServersEntry(server, { remoteTransportType: 'http' }),
+          secrets: {
+            // Gemini expands both $VAR and ${VAR}; {env:VAR} stays literal.
+            pattern: /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/,
+            example: '${TOKEN}',
+          },
+        },
+        settingsTarget: true,
+      },
+    ],
+    customAgents: [
+      {
+        directory: '.gemini/agents',
+        traits: {
+          name: field('name'),
+          description: field('description'),
+          surface: unsupported(),
+          readonly: unsupported(),
+        },
+      },
+    ],
+    nativeFiles: [{ root: '.gemini' }],
+  },
+})

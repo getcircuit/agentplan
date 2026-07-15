@@ -1,6 +1,6 @@
-import { mapMcpServersEntry } from './mcp-servers.ts'
-import type { McpServersEntry } from './mcp-servers.ts'
-import type { McpConfig } from '../mcp/validator.ts'
+import { defineAgent } from './define-agent.ts'
+import { MCP_SERVERS_CONTAINER_KEY, mapMcpServersEntry } from './mcp-servers.ts'
+import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 
 // Junie reads the common mcpServers JSON shape: local command/args/env and
 // remote url/headers. Remote servers that require OAuth use the same
@@ -17,21 +17,42 @@ import type { McpConfig } from '../mcp/validator.ts'
  * options are passed. A disabled server maps to `undefined` (omitted): Junie has
  * no in-file disabled stub.
  */
-function mapJunieServerEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry | undefined {
-  if (!server.enabled) return undefined
-  return mapMcpServersEntry(server, {})
-}
-
-/**
- * Junie references env vars in `.junie/mcp/mcp.json` two documented ways: bare
- * `$VAR` in the `env` map, and `${env:VAR}` in remote headers
- * (junie.jetbrains.com/docs/junie-cli-mcp-configuration.html). Both count as
- * indirection here; the `${env:...}` alternative is tried first so a header value
- * is not mis-read as a bare `$env` reference.
- */
-const JUNIE_ENV_REFERENCE =
-  /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/
-
-export { JUNIE_ENV_REFERENCE, mapJunieServerEntry }
+export const agent = defineAgent({
+  id: 'junie',
+  label: 'Junie',
+  detection: {
+    globalConfigPaths: ['.junie'],
+  },
+  surfaces: {
+    instructions: [{ path: '.junie/guidelines.md', ambient: false }],
+    skills: [{ path: '.junie/skills' }],
+    configs: [
+      {
+        path: '.junie/mcp/mcp.json',
+        format: 'json',
+        mcp: {
+          containerKey: MCP_SERVERS_CONTAINER_KEY,
+          mapServer: (server) => mapMcpServersEntry(server, {}),
+          secrets: {
+            // Junie expands $VAR in env and ${env:VAR} in remote headers.
+            pattern:
+              /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/,
+            example: '${env:TOKEN}',
+          },
+        },
+      },
+    ],
+    customAgents: [
+      {
+        directory: '.junie/agents',
+        traits: {
+          name: field('name'),
+          description: field('description'),
+          surface: unsupported(),
+          readonly: unsupported(),
+        },
+      },
+    ],
+    nativeFiles: [{ root: '.junie' }],
+  },
+})

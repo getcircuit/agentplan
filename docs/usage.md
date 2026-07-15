@@ -1,10 +1,10 @@
 ---
-description: CLI reference, config reference, worked recipes, decisions, and testing approach for Agentplan MCP + harness support.
+description: CLI reference, config reference, worked recipes, decisions, and testing approach for Agentplan's managed surfaces.
 ---
 
 # Agentplan usage
 
-Agentplan resolves instruction sources and MCP server config into a generated `AGENTS.md`, harness bridge files, and per-harness MCP artifacts. This document covers the CLI, the `agentplan.jsonc` `mcp` config block, worked recipes, the decisions behind the design, and the testing approach.
+Agentplan resolves one config into instructions, skills, MCP, settings, custom-agent, and native-file surfaces for each harness. This document covers the CLI, config, worked recipes, design decisions, and testing approach.
 
 ## CLI reference
 
@@ -12,7 +12,7 @@ The binary is `agentplan`. Without `--config`, it walks upward from the current 
 
 ### generate
 
-Resolves sources, writes `AGENTS.md`, the lock (`agentplan.lock.json`), the schema (`agentplan.schema.json`), harness bridge files, and all managed MCP artifacts.
+Resolves config and materializes every managed surface plus the lock and schema.
 
 ```
 agentplan generate [--config <path>] [--dry-run] [--json | --text]
@@ -124,7 +124,7 @@ Exit codes: `0` on a full clean (or nothing to clean), `1` when any path was pre
 
 ### list
 
-Reads the lock file and reports resolved sources, harness status, declared MCP servers with their materialized harnesses, and the managed MCP entries the lock owns. Requires a prior `generate` run.
+Reads the lock file and reports resolved sources, agent status, skills, declared MCP servers, managed entries, and native files. Requires a prior `generate` run.
 
 ```
 agentplan list [--config <path>] [--json | --text]
@@ -167,7 +167,7 @@ Returns `1` if the lock file does not exist (run `agentplan generate` first).
 
 ### doctor
 
-Checks that `AGENTS.md`, the lock, the schema, harness bridges, and every managed MCP entry match the current config and sources. Uses the same materialization plan as `list`, plus a per-entry disk check: each managed server entry the lock owns is extracted from its user-owned config file and its canonical hash compared to the recorded proof.
+Checks every generated or managed artifact against the current config and sources. Whole files, symlinks, MCP entries, settings keys, custom agents, and native files are verified with their ownership proof.
 
 ```
 agentplan doctor [--config <path>]
@@ -296,19 +296,11 @@ Server names are stable artifact identities. The validator enforces:
 
 Names that include whitespace, path separators, or control characters are rejected with a path-aware validation error.
 
-### Target table
+### Targets
 
-All seven targets share one default rule: a target is enabled when servers are declared in the merged config and the target's tool is detected installed (its `globalConfigPaths` exist under the home directory). Servers declared in the shared base config count, since extending the base config is itself the opt-in, so your own `agentplan.jsonc` needs no `mcp` key. An explicit root `targets.<agentId>` entry overrides the default in either direction.
+Every target shares one default rule: it is enabled when servers are declared in the merged config and its tool is detected installed. Servers declared in the shared base config count, since extending the base config is itself the opt-in. An explicit root `targets.<agentId>` entry overrides detection in either direction.
 
-| Target id    | Artifact                | Notes                                                                                                                                                               |
-| ------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `opencode`   | `opencode.json`         | Detected via `~/.config/opencode`. Entries live under `mcp`                                                                                                         |
-| `claudeCode` | `.mcp.json`             | Local stdio and remote http servers; remote entries are written as `{ "type": "http", "url": ... }`                                                                 |
-| `cursor`     | `.cursor/mcp.json`      | Detected via `~/.cursor`. Entries live under `mcpServers`                                                                                                           |
-| `junie`      | `.junie/mcp/mcp.json`   | Detected via `~/.junie`. Entries live under `mcpServers`                                                                                                            |
-| `codex`      | `.codex/config.toml`    | Detected via `~/.codex`. Entries live in `[mcp_servers.<name>]` TOML tables                                                                                         |
-| `gemini`     | `.gemini/settings.json` | Detected via `~/.gemini`. Entries live under `mcpServers` in the shared settings file; disabled servers are omitted (enablement lives outside `settings.json`)      |
-| `copilot`    | `.vscode/mcp.json`      | GitHub Copilot / VS Code, detected via `~/.copilot`. Entries live under `servers`; the file also carries user `inputs`/`sandbox` content, so ownership is per entry |
+The generated [MCP support table](../README.md#supported-harnesses) is the source of truth for target ids, detection paths, artifacts, formats, and container keys.
 
 ### extends and base/user merge
 
@@ -477,7 +469,7 @@ Four TOML shapes are handled fail-closed (the affected key is left untouched, no
 
 ### Reserved keys
 
-A settings entry may not target a key another surface of the file owns. On a file that also holds MCP servers (`opencode.json`, `.codex/config.toml`, `.gemini/settings.json`), the MCP block key (`mcp`, `mcp_servers`, or `mcpServers`) is reserved by the `mcp` surface. On `.vscode/settings.json`, VS Code's `inputs` array is reserved. Targeting a reserved key is a hard error, whether you are owning it or dropping it with a tombstone.
+A settings entry may not target a key another surface of the file owns. On a file that also holds MCP servers (`opencode.json`, `.codex/config.toml`, `.gemini/settings.json`), the MCP block key (`mcp`, `mcp_servers`, or `mcpServers`) is reserved by the `mcp` surface. Targeting a reserved key is a hard error, whether you are owning it or dropping it with a tombstone.
 
 ### Ownership lifecycle
 
@@ -514,17 +506,9 @@ Disjoint keys of one file compose: a base owning `.claude/settings.json` `output
 
 ### What a settings entry can target
 
-`to` must be one of the five harness settings files. Anything else is rejected as not a settings file.
+`to` must be a settings file declared by a harness adapter. Anything else is rejected as not a settings file. The generated [support table](../README.md#supported-harnesses) is the exact target and format matrix.
 
-| Target file             | Harness           | Format     |
-| ----------------------- | ----------------- | ---------- |
-| `.claude/settings.json` | Claude Code       | JSON       |
-| `.codex/config.toml`    | Codex             | codex TOML |
-| `opencode.json`         | opencode          | JSON       |
-| `.gemini/settings.json` | Gemini            | JSON       |
-| `.vscode/settings.json` | VS Code (Copilot) | JSON       |
-
-Four of the five parse as JSON (read with the JSONC reader); `.codex/config.toml` is the one TOML target. Three of them (`opencode.json`, `.codex/config.toml`, `.gemini/settings.json`) also hold MCP servers, so their MCP block key is reserved (above); the settings keys and the MCP entries cohabit the file and stay disjoint by key.
+When a settings file also holds MCP servers, its MCP container key is reserved. Settings keys and MCP entries can therefore cohabit the file while remaining disjoint.
 
 ## Worked recipes
 

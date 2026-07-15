@@ -11,7 +11,7 @@ import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
 import { customAgentsSurfaces } from '../agents/index.ts'
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
 import { hashText } from '../validation.ts'

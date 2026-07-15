@@ -2,7 +2,7 @@
 // canonical agents, selecting an agent opens its per-harness target rows with
 // status badges, and an empty config shows the educative empty state.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens and row chrome apply.

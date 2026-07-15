@@ -1,10 +1,9 @@
 import { describe, expect, test } from 'vitest'
 
-import {
-  collectClaudeCodeMcpDiagnostics,
-  mapClaudeCodeServerEntry,
-} from './claude-code.ts'
+import { getMcpSurface } from './index.ts'
 import { mapMcpToMcpServersConfig } from './mcp-servers.ts'
+
+const claudeCodeMcp = getMcpSurface('claudeCode')
 
 describe('Claude Code MCP package', () => {
   test('builds project mcpServers output for local servers and omits disabled servers', () => {
@@ -63,18 +62,21 @@ describe('Claude Code MCP package', () => {
       },
     })
     // `type` is written before `url` so the harness reads the transport first.
-    const entry = mapClaudeCodeServerEntry({
-      type: 'remote',
-      url: 'https://mcp.figma.com/mcp',
-      headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
-      enabled: true,
-    })
+    const entry = claudeCodeMcp.mapServer(
+      {
+        type: 'remote',
+        url: 'https://mcp.figma.com/mcp',
+        headers: { Authorization: 'Bearer ${FIGMA_TOKEN}' },
+        enabled: true,
+      },
+      'figma',
+    )
     expect(Object.keys(entry ?? {})).toEqual(['type', 'url', 'headers'])
   })
 
   describe('collectClaudeCodeMcpDiagnostics', () => {
     test('emits one info hint when there is at least one server', () => {
-      const diagnostics = collectClaudeCodeMcpDiagnostics({
+      const diagnostics = claudeCodeMcp.collectDiagnostics?.({
         servers: [
           {
             name: 'knip',
@@ -89,14 +91,14 @@ describe('Claude Code MCP package', () => {
       })
 
       expect(diagnostics).toHaveLength(1)
-      expect(diagnostics[0]).toMatchObject({
+      expect(diagnostics?.[0]).toMatchObject({
         severity: 'notice',
         code: 'mcp-pending-approval',
       })
     })
 
     test('emits nothing when there are zero servers', () => {
-      const diagnostics = collectClaudeCodeMcpDiagnostics({ servers: [] })
+      const diagnostics = claudeCodeMcp.collectDiagnostics?.({ servers: [] })
 
       expect(diagnostics).toHaveLength(0)
     })

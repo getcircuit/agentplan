@@ -9,10 +9,8 @@
 // resolver. The combined default (`src/owned-entry-resolver.ts`) chains the two so
 // clean/doctor resolve any owned-entry record.
 //
-// The strategy factories live in the shared OWNED_ENTRY_MCP_TARGETS registry, so
-// the strategy clean/doctor read with is the exact one the planner wrote with.
-//
-// All three surfaces resolve here: opencode + Gemini (JSONC) and codex (TOML). An
+// The strategy factories are projected from adapter MCP surfaces, so the
+// strategy clean/doctor read with is the exact one the planner wrote with. An
 // id/path that matches no registered surface resolves to `undefined` and every
 // consumer fails closed on it — clean retains the lock, doctor reports it
 // `strategy-unresolvable` — exactly as an unknown surface should degrade.
@@ -24,8 +22,8 @@ import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './targets.ts'
 
 /**
  * Resolves the format strategy for an owned-entry lock record, or `undefined`
- * when this build has no strategy for it (Codex/TOML, or an unrecognized
- * id/path). Derives the surface id from the record's `mcp-entries:` ledger id
+ * when this build has no strategy for an unrecognized id/path. Derives the
+ * surface id from the record's `mcp-entries:` ledger id
  * and requires the record's path to match the registered surface's path, so the
  * strategy chosen is always the one that authored the file — never inferred from
  * a path a stale or tampered lock could point elsewhere.

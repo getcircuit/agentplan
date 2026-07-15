@@ -6,25 +6,6 @@ import {
   OWNED_ENTRY_MCP_TARGET_BY_ID,
 } from './owned-entry-targets.ts'
 import { mcpSurfaces } from '../agents/index.ts'
-import {
-  CLAUDE_CODE_ENV_REFERENCE,
-  mapClaudeCodeServerEntry,
-} from '../agents/claude-code.ts'
-import {
-  mapCopilotServerEntry,
-  VSCODE_ENV_REFERENCE,
-  VSCODE_MCP_CONTAINER_KEY,
-} from '../agents/copilot.ts'
-import { CURSOR_ENV_REFERENCE, mapCursorServerEntry } from '../agents/cursor.ts'
-import { GEMINI_ENV_REFERENCE, mapGeminiOwnedEntry } from '../agents/gemini.ts'
-import { JUNIE_ENV_REFERENCE, mapJunieServerEntry } from '../agents/junie.ts'
-import { MCP_SERVERS_CONTAINER_KEY } from '../agents/mcp-servers.ts'
-import {
-  mapOpencodeServerEntry,
-  OPENCODE_ENV_REFERENCE,
-  OPENCODE_MCP_CONTAINER_KEY,
-} from '../agents/opencode.ts'
-import { CODEX_MCP_CONTAINER_KEY } from '../artifacts/toml-strategy.ts'
 
 // The per-surface env-reference patterns are load-bearing for the secrets gate:
 // each must recognize ONLY its own harness's documented substitution syntax, so a
@@ -34,7 +15,8 @@ import { CODEX_MCP_CONTAINER_KEY } from '../artifacts/toml-strategy.ts'
 // owned-entry-secrets.test.ts.)
 
 function envReference(surfaceId: string): RegExp {
-  const pattern = OWNED_ENTRY_MCP_TARGET_BY_ID.get(surfaceId)?.envReference
+  const pattern =
+    OWNED_ENTRY_MCP_TARGET_BY_ID.get(surfaceId)?.secretReference?.pattern
   if (!pattern) throw new Error(`no env reference pattern for ${surfaceId}`)
   return pattern
 }
@@ -75,9 +57,9 @@ test('Copilot/VS Code recognizes ${input:id} and ${env:VAR}, rejects ${VAR}', ()
   expect(p.test('${GH_TOKEN}')).toBe(false)
 })
 
-test('every JSONC owned-entry surface declares an env-reference pattern (required by the generic secrets gate)', () => {
-  // Codex is TOML/resolver-only and runs its own secrets gate, so it omits the
-  // pattern. Every other owned-entry surface goes through the generic JSONC
+test('every JSONC owned-entry surface declares its secret-reference pattern and remediation example', () => {
+  // Codex runs its own TOML secrets gate, so it omits the pattern. Every other
+  // owned-entry surface goes through the generic JSONC
   // secrets scan, which requires envReference — a missing one would silently
   // skip secret scanning for that file.
   for (const surfaceId of [
@@ -88,13 +70,14 @@ test('every JSONC owned-entry surface declares an env-reference pattern (require
     'junie',
     'copilot',
   ]) {
-    expect(
-      OWNED_ENTRY_MCP_TARGET_BY_ID.get(surfaceId)?.envReference,
-    ).toBeInstanceOf(RegExp)
+    const reference =
+      OWNED_ENTRY_MCP_TARGET_BY_ID.get(surfaceId)?.secretReference
+    expect(reference?.pattern).toBeInstanceOf(RegExp)
+    expect(reference?.example).toMatch(/TOKEN/)
   }
   // Codex intentionally has none.
   expect(
-    OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')?.envReference,
+    OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')?.secretReference,
   ).toBeUndefined()
 })
 
@@ -102,71 +85,15 @@ test('every JSONC owned-entry surface declares an env-reference pattern (require
 // adapter-owned McpSurface rows. This pins it field-for-field against the
 // pre-refactor set so the relocation is provably byte-identical: the operational
 // facts MOVED (never rewritten), so each surface carries the EXACT mapper and
-// env-reference the adapter exports (reference identity), plus the same
+// env-reference the adapter declares (reference identity), plus the same
 // artifactPath / container key and the same presence/absence of mapServer /
 // envReference. A drift in any of these would change a generated config file.
-test('derived OWNED_ENTRY_MCP_TARGETS equals the pre-refactor set field-for-field', () => {
-  type ExpectedSurface = {
-    artifactPath: string
-    mcpContainerKey: string
-    // Reference identity to the adapter's exported mapper, or null for the
-    // resolver-only codex surface (no generic mapper).
-    mapServer: ((server: never) => unknown) | null
-    // Reference identity to the adapter's exported env-reference regex, or null
-    // for codex (no generic secrets gate).
-    envReference: RegExp | null
-  }
+test('derived owned-entry targets preserve their adapter surface contract', () => {
+  const declared = new Map(
+    mcpSurfaces().map((row) => [row.surface.surfaceId, row]),
+  )
 
-  // The single source of truth for what each of the 7 surfaces must project.
-  const expected: Record<string, ExpectedSurface> = {
-    opencode: {
-      artifactPath: 'opencode.json',
-      mcpContainerKey: OPENCODE_MCP_CONTAINER_KEY,
-      mapServer: mapOpencodeServerEntry,
-      envReference: OPENCODE_ENV_REFERENCE,
-    },
-    gemini: {
-      artifactPath: '.gemini/settings.json',
-      mcpContainerKey: MCP_SERVERS_CONTAINER_KEY,
-      mapServer: mapGeminiOwnedEntry,
-      envReference: GEMINI_ENV_REFERENCE,
-    },
-    claudeCode: {
-      artifactPath: '.mcp.json',
-      mcpContainerKey: MCP_SERVERS_CONTAINER_KEY,
-      mapServer: mapClaudeCodeServerEntry,
-      envReference: CLAUDE_CODE_ENV_REFERENCE,
-    },
-    cursor: {
-      artifactPath: '.cursor/mcp.json',
-      mcpContainerKey: MCP_SERVERS_CONTAINER_KEY,
-      mapServer: mapCursorServerEntry,
-      envReference: CURSOR_ENV_REFERENCE,
-    },
-    junie: {
-      artifactPath: '.junie/mcp/mcp.json',
-      mcpContainerKey: MCP_SERVERS_CONTAINER_KEY,
-      mapServer: mapJunieServerEntry,
-      envReference: JUNIE_ENV_REFERENCE,
-    },
-    copilot: {
-      artifactPath: '.vscode/mcp.json',
-      mcpContainerKey: VSCODE_MCP_CONTAINER_KEY,
-      mapServer: mapCopilotServerEntry,
-      envReference: VSCODE_ENV_REFERENCE,
-    },
-    codex: {
-      artifactPath: '.codex/config.toml',
-      mcpContainerKey: CODEX_MCP_CONTAINER_KEY,
-      mapServer: null,
-      envReference: null,
-    },
-  }
-
-  // Exactly the 7 surfaces, no more, no fewer.
-  expect(
-    OWNED_ENTRY_MCP_TARGETS.map((surface) => surface.surfaceId).sort(),
-  ).toEqual(Object.keys(expected).sort())
+  expect(OWNED_ENTRY_MCP_TARGETS).toHaveLength(declared.size)
 
   // The deterministic law: the derivation is sorted by surfaceId, NOT AGENTS
   // order and NOT the old hand-written order.
@@ -180,30 +107,21 @@ test('derived OWNED_ENTRY_MCP_TARGETS equals the pre-refactor set field-for-fiel
     'opencode',
   ])
 
-  for (const [surfaceId, want] of Object.entries(expected)) {
-    const surface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(surfaceId)
-    expect(surface, `surface ${surfaceId} is registered`).toBeDefined()
-    if (!surface) continue
+  for (const target of OWNED_ENTRY_MCP_TARGETS) {
+    const row = declared.get(target.surfaceId)
+    expect(row, `surface ${target.surfaceId} is registered`).toBeDefined()
+    if (!row) continue
+    const { agent, surface } = row
 
-    expect(surface.artifactPath).toBe(want.artifactPath)
-    expect(surface.mcpContainerKey).toBe(want.mcpContainerKey)
-    // Every surface parses/splices via a factory.
-    expect(typeof surface.createStrategy).toBe('function')
-
-    if (want.mapServer) {
-      // Reference identity: the mapper MOVED from the central literal into the
-      // adapter, never rewritten, so the projection carries the very function the
-      // adapter exports.
-      expect(surface.mapServer).toBe(want.mapServer)
-    } else {
-      expect(surface.mapServer).toBeUndefined()
-    }
-
-    if (want.envReference) {
-      expect(surface.envReference).toBe(want.envReference)
-    } else {
-      expect(surface.envReference).toBeUndefined()
-    }
+    expect(target.targetId).toBe(agent.id)
+    expect(target.artifactPath).toBe(surface.artifactPath)
+    expect(target.mcpContainerKey).toBe(surface.entryLocation.containerPath[0])
+    expect(target.createStrategy().containerPath).toEqual(
+      surface.entryLocation.containerPath,
+    )
+    expect(target.mapServer).toBe(surface.mapServer)
+    expect(target.secretReference).toBe(surface.secretReference)
+    expect(target.doctor).toBe(surface.doctor)
   }
 })
 

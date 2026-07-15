@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { AGENTS, agentNeedsBridge } from './agents/index.ts'
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { detectInstalledTargets, planMcpCapabilities } from './generate.ts'
@@ -160,9 +160,32 @@ function buildMcpListResult(
   const enabledOwnedEntryTargets = result.ownedEntryTargets.filter(
     (target) => target.enabled,
   )
-  const materializedOwnedEntryIds = enabledOwnedEntryTargets
-    .filter((target) => target.emittedServers.length > 0)
-    .map((target) => target.targetId)
+  const targetsByAgent = new Map<
+    string,
+    { emittedServers: Set<string>; omittedServers: Set<string> }
+  >()
+
+  for (const target of enabledOwnedEntryTargets) {
+    const aggregate = targetsByAgent.get(target.targetId) ?? {
+      emittedServers: new Set<string>(),
+      omittedServers: new Set<string>(),
+    }
+
+    for (const name of target.emittedServers) {
+      aggregate.emittedServers.add(name)
+    }
+    for (const name of target.omittedServers) {
+      aggregate.omittedServers.add(name)
+    }
+
+    targetsByAgent.set(target.targetId, aggregate)
+  }
+
+  const desiredTargets = [...targetsByAgent.keys()].sort()
+  const materializedTargets = [...targetsByAgent]
+    .filter(([, target]) => target.emittedServers.size > 0)
+    .map(([targetId]) => targetId)
+    .sort()
 
   return {
     configPath: path.resolve(configPath),
@@ -172,18 +195,22 @@ function buildMcpListResult(
         name,
         enabled: server.enabled,
         ...(server.type ? { type: server.type } : {}),
-        desiredTargets: enabledOwnedEntryTargets.map(
-          (target) => target.targetId,
-        ),
-        materializedTargets: enabledOwnedEntryTargets
-          .filter((target) => target.emittedServers.includes(name))
-          .map((target) => target.targetId),
-        omittedTargets: enabledOwnedEntryTargets
-          .filter((target) => target.omittedServers.includes(name))
-          .map((target) => target.targetId),
+        desiredTargets,
+        materializedTargets: [...targetsByAgent]
+          .filter(([, target]) => target.emittedServers.has(name))
+          .map(([targetId]) => targetId)
+          .sort(),
+        omittedTargets: [...targetsByAgent]
+          .filter(
+            ([, target]) =>
+              !target.emittedServers.has(name) &&
+              target.omittedServers.has(name),
+          )
+          .map(([targetId]) => targetId)
+          .sort(),
       })),
-    desiredTargets: enabledOwnedEntryTargets.map((target) => target.targetId),
-    materializedTargets: materializedOwnedEntryIds,
+    desiredTargets,
+    materializedTargets,
     diagnostics: result.diagnostics,
   }
 }
@@ -282,6 +309,7 @@ function list({
 }
 
 export {
+  buildMcpListResult,
   list,
   type ListResult,
   type ListSkillsSummary,

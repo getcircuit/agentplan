@@ -363,8 +363,8 @@ test('trust warning: doctor warns when the project is not Codex-trusted', () => 
   // No global codex config -> project is untrusted.
   const report = doctor({
     configPath: configPath(),
-    readCodexGlobalConfig: () => undefined,
-    isPathGitTracked: () => false,
+    readHomeFile: () => undefined,
+    gitTracks: () => false,
   })
   expect(
     report.diagnostics.some((d) => d.code === 'codex-project-untrusted'),
@@ -373,9 +373,8 @@ test('trust warning: doctor warns when the project is not Codex-trusted', () => 
   // A trusting global config silences the warning.
   const trusting = doctor({
     configPath: configPath(),
-    readCodexGlobalConfig: () =>
-      `[projects."${rootDir}"]\ntrust_level = "trusted"\n`,
-    isPathGitTracked: () => false,
+    readHomeFile: () => `[projects."${rootDir}"]\ntrust_level = "trusted"\n`,
+    gitTracks: () => false,
   })
   expect(
     trusting.diagnostics.some((d) => d.code === 'codex-project-untrusted'),
@@ -396,8 +395,8 @@ test('secrets: doctor errors on a secret literal inside a managed, git-tracked e
   // Not git-tracked: no secret error (uncommitted literal is the user's own risk).
   const untracked = doctor({
     configPath: configPath(),
-    readCodexGlobalConfig: trusting,
-    isPathGitTracked: () => false,
+    readHomeFile: trusting,
+    gitTracks: () => false,
   })
   expect(
     untracked.diagnostics.some((d) => d.code === 'codex-secret-literal'),
@@ -406,28 +405,14 @@ test('secrets: doctor errors on a secret literal inside a managed, git-tracked e
   // Git-tracked: the committed secret literal errors, and the value is not echoed.
   const tracked = doctor({
     configPath: configPath(),
-    readCodexGlobalConfig: trusting,
-    isPathGitTracked: (p) => p === '.codex/config.toml',
+    readHomeFile: trusting,
+    gitTracks: (_root, p) => p === '.codex/config.toml',
   })
   const secretDiag = tracked.diagnostics.find(
     (d) => d.code === 'codex-secret-literal',
   )
   expect(secretDiag).toBeDefined()
   expect(JSON.stringify(secretDiag)).not.toContain('ghp_')
-})
-
-test('blocked-key validation: standard MCP output emits none (mcp_servers only)', () => {
-  writeConfig({ linear: { url: 'https://x' }, provider: { command: 'run' } })
-  // `provider` here is a SERVER name, not a top-level provider config, so it is
-  // fine — generate succeeds with no blocked-key error.
-  const result = generate({
-    configPath: configPath(),
-    detectedTargets: new Set(['codex']),
-  })
-  if (result.dryRun) throw new Error('unexpected dry run')
-  expect(result.diagnostics.some((d) => d.code === 'codex-blocked-key')).toBe(
-    false,
-  )
 })
 
 test('clean splices managed codex entries out with the production resolver, keeps the file', () => {

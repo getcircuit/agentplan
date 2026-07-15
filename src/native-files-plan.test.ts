@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { hashText } from './validation.ts'
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 import type { NativeFileArtifact } from './artifacts/native-file-ledger.ts'
 import type { ResolvedNativeFile } from './native-files-resolve.ts'
 import { planNativeFiles } from './native-files-plan.ts'

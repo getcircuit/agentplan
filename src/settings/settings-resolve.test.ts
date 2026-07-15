@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import type { SettingsEntry } from '../declared-config.ts'
 import { resolveSettings } from './settings-resolve.ts'
+import { SETTINGS_TARGETS } from './settings-targets.ts'
 
 let rootDir = ''
 
@@ -217,6 +218,9 @@ test('a "to" that is not a settings file is an error', () => {
 
   expect(effective).toEqual([])
   expect(codes(diagnostics)).toEqual(['settings-target-rejected'])
+  for (const target of SETTINGS_TARGETS) {
+    expect(diagnostics[0]?.detail).toContain(target.artifactPath)
+  }
 })
 
 test('an array-valued key now binds (routed to the design-08 merge, not rejected)', () => {

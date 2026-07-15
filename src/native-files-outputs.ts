@@ -1,4 +1,4 @@
-// Assembles the nativeFiles surface for a generate run (design-05, bead .5b):
+// Assembles the nativeFiles surface for a generate run (design-05):
 // it resolves the layer-tagged `extends` fold, reads the prior lock's
 // native-file records, and plans the whole-file writes/removals — the config→
 // plan half of the surface. The apply half (post-execution outcome-based ledger,
@@ -17,7 +17,7 @@ import {
   loadInheritedConfig,
   mergeLayers,
 } from './declared-config.ts'
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 import type { UserConfig } from './generate.ts'
 import { resolveNativeFiles } from './native-files-resolve.ts'
 import type { ResolvedNativeFile } from './native-files-resolve.ts'

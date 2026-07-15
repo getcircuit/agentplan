@@ -1,45 +1,16 @@
-// The custom-agent render dispatcher plus the markdown+YAML serializer. The
-// resolution pass (traits.ts) decides which fields each harness emits and runs
-// the format-agnostic capability gate; this file is the public entry point that
-// dispatches a resolved agent to the right format serializer, plus the markdown
-// serializer itself. The serializer is a dumb emitter: it writes the resolved
-// fields as YAML then the body after the `---` fence, with no field literals and
-// no capability gate of its own.
+// The markdown+YAML custom-agent serializer. Portable trait resolution and
+// format dispatch live in render-agent.ts; this module only emits Markdown.
 
-import type { CustomAgentsSurface } from '../../agents/index.ts'
+import type {
+  CustomAgentRenderer,
+  CustomAgentsSurface,
+  RenderOutcome,
+  ResolvedField,
+  ResolvedFrontmatter,
+} from '../../agents/contract.ts'
 import { finalizeArtifactContent } from '../../validation.ts'
 import type { CanonicalAgent } from '../parse.ts'
-import { renderCodexTomlAgent } from './codex-toml.ts'
 import { renderedPath } from './shared.ts'
-import type { RenderOutcome } from './shared.ts'
-import { resolveFrontmatter } from './traits.ts'
-import type { ResolvedFrontmatter, ResolvedField } from './traits.ts'
-
-/**
- * Renders one canonical agent for one harness surface, or skips it. Resolves the
- * frontmatter once through the trait table (which runs the format-agnostic
- * capability gate), then dispatches the resolved result to the surface's render
- * format: markdown+YAML for every harness but Codex, flat TOML for Codex.
- *
- * Capability-restriction safety lives in the resolution pass: a restricting
- * trait the agent sets but the surface cannot express returns a skip rather than
- * dropping the restriction, so the rendered agent is never more capable than
- * declared.
- */
-function renderAgent(
-  agent: CanonicalAgent,
-  surface: CustomAgentsSurface,
-): RenderOutcome {
-  const resolved = resolveFrontmatter(agent, surface)
-
-  if (resolved.kind === 'skip') return resolved
-
-  if (surface.renderFormat === 'codexToml') {
-    return renderCodexTomlAgent(agent, surface, resolved)
-  }
-
-  return serializeMarkdown(agent, surface, resolved)
-}
 
 /** Serializes a string value as a YAML scalar, quoting when it carries specials. */
 function yamlScalar(value: string): string {
@@ -48,6 +19,11 @@ function yamlScalar(value: string): string {
   }
 
   return JSON.stringify(value)
+}
+
+/** Serializes a YAML mapping key, quoting wildcard permission patterns. */
+function yamlKey(value: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(value) ? value : JSON.stringify(value)
 }
 
 /** Writes one resolved field as YAML lines: a scalar pair or a nested map. */
@@ -61,14 +37,14 @@ function serializeField(field: ResolvedField): string[] {
   const lines = [`${field.key}:`]
 
   for (const entry of field.entries) {
-    lines.push(`  ${entry.key}: ${yamlScalar(entry.value)}`)
+    lines.push(`  ${yamlKey(entry.key)}: ${yamlScalar(entry.value)}`)
   }
 
   return lines
 }
 
 /** Emits the md+YAML file for an already-resolved agent. Pure formatting. */
-function serializeMarkdown(
+function renderMarkdownAgent(
   agent: CanonicalAgent,
   surface: CustomAgentsSurface,
   resolved: ResolvedFrontmatter,
@@ -91,7 +67,9 @@ function serializeMarkdown(
   }
 }
 
-export { renderAgent }
-export { renderedPath } from './shared.ts'
-export { activeRestrictingFields } from './restrictions.ts'
-export type { RenderOutcome } from './shared.ts'
+const markdownCustomAgentRenderer: CustomAgentRenderer = {
+  format: 'markdown',
+  render: renderMarkdownAgent,
+}
+
+export { markdownCustomAgentRenderer }

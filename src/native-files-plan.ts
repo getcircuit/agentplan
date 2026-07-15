@@ -22,8 +22,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { CANONICAL_AGENTS_FILENAME } from './agents/index.ts'
-import type { AgentId } from './agents/index.ts'
+import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
+import type { AgentId } from './agents/contract.ts'
 import { defaultConfigFileNames } from './cli/context.ts'
 import { isContainedRelativePath } from './artifacts/ledger.ts'
 import type { ArtifactRemoval, ArtifactWrite } from './artifacts/materialize.ts'

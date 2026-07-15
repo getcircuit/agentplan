@@ -4,7 +4,7 @@
 // the row body selects it and opens the detail; an overridden gate's detail
 // carries a Reset-to-default that fires target.unset.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

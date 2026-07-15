@@ -2509,13 +2509,11 @@ test('LIVE: a non-portable namespaced field (model) FAILS generate with custom-a
   ).toBe(false)
 })
 
-test('LIVE: a readonly agent skips a harness that cannot express it while cursor materializes', () => {
+test('LIVE: a readonly agent materializes safely for Claude and Cursor', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  // Cursor installed AND enabled; cursor is the only harness documenting readonly.
-  // claudeCode cannot express it, so the readonly:true agent is skipped for
-  // claudeCode (capability warning) and rendered for cursor. No reader conflict
-  // arises because claudeCode writes nothing into a dir cursor cross-reads.
+  // Claude and Cursor each have an enforced read-only representation, so the
+  // shared agent definition must materialize for both without a reader conflict.
   setFakeHomeMarkers(workspaceRoot, ['.config/opencode', '.cursor'])
   writeWorkspaceCustomAgentsConfig(workspaceRoot, {
     claudeCode: 'enabled',
@@ -2530,10 +2528,12 @@ test('LIVE: a readonly agent skips a harness that cannot express it while cursor
   const result = runGenerate(workspaceRoot, ['--text'])
 
   expect(result.status).toBe(0)
-  // claudeCode could not express readonly, so it wrote nothing.
-  expect(
-    realFs.existsSync(realPath.join(workspaceRoot, '.claude/agents/scout.md')),
-  ).toBe(false)
+  const claudeFile = realPath.join(workspaceRoot, '.claude/agents/scout.md')
+
+  expect(realFs.existsSync(claudeFile)).toBe(true)
+  expect(realFs.readFileSync(claudeFile, 'utf8')).toContain(
+    'tools: Read, Grep, Glob',
+  )
   // cursor documents readonly, so its own file carries the restriction.
   const cursorFile = realPath.join(workspaceRoot, '.cursor/agents/scout.md')
 

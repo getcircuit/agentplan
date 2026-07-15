@@ -10,7 +10,7 @@ import { hasErrors } from '../../diagnostics.ts'
 import { generateWorkspace } from '../../generate-workspace.ts'
 import { emitGenerateReport } from '../format.ts'
 
-/** Resolves sources and writes AGENTS.md, lock, schema, harness bridges, and MCP artifacts. */
+/** Resolves config and materializes every managed surface. */
 function run(ctx: CliContext): number {
   // The engine assembles every surface, enforces the custom-agent abort, and
   // applies (or, on a dry run, plans) the writes. The CLI only emits the
@@ -66,8 +66,7 @@ function run(ctx: CliContext): number {
 export const generateCommand: CommandSpec = {
   name: 'generate',
   group: 'core',
-  summary:
-    'Resolve sources, write AGENTS.md, lock, schema, harness bridges, and managed MCP artifacts',
+  summary: 'Resolve config and materialize all managed agent surfaces',
   usage: 'agentplan generate [options]',
   flags: {
     'dry-run': {

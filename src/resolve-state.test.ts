@@ -6,7 +6,7 @@ import { expect, test } from 'vitest'
 import { applyGenerateOutputs } from './apply.ts'
 import { generate } from './generate.ts'
 import { groupAmbients, resolveState } from './resolve-state.ts'
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 
 function tempConfig(contents: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))

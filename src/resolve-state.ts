@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { agentLabel, AGENT_IDS, isAgentId } from './agents/index.ts'
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 import { readLockOwnedArtifacts } from './apply.ts'
 import { doctorOwnedEntriesOnDisk } from './artifacts/doctor.ts'
 import {

@@ -1,17 +1,12 @@
 // Codex-specific correctness checks for the owned-entry MCP surface (design-04
-// "Codex specifics"). Three independent gates, each grounded in a verified Codex
+// "Codex specifics"). Two independent gates, each grounded in a verified Codex
 // runtime fact:
 //
 //   1. Trust (doctor warning): project-local `.codex/config.toml` is read ONLY in
 //      a trusted project (`trust_level` under `[projects]` in the user-global
 //      `~/.codex/config.toml`). Generating into an untrusted project "succeeds"
 //      into a file Codex silently ignores, so doctor warns.
-//   2. Blocked keys (validation error): Codex ignores provider/auth/profile/
-//      notify/otel key families in PROJECT config with a startup warning. agentplan
-//      only writes `[mcp_servers.*]` tables, which are never ignored — but this
-//      gate guards against a future mapper (or a pathological server name) emitting
-//      a top-level key in a blocked family, which would land dead in the file.
-//   3. Secret literals (doctor error): managed entries land in a file the user may
+//   2. Secret literals (doctor error): managed entries land in a file the user may
 //      commit. Codex supports env indirection for MCP servers (`env_vars`,
 //      `bearer_token_env_var`, `env_http_headers`), but agentplan's mapper writes
 //      `env`/`http_headers` as INLINE LITERALS, so a secret-looking value inside a
@@ -25,93 +20,9 @@ import {
   warning as diagWarning,
 } from '../../diagnostics.ts'
 import type { Diagnostic } from '../../diagnostics.ts'
-import { parse, TomlError } from '../../vendor/smol-toml.mjs'
+import type { ConfigDoctorHook } from '../contract.ts'
+import { parse } from '../../vendor/smol-toml.mjs'
 import { isRecord } from '../../validation.ts'
-
-/** The project-local Codex config path this surface manages. */
-const CODEX_CONFIG_PATH = '.codex/config.toml'
-
-/**
- * Top-level Codex config key families ignored in PROJECT config (design-04,
- * verified on codex-cli 0.134.0). A top-level table or key whose first dotted
- * segment matches one of these is dropped by Codex with a startup warning, so
- * agentplan must never emit one into `.codex/config.toml`. Matched as an exact
- * segment OR a dotted/prefixed family (`otel`, `otel_*`, `[otel.exporter]`), so
- * both `provider = ...` and `[profile.foo]` are caught, while an unrelated key
- * that merely starts with these letters (`profiler_enabled`) is not.
- */
-const BLOCKED_KEY_FAMILIES = [
-  'provider',
-  'auth',
-  'profile',
-  'notify',
-  'otel',
-] as const
-
-/**
- * True when a top-level key segment belongs to a blocked family: an exact match
- * (`provider`), or the family followed by `_`/`-`/`.` boundary (`otel_exporter`,
- * `profile.foo` split already gives `profile`). The segment passed in is a single
- * dotted segment, so a `.` boundary never appears here; the `_`/`-` boundary
- * catches suffixed variants without matching an unrelated longer word.
- */
-function isBlockedKeySegment(segment: string): boolean {
-  return BLOCKED_KEY_FAMILIES.some(
-    (family) =>
-      segment === family ||
-      segment.startsWith(`${family}_`) ||
-      segment.startsWith(`${family}-`),
-  )
-}
-
-/**
- * Scans the generated Codex TOML text for a top-level table or assignment whose
- * key falls in a blocked family, returning one validation error per distinct
- * offending family found. Parses with smol-toml (fail-closed: an unparseable
- * generated artifact is a separate bug the whole-file validator already catches,
- * so this returns no blocked-key errors and lets that path report the parse
- * failure). Only TOP-LEVEL keys are inspected: a blocked NAME nested under
- * `mcp_servers` (a server literally named `provider`) is fine — it is a server,
- * not a top-level provider config.
- */
-function collectCodexBlockedKeyDiagnostics(tomlText: string): Diagnostic[] {
-  let parsed: unknown
-  try {
-    parsed = parse(tomlText)
-  } catch (err) {
-    // An unparseable artifact is not this gate's concern; fail closed to no
-    // blocked-key findings and let the artifact validator report the parse error.
-    if (err instanceof TomlError) return []
-    return []
-  }
-
-  if (!isRecord(parsed)) return []
-
-  const diagnostics: Diagnostic[] = []
-  const reported = new Set<string>()
-
-  for (const topKey of Object.keys(parsed)) {
-    if (!isBlockedKeySegment(topKey)) continue
-    if (reported.has(topKey)) continue
-    reported.add(topKey)
-    diagnostics.push(
-      diagError(
-        'codex-blocked-key',
-        `Codex ignores top-level "${topKey}" in project config`,
-        {
-          source: CODEX_CONFIG_PATH,
-          detail:
-            `Codex reads only a trusted project's \`.codex/config.toml\` and even then ignores ` +
-            `the provider/auth/profile/notify/otel key families in project config (they belong in ` +
-            `the user-global \`~/.codex/config.toml\`). Emitting "${topKey}" here writes a key Codex ` +
-            `will silently drop. agentplan's MCP output should only contain \`[mcp_servers.*]\` tables.`,
-        },
-      ),
-    )
-  }
-
-  return diagnostics
-}
 
 /**
  * The trust state of a project directory, as read from the user-global Codex
@@ -168,7 +79,10 @@ function resolveCodexProjectTrust(
  * the user trusts the project (`codex` prompts on first run, or they set
  * `trust_level = "trusted"` under `[projects]` in `~/.codex/config.toml`).
  */
-function codexUntrustedDiagnostic(trust: CodexProjectTrust): Diagnostic | null {
+function codexUntrustedDiagnostic(
+  trust: CodexProjectTrust,
+  artifactPath: string,
+): Diagnostic | null {
   if (trust.trusted) return null
 
   const levelNote =
@@ -178,14 +92,14 @@ function codexUntrustedDiagnostic(trust: CodexProjectTrust): Diagnostic | null {
 
   return diagWarning(
     'codex-project-untrusted',
-    'Codex will ignore .codex/config.toml in this untrusted project',
+    `Codex will ignore ${artifactPath} in this untrusted project`,
     {
-      source: CODEX_CONFIG_PATH,
+      source: artifactPath,
       detail:
-        `Codex reads a project-local \`.codex/config.toml\` only in a TRUSTED project, but ${levelNote}. ` +
+        `Codex reads a project-local \`${artifactPath}\` only in a TRUSTED project, but ${levelNote}. ` +
         `agentplan wrote the file, but Codex will silently skip it, so the managed MCP servers will not load. ` +
         `Trust the project in Codex (it prompts on first run) or set \`trust_level = "trusted"\` under the ` +
-        `\`[projects."<abs-path>"]\` table in \`~/.codex/config.toml\`.`,
+        `\`[projects."<abs-path>"]\` table in \`~/${artifactPath}\`.`,
     },
   )
 }
@@ -328,6 +242,7 @@ type ManagedCodexEntries = Record<string, unknown>
 function collectCodexSecretDiagnostics(
   managedEntries: ManagedCodexEntries,
   gitTracked: boolean,
+  artifactPath: string,
 ): Diagnostic[] {
   if (!gitTracked) return []
 
@@ -336,9 +251,9 @@ function collectCodexSecretDiagnostics(
     diagnostics.push(
       diagError(
         'codex-secret-literal',
-        `secret-looking literal in a committed .codex/config.toml: ${serverName}.${slot}`,
+        `secret-looking literal in committed ${artifactPath}: ${serverName}.${slot}`,
         {
-          source: CODEX_CONFIG_PATH,
+          source: artifactPath,
           detail:
             `The managed MCP entry "${serverName}" stores a secret-looking value inline at ` +
             `\`${slot}\` in a git-tracked file. Codex supports env indirection for MCP servers — ` +
@@ -387,11 +302,29 @@ function collectCodexSecretDiagnostics(
   return diagnostics
 }
 
+/** Codex's adapter-owned checks over its managed project config. */
+const checkCodexConfig: ConfigDoctorHook = (input) => {
+  const diagnostics: Diagnostic[] = []
+  const trust = resolveCodexProjectTrust(
+    input.readHomeFile(input.artifactPath),
+    input.rootDir,
+  )
+  const untrusted = codexUntrustedDiagnostic(trust, input.artifactPath)
+
+  if (untrusted) diagnostics.push(untrusted)
+  diagnostics.push(
+    ...collectCodexSecretDiagnostics(
+      input.managedEntries,
+      input.gitTracked,
+      input.artifactPath,
+    ),
+  )
+  return diagnostics
+}
+
 export {
-  BLOCKED_KEY_FAMILIES,
-  CODEX_CONFIG_PATH,
+  checkCodexConfig,
   codexUntrustedDiagnostic,
-  collectCodexBlockedKeyDiagnostics,
   collectCodexSecretDiagnostics,
   isSecretLiteral,
   resolveCodexProjectTrust,

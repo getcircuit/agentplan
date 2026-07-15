@@ -448,8 +448,8 @@ test('POST /regenerate resyncs the lock from the current config without editing 
 })
 
 test('POST /regenerate carries a custom-agent capability-skip warning to the dashboard', async () => {
-  // codex cannot express the readonly restriction, so a readonly agent is dropped
-  // for codex with a non-error warning. The CLI prints it; the regenerate channel
+  // Junie cannot express the readonly restriction, so a readonly agent is dropped
+  // for Junie with a non-error warning. The CLI prints it; the regenerate channel
   // must relay it in `warnings` so the dashboard surfaces it too (CLI/UI parity).
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-skip-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
@@ -461,7 +461,7 @@ test('POST /regenerate carries a custom-agent capability-skip warning to the das
         instructions: [],
         customAgents: ['.agents/agents'],
       },
-      targets: { codex: 'enabled' },
+      targets: { junie: 'enabled' },
       skills: {},
     }),
   )

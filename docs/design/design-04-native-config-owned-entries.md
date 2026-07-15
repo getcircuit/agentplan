@@ -4,7 +4,7 @@ description: ADR for per-server-entry MCP ownership inside user-owned native con
 
 # Design 04: Owned MCP entries in native config files
 
-> FROZEN ADR. The living reference for the shipped surface is [../lifecycle.md](../lifecycle.md#owned-entry-per-entry-ownership) (ownership model, clean, migration, cross-version), [../output-families.md](../output-families.md) (per-server value shape and ownership mode), and [../harnesses.md](../harnesses.md) (the three surfaces, secrets, and Codex trust); where this ADR disagrees with those or the code, the code wins. Divergences from the final implementation are noted inline as "Shipped:".
+> FROZEN ADR. The living reference for the shipped surface is [../lifecycle.md](../lifecycle.md#owned-entry-per-entry-ownership) (ownership model, clean, migration, cross-version), [../output-families.md](../output-families.md) (per-server value shape and ownership mode), and [../harnesses.md](../harnesses.md) (adapter facts, secrets, and Codex trust); where this ADR disagrees with those or the code, the code wins. Divergences from the final implementation are noted inline as "Shipped:".
 
 Status: shipped (superseded by living docs + code). Supersedes the whole-file MCP artifacts for `opencode`, `gemini`, and `codex` only. All other surfaces and all dedicated MCP files (`.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.junie/mcp/mcp.json`) keep whole-file ownership unchanged.
 
@@ -74,7 +74,7 @@ Before any write lands: parse(output) minus managed entries must semantically eq
 
 - clean removes managed entries only, never these files. Owned-entry operations never prune parent directories: the containing file and its tree are user-owned.
 - doctor/list report per-entry state (managed, drifted, user-owned sibling).
-- Surface disjointness still holds at file granularity: exactly one surface owns a given file path's managed entries. A sibling surface owning files beside it (the codex custom-agents surface writes `.codex/agents/*.toml` next to `.codex/config.toml`) is fine and must keep passing the disjointness assertion; only same-path ownership is forbidden.
+- Surface disjointness holds at the managed-entry location: two surfaces may share a file only when they own separate containers or root keys. MCP and settings surfaces therefore cohabit `opencode.json`, `.codex/config.toml`, and `.gemini/settings.json` without overlapping claims.
 - All managed entries for one file are grouped into a single containing-file write per apply, never independent edits against successively stale text.
 - The lock is outcome-aware: entry ledger records are constructed or filtered after execution, from per-entry outcomes, so an entry whose write declined at touch time (user edited it between plan and apply) is never claimed in the lock. This mirrors the skills runtime, which already filters declined operations out of its ledger; the MCP path today writes plan-derived lock entries unconditionally and must not for owned entries.
 
@@ -100,11 +100,10 @@ Shipped: the fallback was not needed. Codex ships as an owned-entry surface back
 
 ### Codex specifics
 
-Verified on codex-cli 0.134.0: project-local `.codex/config.toml` is read only in trusted projects (`trust_level` in `~/.codex/config.toml`), walking repo root to cwd, and Codex ignores provider/auth/profile/notify/otel keys in project config with a startup warning. Therefore:
+Verified on codex-cli 0.134.0: project-local `.codex/config.toml` is read only in trusted projects (`trust_level` in `~/.codex/config.toml`), walking repo root to cwd. Therefore:
 
 - doctor warns when the project is not Codex-trusted: generate "succeeds" into a file Codex will ignore.
-- Canonical MCP config that would emit Codex-ignored keys is a validation error for the codex target.
-  - Shipped: the blocked-key validation is a defensive guardrail — the owned-entry codex path only ever emits `[mcp_servers.*]` tables, so the gate is structurally unreachable from current output; it is positively tested at unit level.
+- Codex MCP output is structurally limited to entries under the adapter's declared `mcp_servers` container. Provider-level top keys are outside Agentplan's MCP model and cannot be emitted by this surface.
 
 ## Secrets
 
@@ -162,7 +161,7 @@ Every scenario below ships as an e2e/integration test (real files on disk, real 
 - Old-reader compatibility: an older agentplan against a migrated lock resolves these targets as user-owned and preserves the files.
 - `$schema` written at file birth survives later entry updates untouched.
 - Secrets doctor check: secret-looking literal inside a managed entry of a git-tracked file errors; env-indirected values pass.
-- Codex: untrusted project warning; blocked-key validation; TOML edge cases (multi-line strings containing header-lookalikes, inline tables, dotted keys, user's own `[mcp_servers.foo]`).
+- Codex: untrusted project warning; TOML edge cases (multi-line strings containing header-lookalikes, inline tables, dotted keys, user's own `[mcp_servers.foo]`).
 
 ## Review provenance
 

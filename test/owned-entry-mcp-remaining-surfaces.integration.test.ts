@@ -8,14 +8,11 @@ import { applyGenerateOutputs } from '../src/apply.ts'
 import { cleanWorkspace } from '../src/clean.ts'
 import { doctor } from '../src/doctor.ts'
 import { generate } from '../src/generate.ts'
-import { mapClaudeCodeServerEntry } from '../src/agents/claude-code.ts'
-import { mapCopilotServerEntry } from '../src/agents/copilot.ts'
-import { mapCursorServerEntry } from '../src/agents/cursor.ts'
-import { mapJunieServerEntry } from '../src/agents/junie.ts'
+import { getMcpSurface } from '../src/agents/index.ts'
 import { validateMcpConfig } from '../src/mcp/validator.ts'
 import type { McpConfig } from '../src/mcp/validator.ts'
 import { hashText, parseJsonc } from '../src/validation.ts'
-import type { AgentId } from '../src/agents/index.ts'
+import type { AgentId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
@@ -49,6 +46,22 @@ const lockPath = () => path.join(rootDir, 'agentplan.lock.json')
 const abs = (rel: string) => path.join(rootDir, rel)
 
 const SURFACES = ['claudeCode', 'cursor', 'junie', 'copilot'] as const
+
+function mapServer(
+  surfaceId: (typeof SURFACES)[number],
+  server: McpConfig['servers'][string],
+) {
+  return getMcpSurface(surfaceId).mapServer(server, 'server')
+}
+
+const mapClaudeCodeServerEntry = (server: McpConfig['servers'][string]) =>
+  mapServer('claudeCode', server)
+const mapCursorServerEntry = (server: McpConfig['servers'][string]) =>
+  mapServer('cursor', server)
+const mapJunieServerEntry = (server: McpConfig['servers'][string]) =>
+  mapServer('junie', server)
+const mapCopilotServerEntry = (server: McpConfig['servers'][string]) =>
+  mapServer('copilot', server)
 
 const SURFACE_PATH: Record<(typeof SURFACES)[number], string> = {
   claudeCode: '.mcp.json',
@@ -86,7 +99,7 @@ function writeConfig(mcp: Record<string, unknown>): void {
 }
 
 function runGenerate() {
-  const detectedTargets = new Set<AgentId>([...SURFACES])
+  const detectedTargets = new Set<AgentId>(SURFACES)
   const result = generate({ configPath: configPath(), detectedTargets })
   if (result.dryRun) throw new Error('expected a non-dry-run result')
   const applyResult = applyGenerateOutputs({
@@ -546,6 +559,20 @@ test('secrets doctor: a literal secret in a managed entry of each git-tracked fi
   // slot) in every one of the four surface files.
   for (const surface of SURFACES) {
     expect(flaggedFiles.has(SURFACE_PATH[surface])).toBe(true)
+  }
+  const expectedReferenceByPath: Record<string, string> = {
+    '.mcp.json': '${TOKEN}',
+    '.cursor/mcp.json': '${env:TOKEN}',
+    '.junie/mcp/mcp.json': '${env:TOKEN}',
+    '.vscode/mcp.json': '${env:TOKEN}',
+  }
+  for (const [filePath, reference] of Object.entries(expectedReferenceByPath)) {
+    const finding = report.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.code === 'mcp-owned-entry-secret-literal' &&
+        diagnostic.source === filePath,
+    )
+    expect(JSON.stringify(finding?.fix)).toContain(reference)
   }
   // Every finding is an error (a committed literal secret is a hard failure).
   expect(

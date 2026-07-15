@@ -1,7 +1,7 @@
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 
 // The one shared per-agent gate preference. Surface-neutral: a root `targets`
-// entry sets this for instructions, skills, MCP, and custom agents alike, so it
+// entry sets this for every surface owned by that agent, so it
 // lives at the gate layer, not under `mcp/`.
 type TargetPreference = 'enabled' | 'disabled'
 
@@ -12,8 +12,8 @@ type McpPreferenceSource = 'explicit' | 'detected' | 'default'
 
 /**
  * The one shared per-agent gate, resolved once from the root `targets` map and
- * the detected-agent set. Every surface planner (harness bridges, MCP, custom
- * agents) consumes it; each surface then ANDs its own intrinsic precondition
+ * the detected-agent set. Every surface planner consumes it; each surface then
+ * ANDs its own intrinsic precondition
  * (only MCP has one: servers must be declared). See ADR 0002, Constraint A.
  *
  * This lives at the surface-neutral layer, not under `mcp/`, because the gate is

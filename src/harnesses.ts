@@ -6,9 +6,9 @@ import {
   AGENTS,
   agentNeedsBridge,
   instructionSurfaces,
-  skillsSurface,
+  skillsSurfaces,
 } from './agents/index.ts'
-import type { AgentDetection, AgentId } from './agents/index.ts'
+import type { Agent, AgentDetection, AgentId } from './agents/contract.ts'
 import { emptyOperations } from './artifacts/materialize.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
@@ -107,7 +107,7 @@ function detectStaleHarnessConfigPaths(
 
 /** One managed instruction-copy bridge an agent owns. */
 type HarnessInstructionBridge = {
-  /** Ledger id, embedding the surface id (the agent id for the sole bridge today). */
+  /** Ledger id embedding this bridge's independent surface id. */
   ledgerId: string
   /** File path for the instruction copy, relative to repo root. */
   path: string
@@ -115,7 +115,7 @@ type HarnessInstructionBridge = {
 
 /** One managed skills-symlink bridge an agent owns. */
 type HarnessSkillsBridge = {
-  /** Ledger id, embedding the surface id (the agent id for the sole bridge today). */
+  /** Ledger id embedding this bridge's independent surface id. */
   ledgerId: string
   /** Symlink path for the skills bridge, relative to repo root. */
   path: string
@@ -138,9 +138,8 @@ type HarnessSurface = {
 
 /**
  * The ledger id for an instruction bridge surface. Derived from the surface's
- * own `surfaceId` so the ledger key is decoupled from the agent id. Because
- * surfaceId equals the agent id for every agent today, the emitted ids are
- * unchanged.
+ * own `surfaceId`, decoupled from the adapter id so one adapter can own several
+ * instruction bridges.
  */
 function instructionLedgerId(surfaceId: string): string {
   return `instructions:${surfaceId}`
@@ -148,7 +147,7 @@ function instructionLedgerId(surfaceId: string): string {
 
 /**
  * The ledger id for a skills bridge surface. Derived from the surface's own
- * `surfaceId`; equals the agent id for every agent today. */
+ * `surfaceId`, decoupled from the adapter id. */
 function skillsLedgerId(surfaceId: string): string {
   return `skills-bridge:${surfaceId}`
 }
@@ -159,40 +158,42 @@ function skillsLedgerId(surfaceId: string): string {
  * instruction copy or a skills bridge); the same key the root `targets` gate
  * and the MCP planner use.
  */
-const HARNESSES: Record<string, HarnessSurface> = Object.fromEntries(
-  AGENTS.flatMap((agent) => {
-    if (!agentNeedsBridge(agent)) {
-      return []
-    }
+function projectHarnesses(
+  agents: readonly Agent[],
+): Record<string, HarnessSurface> {
+  return Object.fromEntries(
+    agents.flatMap((agent) => {
+      if (!agentNeedsBridge(agent)) {
+        return []
+      }
 
-    const skills = skillsSurface(agent)
-    const bridgeInstructionSurfaces = instructionSurfaces(agent).filter(
-      (surface) => surface.path !== 'AGENTS.md',
-    )
+      const skills = skillsSurfaces(agent)
+      const bridgeInstructionSurfaces = instructionSurfaces(agent).filter(
+        (surface) => surface.path !== 'AGENTS.md',
+      )
 
-    return [
-      [
-        agent.id,
-        {
-          instructions: bridgeInstructionSurfaces.map((surface) => ({
-            ledgerId: instructionLedgerId(surface.surfaceId),
-            path: surface.path,
-          })),
-          skills: skills
-            ? [
-                {
-                  ledgerId: skillsLedgerId(skills.surfaceId),
-                  path: skills.path,
-                  target: skills.target,
-                },
-              ]
-            : [],
-          detect: () => isAgentInstalled(agent.detection),
-        },
-      ],
-    ]
-  }),
-)
+      return [
+        [
+          agent.id,
+          {
+            instructions: bridgeInstructionSurfaces.map((surface) => ({
+              ledgerId: instructionLedgerId(surface.surfaceId),
+              path: surface.path,
+            })),
+            skills: skills.map((surface) => ({
+              ledgerId: skillsLedgerId(surface.surfaceId),
+              path: surface.path,
+              target: surface.target,
+            })),
+            detect: () => isAgentInstalled(agent.detection),
+          },
+        ],
+      ]
+    }),
+  )
+}
+
+const HARNESSES: Record<string, HarnessSurface> = projectHarnesses(AGENTS)
 
 /** Whether a harness is active and why (explicit config or auto-detected). */
 type HarnessResolution = {
@@ -550,5 +551,6 @@ export {
   detectStaleHarnessConfigPaths,
   isAgentInstalled,
   planHarnessArtifacts,
+  projectHarnesses,
   resolveHarnesses,
 }

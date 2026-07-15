@@ -5,12 +5,16 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { migrateOwnedEntryLock } from './owned-entry-migration.ts'
-import { mapOpencodeServerEntry } from '../agents/opencode.ts'
+import { createJsoncOwnedEntryStrategy } from '../artifacts/jsonc-strategy.ts'
+import { getMcpSurface } from '../agents/index.ts'
 import { hashCanonicalValue } from '../artifacts/canonical-value.ts'
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import { validateMcpConfig } from './validator.ts'
 import { hashText } from '../validation.ts'
 import type { McpConfig } from './validator.ts'
+import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
+
+const mapOpencodeServerEntry = getMcpSurface('opencode').mapServer
 
 let rootDir = ''
 
@@ -59,7 +63,7 @@ function wholeFileLock(contentHash: string): Record<string, unknown> {
 
 test('Case A: an agentplan-authored file adopts every entry at the hash the planner will recompute', () => {
   const mcp = config({ linear: { url: 'https://x' } })
-  const entryValue = mapOpencodeServerEntry(mcp.servers.linear)
+  const entryValue = mapOpencodeServerEntry(mcp.servers.linear, 'linear')
   const text = writeOpencode({ mcp: { linear: entryValue } })
 
   // The whole-file record hash MATCHES the file: Case A.
@@ -90,6 +94,7 @@ test('Case A over drift-authorship still adopts a server the config no longer de
   // The file agentplan authored still holds the OLD server.
   const oldValue = mapOpencodeServerEntry(
     config({ old: { url: 'https://old' } }).servers.old,
+    'old',
   )
   const text = writeOpencode({ mcp: { old: oldValue } })
 
@@ -106,9 +111,53 @@ test('Case A over drift-authorship still adopts a server the config no longer de
   }
 })
 
+test('Case A derives an unseen adapter container key instead of consulting a provider list', () => {
+  const artifactPath = 'synthetic.json'
+  const text = `${JSON.stringify({ tools: { old: { command: 'old-tool' } } }, null, 2)}\n`
+  fs.writeFileSync(path.join(rootDir, artifactPath), text)
+
+  const surface: OwnedEntryMcpTarget = {
+    surfaceId: 'synthetic',
+    targetId: 'pi',
+    artifactPath,
+    mcpContainerKey: 'tools',
+    createStrategy: () =>
+      createJsoncOwnedEntryStrategy({ containerPath: ['tools'] }),
+    mapServer: (server) => ({ enabled: server.enabled }),
+  }
+  const lock = {
+    schemaVersion: 1,
+    artifacts: [
+      {
+        id: 'mcp:synthetic',
+        path: artifactPath,
+        kind: 'file',
+        contentHash: hashText(text),
+      },
+    ],
+  }
+
+  const migration = migrateOwnedEntryLock(
+    lock,
+    config({ new: { url: 'https://new' } }),
+    rootDir,
+    [surface],
+  )
+  const artifacts = parseOwnedArtifacts(
+    (migration.lock as { artifacts?: unknown }).artifacts,
+  )
+  const record = artifacts.find((entry) => entry.id === 'mcp-entries:synthetic')
+
+  expect(record?.kind).toBe('owned-entries')
+  if (record?.kind === 'owned-entries') {
+    expect(Object.keys(record.entries)).toEqual(['old'])
+  }
+  expect(artifacts.some((entry) => entry.id === 'mcp:synthetic')).toBe(false)
+})
+
 test('Case B: a drifted file adopts only entries matching what the surface would generate', () => {
   const mcp = config({ linear: { url: 'https://x' } })
-  const managed = mapOpencodeServerEntry(mcp.servers.linear)
+  const managed = mapOpencodeServerEntry(mcp.servers.linear, 'linear')
   // The file no longer matches the recorded whole-file hash, and holds a matching
   // `linear`, a user-added `mine`, and a `linear`-shaped-but-different entry is absent.
   writeOpencode({

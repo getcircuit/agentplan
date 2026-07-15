@@ -4,7 +4,7 @@
 // and the Browse affordance picks a file into the pattern field. The pane is
 // master-detail: a row IS a selectable item, and Copy / Remove live in the detail.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

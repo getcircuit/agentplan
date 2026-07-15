@@ -6,7 +6,7 @@ import { hasErrors } from '../../diagnostics.ts'
 import { emitDiagnostics, formatVerdict } from '../../format/diagnostics.ts'
 import { doctorCustomAgentsForConfig, readDoctorInputs } from '../inputs.ts'
 
-/** Verifies generated outputs and MCP artifacts match current config and sources. */
+/** Verifies every generated or managed artifact against config and sources. */
 function run(ctx: CliContext): number {
   // Each surface keeps its own diagnostics channel; doctor streams them in
   // order, then reports one combined verdict over the union so the footer
@@ -47,8 +47,7 @@ function run(ctx: CliContext): number {
 export const doctorCommand: CommandSpec = {
   name: 'doctor',
   group: 'core',
-  summary:
-    'Verify generated outputs and MCP artifacts match current config and sources',
+  summary: 'Verify all managed artifacts match current config and sources',
   usage: 'agentplan doctor [options]',
   // Text mode streams the diagnostics and a verdict to stderr. --json instead
   // prints one machine-readable object on stdout (resolved sources, owned-

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { applyGenerateOutputs } from '../src/apply.ts'
 import { generate } from '../src/generate.ts'
-import type { AgentId } from '../src/agents/index.ts'
+import type { AgentId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**

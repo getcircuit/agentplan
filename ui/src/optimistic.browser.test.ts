@@ -2,7 +2,7 @@
 // intent map before the round-trip resolves, and App's working column is never
 // dimmed while a mutation is in flight.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

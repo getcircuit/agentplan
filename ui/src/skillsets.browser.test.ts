@@ -1,7 +1,7 @@
 // Skillsets: a set row expands to reveal its member skills, each shown as resolved
 // via that set.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

@@ -28,11 +28,13 @@
 //    the restricting agent into ANY dir a capability-incapable enabled harness
 //    reads, and to error loudly instead.
 
-import {
-  customAgentsSurfaces,
-  surfaceCanExpressField,
-} from '../agents/index.ts'
-import type { CustomAgentField, CustomAgentsSurface } from '../agents/index.ts'
+import { customAgentsSurfaces } from '../agents/index.ts'
+import type {
+  AgentSurfaceRow,
+  CustomAgentsSurface,
+} from '../agents/contract.ts'
+import { traitsCanExpressField } from './trait-bindings.ts'
+import type { CustomAgentField } from './trait-bindings.ts'
 
 /**
  * One harness's read set: the surface it owns, every directory it scans for
@@ -54,7 +56,7 @@ type HarnessScan = {
  * surfaceIds it cross-reads (`crossReadsSurfaceIds`), and this map resolves
  * those ids to their registered `dir`. No harness id or dir literal lives here;
  * the cross-read fact lives on the harness adapter that does the cross-reading
- * (see the cursor surface in agents/index.ts), sourced from harness-research.
+ * (see the cursor surface in agents/cursor.ts), sourced from harness-research.
  *
  * Because both keys (the cross-reading surfaceId) and values (the resolved
  * sibling dirs) come from the registry, renaming a surfaceId or a dir either
@@ -112,13 +114,14 @@ function scanGraph(): HarnessScan[] {
 function enabledReadersOfDir(
   dir: string,
   enabledSurfaceIds: Set<string>,
-): CustomAgentsSurface[] {
-  const readers: CustomAgentsSurface[] = []
+): Array<AgentSurfaceRow<CustomAgentsSurface>> {
+  const readers: Array<AgentSurfaceRow<CustomAgentsSurface>> = []
 
-  for (const { surface } of customAgentsSurfaces()) {
+  for (const row of customAgentsSurfaces()) {
+    const { surface } = row
     if (!enabledSurfaceIds.has(surface.surfaceId)) continue
     if (scanForSurface(surface).scannedDirs.includes(dir)) {
-      readers.push(surface)
+      readers.push(row)
     }
   }
 
@@ -137,6 +140,7 @@ type ReaderConflict = {
   field: CustomAgentField
   ownerSurfaceId: string
   readerSurfaceId: string
+  readerAgentId: string
 }
 
 /**
@@ -162,20 +166,24 @@ function readerCapabilityConflicts({
 
   const conflicts: ReaderConflict[] = []
 
-  for (const reader of enabledReadersOfDir(surface.dir, enabledSurfaceIds)) {
+  for (const { agent: readerAgent, surface: reader } of enabledReadersOfDir(
+    surface.dir,
+    enabledSurfaceIds,
+  )) {
     if (reader.surfaceId === surface.surfaceId) continue
     for (const field of restrictingFields) {
       // The reader-conflict check uses the SAME "can this harness express the
       // restriction" predicate as the render gate, so a reader that expresses
       // readonly via an alternative mechanism (e.g. opencode's permission map)
       // is not falsely flagged as incapable.
-      if (!surfaceCanExpressField(reader, field)) {
+      if (!traitsCanExpressField(reader.traits, field)) {
         conflicts.push({
           agentName,
           dir: surface.dir,
           field,
           ownerSurfaceId: surface.surfaceId,
           readerSurfaceId: reader.surfaceId,
+          readerAgentId: readerAgent.id,
         })
       }
     }
@@ -207,7 +215,7 @@ type ConformanceProblem = {
  *
  *   (a) FOREIGN-ONLY: the harness has no own-dir copy, so the only definition it
  *       sees is the cross-read foreign one, rendered with the FOREIGN harness's
- *       allowlist (wrong identity/fields for this reader). `ownDirWins` does NOT
+ *       trait bindings (wrong identity/fields for this reader). `ownDirWins` does NOT
  *       save this: precedence resolves a same-name COLLISION, but there is no
  *       own-dir file to take precedence, so the foreign copy wins by default.
  *

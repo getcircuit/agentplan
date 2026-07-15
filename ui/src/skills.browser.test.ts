@@ -2,7 +2,7 @@
 // a non-obvious rule applies, reset-to-default unsets the exact key, and the
 // issues tray is keyboard-dismissable with Escape.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

@@ -2,7 +2,7 @@ import type { CommandSpec } from '../registry.ts'
 import type { CliContext } from '../context.ts'
 import { emitInstructionList } from '../format.ts'
 
-/** Lists resolved sources, harness status, and MCP artifact state. */
+/** Lists resolved sources, agents, skills, and managed artifact state. */
 function run(ctx: CliContext): number {
   return emitInstructionList(ctx.configPath, ctx.format)
 }
@@ -11,7 +11,7 @@ function run(ctx: CliContext): number {
 export const listCommand: CommandSpec = {
   name: 'list',
   group: 'core',
-  summary: 'List resolved sources, harness status, and MCP artifact state',
+  summary: 'List resolved sources, agents, skills, and managed artifacts',
   usage: 'agentplan list [options]',
   flags: {
     json: {

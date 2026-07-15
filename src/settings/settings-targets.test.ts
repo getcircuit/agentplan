@@ -38,11 +38,12 @@ test('the Gemini settings file attributes as JSON and reserves its mcpServers bl
   )
 })
 
-test('the VS Code settings file reserves its input-variable array', () => {
-  const result = attributeSettingsTarget('.vscode/settings.json')
-  expect(result).toMatchObject({ surfaceId: 'copilot', format: 'json' })
-  // `inputs` is VS Code's own reserved extra, not an MCP container key.
-  expect('reservedKeys' in result && result.reservedKeys).toContain('inputs')
+test('the VS Code settings file has no MCP reservation from its separate MCP file', () => {
+  expect(attributeSettingsTarget('.vscode/settings.json')).toEqual({
+    surfaceId: 'copilot',
+    format: 'json',
+    reservedKeys: [],
+  })
 })
 
 test('a non-settings path is rejected as not-a-settings-file', () => {
@@ -70,12 +71,11 @@ test('a path alias cannot bypass a settings target', () => {
 
 // The derived SETTINGS_TARGETS (design-07 `.4`) is now a projection of the
 // adapter-owned `kind: 'settings'` surfaces. This pins it field-for-field against
-// the pre-refactor 5-row literal so the relocation is provably behavior-identical:
-// same surfaceId, targetId, artifactPath, format, and the EXACT reservedKeys set the
-// canonical by-path scan produces. These are DATA (not functions), so the expected
-// rows are hardcoded as the oracle. A drift in any field — especially a reserved
-// set — would change which top-level keys a settings entry may claim.
-test('derived SETTINGS_TARGETS equals the pre-refactor 5 rows field-for-field', () => {
+// the five adapter declarations: same surfaceId, targetId, artifactPath, format,
+// and the exact reservedKeys set the canonical by-path scan produces. These are
+// data, so the expected rows are hardcoded as the oracle. A drift in any field —
+// especially a reserved set — changes which top-level keys settings may claim.
+test('derived SETTINGS_TARGETS equals the five adapter declarations field-for-field', () => {
   type ExpectedRow = {
     targetId: string
     artifactPath: string
@@ -83,8 +83,8 @@ test('derived SETTINGS_TARGETS equals the pre-refactor 5 rows field-for-field', 
     reservedKeys: string[]
   }
 
-  // The pre-refactor literal, verbatim: the 5 settings surfaces and the exact
-  // reserved sets the old `reservedKeysFor` produced.
+  // The five settings surfaces and the exact reserved sets derived from
+  // co-hosted MCP containers.
   const expected: Record<string, ExpectedRow> = {
     claudeCode: {
       targetId: 'claudeCode',
@@ -118,8 +118,8 @@ test('derived SETTINGS_TARGETS equals the pre-refactor 5 rows field-for-field', 
       targetId: 'copilot',
       artifactPath: '.vscode/settings.json',
       format: 'json',
-      // Not an MCP file: reserves only its file-specific `inputs` extra.
-      reservedKeys: ['inputs'],
+      // Its MCP servers live in `.vscode/mcp.json`, so nothing is reserved.
+      reservedKeys: [],
     },
   }
 

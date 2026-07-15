@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,7 +8,7 @@ import {
   HARNESSES,
   detectStaleHarnessConfigPaths,
 } from './harnesses.ts'
-import type { AgentId } from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
 import type { TargetPreference } from './gate.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type {
@@ -50,15 +49,7 @@ import { scanManagedEntryForSecrets } from './mcp/owned-entry-secrets.ts'
 import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
-import {
-  codexUntrustedDiagnostic,
-  collectCodexSecretDiagnostics,
-  resolveCodexProjectTrust,
-} from './agents/codex/checks.ts'
-import {
-  MCP_OWNED_ENTRIES_LEDGER_PREFIX,
-  mcpOwnedEntriesLedgerId,
-} from './mcp/targets.ts'
+import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/targets.ts'
 import { siblingGeneratedPath } from './paths.ts'
 import { isPlainObject, validateUserConfig } from './config-shape.ts'
 
@@ -73,30 +64,19 @@ type ValidatorOptions = {
   /**
    * Resolves the format strategy for an owned-entry record so doctor can judge
    * its managed entries on disk and scan them for secret literals. Defaults to
-   * the production resolver (opencode/Gemini JSONC, Codex TOML). Tests inject
-   * their own.
+   * the production resolver for every registered owned-entry format. Tests
+   * inject their own.
    */
   resolveOwnedEntryStrategy?: OwnedEntryStrategyResolver
   /**
    * Probes whether an owned-entry target file is tracked by git, gating the
-   * generic (opencode/Gemini) secrets check (a secret only leaks from a
+   * generic secret scan and adapter doctor hooks (a secret only leaks from a
    * committed file). Defaults to the real `git ls-files` probe; tests inject a
    * deterministic one.
    */
   gitTracks?: GitTrackedProbe
-  /**
-   * Reads the user-global Codex config text (`~/.codex/config.toml`) for the
-   * project-trust check, or undefined when it is absent/unreadable. Injectable so
-   * the trust warning is testable without a real home directory. Defaults to
-   * reading `~/.codex/config.toml`, returning undefined on any read failure.
-   */
-  readCodexGlobalConfig?: () => string | undefined
-  /**
-   * True when `path` (root-relative) is tracked by git, for the Codex secrets
-   * gate (secret literals matter only in a COMMITTED config). Injectable so the
-   * check is testable without a real repo. Defaults to a `git ls-files` probe.
-   */
-  isPathGitTracked?: (rootRelativePath: string) => boolean
+  /** Reads a home-relative file for adapter doctor hooks. */
+  readHomeFile?: (homeRelativePath: string) => string | undefined
 }
 
 type DoctorContext = {
@@ -333,8 +313,8 @@ function validateOwnedArtifacts(
  * `strategy-unresolvable` record warns this build has no format strategy for it
  * (the file may be perfectly healthy). Warnings, not errors: an owned-entry
  * file is the user's, so a divergence is a preservation event, never a
- * corrupted managed artifact. opencode and Gemini emit these records in
- * production; Codex still resolves to nothing until its bead.
+ * corrupted managed artifact. Every MCP and settings config surface emits these
+ * records in production.
  *
  * Separately, the secrets gate runs over the same records: a secret-looking
  * literal inside a managed entry of a git-tracked file is an ERROR (design-04
@@ -405,13 +385,11 @@ function checkOwnedEntrySecrets(
       record.id.slice(MCP_OWNED_ENTRIES_LEDGER_PREFIX.length),
     )
     if (!surface) continue
-    // Only surfaces with a documented env-reference syntax run the generic
-    // secrets scan (every JSONC surface). Codex has none (its env indirection
-    // is via config FIELDS, not value substitution) and runs a richer
-    // TOML-specific secrets gate in validateCodexOwnedEntrySurface, so it is
-    // skipped here.
-    const { envReference } = surface
-    if (!envReference) continue
+    // Only surfaces with documented string-reference syntax run the generic
+    // scanner. A surface with structurally different indirection can attach an
+    // adapter doctor hook instead.
+    const { secretReference } = surface
+    if (!secretReference) continue
 
     let doc: unknown
     try {
@@ -430,8 +408,18 @@ function checkOwnedEntrySecrets(
       // value no longer hashes to the ledger) is the user's, out of scope.
       if (strategy.hashCanonicalValue(value) !== record.entries[name]) continue
 
-      for (const finding of scanManagedEntryForSecrets(value, envReference)) {
-        diagnostics.push(ownedEntrySecretDiagnostic(record.path, name, finding))
+      for (const finding of scanManagedEntryForSecrets(
+        value,
+        secretReference.pattern,
+      )) {
+        diagnostics.push(
+          ownedEntrySecretDiagnostic(
+            record.path,
+            name,
+            finding,
+            secretReference.example,
+          ),
+        )
       }
     }
   }
@@ -442,6 +430,7 @@ function ownedEntrySecretDiagnostic(
   filePath: string,
   serverName: string,
   finding: { valuePath: string; reason: 'key-name' | 'high-entropy' },
+  referenceExample: string,
 ): Diagnostic {
   const location = `${filePath} :: ${serverName}.${finding.valuePath}`
   const why =
@@ -457,11 +446,10 @@ function ownedEntrySecretDiagnostic(
       detail:
         `agentplan manages this MCP server entry inside ${filePath}, a git-tracked file, ` +
         `and ${why}. A literal secret committed here leaks into your git history. ` +
-        'Move it to an environment variable and reference it: opencode uses "{env:VAR}", ' +
-        'Gemini uses "$VAR" or "${VAR}" in env/headers values.',
+        `Move it to an environment variable and reference it as ${referenceExample}.`,
       fix: {
         kind: 'note',
-        text: 'Replace the literal with an env reference ({env:VAR} for opencode, $VAR for Gemini), then regenerate.',
+        text: `Replace the literal with ${referenceExample}, then regenerate.`,
       },
     },
   )
@@ -891,109 +879,75 @@ function validateHarnessConfigPaths(
   }
 }
 
-/** Verifies that generated AGENTS.md, lock, and schema match the current config and sources. */
-/**
- * Reads `~/.codex/config.toml` for the Codex trust check, or undefined when it is
- * absent or unreadable. The production default for `readCodexGlobalConfig`.
- */
-function readCodexGlobalConfigDefault(): string | undefined {
+/** Reads one adapter-requested file below the user's home directory. */
+function readHomeFileDefault(homeRelativePath: string): string | undefined {
+  const normalizedPath = path.normalize(homeRelativePath)
+  if (
+    path.isAbsolute(homeRelativePath) ||
+    normalizedPath === '..' ||
+    normalizedPath.startsWith(`..${path.sep}`)
+  ) {
+    return undefined
+  }
+
   try {
-    return fs.readFileSync(
-      path.join(os.homedir(), '.codex', 'config.toml'),
-      'utf8',
-    )
+    return fs.readFileSync(path.join(os.homedir(), normalizedPath), 'utf8')
   } catch {
     return undefined
   }
 }
 
 /**
- * True when `rootRelativePath` is tracked by git under `rootDir`. Uses
- * `git ls-files --error-unmatch`, which exits non-zero for an untracked or
- * unknown path; any spawn failure (no git, not a repo) reports "not tracked", the
- * safe direction for a gate that only fires on committed files. The production
- * default for `isPathGitTracked`.
+ * Runs adapter-owned checks for managed MCP config files. Core supplies only
+ * generic config facts; the adapter owns the provider-specific interpretation.
  */
-function isPathGitTrackedDefault(
-  rootDir: string,
-  rootRelativePath: string,
-): boolean {
-  try {
-    const result = spawnSync(
-      'git',
-      ['ls-files', '--error-unmatch', '--', rootRelativePath],
-      { cwd: rootDir, stdio: 'ignore' },
-    )
-    return result.status === 0
-  } catch {
-    return false
-  }
-}
-
-/**
- * The Codex-specific doctor checks (design-04 "Codex specifics"), run only when
- * the lock carries a `mcp-entries:codex` owned-entry record — i.e. Codex is
- * actually managed as owned entries here:
- *
- *  1. Untrusted-project warning: Codex reads `.codex/config.toml` only in a
- *     trusted project, so an untrusted project means the generated file is inert.
- *  2. Secret-literal error: a secret-looking value inside a MANAGED entry's
- *     `env`/`http_headers` of a git-tracked `.codex/config.toml` is a committed
- *     leak. Only the entries the lock CLAIMS are scanned (the user's cohabiting
- *     servers are their own concern), read back through the TOML strategy.
- */
-function validateCodexOwnedEntrySurface(
+function validateConfigDoctorHooks(
   ctx: DoctorContext,
   lock: Record<string, unknown>,
   diagnostics: Diagnostic[],
-  readCodexGlobalConfig: () => string | undefined,
-  isPathGitTracked: (rootRelativePath: string) => boolean,
+  readHomeFile: (homeRelativePath: string) => string | undefined,
+  gitTracks: GitTrackedProbe,
 ): void {
-  // Codex's config path and TOML splice strategy come from the registered codex
-  // MCP surface (design-07 `.3`), never re-stated here — only codex-specific
-  // VALIDATION (trust, secrets) lives in this function. A missing surface is a
-  // registry-wiring bug, not a user condition, so bail quietly.
-  const codexSurface = OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')
-  if (!codexSurface) return
-  const codexConfigPath = codexSurface.artifactPath
+  for (const record of parseOwnedArtifacts(lock.artifacts)) {
+    if (
+      record.kind !== 'owned-entries' ||
+      !record.id.startsWith(MCP_OWNED_ENTRIES_LEDGER_PREFIX)
+    ) {
+      continue
+    }
 
-  const codexRecord = parseOwnedArtifacts(lock.artifacts).find(
-    (entry): entry is OwnedEntryArtifact =>
-      entry.kind === 'owned-entries' &&
-      entry.id === mcpOwnedEntriesLedgerId('codex') &&
-      entry.path === codexConfigPath,
-  )
-  if (!codexRecord) return
-
-  // Trust: warn when the project is not Codex-trusted.
-  const trust = resolveCodexProjectTrust(readCodexGlobalConfig(), ctx.rootDir)
-  const untrusted = codexUntrustedDiagnostic(trust)
-  if (untrusted) diagnostics.push(untrusted)
-
-  // Secrets: scan the CLAIMED managed entries for inline literals, but only when
-  // the file is git-tracked (a committed leak). Read the claimed entries' current
-  // values off disk through the TOML strategy; a missing/unparseable file yields
-  // no managed entries to scan (the owned-entry drift/unreadable checks cover it).
-  if (!isPathGitTracked(codexConfigPath)) return
-
-  const strategy = codexSurface.createStrategy()
-  let doc: unknown
-  try {
-    doc = strategy.parse(
-      fs.readFileSync(path.join(ctx.rootDir, codexConfigPath), 'utf8'),
+    const target = OWNED_ENTRY_MCP_TARGET_BY_ID.get(
+      record.id.slice(MCP_OWNED_ENTRIES_LEDGER_PREFIX.length),
     )
-  } catch {
-    doc = undefined
-  }
-  if (doc === undefined) return
+    if (target?.doctor === undefined || target.artifactPath !== record.path) {
+      continue
+    }
 
-  const managedEntries: Record<string, unknown> = {}
-  for (const name of Object.keys(codexRecord.entries)) {
-    const value = strategy.extractEntryValue(doc, name)
-    if (value !== undefined) managedEntries[name] = value
-  }
+    const strategy = target.createStrategy()
+    const managedEntries: Record<string, unknown> = {}
+    try {
+      const doc = strategy.parse(
+        fs.readFileSync(path.join(ctx.rootDir, target.artifactPath), 'utf8'),
+      )
+      for (const name of Object.keys(record.entries)) {
+        const value = strategy.extractEntryValue(doc, name)
+        if (value !== undefined) managedEntries[name] = value
+      }
+    } catch {
+      // Other doctor checks report unreadable or malformed managed files. The
+      // adapter hook still runs so checks independent of file contents survive.
+    }
 
-  diagnostics.push(...collectCodexSecretDiagnostics(managedEntries, true))
+    diagnostics.push(
+      ...target.doctor({
+        rootDir: ctx.rootDir,
+        artifactPath: target.artifactPath,
+        managedEntries,
+        gitTracked: gitTracks(ctx.rootDir, target.artifactPath),
+        readHomeFile,
+      }),
+    )
+  }
 }
 
 function doctor(options: ValidatorOptions): DoctorResult {
@@ -1006,10 +960,8 @@ function doctor(options: ValidatorOptions): DoctorResult {
     agentsPath: path.join(path.dirname(userConfigFilePath), 'AGENTS.md'),
   }
 
-  // The production resolver maps opencode/Gemini owned-entry records to their
-  // JSONC strategy from the lock alone (Codex/TOML resolves to nothing until its
-  // bead). opencode/Gemini emit these records in production now; tests inject
-  // their own resolver for per-entry doctoring.
+  // The production resolver maps every registered owned-entry record to its
+  // declared format strategy. Tests may inject a resolver at this I/O seam.
   const resolveStrategy =
     options.resolveOwnedEntryStrategy ?? resolveOwnedEntryStrategy
   const gitTracks = options.gitTracks ?? gitTracksPath
@@ -1063,14 +1015,12 @@ function doctor(options: ValidatorOptions): DoctorResult {
       resolveStrategy,
       gitTracks,
     )
-    validateCodexOwnedEntrySurface(
+    validateConfigDoctorHooks(
       ctx,
       lock,
       diagnostics,
-      options.readCodexGlobalConfig ?? readCodexGlobalConfigDefault,
-      options.isPathGitTracked ??
-        ((rootRelativePath) =>
-          isPathGitTrackedDefault(ctx.rootDir, rootRelativePath)),
+      options.readHomeFile ?? readHomeFileDefault,
+      gitTracks,
     )
   } else if (options.preloadedLock === null) {
     diagnostics.push(

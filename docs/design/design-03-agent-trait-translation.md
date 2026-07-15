@@ -12,7 +12,7 @@ Status: surface slice shipped; remaining lanes future. Extends [design-02](extra
 
 design-02 shipped the custom-agents surface with a deliberately minimal portable core (`name`, `description`, `readonly`, plus the body) and a reject-everything-else stance, because harness-specific frontmatter values (`model`, `tools`, `mcpServers`) materialize invalid config when copied across harnesses. It left one question open: is the portable core a permanent ceiling, or can the API carry more portable intent without losing the "refuse rather than guess" safety that the reject stance protects?
 
-This design answers it. The core is not the ceiling; the ceiling is a per-trait gate. The `readonly` handling was already a one-trait instance of that gate (native field on Cursor, a `permission` fragment on opencode, skip elsewhere). Generalized into a trait table, the question "can we add trait X" becomes "what is X's failure mode when a harness cannot express it."
+This design answers it. The core is not the ceiling; the ceiling is a per-trait gate. The `readonly` handling is one instance of that gate: a native field on Cursor, adapter-owned enforcing expressions on Claude, Copilot, and opencode, and a skip elsewhere. Generalized into a trait table, the question "can we add trait X" becomes "what is X's failure mode when a harness cannot express it."
 
 ## The gate: classify every trait by its failure mode
 
@@ -41,18 +41,18 @@ Afford is the outcome the earlier file-format-only research could not see, becau
 
 ## Trait roster
 
-| Trait                     | Status                | Type                                     | Default    | Class                   | Rationale                                                                                                                                                                         |
-| ------------------------- | --------------------- | ---------------------------------------- | ---------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                    | shipped               | string                                   | required   | structural              | identity; must equal the filename stem                                                                                                                                            |
-| `description`             | shipped               | string                                   | required   | structural              | delegation matching                                                                                                                                                               |
-| body                      | shipped               | markdown                                 | required   | structural              | system prompt; `developer_instructions` on Codex                                                                                                                                  |
-| `readonly`                | shipped               | bool                                     | `false`    | Skip                    | the one convergent capability axis; Express on Cursor/opencode, Skip elsewhere                                                                                                    |
-| `surface`                 | **shipped**           | `delegate \| primary`                    | `delegate` | Express / Afford / Drop | the first Afford-bearing trait; see below                                                                                                                                         |
-| `permissions`             | defer (lane 1)        | `{edit,shell,web,mcp: allow\|ask\|deny}` | `inherit`  | Skip                    | the honest generalization of `readonly` over action-classes (not tool names); flips today's `readonly` Skips to Express on Codex (`sandbox_mode`), Junie/Gemini (tool allowlists) |
-| `maxTurns`                | defer (candidate)     | int                                      | unset      | Drop                    | honest (a plain integer transfers verbatim) but low value; the cleanest proof the Drop machinery works                                                                            |
-| `reasoning`               | defer (drift-class)   | `standard \| extended \| deep`           | `standard` | Drop                    | a closed, harness-owned ordinal, but the 3-into-N enum mapping is maintainer judgment; ships only behind the drift discipline below                                               |
-| `model` / `modelTier`     | **reject (portable)** | n/a                                      | n/a        | Reject                  | see model rationale; a bounded per-harness raw pin is the only honest in-file model knob, deferred until the need is real                                                         |
-| raw `tools`, `mcpServers` | reject (unchanged)    | n/a                                      | n/a        | Reject                  | namespaced tokens; design-02, unchanged                                                                                                                                           |
+| Trait                     | Status                | Type                                     | Default    | Class                   | Rationale                                                                                                                               |
+| ------------------------- | --------------------- | ---------------------------------------- | ---------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                    | shipped               | string                                   | required   | structural              | identity; must equal the filename stem                                                                                                  |
+| `description`             | shipped               | string                                   | required   | structural              | delegation matching                                                                                                                     |
+| body                      | shipped               | markdown                                 | required   | structural              | system prompt; `developer_instructions` on Codex                                                                                        |
+| `readonly`                | shipped               | bool                                     | `false`    | Skip                    | the one convergent capability axis; Express on Cursor, Claude, Copilot, and opencode; Skip elsewhere                                    |
+| `surface`                 | **shipped**           | `delegate \| primary`                    | `delegate` | Express / Afford / Drop | the first Afford-bearing trait; see below                                                                                               |
+| `permissions`             | defer (lane 1)        | `{edit,shell,web,mcp: allow\|ask\|deny}` | `inherit`  | Skip                    | the honest generalization of coarse `readonly` into independent action classes; could express finer control on Codex, Junie, and Gemini |
+| `maxTurns`                | defer (candidate)     | int                                      | unset      | Drop                    | honest (a plain integer transfers verbatim) but low value; the cleanest proof the Drop machinery works                                  |
+| `reasoning`               | defer (drift-class)   | `standard \| extended \| deep`           | `standard` | Drop                    | a closed, harness-owned ordinal, but the 3-into-N enum mapping is maintainer judgment; ships only behind the drift discipline below     |
+| `model` / `modelTier`     | **reject (portable)** | n/a                                      | n/a        | Reject                  | see model rationale; a bounded per-harness raw pin is the only honest in-file model knob, deferred until the need is real               |
+| raw `tools`, `mcpServers` | reject (unchanged)    | n/a                                      | n/a        | Reject                  | namespaced tokens; design-02, unchanged                                                                                                 |
 
 The floor never moves: an agent with only `name`, `description`, and a body renders as a plain delegate on every harness. Every optional trait defaults to "what the agent would do anyway," so the common file stays empty of them.
 
@@ -62,11 +62,11 @@ The invocation research ([harness-invocation-matrix.md](extraction/harness-invoc
 
 | Outcome | Harnesses                        | Emit for `surface: primary`                                                                                      |
 | ------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Express | opencode                         | `mode: all` in the file via the surfacing descriptor (`mode: subagent` for `delegate`)                           |
+| Express | opencode                         | `mode: all` in the file via its mapped `surface` binding (`mode: subagent` for `delegate`)                       |
 | Afford  | Claude Code, Copilot             | the `--agent <name>` invocation affordance; optionally Claude's settings `agent:` entry (project-global, opt-in) |
 | Drop    | Cursor, Gemini, Codex, Pi, Junie | omit, with an advisory notice                                                                                    |
 
-`surface` is not capability-restricting, so it never Skips. The default is `delegate`, which on opencode renders as the surfacing-descriptor value `mode: subagent` (the value is the harness's, not the author's; the descriptor replaced the former fixed `defaultFrontmatter` key and stays byte-identical for a delegate agent). The original "make this agent tabbable" request reduced to: one in-file change on opencode, an affordance emitter for Claude and Copilot, and inert on the other five. It is a thin trait, justified by being the author's single point of intent plus a genuinely supported capability on three harnesses, not by portability.
+`surface` is not capability-restricting, so it never Skips. The default is `delegate`, which on opencode renders through the mapped binding as `mode: subagent`; the opencode adapter owns that native value, not the author. The original "make this agent tabbable" request reduced to: one in-file change on opencode, an invocation binding for Claude and Copilot, and `unsupported` on the other five. It is a thin trait, justified by being the author's single point of intent plus a genuinely supported capability on three harnesses, not by portability.
 
 ## The model rationale (why `modelTier` stays rejected)
 
@@ -86,9 +86,18 @@ The renderer is a resolution pass over a trait table (`custom-agents/renderers/t
 resolveFrontmatter(agent, surface) -> { fields, body, diagnostics } | { skip, reason }
 ```
 
-Each trait is one row carrying its class (`whenUnexpressible: drop | skip`), a value-aware `isActive` predicate, and a per-surface `translate` returning express / afford / drop / skip. The serializers (`markdown.ts`, `codex-toml.ts`) are dumb emitters: they take resolved fields plus a body and emit YAML or TOML, with no field literals and no capability gate of their own. Adding a trait is one row; adding a harness is one column (largely the registry data it already declares). The `readonly` handling is the first capability row, expressed natively on Cursor and via the `readonlyFrontmatter` fragment on opencode, and the trait-table refactor kept output byte-identical for the prior 8 harnesses.
+Each canonical trait is one row carrying its class (`whenUnexpressible: drop | skip`), value reader, and value-aware `isActive` predicate. Every harness adapter declares one total `traits` record inline on its `customAgents` surface. Its values use a small closed binding union:
 
-The Afford outcome is the one extension to the output model: beyond emitting a frontmatter file, a trait may emit a companion artifact (a settings entry) or a documented affordance. The shipped `surface` trait uses the affordance form (a transparency notice naming the `--agent` command on Claude and Copilot); the companion-artifact form (writing Claude's settings `agent:` entry) stays a deferred open question below. This makes the custom-agents surface able to touch more than the agent file, which connects to the `surfaces[]` model in design-01.
+- `field`: emit the present canonical value under a native key;
+- `filename`: express identity through the file basename;
+- `activeFields`: emit registry-owned scalar or one-level map fields only when the trait is active;
+- `mappedField`: map a present canonical enum to a native scalar;
+- `invocation`: afford an active trait through a launch command;
+- `unsupported`: apply the canonical trait's Drop or Skip policy when active.
+
+The resolver interprets these bindings generically, then calls the serializer attached to the adapter surface. The shared Markdown serializer and Codex's adapter-owned TOML serializer are dumb emitters: they take resolved fields plus a body and emit YAML or TOML, with no field literals and no capability gate of their own. Canonical trait order fixes output order; declaration order within `activeFields` fixes one-to-many order; duplicate native keys fail as registry errors. The reader-conflict guard classifies capability support from the same binding kind, so rendering and cross-reading cannot disagree. Adding a trait is one row plus one explicit binding per harness; adding a harness is one complete binding record.
+
+The shipped Afford outcome is deliberately narrow: the `surface` trait emits a transparency notice naming the `--agent` command on Claude and Copilot. It does not model or write companion artifacts. Writing Claude's settings `agent:` entry remains a deferred open question below and should earn a concrete design before the binding union grows.
 
 ## Drift discipline (for future drift-class traits)
 
@@ -101,7 +110,7 @@ Shipped:
 1. The renderer refactor to the trait table + `resolveFrontmatter`, byte-identical output for the prior 8 harnesses.
 2. `surface: delegate | primary` (Express on opencode, Afford on Claude and Copilot, Drop on the other five), plus the noticed-Drop and Afford machinery.
 
-Deferred lanes (future), in priority order: `permissions` over action-classes (flips `readonly` Skips to Express, broadening coverage while staying honest); `maxTurns` / `reasoning` (cheap, gated by the drift discipline for `reasoning`); the bounded `overrides` per-harness model pin (only if the one-source ergonomic need proves real).
+Deferred lanes (future), in priority order: `permissions` over action-classes (extends the coarse `readonly` restriction to independent edit, shell, web, and MCP controls); `maxTurns` / `reasoning` (cheap, gated by the drift discipline for `reasoning`); the bounded `overrides` per-harness model pin (only if the one-source ergonomic need proves real).
 
 Walls, unchanged from design-02: raw `model`, `tools`, `mcpServers` stay Reject-class.
 

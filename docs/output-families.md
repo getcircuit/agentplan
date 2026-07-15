@@ -19,11 +19,11 @@ There are four per-server value shapes:
 
 `opencode` has its own shape because it uses a different root key (`mcp` instead of `mcpServers`), a command array instead of a command string, and an `environment` key instead of `env`. `codexToml` is separate because it uses TOML, has no shared serializer with the JSON families, and carries Codex-specific OAuth fields. `mcpServers` is shared because Claude Code, Cursor, Junie, and Gemini all accept the same JSON root key with the same local entry shape and nearly identical remote shape. The only difference within the shape is the remote transport marker: Claude Code and Gemini emit `type: "http"` on remote entries; Cursor and Junie omit it. A per-mapper option selects which of the two remote shapes to render, so the shape stays one mapper (`mapMcpServersEntry`).
 
-Each shape exposes a single per-server mapper. The owned-entry planner splices each mapper's output as one entry into the user-owned file (see [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership)); there is no whole-file builder and no output-family validator registry. Doctor no longer validates on-disk files against an output family — owned-entry files are judged per entry by the owned-entry resolver's canonical-hash proof and the owned-entry secrets check. The one surviving content validator is Codex's `validateCodexMcpTomlContent`, used only by Codex's blocked-key diagnostic (it serializes the Codex entries to check for ignored top-level key families), not by any on-disk doctor pass.
+Each shape exposes a single per-server mapper. The owned-entry planner splices each mapper's output as one entry into the user-owned file (see [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership)); there is no whole-file builder or output-family validator registry. Doctor judges managed entries through canonical ownership proofs and the secrets check. Format parsing and post-edit verification belong to each surface's declared owned-entry strategy.
 
 ### Ownership: whole-file vs owned-entry
 
-A family renders the per-server value; it does not decide who owns the containing file. After the design-04 ownership audit, **every** MCP target is an owned-entry surface — each MCP config file is also written by the harness's own tooling, so Agentplan splices each managed server as an entry into a user-owned file rather than generating the whole file. The seven surfaces are `opencode` (`opencode.json`), `gemini` (`.gemini/settings.json`), `codex` (`.codex/config.toml`), `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), and `copilot`/VS Code (`.vscode/mcp.json`). No family serves a whole-file target any more. The per-server value shape shown in each family section below is unchanged — the harness-visible schema is identical, byte-for-byte, to what the old whole-file renderer emitted — and only the ownership and write mechanism differ. The owned-entry planner reuses each family's per-server mapper (`mapOpencodeServerEntry`, `mapGeminiServerEntry`, the harness `mapClaudeCodeServerEntry`/`mapCursorServerEntry`/`mapJunieServerEntry`/`mapCopilotServerEntry` wrappers over `mapMcpServersEntry`/`mapVscodeServersEntry`, and Codex's `mapMcpToCodexEntries`) to produce entry values. Each surface's container key is registered alongside its mapper: `mcpServers` for Claude Code / Cursor / Junie / Gemini, `mcp` for opencode, and `servers` for Copilot/VS Code. `.vscode/mcp.json` also legitimately carries top-level user content (an `inputs` array, a `sandbox` key) that the owned-entry post-edit invariant preserves verbatim. See [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership) for the ownership model.
+A family renders the per-server value; it does not decide who owns the containing file. After the design-04 ownership audit, **every** MCP target is an owned-entry surface — each MCP config file is also written by the harness's own tooling, so Agentplan splices each managed server as an entry into a user-owned file rather than generating the whole file. The seven surfaces are `opencode` (`opencode.json`), `gemini` (`.gemini/settings.json`), `codex` (`.codex/config.toml`), `claudeCode` (`.mcp.json`), `cursor` (`.cursor/mcp.json`), `junie` (`.junie/mcp/mcp.json`), and `copilot`/VS Code (`.vscode/mcp.json`). No family serves a whole-file target any more. The per-server value shape shown in each family section below is unchanged — the harness-visible schema is identical, byte-for-byte, to what the old whole-file renderer emitted — and only the ownership and write mechanism differ. Each adapter attaches its private per-server mapper to its MCP surface; the shared owned-entry planner consumes that one contract for all seven surfaces, including Codex. Each surface's container key lives in the same declaration: `mcpServers` for Claude Code / Cursor / Junie / Gemini, `mcp` for opencode, `servers` for Copilot/VS Code, and `mcp_servers` for Codex. `.vscode/mcp.json` also legitimately carries top-level user content (an `inputs` array, a `sandbox` key) that the owned-entry post-edit invariant preserves verbatim. See [lifecycle.md](lifecycle.md#owned-entry-per-entry-ownership) for the ownership model.
 
 ## The `mcpServers` family
 
@@ -273,7 +273,7 @@ startup_timeout_ms = 5000
 DOCS_TOKEN = "${DOCS_TOKEN}"
 ```
 
-Mapping rules (`mapCodexServer` in `codex.ts`):
+Mapping rules (`mapCodexServerEntry` in `agents/codex/index.ts`):
 
 - `command` maps to `command`.
 - `args` maps to `args` and is omitted when empty.
@@ -341,17 +341,21 @@ Codex emits disabled servers as a pure `enabled = false` table:
 enabled = false
 ```
 
-`mapCodexServer` returns `{ enabled: false }` for disabled entries. `validateDisabledCodexEntry` enforces that disabled entries have no other keys.
+`mapCodexServer` returns only `{ enabled: false }` for disabled entries. The mapper's return type and its tests protect that shape.
 
 ### Table key quoting
 
 Every server name is written in the quoted-key form `[mcp_servers."server-name"]`, regardless of whether the name is a valid TOML bare key. This preserves Agentplan server names without a separate TOML naming policy.
 
-Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested tables are quoted the same way (`formatTomlKey` in `codex.ts`).
+Non-alphanumeric-or-underscore-or-hyphen keys in `env` and `http_headers` nested tables are quoted the same way (`formatTomlKey` in `agents/codex/toml.ts`).
 
 ### Validation
 
-`validateCodexMcpTomlContent` parses generated Codex content through `parseCodexMcpToml` and validates each entry with `validateCodexEntry`. The parser is a line-by-line reader that handles the supported subset only: it does not accept multi-line strings, inline tables, dotted keys, or any TOML feature outside what the writer produces. It is the one output validator still called, and only by Codex's blocked-key diagnostic (`collectCodexBlockedKeyDiagnostics`, fed by `buildCodexMcpArtifact`), which serializes the Codex entries to detect top-level key families Codex ignores in project config. No on-disk doctor pass runs it.
+Codex entries flow through the same owned-entry TOML strategy as every other
+surface flows through its declared strategy. The adapter maps canonical servers
+into typed `CodexMcpEntry` values, and the strategy serializes them beneath the
+declared `mcp_servers` container. Agentplan does not expose a separate whole-file
+Codex validator.
 
 ## OAuth and connection-detail handling per family
 
@@ -411,17 +415,17 @@ function mapClaudeCodeServerEntry(
 }
 ```
 
-The per-agent file is the place for target-specific rendering knobs (like Claude Code's `type: "http"` remote transport) and the disabled-server rule (return `undefined` to omit). `mapMcpServersEntry` holds the shared mapping logic and exposes per-harness differences through its option rather than separate code paths. Each wrapper is declared as its surface's `mapServer` on the harness adapter's `McpSurface` row, and the `OWNED_ENTRY_MCP_TARGETS` projection carries it through by reference.
+The per-agent file is the place for target-specific rendering knobs such as Claude Code's `type: "http"` remote transport. `mapMcpServersEntry` holds the shared mapping logic; the adapter may call it inline rather than creating a one-line provider wrapper. Disabled servers are omitted by default. Only a format that persists disablement, currently OpenCode and Codex, declares `disabled: 'map'`.
 
 ### Adding a new per-server shape
 
-Write a per-server mapper (analogous to `mapMcpServersEntry` or `mapOpencodeServerEntry`) that maps one canonical `McpServer` to the target's entry value, returning `undefined` for a disabled server the format cannot represent. Declare the surface ON the harness adapter's `McpSurface` row: its `entryLocation` (the container path, `format`, and opencode-only birth scaffolding), that `mapServer`, and an `envReference` regex. `OWNED_ENTRY_MCP_TARGETS` (`mcp/owned-entry-targets.ts`) is a projection of those rows, so the splice strategy (built by `buildMcpStrategy`) and the reserved container key both derive from the same `entryLocation`. You never restate the container key or hand-build a strategy. No output-family registry or whole-file builder is involved.
+Write a per-server mapper analogous to `mapMcpServersEntry` or `mapOpencodeServerEntry`. Declare one config entry on the adapter with its path and format, then add an `mcp` capability containing `containerKey` and the mapper. Add `fieldOrder` for TOML, `birth: { schema }` for JSON birth scaffolding, and `secrets: { pattern, example }` when the harness substitutes safe references inside string values. `defineAgent` derives the internal entry location, strategy inputs, and reserved MCP key. `OWNED_ENTRY_MCP_TARGETS` remains a runtime projection; there is no output-family registry or whole-file builder.
 
 ### Reusing an existing shape
 
-If the new target uses `mcpServers` JSON (same root key, same `command`/`args`/`env` + `url`/`headers` shapes), add a per-agent wrapper over `mapMcpServersEntry` (with or without `remoteTransportType`) and declare the surface's `entryLocation.containerPath` as `['mcpServers']`. No changes to `mapMcpServersEntry` are needed.
+If the new target uses `mcpServers` JSON (same root key, same `command`/`args`/`env` + `url`/`headers` shapes), call `mapMcpServersEntry` directly from the declaration, with or without `remoteTransportType`, and set `containerKey: 'mcpServers'`. No provider wrapper is needed.
 
-If the new target uses a root key other than `mcpServers` but is otherwise JSON, give it its own mapper and `entryLocation.containerPath` (example: GitHub Copilot for VS Code uses `['servers']` and `mapVscodeServersEntry`).
+If the new target uses a root key other than `mcpServers` but is otherwise JSON, give it its own mapper and container key (for example, GitHub Copilot uses `containerKey: 'servers'` with `mapVscodeServersEntry`).
 
 ## See also
 

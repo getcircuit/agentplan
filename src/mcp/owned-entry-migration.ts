@@ -40,13 +40,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { hashText, isRecord } from '../validation.ts'
-import { hashCanonicalValue } from '../artifacts/canonical-value.ts'
 import {
   parseOwnedArtifacts,
   serializeOwnedEntryRecord,
 } from '../artifacts/ledger.ts'
 import type { OwnedArtifact, OwnedEntryHashes } from '../artifacts/ledger.ts'
-import { mapMcpToCodexEntries } from '../agents/codex/index.ts'
 import { warning as diagWarning } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { OWNED_ENTRY_MCP_TARGETS } from './owned-entry-targets.ts'
@@ -104,9 +102,8 @@ function readWholeFileClaim(
 /**
  * The canonical value the surface would generate for one server, or `undefined`
  * when it omits the server (a disabled server on a harness that cannot persist
- * disablement, e.g. Gemini). opencode/Gemini map per server via `mapServer`;
- * codex has no per-server mapper and maps the whole config through
- * `mapMcpToCodexEntries`, so its desired values are precomputed by the caller.
+ * disablement, e.g. Gemini). Every MCP adapter supplies the mapper through its
+ * surface declaration.
  */
 function desiredValueMap(
   surface: OwnedEntryMcpTarget,
@@ -114,17 +111,9 @@ function desiredValueMap(
 ): Map<string, unknown> {
   const desired = new Map<string, unknown>()
 
-  if (surface.mapServer) {
-    for (const [name, server] of Object.entries(mcp.servers)) {
-      const value = surface.mapServer(server)
-      if (value !== undefined) desired.set(name, value)
-    }
-    return desired
-  }
-
-  // Codex: the whole-config mapper produces one entry per declared server.
-  for (const [name, value] of Object.entries(mapMcpToCodexEntries(mcp))) {
-    desired.set(name, value)
+  for (const [name, server] of Object.entries(mcp.servers)) {
+    const value = surface.mapServer(server, name)
+    if (value !== undefined) desired.set(name, value)
   }
   return desired
 }
@@ -178,12 +167,9 @@ function adoptEntries(
 }
 
 /**
- * Every managed-container entry name present on disk. The format strategies expose
- * no "list container members" primitive (they extract by name), so Case A derives
- * the candidate names from the desired set plus any surviving on-disk name found by
- * probing the container directly. The strategies' `residueWithoutEntries` and
- * `extractEntryValue` operate on the plain value tree, so the container object is
- * reachable generically here through the strategy-agnostic document shape.
+ * Every managed-container entry name present on disk. The strategy exposes its
+ * declared container path plus extraction by name, so Case A combines desired
+ * names with every surviving member of that exact parsed container.
  */
 function onDiskEntryNames(
   strategy: ReturnType<OwnedEntryMcpTarget['createStrategy']>,
@@ -191,28 +177,16 @@ function onDiskEntryNames(
   desired: Map<string, unknown>,
 ): Set<string> {
   const names = new Set<string>(desired.keys())
-  // ponytail: the strategy exposes no member enumeration, so Case A probes the
-  // known container keys across all owned-entry surfaces directly to adopt servers
-  // the current config no longer declares — opencode `mcp`, Gemini/Claude
-  // Code/Cursor/Junie `mcpServers`, codex `mcp_servers`, Copilot/VS Code `servers`.
-  // Ceiling: this list must include every registered surface's container key, so a
-  // new key silently misses Case A adoption (the exact bug that left a VS Code
-  // `servers` entry un-spliced during clean). Upgrade path: an `entryNames(doc)`
-  // method on OwnedEntryFormatStrategy would let this ask the strategy instead of
-  // hardcoding keys. Reading is by `extractEntryValue`, which fails closed on absence.
+
+  // MCP entry locations are one top-level segment by contract. Enumerate the
+  // container the strategy actually parses and splices, so migration gains a
+  // new adapter's key from the same declaration as every other lifecycle stage.
   if (isRecord(doc)) {
-    for (const containerKey of [
-      'mcp',
-      'mcpServers',
-      'mcp_servers',
-      'servers',
-    ]) {
-      const container = doc[containerKey]
-      if (isRecord(container)) {
-        for (const name of Object.keys(container)) {
-          if (strategy.extractEntryValue(doc, name) !== undefined) {
-            names.add(name)
-          }
+    const container = doc[strategy.containerPath[0]]
+    if (isRecord(container)) {
+      for (const name of Object.keys(container)) {
+        if (strategy.extractEntryValue(doc, name) !== undefined) {
+          names.add(name)
         }
       }
     }
@@ -273,6 +247,7 @@ function migrateOwnedEntryLock(
   lock: unknown,
   mcp: McpConfig | undefined,
   rootDir: string,
+  surfaces: readonly OwnedEntryMcpTarget[] = OWNED_ENTRY_MCP_TARGETS,
 ): OwnedEntryMigration {
   const diagnostics: Diagnostic[] = []
   const carryForward: OwnedArtifact[] = []
@@ -285,7 +260,7 @@ function migrateOwnedEntryLock(
   const dropWholeFileIds = new Set<string>()
   const addedRecords: OwnedArtifact[] = []
 
-  for (const surface of OWNED_ENTRY_MCP_TARGETS) {
+  for (const surface of surfaces) {
     const claim = readWholeFileClaim(surface, lock)
     if (!claim) continue
 

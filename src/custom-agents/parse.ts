@@ -71,8 +71,7 @@ type ParseAgentResult =
  * abstraction plus tool/server namespace maps), a separate future bead.
  *
  * `readonly` stays: it is a plain bool, not a namespaced token, so it is portable
- * and is the one capability-restricting member (see CAPABILITY_RESTRICTING_FIELDS
- * in the registry).
+ * and is the one capability-restricting member in the canonical trait table.
  */
 const CANONICAL_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   'name',

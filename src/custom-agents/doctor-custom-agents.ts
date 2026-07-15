@@ -6,7 +6,7 @@
 // matches what regenerating from current sources would own. State is projected,
 // never persisted beyond the ledger.
 
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { error as diagError } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'

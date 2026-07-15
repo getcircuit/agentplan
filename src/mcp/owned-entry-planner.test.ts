@@ -5,7 +5,7 @@ import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
 import { validateMcpConfig } from './validator.ts'
 import { createJsoncOwnedEntryStrategy } from '../artifacts/jsonc-strategy.ts'
 import { hashCanonicalValue } from '../artifacts/canonical-value.ts'
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { McpConfig } from './validator.ts'
 
 function config(mcp: Record<string, unknown>): McpConfig {

@@ -1,10 +1,26 @@
 import { expect, test } from 'vitest'
 
-import {
-  collectOpencodeMcpDiagnostics,
-  mapMcpToOpencodeConfig,
-  OPENCODE_SCHEMA_URL,
-} from './opencode.ts'
+import { getMcpSurface } from './index.ts'
+import type { McpConfig } from '../mcp/validator.ts'
+
+const opencodeMcp = getMcpSurface('opencode')
+
+function mapMcpToOpencodeConfig(mcp: McpConfig) {
+  const schema =
+    opencodeMcp.entryLocation.format === 'json'
+      ? opencodeMcp.entryLocation.birth?.schema
+      : undefined
+
+  return {
+    $schema: schema,
+    mcp: Object.fromEntries(
+      Object.entries(mcp.servers).map(([name, server]) => [
+        name,
+        opencodeMcp.mapServer(server, name),
+      ]),
+    ),
+  }
+}
 
 test('maps local MCP servers to opencode command arrays', () => {
   const config = mapMcpToOpencodeConfig({
@@ -18,7 +34,7 @@ test('maps local MCP servers to opencode command arrays', () => {
     },
   })
 
-  expect(config.$schema).toBe(OPENCODE_SCHEMA_URL)
+  expect(config.$schema).toBe('https://opencode.ai/config.json')
   expect(config.mcp.docs).toEqual({
     type: 'local',
     command: ['node', 'scripts/mcp/docs.js', '--stdio'],
@@ -93,7 +109,7 @@ test('maps remote MCP servers with oauth object and timeout', () => {
 })
 
 test('emits one OAuth-runtime diagnostic per remote server with explicit OAuth', () => {
-  const diagnostics = collectOpencodeMcpDiagnostics({
+  const diagnostics = opencodeMcp.collectDiagnostics?.({
     servers: [
       {
         name: 'figma',
@@ -122,7 +138,7 @@ test('emits one OAuth-runtime diagnostic per remote server with explicit OAuth',
 })
 
 test('names each affected server with one diagnostic each', () => {
-  const diagnostics = collectOpencodeMcpDiagnostics({
+  const diagnostics = opencodeMcp.collectDiagnostics?.({
     servers: [
       {
         name: 'figma',
@@ -145,15 +161,15 @@ test('names each affected server with one diagnostic each', () => {
     ],
   })
 
-  expect(diagnostics.map((d) => d.source)).toEqual(['figma', 'github'])
-  expect(diagnostics.map((d) => d.fix)).toEqual([
+  expect(diagnostics?.map((d) => d.source)).toEqual(['figma', 'github'])
+  expect(diagnostics?.map((d) => d.fix)).toEqual([
     { kind: 'run', command: 'opencode mcp debug figma' },
     { kind: 'run', command: 'opencode mcp debug github' },
   ])
 })
 
 test('stays quiet for local, OAuth-opted-out, and OAuth-undefined remote servers', () => {
-  const diagnostics = collectOpencodeMcpDiagnostics({
+  const diagnostics = opencodeMcp.collectDiagnostics?.({
     servers: [
       {
         name: 'local',

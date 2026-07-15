@@ -2,7 +2,7 @@
 // secret keys are editable value-blind, and every single-line control in the add
 // form renders at the one design-system control height.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

@@ -1,6 +1,7 @@
-import { mapMcpServersEntry } from './mcp-servers.ts'
-import type { McpServersEntry } from './mcp-servers.ts'
-import type { McpConfig } from '../mcp/validator.ts'
+import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
+import { defineAgent } from './define-agent.ts'
+import { MCP_SERVERS_CONTAINER_KEY, mapMcpServersEntry } from './mcp-servers.ts'
+import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 
 // Cursor reads the common mcpServers JSON shape. Remote servers that require
 // OAuth use the same url/headers entry; Cursor completes authorization at
@@ -18,19 +19,43 @@ import type { McpConfig } from '../mcp/validator.ts'
  * options are passed. A disabled server maps to `undefined` (omitted): Cursor
  * has no in-file disabled stub.
  */
-function mapCursorServerEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry | undefined {
-  if (!server.enabled) return undefined
-  return mapMcpServersEntry(server, {})
-}
-
-/**
- * Cursor substitutes `${env:VAR}` in `.cursor/mcp.json` string values
- * (forum.cursor.com "How to use environment variables in mcp.json"). A bare
- * `${VAR}` (no `env:` prefix) or `$VAR` is a literal for Cursor, so only the
- * `${env:...}` form passes.
- */
-const CURSOR_ENV_REFERENCE = /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}/
-
-export { CURSOR_ENV_REFERENCE, mapCursorServerEntry }
+export const agent = defineAgent({
+  id: 'cursor',
+  label: 'Cursor',
+  detection: {
+    globalConfigPaths: ['.cursor'],
+  },
+  surfaces: {
+    instructions: [{ path: CANONICAL_AGENTS_FILENAME }],
+    configs: [
+      {
+        path: '.cursor/mcp.json',
+        format: 'json',
+        mcp: {
+          containerKey: MCP_SERVERS_CONTAINER_KEY,
+          mapServer: (server) => mapMcpServersEntry(server, {}),
+          secrets: {
+            // Cursor expands only ${env:VAR}; ${VAR} and $VAR stay literal.
+            pattern: /\$\{env:[A-Za-z_][A-Za-z0-9_]*\}/,
+            example: '${env:TOKEN}',
+          },
+        },
+      },
+    ],
+    customAgents: [
+      {
+        // Cursor's native subagent file and portable-trait bindings. Cursor also
+        // reads Claude Code and Codex custom-agent directories.
+        directory: '.cursor/agents',
+        traits: {
+          name: field('name'),
+          description: field('description'),
+          surface: unsupported(),
+          readonly: field('readonly'),
+        },
+        reads: ['claudeCode', 'codex'],
+      },
+    ],
+    nativeFiles: [{ root: '.cursor' }],
+  },
+})

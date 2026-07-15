@@ -162,13 +162,14 @@ purpose — agentplan refuses to pass through harness-specific tokens it can't
 translate.
 
 Each harness expresses what it can and **withholds an agent rather than emit it
-more capable than declared**. For example, `readonly: true` is enforced
-natively on OpenCode and Cursor, but on harnesses that can't enforce it the
-agent is skipped (with a notice) instead of silently shipped as writable.
+more capable than declared**. `readonly: true` is expressed by the OpenCode,
+Cursor, Claude Code, and Copilot adapters; harnesses that cannot enforce
+it skip that agent with a notice instead of silently shipping it as writable.
 `surface: primary` is surfaced where possible (e.g. an advisory
 `claude --agent <name>` / `copilot --agent=<name>` launch command) and omitted
-elsewhere, never skipped. See [docs/custom-agents.md](docs/custom-agents.md) for
-the full per-harness translation table.
+elsewhere, never skipped. The generated
+[custom-agent support table](#custom-agent-support) shows the exact current
+translation; [docs/custom-agents.md](docs/custom-agents.md) explains the model.
 
 ### Native files
 
@@ -267,18 +268,42 @@ always wins over detection.
 
 <!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
 
-| `AgentId`    | Instruction file       | Skills           | MCP artifact                         | Settings                |
-| ------------ | ---------------------- | ---------------- | ------------------------------------ | ----------------------- |
-| `opencode`   | native `AGENTS.md`     | —                | `opencode.json`                      | `opencode.json`         |
-| `claudeCode` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`                          | `.claude/settings.json` |
-| `codex`      | native `AGENTS.md`     | —                | `.codex/config.toml`                 | `.codex/config.toml`    |
-| `cursor`     | native `AGENTS.md`     | —                | `.cursor/mcp.json`                   | —                       |
-| `junie`      | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`                | —                       |
-| `gemini`     | `GEMINI.md`            | —                | `.gemini/settings.json`              | `.gemini/settings.json` |
-| `copilot`    | native `AGENTS.md`     | —                | `.vscode/mcp.json`                   | `.vscode/settings.json` |
-| `pi`         | native `AGENTS.md`     | —                | — (via the `pi-subagents` extension) | —                       |
+| `AgentId`    | Instruction file       | Skills           | MCP artifact            | Settings                |
+| ------------ | ---------------------- | ---------------- | ----------------------- | ----------------------- |
+| `opencode`   | native `AGENTS.md`     | —                | `opencode.json`         | `opencode.json`         |
+| `claudeCode` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `.claude/settings.json` |
+| `codex`      | native `AGENTS.md`     | —                | `.codex/config.toml`    | `.codex/config.toml`    |
+| `cursor`     | native `AGENTS.md`     | —                | `.cursor/mcp.json`      | —                       |
+| `junie`      | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | —                       |
+| `gemini`     | `GEMINI.md`            | —                | `.gemini/settings.json` | `.gemini/settings.json` |
+| `copilot`    | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `.vscode/settings.json` |
+| `pi`         | native `AGENTS.md`     | —                | —                       | —                       |
 
 <!-- END GENERATED support-table -->
+
+### Custom-agent support
+
+Agentplan accepts only portable custom-agent fields (`name`, `description`,
+`surface`, and `readonly`). The table below is generated from each harness
+adapter's inline `customAgents` surface, so it shows the exact materialized file and
+what each portable trait becomes. `Skip` means a read-only agent is withheld
+instead of being emitted more capable; `Drop` means the non-capability surface
+intent is omitted and the agent remains a delegate.
+
+<!-- BEGIN GENERATED custom-agent-support-table (yarn gen:support-table) -->
+
+| `AgentId`    | Artifact                           | Name         | Description         | Surface                                                    | Read-only                                                                                                                                                                                                                                                                                                 | Reads                 | Extension gate                                                    |
+| ------------ | ---------------------------------- | ------------ | ------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------- |
+| `opencode`   | `.opencode/agents/<name>.md`       | filename     | field `description` | `mode`: `delegate` → `subagent`; `mode`: `primary` → `all` | `permission.*` = `deny`, `permission.read` = `allow`, `permission.glob` = `allow`, `permission.grep` = `allow`, `permission.list` = `allow`, `permission.lsp` = `allow`, `permission.webfetch` = `allow`, `permission.websearch` = `allow`, `permission.skill` = `allow`, `permission.question` = `allow` | —                     | —                                                                 |
+| `claudeCode` | `.claude/agents/<name>.md`         | field `name` | field `description` | `claude --agent <name>`                                    | `tools` = `Read, Grep, Glob`                                                                                                                                                                                                                                                                              | —                     | —                                                                 |
+| `codex`      | `.codex/agents/<name>.toml` (TOML) | field `name` | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | —                                                                 |
+| `cursor`     | `.cursor/agents/<name>.md`         | field `name` | field `description` | Drop                                                       | field `readonly`                                                                                                                                                                                                                                                                                          | `claudeCode`, `codex` | —                                                                 |
+| `junie`      | `.junie/agents/<name>.md`          | field `name` | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | —                                                                 |
+| `gemini`     | `.gemini/agents/<name>.md`         | field `name` | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | —                                                                 |
+| `copilot`    | `.github/agents/<name>.agent.md`   | field `name` | field `description` | `copilot --agent=<name>`                                   | `tools` = `read, search`                                                                                                                                                                                                                                                                                  | —                     | —                                                                 |
+| `pi`         | `.pi/agents/<name>.md`             | filename     | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | `.pi/agent/extensions/subagent/agents` or `PI_CODING_AGENT_DIR/…` |
+
+<!-- END GENERATED custom-agent-support-table -->
 
 An MCP file is only written when servers are declared **and** the tool is
 enabled/detected — an enabled agent with no servers gets bridges but no empty

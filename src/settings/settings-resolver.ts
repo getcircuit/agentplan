@@ -1,4 +1,4 @@
-// The production settings owned-entry strategy resolver (design-06, bead .5). Like
+// The production settings owned-entry strategy resolver (design-06). Like
 // the MCP resolver, clean and doctor must decide how to parse and splice a
 // settings target from the LOCK ALONE — no surface config is in scope at
 // clean/doctor time. This maps a `settings-entries:<surfaceId>` record to its ROOT

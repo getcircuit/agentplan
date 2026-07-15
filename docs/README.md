@@ -122,10 +122,10 @@ You do not need this section to use Agentplan. It is the map for extending it: t
   cli.ts                         # CLI frontend: arg parsing, output formatting, file I/O
   src/
     agents/                      # agents bundle: registry + per-agent adapters + output families
-      index.ts                   # AGENTS registry, Agent/Surface types,
-      |                          #   detection, surface/target-id derivation
+      contract.ts                # Agent/Surface types + defineAgent
+      index.ts                   # adapter aggregation + registry projections
       claude-code.ts             # Claude Code per-server .mcp.json entry mapper + diagnostics
-      codex/                     # Codex agent adapter (index.ts) + TOML writer/parser (toml.ts)
+      codex/                     # Codex adapter, custom-agent renderer, and TOML writer/parser
       copilot.ts                 # GitHub Copilot per-server .vscode/mcp.json entry mapper
       cursor.ts                  # Cursor per-server .cursor/mcp.json entry mapper
       gemini.ts                  # Gemini per-server settings.json entry mapper
@@ -146,7 +146,6 @@ You do not need this section to use Agentplan. It is the map for extending it: t
       overlap-guard.ts           # safety abort when sibling dirs would double-load a definition
       parse.ts                   # canonical md+YAML agent file parser
       renderers/markdown.ts      # md+YAML renderer (every harness but Codex)
-      renderers/codex-toml.ts    # Codex .toml renderer (body -> developer_instructions)
     mcp/                         # MCP planning: pure data in, pure data out
       validator.ts               # McpConfig type + validateMcpConfig (imports only validation.ts)
       config.ts                  # resolveMcpConfig: base/user merge
@@ -194,13 +193,13 @@ cli.ts
        -> validation.ts
 ```
 
-`gate.ts` is a leaf below every planner. It imports only the `AgentId` type from `agents/index.ts` and the `McpTargetPreference` type from `mcp/validator.ts`. The harness planner, the owned-entry MCP planner (`mcp/owned-entry-planner.ts`), and resolve-state all import `resolveAgentGate` from it, so the gate belongs to no single surface and `mcp/` is not a runtime hub for it.
+`gate.ts` is a leaf below every planner. It imports only the `AgentId` type from `agents/contract.ts` and the `McpTargetPreference` type from `mcp/validator.ts`. The harness planner, the owned-entry MCP planner (`mcp/owned-entry-planner.ts`), and resolve-state all import `resolveAgentGate` from it, so the gate belongs to no single surface and `mcp/` is not a runtime hub for it.
 
 `mcp/validator.ts` imports only `validation.ts`, so it is a pure config validator with no edge back into `agents/`. `agents/index.ts` imports the per-agent diagnostic collectors, and it does not import `mcp/targets.ts` or `generate.ts`. `mcp/targets.ts` imports only the ledger parser, `validation.ts`, and the owned-entry surface registry, so nothing forms a runtime cycle.
 
 ### One engine, two frontends
 
-The CLI and the browser dashboard are two frontends over one engine. The engine modules (`generate.ts`, `list.ts`, `doctor.ts`) return plain data, and `apply.ts` owns the write transaction: the order of artifact writes, the per-surface ownership-proven materialization, and the single ledger write at the end. `generateWorkspace` assembles every surface (instructions, MCP, harness bridges, skills, custom agents) and applies it through that transaction, and `generate` calls `generateWorkspace` too (passing `dryRun` for a plan), so `cli.ts` only parses argv, formats reports, and sets exit codes. It never writes files itself.
+The CLI and the browser dashboard are two frontends over one engine. The engine modules (`generate.ts`, `list.ts`, `doctor.ts`) return plain data, and `apply.ts` owns the write transaction: the order of artifact writes, the per-surface ownership-proven materialization, and the single ledger write at the end. `generateWorkspace` assembles every surface (instructions, skills, MCP, settings, custom agents, and native files) and applies it through that transaction, and `generate` calls `generateWorkspace` too (passing `dryRun` for a plan), so `cli.ts` only parses argv, formats reports, and sets exit codes. It never writes files itself.
 
 `src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `src/ui-dist/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), and vite builds it into the committed `ui-dist/` bundle. Dashboard edits apply immediately, so while it is open it replaces the edit-then-`generate` loop. Launch it with `agentplan ui`; see [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../ui/DESIGN.md) for the visual design system.
 
@@ -210,7 +209,7 @@ Editing config is a separate two-phase mutation, not part of the artifact transa
 
 #### Data-object registry, not OOP adapters
 
-`AGENTS` in `agents/index.ts` is a typed plain-object array with one entry per supported tool. The engine projects that array to derive `HARNESSES`, the JSON Schema for `agentplan.schema.json`, the validator's known target-id set, and the lock/list/doctor views; each mcp surface's artifact shape (container key, per-server mapper, format strategy) lives on its adapter row (via `entryLocation`/`mapServer`), and `OWNED_ENTRY_MCP_TARGETS` is the projection of those rows that materializes them. No switch statements scattered across files.
+Each adapter exports one typed `agent` declaration. `defineAgent` normalizes its grouped native capabilities into the internal flat surface records; `agents/index.ts` only aggregates those normalized agents and derives `HARNESSES`, the JSON Schema, target ids, and lock/list/doctor views. Config path and format are declared once even when MCP and settings share the file. `OWNED_ENTRY_MCP_TARGETS` remains a runtime projection, not an author-facing registry.
 
 The invariant test in `agent-registry-invariants.test.ts` proves this single-source property:
 
@@ -265,7 +264,7 @@ A single `agentplan generate` call runs this sequence. Every step returns data; 
 2. Merge base and user `mcp` sections via `resolveMcpConfig` in `mcp/config.ts`.
 3. Validate the merged config with `validateMcpConfig` in `mcp/validator.ts`.
 4. Migrate any pre-design-04 whole-file lock claims to per-entry records (`migrateOwnedEntryLock`), then read the remaining whole-file claims — retired surfaces only — via `readUnifiedMcpOwnership`.
-5. Plan per entry: `buildOwnedEntryMcpPlan` in `mcp/owned-entry-planner.ts` maps each enabled server through its surface's per-server mapper into one grouped operation per surface (upserts plus removals for entries that fell out of the config); Codex plans through `planCodexOwnedEntrySurface`. `planMcpOrphanRemovals` turns the retired-surface claims into proof-carrying removals.
+5. Plan per entry: `buildOwnedEntryMcpPlan` in `mcp/owned-entry-planner.ts` maps each enabled server through its adapter surface's `mapServer` into one grouped operation per surface (upserts plus removals for entries that fell out of the config), including Codex. `planMcpOrphanRemovals` turns retired-surface claims into proof-carrying removals.
 6. Assemble `GenerateResult` carrying `surfacePlans` (the `mcp` and `harness` `SurfacePlan` rows, each with its operations, owned-entry operations, ledger, and diagnostics, in fixed write order) and `orphanedMcpArtifacts` (the retired claims this run will clean up).
 
 `apply.ts` then writes to disk in this order (see `applyGenerateOutputs`):

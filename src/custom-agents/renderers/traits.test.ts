@@ -6,11 +6,11 @@ import { resolveFrontmatter } from './traits.ts'
 
 function surface(surfaceId: string) {
   const found = customAgentsSurfaces().find(
-    ({ surface }) => surface.surfaceId === surfaceId,
+    ({ surface: candidate }) => candidate.surfaceId === surfaceId,
   )
 
   if (!found) throw new Error(`no surface ${surfaceId}`)
-  return found.surface
+  return found
 }
 
 const baseAgent: CanonicalAgent = {
@@ -20,8 +20,8 @@ const baseAgent: CanonicalAgent = {
   sourcePath: '.agents/agents/route-reviewer.md',
 }
 
-test('readonly: false resolves (no skip) and emits no readonly field where it is not allowlisted', () => {
-  // claudeCode does not allowlist `readonly`. `readonly: false` is the permissive
+test('readonly: false resolves and emits no active restriction field on Claude', () => {
+  // Claude's readonly binding emits fields only when active. `readonly: false` is the permissive
   // default, so it is not an active restriction: the agent resolves and the
   // readonly trait simply contributes no field.
   const resolved = resolveFrontmatter(
@@ -34,9 +34,9 @@ test('readonly: false resolves (no skip) and emits no readonly field where it is
   expect(resolved.fields.map((f) => f.key)).not.toContain('readonly')
 })
 
-test('readonly: true expressed natively becomes a scalar readonly field (Cursor allowlist)', () => {
-  // Cursor allowlists `readonly`, so the active restriction is expressed as a
-  // native scalar field on the `core` slot, before any default frontmatter.
+test('readonly: true expressed natively becomes a scalar readonly field on Cursor', () => {
+  // Cursor's direct field binding expresses the active restriction as a
+  // native scalar field.
   const resolved = resolveFrontmatter(
     { ...baseAgent, readonly: true },
     surface('cursor'),
@@ -54,8 +54,8 @@ test('readonly: true expressed natively becomes a scalar readonly field (Cursor 
   })
 })
 
-test('readonly: true expressed via the readonlyFrontmatter fragment (opencode permission map)', () => {
-  // opencode has no native `readonly` field but declares a `permission` fragment.
+test('readonly: true expressed via active fields becomes an opencode permission map', () => {
+  // opencode has no native `readonly` field but binds the active trait to a permission map.
   // The active restriction is expressed as a one-level nested map, not a scalar.
   const resolved = resolveFrontmatter(
     { ...baseAgent, readonly: true },
@@ -70,29 +70,95 @@ test('readonly: true expressed via the readonlyFrontmatter fragment (opencode pe
     kind: 'map',
     key: 'permission',
     entries: [
-      { key: 'edit', value: 'deny' },
-      { key: 'bash', value: 'deny' },
+      { key: '*', value: 'deny' },
+      { key: 'read', value: 'allow' },
+      { key: 'glob', value: 'allow' },
+      { key: 'grep', value: 'allow' },
+      { key: 'list', value: 'allow' },
+      { key: 'lsp', value: 'allow' },
+      { key: 'webfetch', value: 'allow' },
+      { key: 'websearch', value: 'allow' },
+      { key: 'skill', value: 'allow' },
+      { key: 'question', value: 'allow' },
     ],
   })
-  // The fragment lands AFTER the surface's default frontmatter (`mode: subagent`).
+  // Canonical trait order puts the restriction after surfacing metadata.
   const keys = resolved.fields.map((f) => f.key)
 
   expect(keys.indexOf('permission')).toBeGreaterThan(keys.indexOf('mode'))
 })
 
-test('readonly: true skips the whole agent on a surface that can express neither (claudeCode)', () => {
-  // claudeCode has neither a native `readonly` field nor a readonlyFrontmatter
-  // fragment, so an active restriction cannot be expressed and dropping it would
-  // broaden capability. The whole agent is skipped with a loud reason.
+test('readonly: true emits each harness-specific scalar restriction', () => {
+  for (const [surfaceId, key, value] of [
+    ['claudeCode', 'tools', 'Read, Grep, Glob'],
+    ['copilot', 'tools', 'read, search'],
+  ] as const) {
+    const resolved = resolveFrontmatter(
+      { ...baseAgent, readonly: true },
+      surface(surfaceId),
+    )
+
+    expect(resolved.kind, surfaceId).toBe('resolved')
+    if (resolved.kind !== 'resolved') continue
+    expect(resolved.fields).toContainEqual({
+      kind: 'scalar',
+      key,
+      value,
+      escape: false,
+    })
+  }
+})
+
+test('readonly: true skips Codex because parent permissions can override its sandbox default', () => {
   const resolved = resolveFrontmatter(
     { ...baseAgent, readonly: true },
-    surface('claudeCode'),
+    surface('codex'),
   )
 
-  expect(resolved.kind).toBe('skip')
+  expect(resolved).toMatchObject({ kind: 'skip' })
   if (resolved.kind !== 'skip') return
+  expect(resolved.reason).toContain('cannot express')
   expect(resolved.reason).toContain('readonly')
-  expect(resolved.reason).toContain('claudeCode')
+})
+
+test('duplicate native keys from separate trait bindings fail as a registry error', () => {
+  const cursor = surface('cursor')
+  const duplicateSurface = {
+    ...cursor,
+    surface: {
+      ...cursor.surface,
+      traits: {
+        ...cursor.surface.traits,
+        readonly: { kind: 'field' as const, key: 'description' },
+      },
+    },
+  }
+
+  expect(() =>
+    resolveFrontmatter({ ...baseAgent, readonly: true }, duplicateSurface),
+  ).toThrow(/duplicate custom-agent field "description"/)
+})
+
+test('a mapped field missing the canonical value fails as a registry error', () => {
+  const opencode = surface('opencode')
+  const incompleteSurface = {
+    ...opencode,
+    surface: {
+      ...opencode.surface,
+      traits: {
+        ...opencode.surface.traits,
+        surface: {
+          kind: 'mappedField' as const,
+          key: 'mode',
+          values: { delegate: 'subagent' },
+        },
+      },
+    },
+  }
+
+  expect(() =>
+    resolveFrontmatter({ ...baseAgent, surface: 'primary' }, incompleteSurface),
+  ).toThrow(/mapped field "mode" has no value for "primary"/)
 })
 
 function defaultScalar(surfaceId: string, agent: CanonicalAgent) {
@@ -104,9 +170,8 @@ function defaultScalar(surfaceId: string, agent: CanonicalAgent) {
 }
 
 test('surface: primary emits the opencode surfacing primary value (mode: all)', () => {
-  // opencode declares surfacing { key: mode, delegate: subagent, primary: all }.
-  // An agent surfaced as `primary` emits the descriptor's primary value as a
-  // scalar on the default slot.
+  // opencode maps delegate/primary to its native mode values. An agent surfaced
+  // as `primary` emits the mapped primary value.
   expect(
     defaultScalar('opencode', { ...baseAgent, surface: 'primary' }),
   ).toEqual({ kind: 'scalar', key: 'mode', value: 'all', escape: false })
@@ -129,8 +194,8 @@ test('surface: delegate and omitted both emit the opencode delegate value (mode:
   expect(defaultScalar('opencode', baseAgent)).toEqual(expected)
 })
 
-test('a non-opencode harness without a surfacing descriptor writes no surface/mode field', () => {
-  // claudeCode declares no surfacing descriptor, so the surface trait drops
+test('an invocation harness writes no surface or mode field', () => {
+  // Claude binds primary surfacing to an invocation, so the surface trait drops
   // (never skips, since surfacing is not capability-restricting) and emits no key
   // for either surfacing intent.
   for (const intent of ['primary', 'delegate', undefined] as const) {

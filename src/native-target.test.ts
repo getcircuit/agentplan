@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 
 import { AGENTS } from './agents/index.ts'
-import type { CustomAgentsSurface } from './agents/index.ts'
+import type { CustomAgentsSurface } from './agents/contract.ts'
+import { markdownCustomAgentRenderer } from './custom-agents/renderers/markdown.ts'
 import {
   attributeNativeTarget,
   crossReadAgentDirsFrom,
@@ -17,7 +18,7 @@ test('the nativeFiles projection yields exactly the seven native roots (byte-ide
   const projected = AGENTS.flatMap((agent) =>
     agent.surfaces.flatMap((surface) =>
       surface.kind === 'nativeFiles'
-        ? [{ root: surface.root, owner: surface.targetId }]
+        ? [{ root: surface.root, owner: agent.id }]
         : [],
     ),
   )
@@ -200,14 +201,15 @@ test('an unresolved crossReadsSurfaceId fails loud rather than weakening the exc
     {
       kind: 'customAgents',
       surfaceId: 'cursor',
-      targetId: 'cursor',
       dir: '.cursor/agents',
       fileSuffix: '.md',
-      renderFormat: 'markdown',
-      identity: 'frontmatter',
-      allowedFields: ['name', 'description'],
-      defaultFrontmatter: {},
-      primarySupport: { kind: 'none' },
+      renderer: markdownCustomAgentRenderer,
+      traits: {
+        name: { kind: 'field', key: 'name' },
+        description: { kind: 'field', key: 'description' },
+        readonly: { kind: 'unsupported' },
+        surface: { kind: 'unsupported' },
+      },
       // References a surfaceId that no surface in this list defines.
       crossReadsSurfaceIds: ['claudeCode'],
       ownDirWins: true,

@@ -150,15 +150,21 @@ test('the skills fast path reports a skills error instead of throwing', () => {
   expect(result.error).toContain('a:b')
 })
 
-test('the UI generate path surfaces a capability-skip warning as a notice', () => {
-  // codex cannot express the `readonly` restriction, so a readonly agent is
-  // dropped for codex with a `custom-agent-capability-dropped` WARNING (no
-  // error, nothing materializes). The CLI prints this; the UI generate path must
-  // carry it out as a notice so the dashboard is not blind to a silently dropped
-  // agent. Before the fix, buildCustomAgentsOutputs only surfaced ERROR-severity
-  // diagnostics, so this warning was invisible in the UI.
+test('the UI generate path skips a readonly Codex agent with a warning', () => {
+  // Codex custom-agent sandbox_mode is only a default and parent live
+  // permissions can override it. The workspace path must preserve the portable
+  // restriction by withholding the Codex file and explaining why.
   const root = tempWorkspace()
-  const configPath = writeConfig(root, { codex: 'enabled' })
+  const configPath = writeConfig(root, {
+    opencode: 'disabled',
+    claudeCode: 'disabled',
+    codex: 'enabled',
+    cursor: 'disabled',
+    junie: 'disabled',
+    gemini: 'disabled',
+    copilot: 'disabled',
+    pi: 'disabled',
+  })
 
   writeAgent(root, 'scout', 'name: scout\ndescription: recon\nreadonly: true')
 
@@ -166,15 +172,12 @@ test('the UI generate path surfaces a capability-skip warning as a notice', () =
 
   expect(result.ok).toBe(true)
   if (!result.ok) return
-  // The notice reaches the success result, so the regenerate warnings channel can
-  // relay it to the dashboard.
-  expect(result.notices.some((notice) => notice.includes('scout'))).toBe(true)
   expect(result.notices.some((notice) => notice.includes('readonly'))).toBe(
     true,
   )
-  // The skip means nothing was written for codex: the behavior is unchanged, only
-  // the surfacing differs.
-  expect(fs.existsSync(path.join(root, '.codex/agents/scout.toml'))).toBe(false)
+  const codexAgentPath = path.join(root, '.codex/agents/scout.toml')
+
+  expect(fs.existsSync(codexAgentPath)).toBe(false)
 })
 
 test('the lock never claims a skill artifact the run did not materialize', () => {

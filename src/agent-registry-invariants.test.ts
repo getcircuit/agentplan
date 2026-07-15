@@ -35,12 +35,12 @@ import {
   mcpSurfaces,
   reservedInstructionBasenames,
   settingsSurfaces,
-  skillsSurface,
+  skillsSurfaces,
   surfaceWritePaths,
 } from './agents/index.ts'
 import { canonicalizeRootRelativePath } from './paths.ts'
-import type { Agent, Surface } from './agents/index.ts'
-import { HARNESSES } from './harnesses.ts'
+import type { Agent, Surface } from './agents/contract.ts'
+import { HARNESSES, projectHarnesses } from './harnesses.ts'
 import { list } from './list.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
 import { OWNED_ENTRY_MCP_TARGET_IDS } from './mcp/owned-entry-targets.ts'
@@ -121,11 +121,9 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
   // owned-entry surface registry that drives materialization, and none owns a
   // whole file.
   for (const { agent, surface } of mcpSurfaces()) {
-    // Every surface's coarse gate must still name a real agent id.
-    expect(AGENT_IDS).toContain(surface.targetId)
-    // The gate id is the owning agent (each agent owns at most one mcp surface
-    // today), keeping `targets.<agentId>` the coarse switch over its surfaces.
-    expect(surface.targetId).toBe(agent.id)
+    // The declaring adapter is the coarse `targets.<agentId>` gate for every
+    // surface it owns; surfaces carry only their independent identity.
+    expect(AGENT_IDS).toContain(agent.id)
     // The surface is driven by the owned-entry planner, not a whole-file builder.
     expect(OWNED_ENTRY_MCP_TARGET_IDS.has(surface.surfaceId)).toBe(true)
   }
@@ -187,17 +185,66 @@ test('every surface of a kind projects into that kind consumer view', () => {
       )
     }
 
-    // The skills surface, when present, becomes a single bridge row.
-    const skills = skillsSurface(agent)
+    // Every skills surface becomes one bridge row, in declaration order.
+    const skillPaths = skillsSurfaces(agent).map((surface) => surface.path)
 
-    if (skills) {
-      expect(harness?.skills.map((bridge) => bridge.path)).toEqual([
-        skills.path,
-      ])
-    } else if (harness) {
-      expect(harness.skills).toEqual([])
-    }
+    expect(harness?.skills.map((bridge) => bridge.path) ?? []).toEqual(
+      skillPaths,
+    )
   }
+})
+
+test('a synthetic adapter projects multiple instruction and skills surfaces without loss', () => {
+  const synthetic: Agent = {
+    id: 'pi',
+    label: 'Synthetic',
+    detection: null,
+    surfaces: [
+      {
+        kind: 'instruction',
+        surfaceId: 'pi.instructions.one',
+        path: 'ONE.md',
+        ambient: false,
+      },
+      {
+        kind: 'instruction',
+        surfaceId: 'pi.instructions.two',
+        path: 'TWO.md',
+        ambient: false,
+      },
+      {
+        kind: 'skills',
+        surfaceId: 'pi.skills.one',
+        path: '.pi/skills-one',
+        target: '../.agents/skills',
+      },
+      {
+        kind: 'skills',
+        surfaceId: 'pi.skills.two',
+        path: '.pi/skills-two',
+        target: '../.agents/skills',
+      },
+    ],
+  }
+
+  const harness = projectHarnesses([synthetic]).pi
+
+  expect(harness?.instructions).toEqual([
+    { ledgerId: 'instructions:pi.instructions.one', path: 'ONE.md' },
+    { ledgerId: 'instructions:pi.instructions.two', path: 'TWO.md' },
+  ])
+  expect(harness?.skills).toEqual([
+    {
+      ledgerId: 'skills-bridge:pi.skills.one',
+      path: '.pi/skills-one',
+      target: '../.agents/skills',
+    },
+    {
+      ledgerId: 'skills-bridge:pi.skills.two',
+      path: '.pi/skills-two',
+      target: '../.agents/skills',
+    },
+  ])
 })
 
 test('reserved instruction basenames derive from the registry ambient surfaces', () => {
@@ -223,15 +270,13 @@ test('reserved instruction basenames derive from the registry ambient surfaces',
   ])
 })
 
-test('filename-identity custom-agent surfaces never list the dead name field', () => {
-  // A filename-identity harness derives the agent name from the file basename, so
-  // the renderer never emits `name` in frontmatter. Listing `name` in
-  // allowedFields is therefore dead: it can never be the field that is emitted or
-  // the field a capability skip would point at. Lock that out so a new
-  // filename-identity surface does not reintroduce the dead entry.
+test('custom-agent name bindings declare exactly one identity source', () => {
+  // Filename-identity harnesses emit no name field. Every frontmatter-identity
+  // harness maps the canonical name to the native `name` key. The binding union
+  // rules out any third shape; this assertion protects the actual key.
   for (const { surface } of customAgentsSurfaces()) {
-    if (surface.identity !== 'filename') continue
-    expect(surface.allowedFields).not.toContain('name')
+    if (surface.traits.name.kind === 'filename') continue
+    expect(surface.traits.name).toEqual({ kind: 'field', key: 'name' })
   }
 })
 
@@ -418,10 +463,8 @@ test('every materializing surface contributes its write path to both the contain
   const syntheticSettings: Surface = {
     kind: 'settings',
     surfaceId: 'sentinelSettings',
-    targetId: 'pi',
     artifactPath: sentinelPath,
     format: 'json',
-    reservedExtras: [],
   }
 
   // Guard 1 (containment): the exhaustive switch classifies the settings write path.

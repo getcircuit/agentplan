@@ -4,7 +4,7 @@ description: Author and reference guide for Agentplan custom agents. One canonic
 
 # Agentplan custom agents
 
-Write an agent once, run it everywhere. A custom agent (subagent) is a single Markdown file with a YAML frontmatter header and a body. Agentplan parses it once and renders it into each enabled harness's native subagent file: `.claude/agents/*.md`, `.opencode/agents/*.md`, `.codex/agents/*.toml` (TOML), `.github/agents/*.agent.md`, and the rest. Every harness in the registry declares a custom-agents surface. All eight harnesses ship it, with the same lock-backed ownership, drift detection, and `doctor` coverage as the MCP and skills surfaces.
+Write an agent once, run it everywhere. A custom agent (subagent) is a single Markdown file with a YAML frontmatter header and a body. Agentplan parses it once and renders it into each eligible enabled harness's native format. Every harness in the registry declares its output facts on a custom-agents surface. A target also needs any declared extension gate, and an active read-only restriction must be enforceable, before it materializes. Eligible outputs use the same lock-backed ownership, drift detection, and `doctor` coverage as MCP and skills surfaces.
 
 The engine lives in `src/custom-agents/`. This doc is the living reference; where it disagrees with the code, the code wins.
 
@@ -22,7 +22,7 @@ You are a code reviewer. Read the diff and report concrete, actionable issues
 on correctness, security, and maintainability. Cite the file and line.
 ```
 
-Save it at `.agentplan/agents/code-reviewer.md` and run `agentplan generate`. It materializes into every enabled harness, each in that harness's native shape (Claude and opencode as Markdown, Codex as TOML with the body mapped to `developer_instructions`, Copilot as `code-reviewer.agent.md`, and so on).
+Save it at `.agentplan/agents/code-reviewer.md` and run `agentplan generate`. It materializes into every eligible enabled harness in that harness's declared native shape. See the generated [custom-agent support table](../README.md#custom-agent-support) for the exact paths and formats.
 
 A read-only reviewer, restricted from editing or running state-changing commands where the harness can enforce it:
 
@@ -64,27 +64,20 @@ The canonical frontmatter is the portable core: four fields plus the body. It st
 
 **Optional**
 
-| Field      | Type                    | Default    | What it does                                                                                                                                                                             | How it translates                                                                                                                                                                                                                    |
-| ---------- | ----------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `readonly` | boolean                 | `false`    | The one portable capability restriction: the agent may not edit files or run state-changing commands. Restricts only at `true`; `false` is the permissive default and restricts nothing. | **Express** on Cursor (native `readonly`) and opencode (a `permission` map). **Skip** on the harnesses that cannot enforce it (Claude, Codex, Junie, Gemini, Copilot, Pi): the agent is withheld there rather than emitted writable. |
-| `surface`  | `delegate` \| `primary` | `delegate` | Surfacing intent: whether the agent is only a delegate, or can drive the whole session. Never restricts capability.                                                                      | **Express** on opencode (`mode`). **Afford** on Claude Code and Copilot (the `--agent` launch command, surfaced as a notice). **Drop** on Cursor, Gemini, Codex, Pi, Junie (still emitted as a delegate).                            |
+| Field      | Type                    | Default    | What it does                                                                                                                                                                             |
+| ---------- | ----------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `readonly` | boolean                 | `false`    | The one portable capability restriction: the agent may not edit files or run state-changing commands. Restricts only at `true`; `false` is the permissive default and restricts nothing. |
+| `surface`  | `delegate` \| `primary` | `delegate` | Surfacing intent: whether the agent is only a delegate, or can drive the whole session. Never restricts capability.                                                                      |
 
-An agent that sets neither optional field is a plain read/write delegate, rendered identically on all eight harnesses. Say only what is non-default: write `readonly: true` when you mean it, omit it otherwise.
+An agent that sets neither optional field is a plain read/write delegate eligible for all eight harnesses. Each adapter still renders its native file shape. Say only what is non-default: write `readonly: true` when you mean it, omit it otherwise.
 
 ### How each field translates per harness
 
-A canonical field does not always map to a same-named field. Each harness's surface in `agents/index.ts` declares its output directory, file format, identity rule, the frontmatter fields it documents, and how it expresses `readonly` and `surface`:
-
-| Agent id     | Output dir         | Format                | Identity    | Allowed fields                    | `readonly`                               | `surface: primary`                |
-| ------------ | ------------------ | --------------------- | ----------- | --------------------------------- | ---------------------------------------- | --------------------------------- |
-| `opencode`   | `.opencode/agents` | md+YAML               | filename    | `description`                     | `permission: { edit: deny, bash: deny }` | Express (`mode: all`)             |
-| `claudeCode` | `.claude/agents`   | md+YAML               | frontmatter | `name`, `description`             | skip                                     | Afford (`claude --agent <name>`)  |
-| `codex`      | `.codex/agents`    | TOML                  | frontmatter | `name`, `description`             | skip                                     | Drop                              |
-| `cursor`     | `.cursor/agents`   | md+YAML               | frontmatter | `name`, `description`, `readonly` | native `readonly: true`                  | Drop                              |
-| `junie`      | `.junie/agents`    | md+YAML               | frontmatter | `name`, `description`             | skip                                     | Drop                              |
-| `gemini`     | `.gemini/agents`   | md+YAML               | frontmatter | `name`, `description`             | skip                                     | Drop                              |
-| `copilot`    | `.github/agents`   | md+YAML (`.agent.md`) | frontmatter | `name`, `description`             | skip                                     | Afford (`copilot --agent=<name>`) |
-| `pi`         | `.pi/agents`       | md+YAML               | filename    | `description`                     | skip                                     | Drop                              |
+A canonical field does not always map to a same-named field. The generated
+[custom-agent support table](../README.md#custom-agent-support) is the source
+of truth for each adapter's artifact, trait bindings, sibling reads, and
+extension gate. Each harness adapter declares those facts; the registry only
+projects them for generation, locks, `list`, and `doctor`.
 
 The four translate outcomes are the model behind this table:
 
@@ -119,23 +112,13 @@ The reasoning behind the gate, the four outcomes, and the lanes ahead are in [de
 
 ## The model: one canonical file, per-harness renderers
 
-The author writes one Markdown file per agent. It is parsed once into a typed `CanonicalAgent` (`parse.ts`), then each enabled harness's renderer emits the harness-native file over an allowlisted field set (`renderers/`). There is no shared subagent directory every tool reads (unlike skills, which symlink from `.agents/skills/`): the Codex TOML target and the per-harness field differences make a single shared location impossible, so agentplan generates one file per harness.
+The author writes one Markdown file per agent. It is parsed once into a typed `CanonicalAgent` (`parse.ts`), then each enabled harness's trait bindings resolve it into that harness's native fields before the renderer serializes the file (`renderers/`). There is no shared subagent directory every tool reads (unlike skills, which symlink from `.agents/skills/`): the Codex TOML target and the per-harness field differences make a single shared location impossible, so agentplan generates one file per harness.
 
-Internally the renderers are dumb serializers. A single `resolveFrontmatter(agent, surface)` pass (`renderers/traits.ts`) walks a trait table and decides each field's express / drop / skip outcome; the Markdown and TOML serializers only emit the resolved result. Adding a trait is one table row, and a harness's facts (its `readonly` and `surface` mechanisms) live as registry data on the surface, not as literals in the trait logic. This is the trait-translation layer from [design-03](design/design-03-agent-trait-translation.md).
+Internally the renderers are serializers. A single trait-resolution pass (`renderers/traits.ts`) receives the adapter and its custom-agent surface, then interprets one binding for each canonical trait. Bindings are a small closed set: direct field, filename identity, active literal fields, mapped field, invocation, or unsupported. The adapter's renderer descriptor pairs the output format with the serialization function; Markdown and TOML serializers emit only the resolved result. Adding a harness means declaring one binding for every trait; adding a trait means adding one canonical row and one binding per harness. This is the trait-translation layer from [design-03](design/design-03-agent-trait-translation.md).
 
 ### Identity must match the filename
 
 The source filename stem must equal the frontmatter `name` (`my-agent` -> `my-agent.md`, or Copilot-style `my-agent.agent.md`). A mismatch is a hard error (`custom-agent-name-filename-mismatch`). This is what lets filename-identity harnesses (opencode, Pi, which derive identity from the basename and omit `name` from frontmatter) and name-identity harnesses (Claude, Cursor, Junie, Gemini, Codex, Copilot) resolve the same agent.
-
-### Per-harness notes
-
-Each note is verified against the registry call sites in `agents/index.ts`.
-
-- opencode `mode` is the surface descriptor. opencode expresses primacy in the file via `surfacing: { key: 'mode', delegate: 'subagent', primary: 'all' }`: `mode: subagent` for a delegate or omitted agent, `mode: all` for `surface: primary`. `mode` is opencode-internal, not a canonical-accepted field, so it lives on the surface, not in the manifest.
-- `readonly` expression. Cursor is the only harness with a native `readonly` field. opencode has none but expresses the read-only-reviewer pattern through a `permission` map (`readonlyFrontmatter: { permission: { edit: 'deny', bash: 'deny' } }`); when an agent sets `readonly: true`, the renderer emits that map instead of skipping. Every other harness omits `readonly`, which drives the capability skip.
-- Codex is TOML. Codex emits `.codex/agents/<name>.toml`, a flat top-level TOML document. The renderer emits `name`, `description`, and the body mapped to `developer_instructions`. It runs a round-trip self-check (parse the emitted TOML back, assert `developer_instructions` survived escaping) and skips the agent rather than write a corrupted file.
-- Copilot suffix. Copilot reads `.github/agents/<name>.agent.md` (note the `.agent.md` suffix).
-- Pi is extension-gated. Pi subagents are extension-provided (`pi-subagents`), not core. Pi's surface declares an `extensionSignal` (env `PI_CODING_AGENT_DIR`, default home `.pi/agent`, signal path `extensions/subagent/agents`). When the signal is absent the Pi target is skipped with a reason (status `not-detected`), never an error.
 
 ## Sources
 
@@ -150,9 +133,9 @@ A source file whose basename collides with an ambient instruction filename (`AGE
 
 ## Capability-restriction safety
 
-A field is capability-restricting when it can narrow what a subagent may do. The portable core has exactly one: `readonly` (`CAPABILITY_RESTRICTING_FIELDS` in `agents/index.ts`). It restricts only at `readonly: true`; `false` is the permissive default. The trait table pairs each field with a value-aware `isActive` predicate, so only an active restriction can force a skip.
+A field is capability-restricting when it can narrow what a subagent may do. The portable core has exactly one: `readonly`. Its trait row uses the Skip policy and is active only at `readonly: true`; `false` is the permissive default. The same row drives rendering and cross-reader checks.
 
-When a canonical agent actively sets a restriction the target cannot express (for example `readonly: true` on a harness whose allowlist lacks `readonly` and that has no `readonlyFrontmatter` alternative), emitting it anyway would grant more capability than declared. The renderer refuses: `resolveFrontmatter` returns a skip with a loud reason before either serializer runs. The planner records the pair as `skipped-capability` and emits a `custom-agent-capability-dropped` notice. It is a notice, not a silent drop and not a hard failure. That one (agent, harness) pair is dropped, the rest of the generate proceeds, and the notice surfaces to the user.
+When a canonical agent actively sets a restriction and the target's trait binding is `unsupported`, emitting it anyway would grant more capability than declared. The renderer refuses: `resolveFrontmatter` returns a skip with a loud reason before either serializer runs. The planner records the pair as `skipped-capability` and emits a `custom-agent-capability-dropped` notice. It is a notice, not a silent drop and not a hard failure. That one (agent, harness) pair is dropped, the rest of the generate proceeds, and the notice surfaces to the user.
 
 A hard error is different. A `custom-agent-reader-conflict` (below), an unknown or malformed field, a duplicate name, or a single-definition conformance failure aborts the whole generate before any write: `generateWorkspace` gathers every diagnostic, then finishes nonzero with nothing applied, because writing an agent the safety model rejected would put a more-capable-than-declared file on disk.
 
@@ -163,19 +146,17 @@ A hard error is different. A `custom-agent-reader-conflict` (below), an unknown 
 - `delegate` (the default) keeps the agent a delegation-only subagent: the main session routes to it, it never drives the session.
 - `primary` requests that the agent can drive the whole session.
 
-Unlike `readonly`, `surface` is not capability-restricting: a harness that cannot express it omits it and emits a plain delegate. Dropping never broadens capability, so the surface trait never skips, even at `surface: primary`. The invocation research found a custom agent can drive the session on only 3 of 8 harnesses, and that primacy gets declared in three different places. One `surface: primary` intent translates three ways, captured per harness by the `primarySupport` descriptor:
-
-| Outcome     | Harnesses                        | What `surface: primary` does                                                                                                                      | Notice                         |
-| ----------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| **Express** | opencode                         | emits the in-file field: `mode: all` for `primary`, `mode: subagent` otherwise                                                                    | none                           |
-| **Afford**  | Claude Code, Copilot             | emits no field; an advisory notice names the launch command (`claude --agent <name>`, `copilot --agent=<name>`), with the agent name shell-quoted | `custom-agent-surface-afford`  |
-| **Drop**    | Cursor, Gemini, Codex, Pi, Junie | emits no field; the agent still renders as a delegate, with an advisory notice that primacy cannot be honored                                     | `custom-agent-surface-dropped` |
-
-Both notices are advisories (`notice` severity), not warnings or errors. They ride alongside the rendered file to explain a translation the file alone cannot show, and they fire only for `surface: primary`. A `delegate` or omitted surface drops silently on every non-opencode harness and emits `mode: subagent` on opencode. The Afford companion-artifact form, writing Claude's settings `agent:` entry, is a deferred design-03 open question. Today Afford is affordance-only.
+Unlike `readonly`, `surface` is not capability-restricting: a harness that
+cannot express it omits the native field and emits a delegate. Dropping never
+broadens capability, so this trait never skips an agent. A binding may express
+the intent in-file, afford it through a launch command, or drop it with an
+advisory notice. The generated
+[custom-agent support table](../README.md#custom-agent-support) names the current
+outcome and command for every adapter.
 
 ## Cross-read overlap guard
 
-Some harnesses auto-load sibling harness directories. Cursor reads `.claude/agents` and `.codex/agents` alongside `.cursor/agents` (`crossReadsSurfaceIds`). The scan-graph (`scan-graph.ts`) resolves each surfaceId to its registered dir, so the cross-read fact lives on the harness that does the reading. Two invariants ride on this:
+Some harnesses auto-load sibling harness directories. Cursor declares `reads: ['claudeCode', 'codex']` alongside its own custom-agent directory. These values are exact custom-agent surface ids; the default id is the adapter id, while an adapter with multiple surfaces names each explicit id. `defineAgent` normalizes those references for the scan graph, so the cross-read fact lives on the harness that does the reading. Two invariants ride on this:
 
 - Single effective definition. Writing each enabled harness's own native dir, combined with own-dir precedence (`ownDirWins`, true for every supported harness), guarantees each harness resolves exactly one effective definition per agent: its own correctly-rendered file shadows any same-name copy in a cross-read sibling. `checkSingleDefinition` asserts this against what was written; a foreign-only definition or a duplicate without precedence is a hard error.
 - Reader-aware capability safety. Writing a restriction-bearing agent into a dir exposes it to every enabled harness that reads that dir. If a cross-reader cannot express the restriction, it would run a more-capable agent than declared, and own-dir precedence does not save it (the cross-reader's own copy was skipped precisely because it cannot express the restriction). `readerCapabilityConflicts` detects this and raises `custom-agent-reader-conflict`, a hard error that aborts the generate.

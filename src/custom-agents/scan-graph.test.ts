@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 
 import { customAgentsSurfaces } from '../agents/index.ts'
-import type { CustomAgentsSurface } from '../agents/index.ts'
+import type { CustomAgentsSurface } from '../agents/contract.ts'
+import { markdownCustomAgentRenderer } from './renderers/markdown.ts'
 import {
   CROSS_READ_DIRS,
   checkSingleDefinition,
@@ -22,8 +23,8 @@ function surface(surfaceId: string) {
 
 /**
  * A synthetic owner surface that writes into a real harness dir while declaring
- * its own allowlist. The reader-conflict mechanism derives the incapable readers
- * from the REAL cross-read graph, so a synthetic owner that allowlists the
+ * its own trait bindings. The reader-conflict mechanism derives the incapable readers
+ * from the REAL cross-read graph, so a synthetic owner that expresses the
  * portable restriction (`readonly`) and writes into a dir an incapable real
  * harness cross-reads is the smallest way to exercise the conflict path now that
  * `readonly` (Cursor-only) is the sole restricting field and no real owner of a
@@ -33,16 +34,15 @@ function syntheticOwner(dir: string): CustomAgentsSurface {
   return {
     kind: 'customAgents',
     surfaceId: 'synthetic-owner',
-    targetId: 'claudeCode',
     dir,
     fileSuffix: '.md',
-    renderFormat: 'markdown',
-    identity: 'frontmatter',
-    allowedFields: ['name', 'description', 'readonly'],
-    defaultFrontmatter: {},
-    // Irrelevant to the scan-graph reader-conflict path this fixture exercises;
-    // `none` is the neutral value.
-    primarySupport: { kind: 'none' },
+    renderer: markdownCustomAgentRenderer,
+    traits: {
+      name: { kind: 'field', key: 'name' },
+      description: { kind: 'field', key: 'description' },
+      readonly: { kind: 'field', key: 'readonly' },
+      surface: { kind: 'unsupported' },
+    },
     crossReadsSurfaceIds: [],
     extensionSignal: null,
     ownDirWins: true,
@@ -101,7 +101,7 @@ test('enabledReadersOfDir returns the owner plus enabled cross-readers', () => {
   // .claude/agents is owned by claudeCode and cross-read by cursor.
   const bothEnabled = new Set(['claudeCode', 'cursor'])
   const readerIds = enabledReadersOfDir('.claude/agents', bothEnabled)
-    .map((s) => s.surfaceId)
+    .map(({ surface }) => surface.surfaceId)
     .sort()
 
   expect(readerIds).toEqual(['claudeCode', 'cursor'])
@@ -110,15 +110,16 @@ test('enabledReadersOfDir returns the owner plus enabled cross-readers', () => {
   const ownerOnly = new Set(['claudeCode'])
 
   expect(
-    enabledReadersOfDir('.claude/agents', ownerOnly).map((s) => s.surfaceId),
+    enabledReadersOfDir('.claude/agents', ownerOnly).map(
+      ({ surface }) => surface.surfaceId,
+    ),
   ).toEqual(['claudeCode'])
 })
 
-test('readerCapabilityConflicts flags a readonly agent in .claude/agents when an incapable harness cross-reads it', () => {
-  // The synthetic owner can express `readonly` and writes into .claude/agents,
-  // which claudeCode (enabled, cannot express readonly) reads. Writing the
-  // readonly agent there would let claudeCode run it writable. The incapable
-  // reader is claudeCode.
+test('readerCapabilityConflicts stays empty for .claude/agents when every reader can enforce readonly', () => {
+  // Claude and Cursor can both enforce readonly: Claude through its tools
+  // binding and Cursor through native readonly. A generated file in the
+  // Claude directory therefore cannot broaden capability for either reader.
   const conflicts = readerCapabilityConflicts({
     surface: syntheticOwner('.claude/agents'),
     agentName: 'restricted',
@@ -126,21 +127,17 @@ test('readerCapabilityConflicts flags a readonly agent in .claude/agents when an
     enabledSurfaceIds: new Set(['synthetic-owner', 'claudeCode', 'cursor']),
   })
 
-  expect(conflicts).toHaveLength(1)
-  expect(conflicts[0].readerSurfaceId).toBe('claudeCode')
-  expect(conflicts[0].field).toBe('readonly')
+  expect(conflicts).toEqual([])
 })
 
-test('the reader-aware rule covers .codex/agents: codex is an incapable cross-reader of that dir', () => {
-  // The synthetic owner writes into .codex/agents, read by codex (cannot express
-  // readonly) and cursor (can). A `readonly` agent written there would be read by
-  // codex without the restriction. This proves the reader graph encodes the
-  // edges into .codex/agents for the reader-aware safety net.
+test('the reader-aware rule rejects readonly content exposed to Codex', () => {
+  // Cursor can express readonly, but Codex cannot guarantee it against parent
+  // permission overrides, so no other owner may expose a readonly file there.
   const readers = enabledReadersOfDir(
     '.codex/agents',
     new Set(['codex', 'cursor']),
   )
-    .map((s) => s.surfaceId)
+    .map(({ surface }) => surface.surfaceId)
     .sort()
 
   expect(readers).toEqual(['codex', 'cursor'])
@@ -152,14 +149,17 @@ test('the reader-aware rule covers .codex/agents: codex is an incapable cross-re
     enabledSurfaceIds: new Set(['synthetic-owner', 'codex', 'cursor']),
   })
 
-  // codex cannot express readonly; cursor can. So exactly the codex edge fires.
-  expect(conflicts.map((c) => c.readerSurfaceId)).toEqual(['codex'])
-  expect(conflicts[0].field).toBe('readonly')
+  expect(conflicts).toEqual([
+    expect.objectContaining({
+      field: 'readonly',
+      readerSurfaceId: 'codex',
+    }),
+  ])
 })
 
 test('readerCapabilityConflicts is empty when the incapable cross-reader is disabled', () => {
-  // Only cursor (which CAN express readonly) is enabled alongside the owner, so
-  // there is no incapable reader of .claude/agents.
+  // Cursor, an enabled capable reader, is the only cross-reader alongside the
+  // owner, so there is no incapable reader of .claude/agents.
   const conflicts = readerCapabilityConflicts({
     surface: syntheticOwner('.claude/agents'),
     agentName: 'restricted',
@@ -265,15 +265,15 @@ test('scanForSurface reads ownDirWins from the registry surface, not a hardcoded
   const precedencelessSurface: CustomAgentsSurface = {
     kind: 'customAgents',
     surfaceId: 'synthetic-precedenceless',
-    targetId: 'claudeCode',
     dir: '.synthetic/agents',
     fileSuffix: '.md',
-    renderFormat: 'markdown',
-    identity: 'frontmatter',
-    allowedFields: ['name', 'description'],
-    defaultFrontmatter: {},
-    // Irrelevant to the single-definition precedence path this fixture exercises.
-    primarySupport: { kind: 'none' },
+    renderer: markdownCustomAgentRenderer,
+    traits: {
+      name: { kind: 'field', key: 'name' },
+      description: { kind: 'field', key: 'description' },
+      readonly: { kind: 'unsupported' },
+      surface: { kind: 'unsupported' },
+    },
     crossReadsSurfaceIds: [],
     extensionSignal: null,
     ownDirWins: false,

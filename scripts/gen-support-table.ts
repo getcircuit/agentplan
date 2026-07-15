@@ -5,8 +5,7 @@
  *   - Instruction file: the instruction surface's path, shown as `native
  *     `AGENTS.md`` when it is the canonical root file, else the bridge path.
  *   - Skills: the skills bridge surface path, or `—`.
- *   - MCP artifact: the mcp surface's `artifactPath`, or the Pi extension note
- *     for the one harness with no core MCP surface.
+ *   - MCP artifact: the mcp surface's `artifactPath`, or `—`.
  *   - Settings: the settings surface's `artifactPath` (design-06), or `—`.
  *
  * Two modes:
@@ -27,24 +26,30 @@ import { fileURLToPath } from 'node:url'
 import {
   AGENTS,
   agentMcpSurfaces,
-  CANONICAL_AGENTS_FILENAME,
-  skillsSurface,
+  customAgentsSurfaces,
+  skillsSurfaces,
 } from '../src/agents/index.ts'
-import type { Agent, SettingsSurface } from '../src/agents/index.ts'
+import { CANONICAL_AGENTS_FILENAME } from '../src/agents/contract.ts'
+import type { Agent, CustomAgentsSurface } from '../src/agents/contract.ts'
+import type { CustomAgentTraitBinding } from '../src/custom-agents/trait-bindings.ts'
+import { TRAITS } from '../src/custom-agents/renderers/traits.ts'
+import type { Trait } from '../src/custom-agents/renderers/traits.ts'
+
+type CustomAgentLiteralField = Extract<
+  CustomAgentTraitBinding,
+  { kind: 'activeFields' }
+>['fields'][number]
 
 /** Placeholder cell for a surface an agent does not declare. */
 const EMPTY_CELL = '—'
 
-/**
- * The MCP cell for the one harness (Pi) that declares no core MCP surface: MCP
- * reaches Pi only through the `pi-subagents` extension, so it materializes no
- * artifact. Kept as a single literal replicating the current README wording.
- */
-const PI_MCP_NOTE = `${EMPTY_CELL} (via the \`pi-subagents\` extension)`
-
 const BEGIN_MARKER =
   '<!-- BEGIN GENERATED support-table (yarn gen:support-table) -->'
 const END_MARKER = '<!-- END GENERATED support-table -->'
+const CUSTOM_AGENTS_BEGIN_MARKER =
+  '<!-- BEGIN GENERATED custom-agent-support-table (yarn gen:support-table) -->'
+const CUSTOM_AGENTS_END_MARKER =
+  '<!-- END GENERATED custom-agent-support-table -->'
 
 const README_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -57,13 +62,9 @@ function code(value: string): string {
   return `\`${value}\``
 }
 
-/** The single settings surface an agent declares, or null. */
-function agentSettingsSurface(agent: Agent): SettingsSurface | null {
-  return (
-    agent.surfaces.find(
-      (surface): surface is SettingsSurface => surface.kind === 'settings',
-    ) ?? null
-  )
+/** Joins every projected value for one table cell without dropping later rows. */
+function valuesCell(values: string[]): string {
+  return values.length === 0 ? EMPTY_CELL : values.join('<br>')
 }
 
 /**
@@ -74,27 +75,35 @@ function agentSettingsSurface(agent: Agent): SettingsSurface | null {
  * `.junie/guidelines.md`) shows the bridge.
  */
 function instructionCell(agent: Agent): string {
-  const surface = agent.surfaces.find(
-    (candidate) => candidate.kind === 'instruction',
+  const surfaces = agent.surfaces.filter(
+    (surface) => surface.kind === 'instruction',
   )
-  if (surface !== undefined && surface.kind === 'instruction') {
-    if (surface.path !== CANONICAL_AGENTS_FILENAME) return code(surface.path)
-  }
-  return `native ${code(CANONICAL_AGENTS_FILENAME)}`
+
+  if (surfaces.length === 0) return `native ${code(CANONICAL_AGENTS_FILENAME)}`
+
+  return valuesCell(
+    surfaces.map((surface) =>
+      surface.path === CANONICAL_AGENTS_FILENAME
+        ? `native ${code(CANONICAL_AGENTS_FILENAME)}`
+        : code(surface.path),
+    ),
+  )
 }
 
 /** The five cells for one agent row, in column order. */
 function agentRow(agent: Agent): string[] {
-  const skills = skillsSurface(agent)
-  const mcp = agentMcpSurfaces(agent)[0]
-  const settings = agentSettingsSurface(agent)
+  const settings = agent.surfaces.filter(
+    (surface) => surface.kind === 'settings',
+  )
 
   return [
     code(agent.id),
     instructionCell(agent),
-    skills === null ? EMPTY_CELL : code(skills.path),
-    mcp === undefined ? PI_MCP_NOTE : code(mcp.artifactPath),
-    settings === null ? EMPTY_CELL : code(settings.artifactPath),
+    valuesCell(skillsSurfaces(agent).map((surface) => code(surface.path))),
+    valuesCell(
+      agentMcpSurfaces(agent).map((surface) => code(surface.artifactPath)),
+    ),
+    valuesCell(settings.map((surface) => code(surface.artifactPath))),
   ]
 }
 
@@ -114,10 +123,10 @@ const HEADER = [
  */
 function renderTable(header: string[], rows: string[][]): string {
   const widths = header.map((cell, column) =>
-    Math.max(cell.length, ...rows.map((row) => row[column]!.length)),
+    Math.max(cell.length, ...rows.map((row) => row[column]?.length ?? 0)),
   )
   const line = (cells: string[]): string =>
-    `| ${cells.map((cell, column) => cell.padEnd(widths[column]!)).join(' | ')} |`
+    `| ${cells.map((cell, column) => cell.padEnd(widths[column] ?? 0)).join(' | ')} |`
   const separator = `| ${widths.map((width) => '-'.repeat(width)).join(' | ')} |`
 
   return [line(header), separator, ...rows.map(line)].join('\n')
@@ -128,8 +137,108 @@ function renderTable(header: string[], rows: string[][]): string {
  * registry. Pure: no filesystem or process access, so the gate test can compare
  * it against README's marked block.
  */
-export function renderSupportTable(): string {
-  return renderTable(HEADER, AGENTS.map(agentRow))
+export function renderSupportTable(agents: readonly Agent[] = AGENTS): string {
+  return renderTable(HEADER, agents.map(agentRow))
+}
+
+/** A readable rendering of one adapter binding for the README support matrix. */
+function traitBindingCell(
+  trait: Trait,
+  binding: CustomAgentTraitBinding,
+): string {
+  switch (binding.kind) {
+    case 'field':
+      return `field ${code(binding.key)}`
+    case 'filename':
+      return 'filename'
+    case 'invocation':
+      return code(binding.command)
+    case 'mappedField':
+      return Object.entries(binding.values)
+        .map(
+          ([source, target]) =>
+            `${code(binding.key)}: ${code(source)} → ${code(target)}`,
+        )
+        .join('; ')
+    case 'activeFields':
+      return binding.fields.map(literalFieldCell).join('; ')
+    case 'unsupported':
+      return trait.whenUnexpressible === 'skip' ? 'Skip' : 'Drop'
+    default: {
+      const exhaustive: never = binding
+
+      throw new Error(`unsupported custom-agent binding: ${String(exhaustive)}`)
+    }
+  }
+}
+
+/** A README cell for one field written only when the portable trait is active. */
+function literalFieldCell(field: CustomAgentLiteralField): string {
+  if (field.kind === 'scalar') {
+    return `${code(field.key)} = ${code(field.value)}`
+  }
+
+  return Object.entries(field.entries)
+    .map(([key, value]) => `${code(`${field.key}.${key}`)} = ${code(value)}`)
+    .join(', ')
+}
+
+/** The custom-agent artifact's path and serialization format. */
+function customAgentArtifactCell(surface: CustomAgentsSurface): string {
+  const artifactPath = `${surface.dir}/<name>${surface.fileSuffix}`
+
+  return surface.renderer.format === 'markdown'
+    ? code(artifactPath)
+    : `${code(artifactPath)} (TOML)`
+}
+
+/** Extra capability conditions that affect whether a harness sees subagents. */
+function customAgentReadsCell(surface: CustomAgentsSurface): string {
+  return surface.crossReadsSurfaceIds.length === 0
+    ? EMPTY_CELL
+    : surface.crossReadsSurfaceIds.map(code).join(', ')
+}
+
+function customAgentExtensionGateCell(surface: CustomAgentsSurface): string {
+  if (surface.extensionSignal === null) return EMPTY_CELL
+
+  const extensionPath = `${surface.extensionSignal.defaultHomeRelative}/${surface.extensionSignal.homePaths.join('/')}`
+
+  return `${code(extensionPath)} or ${code(`${surface.extensionSignal.homeEnvVar}/…`)}`
+}
+
+const TRAIT_HEADERS: Record<Trait['field'], string> = {
+  name: 'Name',
+  description: 'Description',
+  surface: 'Surface',
+  readonly: 'Read-only',
+}
+
+const CUSTOM_AGENT_HEADER = [
+  '`AgentId`',
+  'Artifact',
+  ...TRAITS.map((trait) => TRAIT_HEADERS[trait.field]),
+  'Reads',
+  'Extension gate',
+]
+
+/**
+ * Custom-agent capabilities rendered from the inline `customAgents` surface in
+ * each adapter's sole `agent` export.
+ */
+export function renderCustomAgentSupportTable(): string {
+  return renderTable(
+    CUSTOM_AGENT_HEADER,
+    customAgentsSurfaces().map(({ agent, surface }) => [
+      code(agent.id),
+      customAgentArtifactCell(surface),
+      ...TRAITS.map((trait) =>
+        traitBindingCell(trait, surface.traits[trait.field]),
+      ),
+      customAgentReadsCell(surface),
+      customAgentExtensionGateCell(surface),
+    ]),
+  )
 }
 
 /**
@@ -139,37 +248,67 @@ export function renderSupportTable(): string {
  * itself (internal drift in any cell still shows). Shared by `--write`,
  * `--check`, and the gate test.
  */
-function markedBlock(readme: string): string | null {
-  const begin = readme.indexOf(BEGIN_MARKER)
-  const end = readme.indexOf(END_MARKER)
+function markedBlockBetween(
+  readme: string,
+  beginMarker: string,
+  endMarker: string,
+): string | null {
+  const begin = readme.indexOf(beginMarker)
+  const end = readme.indexOf(endMarker)
   if (begin === -1 || end === -1 || end < begin) return null
-  return readme.slice(begin + BEGIN_MARKER.length, end).trim()
+  return readme.slice(begin + beginMarker.length, end).trim()
+}
+
+function markedBlock(readme: string): string | null {
+  return markedBlockBetween(readme, BEGIN_MARKER, END_MARKER)
+}
+
+function markedCustomAgentSupportBlock(readme: string): string | null {
+  return markedBlockBetween(
+    readme,
+    CUSTOM_AGENTS_BEGIN_MARKER,
+    CUSTOM_AGENTS_END_MARKER,
+  )
+}
+
+function replaceMarkedBlock(
+  readme: string,
+  beginMarker: string,
+  endMarker: string,
+  table: string,
+): string {
+  const begin = readme.indexOf(beginMarker)
+  const end = readme.indexOf(endMarker)
+  if (begin === -1 || end === -1 || end < begin) {
+    throw new Error(
+      `README.md is missing generated-table markers (${beginMarker} … ${endMarker}); add them around the table first.`,
+    )
+  }
+
+  const block = `${beginMarker}\n\n${table}\n\n${endMarker}`
+  return readme.slice(0, begin) + block + readme.slice(end + endMarker.length)
 }
 
 function writeTable(): void {
   const readme = readFileSync(README_PATH, 'utf8')
-  const table = renderSupportTable()
-  // Blank lines around the table match oxfmt's canonical block separation, so a
-  // freshly written README survives `yarn format` unchanged.
-  const block = `${BEGIN_MARKER}\n\n${table}\n\n${END_MARKER}`
-  const begin = readme.indexOf(BEGIN_MARKER)
-  const end = readme.indexOf(END_MARKER)
-  if (begin === -1 || end === -1 || end < begin) {
-    throw new Error(
-      `README.md is missing the support-table markers (${BEGIN_MARKER} … ${END_MARKER}); add them around the table first.`,
-    )
-  }
-  const updated =
-    readme.slice(0, begin) + block + readme.slice(end + END_MARKER.length)
+  const updated = replaceMarkedBlock(
+    replaceMarkedBlock(readme, BEGIN_MARKER, END_MARKER, renderSupportTable()),
+    CUSTOM_AGENTS_BEGIN_MARKER,
+    CUSTOM_AGENTS_END_MARKER,
+    renderCustomAgentSupportTable(),
+  )
   writeFileSync(README_PATH, updated)
-  process.stdout.write('Wrote support-table into README.md\n')
+  process.stdout.write('Wrote generated support tables into README.md\n')
 }
 
 function checkTable(): void {
   const readme = readFileSync(README_PATH, 'utf8')
   const block = markedBlock(readme)
-  const table = renderSupportTable()
-  if (block !== table) {
+  const customAgentBlock = markedCustomAgentSupportBlock(readme)
+  if (
+    block !== renderSupportTable() ||
+    customAgentBlock !== renderCustomAgentSupportTable()
+  ) {
     process.stderr.write(
       'README support-table is out of date; run `yarn gen:support-table`.\n',
     )
@@ -190,4 +329,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main()
 }
 
-export { markedBlock }
+export { markedBlock, markedCustomAgentSupportBlock }

@@ -4,7 +4,12 @@ description: ADR for a settings surface — agentplan owns individual declared k
 
 # Design 06: Settings
 
-Status: IMPLEMENTED on `feat/native-files` (unpushed). Reviewed first by GPT-5.6-sol (high + medium), then hardened through a multi-model committee (sol/terra/luna/opus via Pi) across the build. Findings are folded in and flagged **[review]**. This is the third member of the co-authored family (after `mcp`), and it generalizes design-04's per-entry ownership from "MCP server entries" to "any declared key." The surface was later made fully adapter-owned and derived, see [design-07](design-07-adapter-owned-surfaces.md); an independent panel affirmed keeping `mcp` and `settings` as distinct kinds. User-facing docs: [usage.md#sourcessettings](../usage.md#sourcessettings). Note: some shapes below were refined in code (e.g. the per-key tombstone is `{ to, drop: [...] }`, where `drop` carries the keys to drop and never coexists with `keys`); the shipped behavior and usage.md are authoritative where they differ.
+Status: Implemented. This is the third member of the co-authored family (after
+`mcp`), and it generalizes design-04's per-entry ownership from MCP server
+entries to any declared key. The surface was later made fully adapter-owned and
+derived; see [design-07](design-07-adapter-owned-surfaces.md). User-facing docs:
+[usage.md#sourcessettings](../usage.md#sourcessettings). Some draft shapes below
+were refined in code; the shipped behavior and usage guide are authoritative.
 
 ## Problem
 
@@ -63,7 +68,7 @@ The surface is thin; the per-harness knowledge lives in the registry adapter, re
 
 1. **format** — JSON or TOML (or YAML later); picks the splicer.
 2. **target path** — validation that `to` is that harness's known config file.
-3. **reserved keys** — keys another surface owns or the user must keep: the `mcp`/`mcpServers`/`mcp_servers` block (owned by `mcp`), VS Code's `inputs`. A `settings` entry targeting a reserved key is a **hard error** — no double-owner.
+3. **reserved keys** — keys another co-hosted surface owns: the `mcp`/`mcpServers`/`mcp_servers` block owned by `mcp`. A `settings` entry targeting a reserved key is a **hard error** — no double-owner.
 4. **the gate** — an entry whose `to` belongs to a harness disabled in `targets` has its owned keys **removed**, proof-checked: the keys agentplan owns are spliced out and the claim dropped, but the file's other keys and any user-edited owned key (a removal declined by the per-key proof) are preserved. The same disable lifecycle every surface honors — MCP and native files remove what they own on disable too.
 
 ### Relationship to the other surfaces

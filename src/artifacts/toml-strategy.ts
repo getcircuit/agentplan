@@ -29,13 +29,6 @@ import { hashCanonicalValue } from './canonical-value.ts'
 import type { OwnedEntryFormatStrategy } from './owned-entry.ts'
 
 /**
- * The single top-level table Codex reads MCP servers from. Passed as the codex
- * surface's `containerPath` (`['mcp_servers']`); exported so the owned-entry
- * registry reuses the literal instead of re-typing it.
- */
-const CODEX_MCP_CONTAINER_KEY = 'mcp_servers'
-
-/**
  * The value-free error thrown when a `Date`/`TomlDate` reaches the serializer.
  * agentplan cannot re-serialize a TOML datetime without losing precision or
  * offset: smol-toml retains no source literal, and `toISOString` truncates to
@@ -59,6 +52,7 @@ const DATETIME_UNSERIALIZABLE =
  */
 type TomlStrategyConfig = {
   containerPath: string[]
+  fieldOrder?: string[]
 }
 
 /**
@@ -164,6 +158,7 @@ function serializeEntrySpan(
   name: string,
   value: unknown,
   containerPath: string[],
+  fieldOrder: string[],
 ): string {
   // Defense-in-depth (design-08): a `Date`/`TomlDate` as the whole entry value is
   // unserializable at any container depth. FAIL rather than emit a lossy datetime
@@ -182,25 +177,17 @@ function serializeEntrySpan(
     return renderScalarField(name, value) ?? ''
   }
 
-  // ponytail: known cosmetic (tracked task #11). A root-container object
-  // entry (a settings key like `statusLine: {...}`) is emitted with a QUOTED header
-  // key (`["statusLine"]`) and CODEX_FIELD_ORDER, both inherited from the MCP path
-  // this serializer is shared with. It is semantically fine — the canonical hash is
-  // quote- and order-insensitive, so ownership proofs and idempotency are unaffected
-  // — just not the plainest byte shape for a root key. NOT fixed on purpose: the MCP
-  // path (`containerPath: ['mcp_servers']`) must stay byte-identical, and branching
-  // this shared serializer on root-vs-nested to drop the quotes/order risks that
-  // guarantee for no functional gain.
+  // ponytail: a root-container object entry (a settings key like
+  // `statusLine: {...}`) is emitted with a quoted header (`["statusLine"]`). It
+  // is semantically equivalent and keeps the shared serializer small.
   const headerLines: string[] = [`[${entryHeaderPath(name, containerPath)}]`]
   const subTableBlocks: string[] = []
 
   if (isPlainObject(value)) {
     const record = value
-    // Emit scalar/array fields in the SAME fixed order as the whole-file Codex
-    // writer (src/agents/codex/toml.ts) so a spliced entry is byte-identical to a
-    // freshly generated one; any field the writer does not know is appended after
-    // in the value's own key order (stable, still valid TOML).
-    for (const key of orderedFieldKeys(record)) {
+    // A surface may declare a preferred order for known fields. Any other key
+    // follows in the value's own stable key order.
+    for (const key of orderedFieldKeys(record, fieldOrder)) {
       const field = record[key]
       if (isNestedStringTable(field)) {
         subTableBlocks.push(serializeSubTable(name, key, field, containerPath))
@@ -224,29 +211,13 @@ function entryHeaderPath(name: string, containerPath: string[]): string {
   return [...containerPath.map(formatTomlKey), quoteTomlString(name)].join('.')
 }
 
-/**
- * The canonical field-emission order the whole-file Codex writer uses, so a
- * spliced entry matches a generated one byte-for-byte. Known fields come first in
- * this fixed order; any other key (a future field, or the `env`/`http_headers`
- * sub-tables which sort themselves after) follows in the value's own key order.
- */
-const CODEX_FIELD_ORDER = [
-  'command',
-  'args',
-  'url',
-  'cwd',
-  'enabled',
-  'startup_timeout_ms',
-  'scopes',
-  'oauth_resource',
-]
-
-function orderedFieldKeys(record: Record<string, unknown>): string[] {
+function orderedFieldKeys(
+  record: Record<string, unknown>,
+  fieldOrder: string[],
+): string[] {
   const present = new Set(Object.keys(record))
-  const ordered = CODEX_FIELD_ORDER.filter((key) => present.has(key))
-  const rest = Object.keys(record).filter(
-    (key) => !CODEX_FIELD_ORDER.includes(key),
-  )
+  const ordered = fieldOrder.filter((key) => present.has(key))
+  const rest = Object.keys(record).filter((key) => !fieldOrder.includes(key))
   return [...ordered, ...rest]
 }
 
@@ -1045,7 +1016,7 @@ function appendArrayElementAtPath(
 function createTomlOwnedEntryStrategy(
   config: TomlStrategyConfig,
 ): OwnedEntryFormatStrategy {
-  const { containerPath } = config
+  const { containerPath, fieldOrder = [] } = config
 
   function extractEntryValue(doc: unknown, name: string): unknown {
     const members = containerMembers(asDocument(doc), containerPath)
@@ -1069,7 +1040,7 @@ function createTomlOwnedEntryStrategy(
     let serializeError = false
     const spanText = (name: string, value: unknown): string | null => {
       try {
-        return serializeEntrySpan(name, value, containerPath)
+        return serializeEntrySpan(name, value, containerPath, fieldOrder)
       } catch {
         // A lone-surrogate (or otherwise unrepresentable) value: signal a decline
         // by returning the input unchanged from applyEntries, never echoing the
@@ -1095,7 +1066,8 @@ function createTomlOwnedEntryStrategy(
     parse: parseTomlDocument,
     extractEntryValue,
     applyEntries,
-    birthDocument: (upserts) => birthDocument(upserts, containerPath),
+    birthDocument: (upserts) =>
+      birthDocument(upserts, containerPath, fieldOrder),
     emptyDocument,
     residueWithoutEntries: (doc, names) =>
       residueWithoutEntries(doc, names, containerPath),
@@ -1241,11 +1213,17 @@ function skipOneBlankSeparator(
 function birthDocument(
   upserts: { name: string; value: unknown }[],
   containerPath: string[],
+  fieldOrder: string[],
 ): string {
   let serializeError = false
   const blocks = upserts.map((entry) => {
     try {
-      return serializeEntrySpan(entry.name, entry.value, containerPath)
+      return serializeEntrySpan(
+        entry.name,
+        entry.value,
+        containerPath,
+        fieldOrder,
+      )
     } catch {
       // A lone-surrogate (or otherwise unrepresentable) value: signal a decline
       // rather than throw, exactly as the edit path's `spanText` does. Returning
@@ -1324,8 +1302,5 @@ function residueWithoutEntries(
   return rest
 }
 
-// Exported under a descriptive name so the owned-entry MCP registry (and, through
-// it, the settings-target registry) can reuse the codex container key instead of
-// re-typing the `mcp_servers` literal a second time.
-export { createTomlOwnedEntryStrategy, CODEX_MCP_CONTAINER_KEY }
+export { createTomlOwnedEntryStrategy }
 export type { TomlStrategyConfig }

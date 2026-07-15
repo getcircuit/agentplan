@@ -4,7 +4,7 @@
 // back to the ambient default, and writes the override when it diverges from an
 // inherited base default.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

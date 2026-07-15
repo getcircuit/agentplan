@@ -49,7 +49,7 @@ type NativeFileOutcome = { path: string; result: ArtifactOutcome['result'] }
  * squatter row into an adopt: it would trade this protection away.
  *
  * Caller contract: each input list (`prior`, `desired`, `writeOutcomes`,
- * `removalOutcomes`) must have UNIQUE paths — bead .5 guarantees this via its
+ * `removalOutcomes`) must have unique paths — planning guarantees this via its
  * duplicate-`to` validation. A duplicate path within any one list throws: a
  * silent last-wins resolution would make ownership order-dependent (e.g. a
  * `declined` then `applied` outcome for the same path would adopt a squatter,

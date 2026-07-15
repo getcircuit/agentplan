@@ -1,41 +1,69 @@
+import { CANONICAL_AGENTS_FILENAME } from '../contract.ts'
+import { defineAgent } from '../define-agent.ts'
 import type { McpConfig, McpOAuthConfig } from '../../mcp/validator.ts'
+import { field, unsupported } from '../../custom-agents/trait-bindings.ts'
 import { omitUndefined } from '../../validation.ts'
-import { formatCodexToml, parseCodexMcpToml } from './toml.ts'
 import type { CodexMcpEntry } from './toml.ts'
+import { codexCustomAgentRenderer } from './custom-agent.ts'
+import { checkCodexConfig } from './checks.ts'
 
-type CodexMcpArtifact = {
-  content: string
-}
+const CODEX_MCP_CONTAINER_KEY = 'mcp_servers'
+const CODEX_MCP_FIELD_ORDER = [
+  'command',
+  'args',
+  'url',
+  'cwd',
+  'enabled',
+  'startup_timeout_ms',
+  'scopes',
+  'oauth_resource',
+]
 
-type CodexTomlValidationResult =
-  | { ok: true; errors: [] }
-  | { ok: false; errors: string[] }
-
-function buildCodexMcpArtifact(mcp: McpConfig): CodexMcpArtifact {
-  const entries = mapMcpToCodexEntries(mcp)
-  const content = formatCodexToml(entries)
-  const validation = validateCodexMcpTomlContent(content)
-
-  if (!validation.ok) {
-    throw new Error(
-      `invalid Codex MCP TOML output\n${validation.errors.join('\n')}`,
-    )
-  }
-
-  return { content }
-}
-
-function mapMcpToCodexEntries(mcp: McpConfig): Record<string, CodexMcpEntry> {
-  return Object.fromEntries(
-    Object.entries(mcp.servers)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([name, server]) => [name, mapCodexServer(name, server)]),
-  )
-}
+export const agent = defineAgent({
+  id: 'codex',
+  label: 'Codex',
+  detection: {
+    globalConfigPaths: ['.codex'],
+  },
+  surfaces: {
+    instructions: [{ path: CANONICAL_AGENTS_FILENAME }],
+    configs: [
+      {
+        path: '.codex/config.toml',
+        format: 'toml',
+        mcp: {
+          containerKey: CODEX_MCP_CONTAINER_KEY,
+          disabled: 'map',
+          fieldOrder: CODEX_MCP_FIELD_ORDER,
+          mapServer: mapCodexServer,
+          doctor: checkCodexConfig,
+        },
+        settingsTarget: true,
+      },
+    ],
+    customAgents: [
+      {
+        directory: '.codex/agents',
+        suffix: '.toml',
+        renderer: codexCustomAgentRenderer,
+        traits: {
+          name: field('name'),
+          description: field('description'),
+          surface: unsupported(),
+          // Codex reapplies the parent turn's live permission overrides when it
+          // spawns a custom agent, so sandbox_mode cannot enforce portable
+          // readonly semantics. Skip instead of emitting a broadenable agent.
+          readonly: unsupported(),
+        },
+      },
+    ],
+    nativeFiles: [{ root: '.codex' }],
+  },
+})
 
 function mapCodexServer(
-  name: string,
   server: McpConfig['servers'][string],
+  name: string,
 ): CodexMcpEntry {
   if (!server.enabled) {
     return { enabled: false }
@@ -89,162 +117,3 @@ function mapCodexOAuth(
     scopes: oauth.scopes,
   })
 }
-
-function validateCodexMcpTomlContent(
-  content: string,
-): CodexTomlValidationResult {
-  const parsed = parseCodexMcpToml(content)
-
-  if (!parsed.ok) {
-    return parsed
-  }
-
-  const errors: string[] = []
-
-  for (const [name, entry] of Object.entries(parsed.value)) {
-    validateCodexEntry(name, entry, errors)
-  }
-
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, errors: [] }
-}
-
-function validateCodexEntry(
-  name: string,
-  entry: CodexMcpEntry,
-  errors: string[],
-): void {
-  if (entry.enabled === false) {
-    validateDisabledCodexEntry(name, entry, errors)
-
-    return
-  }
-
-  if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
-    errors.push(`mcp_servers.${name}.enabled must be a boolean`)
-  }
-
-  if (entry.command !== undefined && typeof entry.command !== 'string') {
-    errors.push(`mcp_servers.${name}.command must be a string`)
-  }
-
-  if (entry.url !== undefined) {
-    if (typeof entry.url !== 'string' || !/^https?:\/\//.test(entry.url)) {
-      errors.push(`mcp_servers.${name}.url must be an http(s) URL`)
-    }
-  }
-
-  if (entry.command && entry.url) {
-    errors.push(`mcp_servers.${name} must not include both command and url`)
-  }
-
-  if (!entry.command && !entry.url) {
-    errors.push(`mcp_servers.${name} must include command or url`)
-  }
-
-  validateStringArray(entry.args, `mcp_servers.${name}.args`, errors)
-  validateStringArray(entry.scopes, `mcp_servers.${name}.scopes`, errors)
-  validateOptionalString(entry.cwd, `mcp_servers.${name}.cwd`, errors)
-  validateOptionalString(
-    entry.oauth_resource,
-    `mcp_servers.${name}.oauth_resource`,
-    errors,
-  )
-  validatePositiveNumber(
-    entry.startup_timeout_ms,
-    `mcp_servers.${name}.startup_timeout_ms`,
-    errors,
-  )
-  validateStringRecord(entry.env, `mcp_servers.${name}.env`, errors)
-  validateStringRecord(
-    entry.http_headers,
-    `mcp_servers.${name}.http_headers`,
-    errors,
-  )
-}
-
-function validateDisabledCodexEntry(
-  name: string,
-  entry: CodexMcpEntry,
-  errors: string[],
-): void {
-  const extraKeys = Object.keys(entry).filter((key) => key !== 'enabled')
-
-  for (const key of extraKeys) {
-    errors.push(`mcp_servers.${name}.${key} is not valid when disabled`)
-  }
-}
-
-function validateOptionalString(
-  value: unknown,
-  path: string,
-  errors: string[],
-): void {
-  if (value !== undefined && typeof value !== 'string') {
-    errors.push(`${path} must be a string`)
-  }
-}
-
-function validateStringArray(
-  value: unknown,
-  path: string,
-  errors: string[],
-): void {
-  if (value === undefined) {
-    return
-  }
-
-  if (!Array.isArray(value)) {
-    errors.push(`${path} must be an array of strings`)
-
-    return
-  }
-
-  value.forEach((item, index) => {
-    if (typeof item !== 'string') {
-      errors.push(`${path}[${index}] must be a string`)
-    }
-  })
-}
-
-function validatePositiveNumber(
-  value: unknown,
-  path: string,
-  errors: string[],
-): void {
-  if (value === undefined) {
-    return
-  }
-
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    errors.push(`${path} must be a positive number`)
-  }
-}
-
-function validateStringRecord(
-  value: unknown,
-  path: string,
-  errors: string[],
-): void {
-  if (value === undefined) {
-    return
-  }
-
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    errors.push(`${path} must be an object`)
-
-    return
-  }
-
-  for (const [key, item] of Object.entries(value)) {
-    if (typeof item !== 'string') {
-      errors.push(`${path}.${key} must be a string`)
-    }
-  }
-}
-
-export {
-  buildCodexMcpArtifact,
-  mapMcpToCodexEntries,
-  validateCodexMcpTomlContent,
-}
-export type { CodexMcpArtifact, CodexTomlValidationResult }

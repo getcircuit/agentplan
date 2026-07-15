@@ -4,37 +4,57 @@ description: ADR for making every harness-specific fact live on that harness's a
 
 # Design 07: Adapter-owned surfaces (ultimate coherence)
 
-Status: IMPLEMENTED on `feat/native-files` (unpushed). Reviewed once by GPT-5.6-terra (high); findings folded in and flagged **[review: terra]** (order is a deterministic sort not byte-identical; every `Surface` consumer handled; Codex de-duplicated; settings path-uniqueness). Follows design-04 (owned entries) and design-06 (settings). Behavior-preserving for every generated config file; the gate stays exactly as design-06 shipped it (Decision A). The one intentional change is list/report/lock-array ORDER (now a deterministic sort).
+Status: Implemented. Follows design-04 (owned entries) and design-06
+(settings). Harness-specific facts live in adapter files; shared registries are
+projections of those declarations.
 
 ## Problem
 
 design-06 states the intent plainly: "the per-harness specifics (format, path, reserved keys, gate) come from the **harness adapter**, not from this surface." The code does not honor it.
 
-- **MCP is split across two representations.** `McpSurface` (`kind: 'mcp'`) already lives on the adapter in `AGENTS[].surfaces` — but THIN: only `{ surfaceId, targetId, artifactPath, collectDiagnostics }`. The OPERATIONAL fields (container key, per-server value **mapper**, env-reference **regex**, splice **strategy**) live in a parallel central list, `OWNED_ENTRY_MCP_TARGETS` (`src/mcp/owned-entry-targets.ts`). So `surfaceId` and `artifactPath` have TWO sources of truth that can silently disagree, and the operational facts sit outside the adapter.
+- **MCP was split across two representations.** Before this decision, `McpSurface` lived on the adapter as a thin row containing `surfaceId`, a repeated gate id, `artifactPath`, and diagnostics. Operational fields lived in a parallel central `OWNED_ENTRY_MCP_TARGETS` list, leaving two sources of truth that could disagree.
 - **Settings has no registry kind at all.** `SETTINGS_TARGETS` (`src/settings/settings-targets.ts`) is a hand-maintained central list re-stating, per harness, its settings file **path**, **format**, and **owner** — none on the adapter.
 
 Meanwhile `instruction`/`skills`/`customAgents` surfaces live fully ON the adapter, and `native-target.ts` already **derives** its harness dot-dirs by scanning `AGENTS[].surfaces`. The `mcp` kind is half-migrated (thin row + parallel operational list); the `settings` kind never migrated.
 
 ## Decision
 
-Make `mcp` and `settings` fully adapter-owned surface **kinds**, peers of `instruction`/`skills`/`customAgents`. **`mcp` already is a kind — ENRICH it:** move the operational fields (container key, `mapServer`, `envReference`, `createStrategy`) from `OWNED_ENTRY_MCP_TARGETS` onto `McpSurface`, so the adapter's row is the single source of truth. **`settings` is a new kind — ADD it.** Then `OWNED_ENTRY_MCP_TARGETS` and `SETTINGS_TARGETS` stop being literals and become **projections** — `scan AGENTS[].surfaces, filter by kind` — exactly like `native-target` derives dot-dirs and the instruction/skills/list/doctor projections already do. The parallel `OWNED_ENTRY_MCP_TARGETS` literal is deleted; existing consumers keep importing the same name, now a derivation.
+Make `mcp` and `settings` fully adapter-owned surface **kinds**, peers of `instruction`/`skills`/`customAgents`. **`mcp` already is a kind — ENRICH it:** move the operational fields (container key, `mapServer`, secret-reference rule, `createStrategy`) from `OWNED_ENTRY_MCP_TARGETS` onto `McpSurface`, so the adapter's row is the single source of truth. **`settings` is a new kind — ADD it.** Then `OWNED_ENTRY_MCP_TARGETS` and `SETTINGS_TARGETS` stop being literals and become **projections** — `scan AGENTS[].surfaces, filter by kind` — exactly like `native-target` derives dot-dirs and the instruction/skills/list/doctor projections already do. The parallel `OWNED_ENTRY_MCP_TARGETS` literal is deleted; existing consumers keep importing the same name, now a derivation.
 
 ### The invariant
 
-> No harness-specific fact — config path, format, MCP container key, env-reference syntax, reserved key, or per-server value mapper — is stated outside that harness's adapter. Every central registry over harnesses is a projection of `AGENTS[].surfaces` by kind, never a hand-maintained parallel list. Adding a harness touches only its adapter module.
+> No harness-specific fact — config path, format, MCP container key, field order, env-reference syntax, reserved key, per-server value mapper, custom-agent directory, suffix, serializer, cross-read rule, extension signal, or trait binding — is stated outside that harness's adapter. Every central registry over harnesses is a projection of `AGENTS[].surfaces` by kind, never a hand-maintained parallel list.
 
-**[follow-up, `feat/native-files`]** The systematization is now complete for ALL SIX surface families. This ADR made `mcp` and `settings` adapter-owned kinds; a follow-up promoted the last derived fact — the native-file root. `nativeFiles` is now an adapter-owned `Surface` kind (`{ surfaceId, targetId, root }`), so `native-target.ts` `nativeRootOwners()` is a pure projection (scan `AGENTS[].surfaces`, filter `kind === 'nativeFiles'`) exactly like `OWNED_ENTRY_MCP_TARGETS`/`SETTINGS_TARGETS`. The former derivation (leading dot-segment of `customAgents.dir`/`skills.path`) and its hardcoded `.github` exception are deleted (see design-05). Every central registry over harnesses — instruction, skills, customAgents, mcp, settings, and nativeFiles — is now a by-kind projection of the adapter surfaces, with no derived or parallel-list residue.
+Adding a harness declares its behavior only in its adapter. The shared
+`AgentId` contract and the `AGENTS` aggregation still register that adapter;
+neither location may restate its behavior.
+
+**[follow-up, complete adapter declarations]** Each harness adapter now has one export: a complete `agent` declaration built with the typed identity helper `defineAgent`. All surface records are full literals inside that declaration, including custom-agent directories, formats, trait bindings, reader rules, and Pi's extension signal. `agents/index.ts` only imports those declarations, aggregates them, and derives projections. The trait binding language stays shared in `custom-agents/trait-bindings.ts`, because it is the portable contract rather than a harness fact.
+
+**[follow-up, declaration API]** Adapters no longer author the internal planner
+records directly. Their `AgentDefinition` groups instructions, skills, native
+config files, custom agents, and native roots. One config declaration owns its
+path and format and may declare `mcp`, `settingsTarget: true`, or both;
+`defineAgent` expands it into the separate runtime surface kinds below. Runtime
+`surfaceId`, `artifactPath`, `entryLocation`, settings reservation defaults,
+skill link targets, and common custom-agent defaults are derived once. An
+explicit declaration `id` is needed only for multiple surfaces of one kind; all
+current adapters keep their existing lock ids through the `agent.id` default.
+Provider-specific doctor behavior is also carried by the adapter's MCP
+capability, so central doctor code contains no harness branch.
+
+**[follow-up, complete surface ownership]** The systematization is complete for all six surface families. This ADR made `mcp` and `settings` adapter-owned kinds; a follow-up promoted the last derived fact, the native-file root. `nativeFiles` is now an adapter-owned `Surface` kind (`{ surfaceId, root }`), so `native-target.ts` pairs each row with its owning adapter and derives the gate from `agent.id`, exactly like `OWNED_ENTRY_MCP_TARGETS` and `SETTINGS_TARGETS`. The former derivation from custom-agent and skill paths, including its hardcoded `.github` exception, is deleted (see design-05).
 
 ### Surface kinds
 
-In `src/agents/index.ts`:
+In `src/agents/contract.ts`:
 
-- **`McpSurface` (exists) is enriched** with the operational fields moved off `OwnedEntryMcpTarget`: `containerKey`, `mapServer?`, `envReference?`, `createStrategy`. It already has `surfaceId`, `targetId`, `artifactPath`, `collectDiagnostics?`. Codex stays resolver-only (no `mapServer`/`envReference`), unchanged. `OwnedEntryMcpTarget` (the type) is the projection of `McpSurface`. **Final shape (see `.11` below):** `containerKey` and `createStrategy` were consolidated into ONE `entryLocation` descriptor (`{ containerPath, format, birth? }`) on `McpSurface`, from which both the splice strategy and the reserved container key derive — so the single adapter fact is `entryLocation` + `mapServer?` + `envReference?`, not four separate fields.
-- **`SettingsSurface` (new) is added** to the union: `{ kind: 'settings'; surfaceId; targetId; artifactPath; format: 'json'|'toml'; reservedExtras: string[] }` — the file, its format, and any FILE-SPECIFIC reserved keys (VS Code's `inputs`). `targetId` gates it, mirroring the other surfaces; no separate `owner` field.
+- **`McpSurface` (exists) is enriched** with the operational fields moved off `OwnedEntryMcpTarget`. Its normalized shape carries one format-specific `entryLocation` descriptor (JSON may declare birth scaffolding; TOML may declare field order), a required `mapServer`, and an optional `secretReference`; both the splice strategy and reserved container key derive from `entryLocation`. Codex supplies `mapServer` like every sibling, declares its field order there, and omits `secretReference` because its adapter doctor hook performs richer TOML checks. `OwnedEntryMcpTarget` is a projection of this surface.
+- **`SettingsSurface` (new) is added** to the union: `{ kind: 'settings'; surfaceId; artifactPath; format: 'json'|'toml' }`. An adapter opts a native config into this projection with `settingsTarget: true`; its owning adapter supplies the gate, and the surface does not repeat an owner field.
 
 ### Reserved keys by path, from the registry
 
-A settings surface must reserve the MCP block of any file it co-hosts (`opencode.json`, `.codex/config.toml`, `.gemini/settings.json` are both). Today that key is imported from the MCP registry. After this change both surfaces live in ONE registry, so the reserved set is a **by-path scan**: for a settings surface, reserve `containerKey` of any `mcp` surface with the same **canonical** `artifactPath`, unioned with the settings surface's own `reservedExtras`. No cross-module import, no re-typed literal. Confirmed to reproduce all five current reserved sets exactly (`.claude/settings.json` → `[]`, `.codex/config.toml` → `mcp_servers`, `opencode.json` → `mcp`, `.gemini/settings.json` → `mcpServers`, `.vscode/settings.json` → `inputs`), since `.claude`/`.vscode` keep their MCP in a _different_ file. The scan MUST canonicalize both paths, and `.4` adds a settings path-uniqueness invariant test (MCP path uniqueness is already tested; settings is not).
+A settings surface must reserve the MCP block of any file it co-hosts (`opencode.json`, `.codex/config.toml`, `.gemini/settings.json` are both). Both surfaces live in one registry, so the reserved set is a **by-path scan**: for a settings surface, reserve the `containerKey` of any `mcp` surface with the same **canonical** `artifactPath`. No cross-module import or re-typed literal. This produces all five current reserved sets (`.claude/settings.json` → `[]`, `.codex/config.toml` → `mcp_servers`, `opencode.json` → `mcp`, `.gemini/settings.json` → `mcpServers`, `.vscode/settings.json` → `[]`), since Claude and VS Code keep MCP in a different file. The scan MUST canonicalize both paths, and `.4` adds a settings path-uniqueness invariant test (MCP path uniqueness is already tested; settings is not).
 
 ### The gate is unchanged (Decision A)
 
@@ -44,8 +64,8 @@ A settings surface must reserve the MCP block of any file it co-hosts (`opencode
 
 The MCP surfaces are shipped and their generated output is hash-critical. The relocation is mechanical (move each surface literal from the central list onto its adapter; derive the list back) and MUST preserve:
 
-- Same `artifactPath`, `containerKey`, `mapServer`, `envReference`, `createStrategy` per surface — every **generated config-file byte** is identical.
-- Codex's resolver-only registration (strategy but no generic planner fields) preserved.
+- Same `artifactPath`, `containerKey`, `mapServer`, `secretReference`, and `createStrategy` per surface — every **generated config-file byte** is identical.
+- Codex preserves its TOML entry shape while using the same per-server planner contract as every sibling.
 - Guard: the full MCP + toml/jsonc-strategy suites stay green, plus a field-for-field assertion that the derived `OWNED_ENTRY_MCP_TARGETS` equals the pre-refactor list as a SET.
 
 **The one thing that is NOT byte-identical: projection ORDER.** The current MCP list order (`opencode, gemini, claudeCode, cursor, junie, copilot, codex`) differs from `AGENTS` order (`opencode, claudeCode, codex, cursor, junie, gemini, copilot`), and `list.ts` propagates projection order into its output rows (`desiredTargets`, `materializedTargets`, per-server rows) and the lock's `artifacts` array is concatenated in projection order (not re-sorted). A scan-by-kind cannot reproduce the hand-written order, and reordering `AGENTS` is forbidden (it drives target ids and every other projection). So the projection sorts by a **deterministic law** (by `surfaceId`), making order a stable rule instead of a declaration-position accident. This is a documented behavior change to list/report/lock-array ORDER only — never to a generated file's content. Tests over these surfaces assert order-insensitively (sort before compare, as the settings e2e already does); no golden snapshot pins positional order.
@@ -56,7 +76,7 @@ The MCP surfaces are shipped and their generated output is hash-critical. The re
 
 ## Codex must stop duplicating its surface facts [review: terra]
 
-Relocating the central MCP literal is not enough to satisfy the invariant: Codex re-states its surface id, path, container key, and strategy in its specialized planner (`src/agents/codex/owned-entry.ts`) and again in `doctor.ts` (`mcp-entries:codex` path + TOML strategy). Increment `.3` routes both through the projection — the Codex planner and doctor read path/strategy from the registered surface — leaving only Codex-specific VALIDATION logic (trust, blocked keys, `args`) separate. Otherwise the "no harness fact outside its adapter" invariant is violated for Codex even after the move.
+Relocating the central MCP literal is not enough to satisfy the invariant if a harness retains a private planning path. Codex previously re-stated its surface facts in a specialized planner. The follow-up removes that planner: Codex declares `mapServer` on its MCP capability and flows through `buildOwnedEntryMcpPlan` with every sibling. Its trust and secret checks remain provider-specific implementations, but enter through the same adapter-declared doctor hook as any future provider check.
 
 ## Increments
 
@@ -69,7 +89,7 @@ Relocating the central MCP literal is not enough to satisfy the invariant: Codex
 
 ## Out of scope (named ceilings)
 
-- **No new harnesses or new gate semantics.** Same 7 harnesses, same gate (A).
+- **No new harnesses or new gate semantics.** Same 8 harnesses, same gate (A).
 - **Detection paths (`globalConfigPaths`) already live on the adapter** (`AgentDetection`); folding them into the surface model is not required by the invariant and is not done here.
 - **No collapse of the surface kinds into one mega-kind.** `mcp` (container = one key) and `settings` (container = document root) stay distinct kinds; the coherence is "all declared on the adapter," not "one surface type."
 
@@ -79,4 +99,4 @@ The "is this the right granularity — keep two kinds or collapse to one?" quest
 
 **The collapse-trigger (deferred, cheap):** a THIRD co-authored surface — a nested-container region (`containerPath: ['a','b']`) — is already an engine value but is neither `mcp` nor `settings`; it would force a third near-clone kind and degrade "adding a harness touches only its adapter" into "adding a surface KIND touches every exhaustive switch." At that point, collapse to one `ownedEntry` kind with a `valueSource` discriminator becomes the right move. Today N=2 and the engine is already collapsed, so this is a cheap local refactor deferrable to the moment such a surface lands — pre-collapsing now pays for a refactor that may never come.
 
-**Byproduct findings (not abstraction — real, beaded separately):** (1) disabled-target lifecycle differed by kind (MCP removed prior entries; settings retained file + claim) — **RESOLVED**: the owner chose "all remove", so a disabled settings target now removes its owned keys too (proof-checked, a user-edited key preserved), matching MCP and native files. The disable lifecycle is now uniform across all six surfaces and the `retainedRecords` channel that carried a disabled settings claim forward is deleted; (2) co-hosted MCP + settings on one file write as two sequential read-modify-writes, not one transaction — a crash between them leaves valid-but-partial state (self-heals next run) but violates design-04's "one containing-file write per apply"; (3) `McpSurface.containerKey` and `createStrategy` are separate fields that could drift — entry-location could be the single source for both strategy and reserved footprint.
+**Byproduct findings (not abstraction — real, beaded separately):** (1) disabled-target lifecycle differed by kind (MCP removed prior entries; settings retained file + claim) — **RESOLVED**: the owner chose "all remove", so a disabled settings target now removes its owned keys too (proof-checked, a user-edited key preserved), matching MCP and native files. The disable lifecycle is now uniform across all six surfaces and the `retainedRecords` channel that carried a disabled settings claim forward is deleted; (2) co-hosted MCP + settings on one file write as two sequential read-modify-writes, not one transaction — a crash between them leaves valid-but-partial state (self-heals next run) but violates design-04's "one containing-file write per apply"; (3) the former separate MCP container key and strategy fields could drift — **RESOLVED**: normalized `entryLocation` is now the single source for both strategy and reserved footprint.

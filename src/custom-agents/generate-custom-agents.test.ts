@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { generateCustomAgents } from './generate.ts'
@@ -197,6 +197,48 @@ developer_instructions = "Body for scout."
   const second = runCodex(first.result.ledger)
 
   expect(second.outcomes.every((o) => o.result === 'unchanged')).toBe(true)
+})
+
+test('readonly agent materializes only for harnesses that can enforce it', () => {
+  const root = tempRoot()
+
+  writeAgent(
+    root,
+    'explore',
+    'name: explore\ndescription: Read-only search\nreadonly: true',
+  )
+
+  const targets = new Set<AgentId>(['claudeCode', 'codex', 'copilot', 'cursor'])
+  const result = generateCustomAgents({
+    rootDir: root,
+    sources: ['.agents/agents'],
+    enabledTargets: targets,
+    previousArtifacts: [],
+  })
+
+  expect(
+    result.diagnostics.some((d) => d.code === 'custom-agent-reader-conflict'),
+  ).toBe(false)
+  expect(
+    result.diagnostics.some(
+      (d) => d.code === 'custom-agent-capability-dropped',
+    ),
+  ).toBe(true)
+
+  materializeArtifacts({ operations: result.operations, rootDir: root })
+
+  expect(
+    fs.readFileSync(path.join(root, '.claude/agents/explore.md'), 'utf8'),
+  ).toContain('tools: Read, Grep, Glob')
+  expect(
+    fs.readFileSync(path.join(root, '.github/agents/explore.agent.md'), 'utf8'),
+  ).toContain('tools: read, search')
+  expect(fs.existsSync(path.join(root, '.codex/agents/explore.toml'))).toBe(
+    false,
+  )
+  expect(
+    fs.readFileSync(path.join(root, '.cursor/agents/explore.md'), 'utf8'),
+  ).toContain('readonly: true')
 })
 
 test('with no source configured and no agents anywhere, nothing materializes', () => {

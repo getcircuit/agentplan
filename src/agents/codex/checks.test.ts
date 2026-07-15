@@ -1,12 +1,14 @@
 import { expect, test } from 'vitest'
 
 import {
+  checkCodexConfig,
   codexUntrustedDiagnostic,
-  collectCodexBlockedKeyDiagnostics,
   collectCodexSecretDiagnostics,
   isSecretLiteral,
   resolveCodexProjectTrust,
 } from './checks.ts'
+
+const CONFIG_PATH = '.codex/config.toml'
 
 // Trust.
 
@@ -33,43 +35,17 @@ test('resolveCodexProjectTrust: absent or unparseable config is not trusted', ()
 
 test('codexUntrustedDiagnostic: warns for an untrusted project, silent when trusted', () => {
   expect(
-    codexUntrustedDiagnostic({ trusted: false, trustLevel: undefined }),
+    codexUntrustedDiagnostic(
+      { trusted: false, trustLevel: undefined },
+      CONFIG_PATH,
+    ),
   ).toMatchObject({ severity: 'warning', code: 'codex-project-untrusted' })
   expect(
-    codexUntrustedDiagnostic({ trusted: true, trustLevel: 'trusted' }),
+    codexUntrustedDiagnostic(
+      { trusted: true, trustLevel: 'trusted' },
+      CONFIG_PATH,
+    ),
   ).toBeNull()
-})
-
-// Blocked keys.
-
-test('collectCodexBlockedKeyDiagnostics: today’s mcp-only output has none', () => {
-  const toml =
-    '[mcp_servers.linear]\nurl = "u"\n[mcp_servers.linear.env]\nA = "b"\n'
-  expect(collectCodexBlockedKeyDiagnostics(toml)).toEqual([])
-})
-
-test('collectCodexBlockedKeyDiagnostics: errors on a top-level blocked family key', () => {
-  // A hypothetical future artifact emitting a blocked top-level key must be caught.
-  const toml =
-    '[profile.staging]\nmodel = "x"\n[mcp_servers.linear]\nurl = "u"\n'
-  const diagnostics = collectCodexBlockedKeyDiagnostics(toml)
-  expect(diagnostics).toHaveLength(1)
-  expect(diagnostics[0]).toMatchObject({
-    severity: 'error',
-    code: 'codex-blocked-key',
-  })
-  expect(diagnostics[0].summary).toContain('profile')
-})
-
-test('collectCodexBlockedKeyDiagnostics: a server NAMED like a family is fine', () => {
-  // `[mcp_servers.provider]` is a server named provider, NOT a top-level provider
-  // config, so it is not blocked.
-  const toml = '[mcp_servers.provider]\ncommand = "x"\n'
-  expect(collectCodexBlockedKeyDiagnostics(toml)).toEqual([])
-})
-
-test('collectCodexBlockedKeyDiagnostics: an unparseable artifact yields no findings', () => {
-  expect(collectCodexBlockedKeyDiagnostics('x = [')).toEqual([])
 })
 
 // Secrets.
@@ -97,7 +73,7 @@ test('collectCodexSecretDiagnostics: errors on a literal secret in a committed f
       env: { GITHUB_TOKEN: 'ghp_abcdef0123456789ABCDEF01234' },
     },
   }
-  const diagnostics = collectCodexSecretDiagnostics(managed, true)
+  const diagnostics = collectCodexSecretDiagnostics(managed, true, CONFIG_PATH)
   expect(diagnostics).toHaveLength(2)
   expect(diagnostics.every((d) => d.code === 'codex-secret-literal')).toBe(true)
   // The value is never echoed.
@@ -110,12 +86,12 @@ test('collectCodexSecretDiagnostics: silent when the file is not git-tracked', (
   const managed = {
     gh: { env: { GITHUB_TOKEN: 'ghp_0123456789abcdefABCDEF01' } },
   }
-  expect(collectCodexSecretDiagnostics(managed, false)).toEqual([])
+  expect(collectCodexSecretDiagnostics(managed, false, CONFIG_PATH)).toEqual([])
 })
 
 test('collectCodexSecretDiagnostics: a plain non-secret env value is fine', () => {
   const managed = { gh: { env: { LOG_LEVEL: 'debug', REGION: 'us-east-1' } } }
-  expect(collectCodexSecretDiagnostics(managed, true)).toEqual([])
+  expect(collectCodexSecretDiagnostics(managed, true, CONFIG_PATH)).toEqual([])
 })
 
 test('collectCodexSecretDiagnostics: errors on a credential flag/value pair in args', () => {
@@ -126,7 +102,7 @@ test('collectCodexSecretDiagnostics: errors on a credential flag/value pair in a
     b: { command: 'run', args: ['--token=hunter2'] },
     c: { command: 'run', args: ['serve', 'ghp_0123456789abcdefABCDEF012345'] },
   }
-  const diagnostics = collectCodexSecretDiagnostics(managed, true)
+  const diagnostics = collectCodexSecretDiagnostics(managed, true, CONFIG_PATH)
 
   expect(diagnostics.map((d) => d.summary)).toEqual([
     expect.stringContaining('a.args[1]'),
@@ -154,10 +130,38 @@ test('collectCodexSecretDiagnostics: benign args do not trip the gate', () => {
       ],
     },
   }
-  expect(collectCodexSecretDiagnostics(managed, true)).toEqual([])
+  expect(collectCodexSecretDiagnostics(managed, true, CONFIG_PATH)).toEqual([])
 })
 
 test('collectCodexSecretDiagnostics: args are ignored when the file is untracked', () => {
   const managed = { a: { command: 'run', args: ['--api-key', 'hunter2'] } }
-  expect(collectCodexSecretDiagnostics(managed, false)).toEqual([])
+  expect(collectCodexSecretDiagnostics(managed, false, CONFIG_PATH)).toEqual([])
+})
+
+test('checkCodexConfig uses the adapter-declared artifact path', () => {
+  const reads: string[] = []
+  const artifactPath = '.custom/codex.toml'
+  const diagnostics = checkCodexConfig({
+    rootDir: '/repo',
+    artifactPath,
+    managedEntries: {
+      gh: { env: { GITHUB_TOKEN: 'literal' } },
+    },
+    gitTracked: true,
+    readHomeFile: (homeRelativePath) => {
+      reads.push(homeRelativePath)
+      return undefined
+    },
+  })
+
+  expect(reads).toEqual([artifactPath])
+  expect(diagnostics).toHaveLength(2)
+  expect(
+    diagnostics.every((diagnostic) => diagnostic.source === artifactPath),
+  ).toBe(true)
+  expect(diagnostics.map((diagnostic) => diagnostic.summary)).toEqual([
+    expect.stringContaining(artifactPath),
+    expect.stringContaining(artifactPath),
+  ])
+  expect(diagnostics[0]?.detail).toContain(`~/${artifactPath}`)
 })

@@ -3,7 +3,7 @@
 // shape so the apply transaction and CLI treat it the same way. This module is
 // the only one the rest of the engine imports for custom agents.
 
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { emptyOperations } from '../artifacts/materialize.ts'
 import { loadInheritedConfig } from '../declared-config.ts'

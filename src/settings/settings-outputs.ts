@@ -1,4 +1,4 @@
-// Assembles the settings surface for a generate run (design-06, bead .5): it
+// Assembles the settings surface for a generate run (design-06): it
 // resolves the layer-tagged `extends` fold at `(to, key)` granularity, then plans
 // the owned-entry operations that splice the owned keys into their user-owned
 // target files. The direct analogue of `native-files-outputs.ts`, but the output
@@ -18,7 +18,7 @@ import {
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import type { OwnedEntryOperation } from '../artifacts/owned-entry.ts'
 import type { SettingsMergeOperation } from './settings-merge.ts'
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import type { UserConfig } from '../generate.ts'
 import { buildSettingsPlan } from './settings-plan.ts'

@@ -27,11 +27,8 @@
 
 import path from 'node:path'
 
-import {
-  AGENTS,
-  CANONICAL_AGENTS_FILENAME,
-  customAgentsSurfaces,
-} from './agents/index.ts'
+import { AGENTS, customAgentsSurfaces } from './agents/index.ts'
+import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
 import type { LabeledCandidate } from './source-output-guard.ts'
 import { candidateDir } from './source-output-guard.ts'
 

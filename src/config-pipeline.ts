@@ -38,7 +38,7 @@ function skillEditConflicts(op: ConfigOp, preEditConfigText: string): string[] {
 }
 
 /**
- * Whether an op can change AGENTS.md, an MCP file, or a harness bridge. Skill
+ * Whether an op can change a non-skill surface. Skill
  * preferences, skillset preferences, and skill source roots only feed the skill
  * surface, so they regenerate skills alone; a full pass would churn unrelated
  * files and lengthen the round-trip (the source of the toggle flicker). Target,
@@ -61,8 +61,8 @@ function regeneratesEverything(op: ConfigOp): boolean {
 /**
  * The single config-mutation pipeline. The CLI and the web UI both call this;
  * neither edits agentplan.jsonc directly. The stages are: read, edit (validate),
- * and on a real run write then regenerate every surface (AGENTS.md, MCP,
- * harness bridges, skills) so nothing drifts after a toggle. A dry run stops
+ * and on a real run write then regenerate every surface so nothing drifts after
+ * a toggle. A dry run stops
  * after edit and returns the would-be text so a caller can preview the change.
  *
  * Authority is narrow on purpose: writing the config and regenerating are the

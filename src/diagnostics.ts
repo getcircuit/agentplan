@@ -210,10 +210,8 @@ type DiagnosticCode =
   // diagnostic's message/source, so the code names the condition, not the harness.
   | 'mcp-remote-oauth-runtime'
   | 'mcp-pending-approval'
-  // Codex owned-entry MCP surface (agents/codex/*, design-04). Trust, blocked
-  // top-level keys, and secret literals.
+  // Codex owned-entry MCP surface (agents/codex/*, design-04).
   | 'codex-project-untrusted'
-  | 'codex-blocked-key'
   | 'codex-secret-literal'
   // nativeFiles extends-resolution fold (native-files-resolve.ts, design-05).
   // Structural and fold-level config errors, raised before any expansion.

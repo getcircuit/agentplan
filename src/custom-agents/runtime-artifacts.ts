@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { customAgentsSurfaces } from '../agents/index.ts'
-import type { AgentId, CustomAgentsSurface } from '../agents/index.ts'
+import type { AgentId, CustomAgentsSurface } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { emptyOperations } from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
@@ -18,22 +18,35 @@ import type { Diagnostic } from '../diagnostics.ts'
 import { isOwnedEntrySurfacePath } from '../owned-entry-paths.ts'
 import { hashText } from '../validation.ts'
 import type { CanonicalAgent } from './parse.ts'
-import { activeRestrictingFields, renderAgent } from './renderers/markdown.ts'
+import { renderAgent } from './renderers/render-agent.ts'
+import { activeRestrictingFields } from './renderers/traits.ts'
 import {
   checkSingleDefinition,
   readerCapabilityConflicts,
 } from './scan-graph.ts'
+import type { ReaderConflict } from './scan-graph.ts'
 
 /** The lock ledger id for one rendered agent file on one surface. */
 function ownedArtifactId(surfaceId: string, agentName: string): string {
   return `custom-agent:${surfaceId}:${agentName}`
 }
 
+function readerConflictDetail(conflict: ReaderConflict): string {
+  return (
+    `${conflict.dir} is also read by the enabled "${conflict.readerAgentId}" harness ` +
+    `through its "${conflict.readerSurfaceId}" custom-agent surface, ` +
+    `which cannot express the capability-restricting field "${conflict.field}". ` +
+    `Writing the agent there would let ${conflict.readerAgentId} run it without that restriction. ` +
+    `Disable the ${conflict.readerAgentId} target (targets.${conflict.readerAgentId} = "disabled") ` +
+    `or remove "${conflict.field}" from the agent.`
+  )
+}
+
 /**
  * The fate of one (agent, surface) pair this run, for read-only projection.
  *
  * - `written`             the harness-rendered file was planned for the agent
- * - `skipped-capability`  the harness allowlist cannot express a field the agent
+ * - `skipped-capability`  the harness binding cannot express a field the agent
  *                         actively sets, so the pair was dropped (more-capable
  *                         agent never written)
  * - `reader-conflict`     writing into the owner dir would expose the agent to a
@@ -106,20 +119,22 @@ function extensionSignalPresent(surface: CustomAgentsSurface): boolean {
  * absent, the surface is skipped with a reason, not an error.
  */
 function surfaceEnabled({
+  targetId,
   surface,
   enabledTargets,
 }: {
+  targetId: AgentId
   surface: CustomAgentsSurface
   enabledTargets: Set<AgentId>
 }): { enabled: true } | { enabled: false; reason: string } {
-  if (!enabledTargets.has(surface.targetId)) {
-    return { enabled: false, reason: `${surface.targetId} not enabled` }
+  if (!enabledTargets.has(targetId)) {
+    return { enabled: false, reason: `${targetId} not enabled` }
   }
 
   if (!extensionSignalPresent(surface)) {
     return {
       enabled: false,
-      reason: `${surface.targetId} subagent extension not detected`,
+      reason: `${targetId} subagent extension not detected`,
     }
   }
 
@@ -130,7 +145,7 @@ function surfaceEnabled({
  * Plans the custom-agent surface for every enabled harness. For each canonical
  * agent, every enabled harness's own native dir gets the harness-rendered file
  * (own-dir precedence makes it the single effective definition; see scan-graph).
- * A capability-restriction skip (e.g. `tools` on Cursor) drops that one
+ * A capability-restriction skip (for example, readonly on Codex) drops that one
  * (agent, harness) pair with a warning, never a more-capable agent. Stale files
  * from the previous lock whose agent or surface no longer resolves are removed.
  */
@@ -166,8 +181,8 @@ function planCustomAgentArtifacts({
   const enabledSurfaceIds = new Set<string>()
   const disabledStatusBySurface = new Map<string, 'disabled' | 'not-detected'>()
 
-  for (const { surface } of customAgentsSurfaces()) {
-    const gate = surfaceEnabled({ surface, enabledTargets })
+  for (const { agent: owner, surface } of customAgentsSurfaces()) {
+    const gate = surfaceEnabled({ targetId: owner.id, surface, enabledTargets })
 
     if (gate.enabled) {
       enabledSurfaceIds.add(surface.surfaceId)
@@ -178,12 +193,14 @@ function planCustomAgentArtifacts({
       // first, so an absent target reads as disabled regardless of the signal.
       disabledStatusBySurface.set(
         surface.surfaceId,
-        enabledTargets.has(surface.targetId) ? 'not-detected' : 'disabled',
+        enabledTargets.has(owner.id) ? 'not-detected' : 'disabled',
       )
     }
   }
 
-  for (const { surface } of customAgentsSurfaces()) {
+  for (const target of customAgentsSurfaces()) {
+    const { agent: owner, surface } = target
+
     if (!enabledSurfaceIds.has(surface.surfaceId)) {
       const status =
         disabledStatusBySurface.get(surface.surfaceId) ?? 'disabled'
@@ -192,7 +209,7 @@ function planCustomAgentArtifacts({
         targetStatuses.push({
           agentName: agent.name,
           surfaceId: surface.surfaceId,
-          targetId: surface.targetId,
+          targetId: owner.id,
           status,
         })
       }
@@ -201,19 +218,19 @@ function planCustomAgentArtifacts({
     }
 
     for (const agent of agents) {
-      const outcome = renderAgent(agent, surface)
+      const outcome = renderAgent(agent, target)
 
       if (outcome.kind === 'skip') {
         targetStatuses.push({
           agentName: agent.name,
           surfaceId: surface.surfaceId,
-          targetId: surface.targetId,
+          targetId: owner.id,
           status: 'skipped-capability',
         })
         diagnostics.push(
           diagWarning(
             'custom-agent-capability-dropped',
-            `Skipped agent "${agent.name}" for ${surface.targetId}`,
+            `Skipped agent "${agent.name}" for ${owner.id}`,
             { source: agent.sourcePath, detail: outcome.reason },
           ),
         )
@@ -238,7 +255,7 @@ function planCustomAgentArtifacts({
         targetStatuses.push({
           agentName: agent.name,
           surfaceId: surface.surfaceId,
-          targetId: surface.targetId,
+          targetId: owner.id,
           status: 'reader-conflict',
         })
         for (const conflict of conflicts) {
@@ -248,12 +265,7 @@ function planCustomAgentArtifacts({
               `Cannot safely write agent "${conflict.agentName}" to ${conflict.dir}`,
               {
                 source: agent.sourcePath,
-                detail:
-                  `${conflict.dir} is also read by the enabled "${conflict.readerSurfaceId}" harness, ` +
-                  `which cannot express the capability-restricting field "${conflict.field}". ` +
-                  `Writing the agent there would let ${conflict.readerSurfaceId} run it without that restriction. ` +
-                  `Disable the ${conflict.readerSurfaceId} target (targets.${conflict.readerSurfaceId} = "disabled") ` +
-                  `or remove "${conflict.field}" from the agent.`,
+                detail: readerConflictDetail(conflict),
               },
             ),
           )
@@ -265,7 +277,7 @@ function planCustomAgentArtifacts({
       targetStatuses.push({
         agentName: agent.name,
         surfaceId: surface.surfaceId,
-        targetId: surface.targetId,
+        targetId: owner.id,
         status: 'written',
       })
       // Transparency notices the renderer attached (surface Afford/Drop) surface
@@ -372,7 +384,7 @@ function planCustomAgentArtifacts({
   }
 }
 
-export { ownedArtifactId, planCustomAgentArtifacts }
+export { ownedArtifactId, planCustomAgentArtifacts, readerConflictDetail }
 export type {
   CustomAgentsPlan,
   CustomAgentTargetStatus,

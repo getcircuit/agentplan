@@ -14,15 +14,12 @@ import {
 import { generate } from '../src/generate.ts'
 import { generateWorkspace } from '../src/generate-workspace.ts'
 import { list } from '../src/list.ts'
-import {
-  mapMcpToOpencodeConfig,
-  mapOpencodeServerEntry,
-} from '../src/agents/opencode.ts'
-import { mapGeminiServerEntry } from '../src/agents/gemini.ts'
+import { getMcpSurface } from '../src/agents/index.ts'
 import { mapMcpToMcpServersConfig } from '../src/agents/mcp-servers.ts'
 import { validateMcpConfig } from '../src/mcp/validator.ts'
+import type { McpConfig } from '../src/mcp/validator.ts'
 import { hashText, parseJsonc } from '../src/validation.ts'
-import type { AgentId } from '../src/agents/index.ts'
+import type { AgentId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
@@ -49,6 +46,27 @@ import type { Lock } from '../src/lock.ts'
  */
 
 const OPENCODE_SCHEMA = 'https://opencode.ai/config.json'
+const opencodeMcp = getMcpSurface('opencode')
+const geminiMcp = getMcpSurface('gemini')
+
+function mapOpencodeServerEntry(server: McpConfig['servers'][string]) {
+  return opencodeMcp.mapServer(server, 'server')
+}
+
+function mapGeminiServerEntry(server: McpConfig['servers'][string]) {
+  return geminiMcp.mapServer(server, 'server')
+}
+
+function mapMcpToOpencodeConfig(mcp: McpConfig) {
+  return {
+    mcp: Object.fromEntries(
+      Object.entries(mcp.servers).map(([name, server]) => [
+        name,
+        opencodeMcp.mapServer(server, name),
+      ]),
+    ),
+  }
+}
 
 let rootDir = ''
 
@@ -1108,6 +1126,16 @@ test('secrets doctor: a literal secret in a managed entry of a git-tracked file 
     secretFindings.some((d) => d.summary.includes('headers.Authorization')),
   ).toBe(true)
   expect(secretFindings.some((d) => d.summary.includes('X-Ref'))).toBe(false)
+  const expectedReferenceByPath: Record<string, string> = {
+    'opencode.json': '{env:TOKEN}',
+    '.gemini/settings.json': '${TOKEN}',
+  }
+  for (const [filePath, reference] of Object.entries(expectedReferenceByPath)) {
+    const finding = secretFindings.find(
+      (diagnostic) => diagnostic.source === filePath,
+    )
+    expect(JSON.stringify(finding?.fix)).toContain(reference)
+  }
 
   // A non-git-tracked file is never scanned: the same content passes clean.
   const untrackedReport = doctor({

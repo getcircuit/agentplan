@@ -3,13 +3,31 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import type { CanonicalAgent } from './parse.ts'
 import {
   ownedArtifactId,
   planCustomAgentArtifacts,
+  readerConflictDetail,
 } from './runtime-artifacts.ts'
+
+test('reader-conflict remediation distinguishes the harness target from its surface', () => {
+  const detail = readerConflictDetail({
+    agentName: 'scout',
+    dir: '.reader/agents',
+    field: 'readonly',
+    ownerSurfaceId: 'owner-surface',
+    readerSurfaceId: 'reader-surface',
+    readerAgentId: 'reader-agent',
+  })
+
+  expect(detail).toContain(
+    '"reader-agent" harness through its "reader-surface" custom-agent surface',
+  )
+  expect(detail).toContain('targets.reader-agent = "disabled"')
+  expect(detail).not.toContain('targets.reader-surface = "disabled"')
+})
 
 function agent(overrides: Partial<CanonicalAgent> = {}): CanonicalAgent {
   return {
@@ -79,12 +97,11 @@ test('pi without its extension signal is skipped, not materialized', () => {
 })
 
 test('an owner that cannot express the readonly restriction skips that pair with a warning', () => {
-  // readonly is the only restricting field, documented only by cursor. claudeCode
-  // cannot express it, so a readonly:true agent is skipped for claudeCode with a
-  // capability warning; cursor renders it.
+  // Junie has no safe read-only representation. It must skip while Cursor renders
+  // the restricted agent rather than emitting a more-capable version.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['claudeCode', 'cursor']),
+    enabledTargets: new Set<AgentId>(['junie', 'cursor']),
     previousArtifacts: [],
   })
 
@@ -96,14 +113,9 @@ test('an owner that cannot express the readonly restriction skips that pair with
   expect(warned?.detail).toContain('readonly')
 })
 
-test('readonly: true never trips a real-graph reader conflict (the only incapable readers are owners that skip first)', () => {
-  // The reader-conflict path needs an owner that CAN express the restriction
-  // whose dir an enabled incapable harness cross-reads. With readonly the sole
-  // restriction and only cursor documenting it, no real owner of a cross-read dir
-  // (claudeCode's .claude/agents, codex's .codex/agents) can express readonly:
-  // each skips at its own owner gate before any write, so nothing lands in a dir
-  // cursor reads and no reader-conflict error is produced. cursor renders its own
-  // dir. The conflict MECHANISM is exercised directly in scan-graph.test.ts.
+test('readonly: true materializes safely across real cross-reading owners', () => {
+  // Claude and Cursor express the restriction. Codex cannot guarantee it
+  // against parent permission overrides, so that pair is skipped safely.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
     enabledTargets: new Set<AgentId>(['claudeCode', 'codex', 'cursor']),
@@ -113,15 +125,20 @@ test('readonly: true never trips a real-graph reader conflict (the only incapabl
   expect(
     plan.diagnostics.some((d) => d.code === 'custom-agent-reader-conflict'),
   ).toBe(false)
-  // Nothing writable was emitted into any dir cursor cross-reads.
+  expect(plan.activeSurfaceIds.sort()).toEqual(['claudeCode', 'cursor'])
+  expect(
+    plan.operations.writes.find(
+      (w) => w.rootRelativePath === '.claude/agents/scout.md',
+    )?.content,
+  ).toContain('tools: Read, Grep, Glob')
   expect(
     plan.operations.writes.some(
-      (w) =>
-        w.rootRelativePath === '.claude/agents/scout.md' ||
-        w.rootRelativePath === '.codex/agents/scout.toml',
+      (w) => w.rootRelativePath === '.codex/agents/scout.toml',
     ),
   ).toBe(false)
-  expect(plan.activeSurfaceIds).toEqual(['cursor'])
+  expect(
+    plan.diagnostics.some((d) => d.code === 'custom-agent-capability-dropped'),
+  ).toBe(true)
 })
 
 test('codex: a clean agent materializes a .codex/agents/<name>.toml', () => {
@@ -143,10 +160,7 @@ test('codex: a clean agent materializes a .codex/agents/<name>.toml', () => {
   expect(write?.content).toContain('developer_instructions = "You are scout."')
 })
 
-test('codex capability safety: a readonly agent skips codex with a warning', () => {
-  // Codex custom agents have no direct readonly field, so a readonly:true agent is
-  // skipped for codex (no capable harness reads its dir here, so it is a warning,
-  // not a reader conflict).
+test('codex capability safety: a readonly agent is skipped', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
     enabledTargets: new Set<AgentId>(['codex']),
@@ -154,20 +168,17 @@ test('codex capability safety: a readonly agent skips codex with a warning', () 
   })
 
   expect(plan.activeSurfaceIds).toEqual([])
-  const warned = plan.diagnostics.find(
-    (d) => d.code === 'custom-agent-capability-dropped',
-  )
-
-  expect(warned?.detail).toContain('readonly')
+  expect(
+    plan.operations.writes.some(
+      (w) => w.rootRelativePath === '.codex/agents/scout.toml',
+    ),
+  ).toBe(false)
+  expect(
+    plan.diagnostics.some((d) => d.code === 'custom-agent-capability-dropped'),
+  ).toBe(true)
 })
 
-test('codex + cursor: a readonly agent writes NOTHING to .codex/agents (codex cannot express it)', () => {
-  // Codex cannot express readonly, so its owner gate skips the agent before any
-  // write; cursor (which CAN express readonly) materializes its own dir. The file
-  // never lands in .codex/agents, so the end-state the reader rule guarantees (no
-  // over-capable agent in a cursor-read dir) holds with no write and no false
-  // error. The reader-conflict MECHANISM is unit-tested directly in
-  // scan-graph.test.ts.
+test('codex + cursor: a readonly agent materializes only for Cursor', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
     enabledTargets: new Set<AgentId>(['codex', 'cursor']),
@@ -180,7 +191,6 @@ test('codex + cursor: a readonly agent writes NOTHING to .codex/agents (codex ca
       (w) => w.rootRelativePath === '.codex/agents/scout.toml',
     ),
   ).toBe(false)
-  // No false reader-conflict error: the owner gate, not the reader rule, fired.
   expect(
     plan.diagnostics.some((d) => d.code === 'custom-agent-reader-conflict'),
   ).toBe(false)
@@ -191,9 +201,8 @@ test('codex + cursor: a readonly agent writes NOTHING to .codex/agents (codex ca
 
 test('readonly: false is NOT capability-restricting, so it never trips a reader conflict (fix B)', () => {
   // `readonly: false` is the permissive default; presence-based detection wrongly
-  // treated it as restrictive. Cursor cross-reads .claude/agents and cannot
-  // express... actually cursor CAN express readonly, but claude cannot. With
-  // readonly:false there is nothing to restrict, so both materialize with no error.
+  // treated it as restrictive. Both harnesses can emit the ordinary writable
+  // agent, so both materialize with no error.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: false })],
     enabledTargets: new Set<AgentId>(['claudeCode', 'cursor']),
@@ -206,10 +215,7 @@ test('readonly: false is NOT capability-restricting, so it never trips a reader 
   expect(plan.activeSurfaceIds.sort()).toEqual(['claudeCode', 'cursor'])
 })
 
-test('readonly: true IS capability-restricting, so claudeCode (cannot express it) skips it (fix B)', () => {
-  // Cursor documents `readonly`; claudeCode does not. A `readonly: true` agent is
-  // a real restriction, so claudeCode skips it rather than emitting a writable
-  // agent. Cursor materializes it.
+test('readonly: true remains capability-restricting when Cursor renders it (fix B)', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
     enabledTargets: new Set<AgentId>(['cursor']),
@@ -220,9 +226,9 @@ test('readonly: true IS capability-restricting, so claudeCode (cannot express it
 })
 
 test('readonly: true skips a non-cursor harness while cursor (the only expresser) renders (fix B)', () => {
-  // readonly is the only restriction now; only cursor documents it. A readonly:true
-  // agent skips junie (cannot express it) with a capability warning and renders for
-  // cursor. junie and cursor share no cross-read edge, so no reader conflict.
+  // Junie cannot express the only restriction, so a readonly:true agent skips it
+  // with a capability warning and renders for Cursor. Junie and Cursor share no
+  // cross-read edge, so no reader conflict occurs.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
     enabledTargets: new Set<AgentId>(['junie', 'cursor']),
@@ -237,10 +243,10 @@ test('readonly: true skips a non-cursor harness while cursor (the only expresser
   expect(warned?.detail).toContain('readonly')
 })
 
-test('opencode expresses readonly via readonlyFrontmatter: a readonly agent renders, not skips', () => {
-  // opencode has no native `readonly` field but declares readonlyFrontmatter
-  // { permission: { edit: 'deny', bash: 'deny' } }, so the capability gate
-  // passes and the agent materializes rather than being skipped.
+test('opencode expresses readonly through its permission binding: a readonly agent renders, not skips', () => {
+  // opencode has no native `readonly` field but declares an active field binding
+  // with a default deny and explicit read/search allows, so delegation and
+  // provider-specific tools cannot bypass the portable restriction.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
     enabledTargets: new Set<AgentId>(['opencode']),
@@ -255,25 +261,23 @@ test('opencode expresses readonly via readonlyFrontmatter: a readonly agent rend
     w.rootRelativePath.endsWith('scout.md'),
   )
 
-  expect(write?.content).toContain('permission:')
-  expect(write?.content).toContain('edit: deny')
-  expect(write?.content).toContain('bash: deny')
+  expect(write?.content).toContain('  "*": deny')
+  expect(write?.content).toContain('  read: allow')
+  expect(write?.content).toContain('  grep: allow')
+  expect(write?.content).not.toContain('  task: allow')
 })
 
-test('claudeCode still skips a readonly agent (no native readonly, no readonlyFrontmatter)', () => {
-  // claudeCode cannot express readonly in any form; it should skip with a notice.
+test('claudeCode expresses a readonly agent through its read-only tool allowlist', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
     enabledTargets: new Set<AgentId>(['claudeCode']),
     previousArtifacts: [],
   })
 
-  expect(plan.activeSurfaceIds).toEqual([])
-  const warned = plan.diagnostics.find(
-    (d) => d.code === 'custom-agent-capability-dropped',
+  expect(plan.activeSurfaceIds).toEqual(['claudeCode'])
+  expect(plan.operations.writes[0]?.content).toContain(
+    'tools: Read, Grep, Glob',
   )
-
-  expect(warned?.detail).toContain('readonly')
 })
 
 test('a removed source agent plans a removal of its stale owned file', () => {

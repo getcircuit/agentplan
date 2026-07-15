@@ -2,7 +2,7 @@
 // dashboard, so the lock is behind) is not a raw red error: it reads as an
 // actionable warning with a one-click Regenerate that resyncs the runtime.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so the .btn.normal button role and tokens are

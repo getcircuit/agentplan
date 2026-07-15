@@ -1,8 +1,13 @@
+import { defineAgent } from './define-agent.ts'
 import { notice } from '../diagnostics.ts'
-import { mapMcpServersEntry } from './mcp-servers.ts'
-import type { McpServersEntry } from './mcp-servers.ts'
+import {
+  activeFields,
+  field,
+  invocation,
+  literal,
+} from '../custom-agents/trait-bindings.ts'
+import { MCP_SERVERS_CONTAINER_KEY, mapMcpServersEntry } from './mcp-servers.ts'
 import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
-import type { McpConfig } from '../mcp/validator.ts'
 
 // Claude Code's project `.mcp.json` tags remote HTTP entries with
 // `type: "http"` (verified against https://code.claude.com/docs/en/mcp on
@@ -19,13 +24,6 @@ import type { McpConfig } from '../mcp/validator.ts'
  * A disabled server maps to `undefined` (omitted): `.mcp.json` has no in-file
  * disabled stub.
  */
-function mapClaudeCodeServerEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry | undefined {
-  if (!server.enabled) return undefined
-  return mapMcpServersEntry(server, { remoteTransportType: 'http' })
-}
-
 /**
  * Emits one info-level hint when Claude Code's `.mcp.json` will contain at
  * least one server. Claude Code shows project MCP servers as pending approval
@@ -47,10 +45,48 @@ function collectClaudeCodeMcpDiagnostics(input: AgentMcpDiagnosticInput) {
  * string value (code.claude.com/docs/en/mcp). It does NOT expand `$VAR` (no
  * braces) or `{env:VAR}`, so those stay literals and must not pass the gate here.
  */
-const CLAUDE_CODE_ENV_REFERENCE = /\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}/
-
-export {
-  CLAUDE_CODE_ENV_REFERENCE,
-  collectClaudeCodeMcpDiagnostics,
-  mapClaudeCodeServerEntry,
-}
+export const agent = defineAgent({
+  id: 'claudeCode',
+  label: 'Claude Code',
+  detection: {
+    globalConfigPaths: ['.claude', '.claude.json'],
+  },
+  surfaces: {
+    instructions: [{ path: 'CLAUDE.md' }],
+    skills: [{ path: '.claude/skills' }],
+    configs: [
+      {
+        path: '.mcp.json',
+        format: 'json',
+        mcp: {
+          containerKey: MCP_SERVERS_CONTAINER_KEY,
+          mapServer: (server) =>
+            mapMcpServersEntry(server, { remoteTransportType: 'http' }),
+          diagnostics: collectClaudeCodeMcpDiagnostics,
+          secrets: {
+            // Claude expands ${VAR} and ${VAR:-default}; $VAR stays literal.
+            pattern: /\$\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\}/,
+            example: '${TOKEN}',
+          },
+        },
+      },
+      {
+        path: '.claude/settings.json',
+        format: 'json',
+        settingsTarget: true,
+      },
+    ],
+    customAgents: [
+      {
+        directory: '.claude/agents',
+        traits: {
+          name: field('name'),
+          description: field('description'),
+          surface: invocation('claude --agent <name>'),
+          readonly: activeFields(literal('tools', 'Read, Grep, Glob')),
+        },
+      },
+    ],
+    nativeFiles: [{ root: '.claude' }],
+  },
+})

@@ -26,7 +26,7 @@ import type {
 import { resolveAgentGate } from '../gate.ts'
 import type { TargetPreference } from '../gate.ts'
 import { isRecord } from '../validation.ts'
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import { OWNED_ENTRY_MCP_TARGETS } from './owned-entry-targets.ts'
 import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
 import {
@@ -76,12 +76,9 @@ function desiredUpserts(
 ): Array<{ name: string; value: unknown }> {
   const upserts: Array<{ name: string; value: unknown }> = []
   const { mapServer } = surface
-  // Only generic (JSONC) surfaces reach the generic planner; codex has no
-  // per-server mapper and plans through its own path.
-  if (!mapServer) return upserts
 
   for (const name of Object.keys(mcp.servers).sort()) {
-    const value = mapServer(mcp.servers[name])
+    const value = mapServer(mcp.servers[name], name)
     // undefined means "omit": the surface does not persist this server (e.g. a
     // disabled server on Gemini). It is neither upserted nor, unless previously
     // claimed, otherwise touched.
@@ -145,9 +142,6 @@ function buildOwnedEntryMcpPlan(
   const operations: OwnedEntryOperation[] = []
 
   for (const surface of surfaces) {
-    // The generic planner handles only surfaces with a per-server mapper
-    // (opencode, Gemini). Codex plans through its own mapMcpToCodexEntries path.
-    if (!surface.mapServer) continue
     const { surfaceId, targetId, artifactPath } = surface
 
     const previousHashes = previousEntryHashes(surfaceId, artifactPath, lock)
@@ -224,10 +218,9 @@ function projectOwnedEntryMcpTargets(
 
     const { mapServer } = surface
     for (const name of Object.keys(mcp.servers).sort()) {
-      // A surface without a per-server mapper (codex) persists every server as a
-      // table and omits none. A surface with one (opencode/Gemini) omits the
-      // servers its mapper drops (a disabled server on Gemini).
-      if (mapServer && mapServer(mcp.servers[name]) === undefined) {
+      // A mapper may omit servers the harness cannot persist, such as a disabled
+      // Gemini server whose enablement lives outside settings.json.
+      if (mapServer(mcp.servers[name], name) === undefined) {
         omittedServers.push(name)
       } else {
         emittedServers.push(name)

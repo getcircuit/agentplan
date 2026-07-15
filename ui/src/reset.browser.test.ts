@@ -2,7 +2,7 @@
 // override and a two-step confirm wipes every override via one `config.reset` op;
 // with nothing to reset it is disabled and a click is inert.
 import { render } from 'vitest-browser-svelte'
-import { page } from '@vitest/browser/context'
+import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
 
 // Load the real global stylesheet so design-system tokens (--control-height),

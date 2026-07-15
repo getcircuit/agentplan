@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { buildSettingsPlan } from './settings-plan.ts'
 import type { ResolvedSetting } from './settings-resolve.ts'

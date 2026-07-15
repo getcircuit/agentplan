@@ -40,7 +40,10 @@ import { readNativeSource } from '../native-source.ts'
 import { canonicalizeRootRelativePath, resolveUserPath } from '../paths.ts'
 import { parse as parseToml } from '../vendor/smol-toml.mjs'
 import { isRecord, parseJsonc } from '../validation.ts'
-import { attributeSettingsTarget } from './settings-targets.ts'
+import {
+  attributeSettingsTarget,
+  SETTINGS_TARGETS,
+} from './settings-targets.ts'
 import type { SettingsFormat } from './settings-targets.ts'
 
 /**
@@ -66,6 +69,10 @@ type FragmentResult =
   | { status: 'ok'; record: Record<string, unknown> }
   | { status: 'missing' }
   | { status: 'unreadable'; reason: string }
+
+const SETTINGS_TARGET_PATHS = SETTINGS_TARGETS.map(
+  (target) => target.artifactPath,
+).join(', ')
 
 /**
  * Reads a `from` fragment and parses it into its top-level record, in the
@@ -199,7 +206,8 @@ function resolveSettings(
           {
             source: entry.to,
             detail:
-              'A settings entry may only own keys in a known harness config file (.claude/settings.json, .codex/config.toml, opencode.json, .gemini/settings.json, .vscode/settings.json). Point "to" at one of those.',
+              `A settings entry may only own keys in a known harness config file (${SETTINGS_TARGET_PATHS}). ` +
+              'Point "to" at one of those.',
           },
         ),
       )

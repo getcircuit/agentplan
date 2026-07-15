@@ -1,4 +1,4 @@
-// The settings planner (design-06, bead .5): the analogue of
+// The settings planner (design-06): the analogue of
 // `buildOwnedEntryMcpPlan`. It turns the fold-resolved effective `(to, key)`
 // bindings (`resolveSettings`) plus the prior lock into ONE grouped
 // `OwnedEntryOperation` per target file, whose managed entries are the owned
@@ -32,7 +32,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type {
   OwnedArrayArtifact,
   OwnedArrayEntryPaths,

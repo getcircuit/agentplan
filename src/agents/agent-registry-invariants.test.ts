@@ -2,11 +2,11 @@ import { describe, expect, test } from 'vitest'
 
 import {
   AGENTS,
-  CANONICAL_AGENTS_FILENAME,
   assertRegistryWritePathsContained,
   isRepoContainedWritePath,
   surfaceWritePaths,
 } from './index.ts'
+import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
 
 describe('Agentplan registry invariants', () => {
   test('every surface write path stays inside the repo root', () => {
@@ -50,6 +50,7 @@ describe('Agentplan registry invariants', () => {
       for (const surface of agent.surfaces) {
         const key = `${surface.kind}:${surface.surfaceId}`
         const prior = seen.get(key)
+
         expect(
           prior,
           `${surface.kind} surfaceId '${surface.surfaceId}' is declared by both '${prior}' and '${agent.id}'; per-kind surface identity must be unique so locks and outcomes never collide.`,
@@ -84,6 +85,7 @@ describe('Agentplan registry invariants', () => {
         ).toBe(false)
 
         const prior = rootOwner.get(surface.root)
+
         expect(
           prior,
           `nativeFiles root '${surface.root}' is declared by both '${prior}' and '${agent.id}'; a native root must have exactly one owner so attribution is unambiguous.`,
@@ -110,10 +112,12 @@ describe('Agentplan registry invariants', () => {
         if (isSharedCanonical) continue
 
         const paths = byKind.get(surface.kind) ?? new Map<string, string>()
+
         byKind.set(surface.kind, paths)
 
         for (const writePath of surfaceWritePaths(surface)) {
           const prior = paths.get(writePath)
+
           expect(
             prior,
             `${surface.kind} surfaces from '${prior}' and '${agent.id}' both materialize to '${writePath}'; per-kind write targets must be unique so agents never clobber each other.`,

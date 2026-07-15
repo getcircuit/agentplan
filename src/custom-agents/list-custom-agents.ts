@@ -5,7 +5,7 @@
 // verdict directly so neither the CLI nor the UI re-derives it.
 
 import { agentLabel } from '../agents/index.ts'
-import type { AgentId } from '../agents/index.ts'
+import type { AgentId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { resolveCustomAgents } from './sources.ts'
 import type { CustomAgentSources } from './sources.ts'
