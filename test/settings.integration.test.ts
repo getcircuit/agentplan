@@ -659,6 +659,67 @@ test('LIVE co-hosted TOML: codex config carries an MCP server AND settings keys 
   expect(runAgentplan(root, ['doctor']).status).toBe(0)
 })
 
+test('LIVE co-hosted TOML: a nested Codex feature table lands beside MCP and user tables', () => {
+  const root = makeTempWorkspace()
+  const features = {
+    tool_suggest: false,
+    multi_agent_v2: {
+      enabled: true,
+      multi_agent_mode_hint_text: 'Use subagents when useful.',
+      usage_hint_text: 'Follow AGENTS.md.',
+    },
+  }
+
+  writeFile(root, '.codex/config.toml', '[profiles.fast]\nreasoning = "low"\n')
+  writeFile(
+    root,
+    'shared/codex.keys.toml',
+    [
+      '[features]',
+      'tool_suggest = false',
+      '',
+      '[features.multi_agent_v2]',
+      'enabled = true',
+      'multi_agent_mode_hint_text = "Use subagents when useful."',
+      'usage_hint_text = "Follow AGENTS.md."',
+      '',
+    ].join('\n'),
+  )
+  writeConfig(root, {
+    sources: {
+      instructions: [],
+      settings: [
+        {
+          from: 'shared/codex.keys.toml',
+          to: '.codex/config.toml',
+          keys: ['features'],
+        },
+      ],
+    },
+    mcp: { linear: { url: 'https://linear.example' } },
+    targets: { codex: 'enabled' },
+    skills: {},
+  })
+
+  const first = runGenerate(root, ['--text'])
+  expect(first.status).toBe(0)
+
+  const codex = parseToml(read(root, '.codex/config.toml')) as Record<
+    string,
+    unknown
+  >
+  expect(codex.features).toEqual(features)
+  expect(codex.mcp_servers).toMatchObject({
+    linear: { url: 'https://linear.example' },
+  })
+  expect(codex.profiles).toEqual({ fast: { reasoning: 'low' } })
+
+  const second = runGenerate(root, ['--text'])
+  expect(second.status).toBe(0)
+  expect(second.stdout).toContain('No changes.')
+  expect(runAgentplan(root, ['doctor']).status).toBe(0)
+})
+
 test('LIVE: a declined settings write is surfaced LOUDLY, never silent', () => {
   const root = makeTempWorkspace()
 

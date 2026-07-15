@@ -140,18 +140,18 @@ function parseTomlDocument(text: string): TomlDocument | undefined {
  * Serializes one canonical entry value into its `[mcp_servers.<name>]` table
  * block, in the exact format the existing Codex TOML writer emits
  * (`src/agents/codex/toml.ts`: quoted server name, scalar/array fields on the
- * header table, nested string maps as `.<sub>` sub-tables). Keeping the two in
+ * header table, nested maps as `.<sub>` sub-tables). Keeping the two in
  * lockstep means a spliced-in entry is byte-shaped like a freshly generated one,
  * so the artifact style stays consistent across the whole-file writer and this
- * splicer.
+ * splicer. Settings also use this strategy at the document root, where a key
+ * may be a recursively nested table of TOML scalar/array leaves.
  *
  * The canonical value is `unknown` (it comes from the planner or a re-parse), so
- * this handles exactly the shapes an MCP entry produces — scalars, string
- * arrays, and one level of nested string tables — and treats any other emittable
- * shape as one it will not emit (the executor's post-splice re-parse + edit-landed
- * check then declines the write if the block does not round-trip). It THROWS only
- * for an unrepresentable value — a lone surrogate, or a `Date`/`TomlDate` that
- * cannot be re-serialized losslessly — which the caller's try/catch turns into a
+ * this handles scalars, arrays, and recursively nested plain tables. Any leaf
+ * TOML cannot emit is omitted, which the executor's post-splice re-parse and
+ * edit-landed check turns into a declined write. It THROWS only for an
+ * unrepresentable value — a lone surrogate, or a `Date`/`TomlDate` that cannot
+ * be re-serialized losslessly — which the caller's try/catch turns into a
  * declined write, never echoing a possibly-secret value.
  */
 function serializeEntrySpan(
@@ -189,8 +189,10 @@ function serializeEntrySpan(
     // follows in the value's own stable key order.
     for (const key of orderedFieldKeys(record, fieldOrder)) {
       const field = record[key]
-      if (isNestedStringTable(field)) {
-        subTableBlocks.push(serializeSubTable(name, key, field, containerPath))
+      if (isPlainObject(field)) {
+        subTableBlocks.push(
+          serializeSubTable(name, [key], field, containerPath),
+        )
       } else {
         const rendered = renderScalarField(key, field)
         if (rendered !== undefined) headerLines.push(rendered)
@@ -221,31 +223,36 @@ function orderedFieldKeys(
   return [...ordered, ...rest]
 }
 
-/** True when a value is a plain object whose every member is a string. */
-function isNestedStringTable(value: unknown): value is Record<string, string> {
-  // Strict isPlainObject: a `Date`/`TomlDate`, `Map`, or class instance is not a
-  // plain data bag and never a string sub-table. Without this a datetime (zero
-  // enumerable members) would pass the `every` vacuously and emit as an empty
-  // `[...]` sub-table, destroying it; strict classification excludes it so a stray
-  // datetime falls to `renderScalarField`, which fails closed.
-  if (!isPlainObject(value)) return false
-  return Object.values(value).every((item) => typeof item === 'string')
-}
-
-/** Renders one `[mcp_servers.<name>.<sub>]` string-map sub-table block. */
+/** Renders nested tables recursively with deterministic key ordering. */
 function serializeSubTable(
-  serverName: string,
-  subKey: string,
-  table: Record<string, string>,
+  entryName: string,
+  subPath: string[],
+  table: Record<string, unknown>,
   containerPath: string[],
 ): string {
   const lines = [
-    `[${entryHeaderPath(serverName, containerPath)}.${formatTomlKey(subKey)}]`,
+    `[${entryHeaderPath(entryName, containerPath)}.${subPath
+      .map(formatTomlKey)
+      .join('.')}]`,
   ]
-  for (const key of Object.keys(table)) {
-    lines.push(`${formatTomlKey(key)} = ${quoteTomlString(table[key])}`)
+  const nested: string[] = []
+
+  for (const key of Object.keys(table).sort((left, right) =>
+    left.localeCompare(right),
+  )) {
+    const value = table[key]
+    if (isPlainObject(value)) {
+      nested.push(
+        serializeSubTable(entryName, [...subPath, key], value, containerPath),
+      )
+      continue
+    }
+
+    const rendered = renderScalarField(key, value)
+    if (rendered !== undefined) lines.push(rendered)
   }
-  return lines.join('\n')
+
+  return [lines.join('\n'), ...nested].join('\n\n')
 }
 
 /**

@@ -584,6 +584,43 @@ test('root strategy owns a scalar key even when an unowned dotted table precedes
   })
 })
 
+test('root strategy owns a recursively nested settings table with mixed scalar leaves', () => {
+  const text = [
+    '[mcp_servers."linear"]',
+    'url = "https://linear.example"',
+    '',
+  ].join('\n')
+  const features = {
+    tool_suggest: false,
+    multi_agent_v2: {
+      usage_hint_text: 'Follow AGENTS.md.',
+      multi_agent_mode_hint_text: 'Use subagents when useful.',
+      enabled: true,
+    },
+  }
+
+  const output = settings.applyEntries(
+    text,
+    [{ name: 'features', value: features }],
+    [],
+  )
+
+  expect(output).not.toBe(text)
+  expect(output).toContain(
+    [
+      '["features".multi_agent_v2]',
+      'enabled = true',
+      'multi_agent_mode_hint_text = "Use subagents when useful."',
+      'usage_hint_text = "Follow AGENTS.md."',
+    ].join('\n'),
+  )
+  const doc = settings.parse(output)
+  expect(settings.extractEntryValue(doc, 'features')).toEqual(features)
+  expect(asRecord(doc).mcp_servers).toEqual({
+    linear: { url: 'https://linear.example' },
+  })
+})
+
 test('root strategy declines EXPLICITLY when an owned object key has a non-contiguous sub-table', () => {
   // `a` is an owned root OBJECT key; its `[a]` opens, but an unowned `[c.d]`
   // intervenes before `[a.b]`, so the entry's sub-table is non-contiguous. A span
