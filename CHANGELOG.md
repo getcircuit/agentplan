@@ -17,6 +17,12 @@
 
 
 
+
+## 0.9.4
+<sub>2026-07-16</sub>
+
+- *(patch)* Notice missing explicit instruction sources
+
 ## 0.9.3
 <sub>2026-07-15</sub>
 
