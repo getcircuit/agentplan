@@ -19,6 +19,12 @@
 
 
 
+
+## 0.9.6
+<sub>2026-07-16</sub>
+
+- *(patch)* Stop Agentplan from modifying repository `.gitignore` files.
+
 ## 0.9.5
 <sub>2026-07-16</sub>
 
