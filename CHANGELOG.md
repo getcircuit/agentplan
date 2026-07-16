@@ -18,6 +18,12 @@
 
 
 
+
+## 0.9.5
+<sub>2026-07-16</sub>
+
+- *(patch)* Consolidate generated skill runtime packages
+
 ## 0.9.4
 <sub>2026-07-16</sub>
 
