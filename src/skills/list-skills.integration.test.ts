@@ -284,7 +284,7 @@ test('recomputes the full inventory from sources with no lock.skills present', (
     namespace: 'knowledge',
     source: 'knowledge:skills/acme-coding',
     sourcePath: 'knowledge/skills/acme-coding',
-    materialization: 'linked',
+    materialization: 'copied',
     enabled: true,
     matchedBy: 'manifest:*',
   })

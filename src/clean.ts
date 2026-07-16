@@ -59,11 +59,12 @@ import { canonicalizeRootRelativePath, siblingGeneratedPath } from './paths.ts'
 import { expectedContent } from './generate.ts'
 import { scanGitignoreBlock, stripManagedGitignore } from './gitignore-block.ts'
 import { writeIfChanged } from './write-atomic.ts'
+import { MANAGED_MARKER, managedPackageHash } from './managed-packages.ts'
 
 /** What happened (or, on a dry run, would happen) to one owned artifact. */
 type CleanArtifactReport = {
   path: string
-  kind: 'file' | 'symlink' | 'native-file'
+  kind: 'file' | 'symlink' | 'native-file' | 'package'
   /**
    * 'removed': the unlink ran (or would run) because ownership was proven.
    * 'preserved': the on-disk content no longer matches the ledger proof, so it
@@ -403,7 +404,8 @@ function conflictingOwnershipCount(
     if (
       record.kind === 'file' ||
       record.kind === 'native-file' ||
-      record.kind === 'symlink'
+      record.kind === 'symlink' ||
+      record.kind === 'package'
     ) {
       if (grains.wholePath || grains.logicalPaths.length > 0) conflicts += 1
       grains.wholePath = true
@@ -623,6 +625,28 @@ function symlinkRemoval(artifact: {
   return {
     rootRelativePath: artifact.path,
     acceptedTargets: [artifact.linkTarget],
+  }
+}
+
+/** Read-only ownership proof for a copied runtime package. */
+function planPackageRemoval(
+  artifact: Extract<OwnedArtifact, { kind: 'package' }>,
+  rootDir: string,
+): ArtifactOutcome['result'] {
+  const packageDir = path.join(rootDir, artifact.path)
+  if (!parentRealpathWithinRoot(rootDir, packageDir)) return 'declined'
+  try {
+    if (!fs.lstatSync(packageDir).isDirectory()) return 'declined'
+    const marker = JSON.parse(
+      fs.readFileSync(path.join(packageDir, MANAGED_MARKER), 'utf8'),
+    ) as { schemaVersion?: unknown; packageSha256?: unknown }
+    return marker.schemaVersion === 1 &&
+      marker.packageSha256 === artifact.packageSha256 &&
+      managedPackageHash(packageDir) === artifact.packageSha256
+      ? 'applied'
+      : 'declined'
+  } catch {
+    return fs.existsSync(packageDir) ? 'declined' : 'unchanged'
   }
 }
 
@@ -1408,6 +1432,10 @@ function cleanWorkspace({
     (artifact) => artifact.kind === 'file' || artifact.kind === 'native-file',
   )
   const linkRecords = owned.filter((artifact) => artifact.kind === 'symlink')
+  const packageRecords = owned.filter(
+    (artifact): artifact is Extract<OwnedArtifact, { kind: 'package' }> =>
+      artifact.kind === 'package',
+  )
   const ownedEntryRecords = owned.filter(
     (artifact): artifact is OwnedEntryArtifact =>
       artifact.kind === 'owned-entries',
@@ -1422,7 +1450,7 @@ function cleanWorkspace({
   // records are excluded: clean edits them in place and never whole-file-removes
   // them, so they produce no whole-file removal outcome and never appear here.
   const kindByPath = new Map<string, CleanArtifactReport['kind']>(
-    [...fileRecords, ...linkRecords].map((artifact) => [
+    [...fileRecords, ...linkRecords, ...packageRecords].map((artifact) => [
       artifact.path,
       artifact.kind,
     ]),
@@ -1438,6 +1466,9 @@ function cleanWorkspace({
   const linkPathIdentities = linkRecords.map((record) =>
     ownershipPathIdentity(rootDir, record.path),
   )
+  const packagePathIdentities = packageRecords.map((record) =>
+    ownershipPathIdentity(rootDir, record.path),
+  )
 
   // ── PHASE A: PREDICT (read-only, no mutation) ──────────────────────────────────
   // Whole-path removals: 'applied' means the strip WILL run (proven + on-disk match),
@@ -1448,6 +1479,9 @@ function cleanWorkspace({
   )
   const linkPredicted = linkRemovals.map((removal) =>
     planLinkRemovalResult(removal, rootDir),
+  )
+  const packagePredicted = packageRecords.map((record) =>
+    planPackageRemoval(record, rootDir),
   )
 
   const ownedEntryPlans = ownedEntryRecords.map((record) =>
@@ -1501,6 +1535,9 @@ function cleanWorkspace({
   const keptLinkClaims = linkRecords
     .filter((_, index) => linkPredicted[index] === 'declined')
     .map(serializeKeptArtifact)
+  const keptPackageClaims = packageRecords
+    .filter((_, index) => packagePredicted[index] === 'declined')
+    .map(serializeKeptArtifact)
   const keptEntryClaims = ownedEntryPlans
     .map((plan) => plan.newClaim)
     .filter((claim): claim is OwnedArtifact => claim !== undefined)
@@ -1512,6 +1549,7 @@ function cleanWorkspace({
     ...keptSurfaceClaims,
     ...keptFileClaims,
     ...keptLinkClaims,
+    ...keptPackageClaims,
     ...keptEntryClaims,
     ...keptArrayClaims,
   ]
@@ -1542,6 +1580,13 @@ function cleanWorkspace({
           path: record.path,
           kind: kindByPath.get(record.path) ?? 'symlink',
           state: artifactStateFromResult(linkPredicted[index]),
+        }),
+      ),
+      ...packageRecords.map(
+        (record, index): CleanArtifactReport => ({
+          path: record.path,
+          kind: 'package',
+          state: artifactStateFromResult(packagePredicted[index]),
         }),
       ),
     ]
@@ -1640,6 +1685,15 @@ function cleanWorkspace({
           ownershipPathIdentity(rootDir, record.path),
         ),
     )
+    const packageApprovedAtCommit = packageRecords.map(
+      (record, index) =>
+        packagePredicted[index] === 'applied' &&
+        sameOwnershipPath(
+          packagePathIdentities[index],
+          ownershipPathIdentity(rootDir, record.path),
+        ) &&
+        planPackageRemoval(record, rootDir) === 'applied',
+    )
     const approvedFileRemovals = fileRemovals.filter(
       (_, index) => fileApprovedAtCommit[index],
     )
@@ -1660,6 +1714,19 @@ function cleanWorkspace({
     const linkOutcomes = removalOutcomes.slice(approvedFileRemovals.length)
     let fileOutcomeIndex = 0
     let linkOutcomeIndex = 0
+    const packageOutcomes = packageRecords.map((record, index) => {
+      if (packagePredicted[index] !== 'applied') return packagePredicted[index]
+      if (!packageApprovedAtCommit[index]) return 'declined'
+      try {
+        fs.rmSync(path.join(rootDir, record.path), {
+          recursive: true,
+          force: true,
+        })
+        return 'applied' as const
+      } catch {
+        return 'declined' as const
+      }
+    })
 
     artifacts = [
       ...fileRecords.map((record, index): CleanArtifactReport => {
@@ -1692,6 +1759,13 @@ function cleanWorkspace({
           state: artifactStateFromResult(result),
         }
       }),
+      ...packageRecords.map(
+        (record, index): CleanArtifactReport => ({
+          path: record.path,
+          kind: 'package',
+          state: artifactStateFromResult(packageOutcomes[index]),
+        }),
+      ),
     ]
     const coauthored = executeCoauthoredCleanPlans(
       ownedEntryPlans,

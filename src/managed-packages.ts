@@ -7,9 +7,22 @@ import { normalizedRelativePath } from './paths.ts'
 /** Marker file name written inside managed runtime skill directories. */
 const MANAGED_MARKER = '.agentplan-owned'
 
-/** Lists non-marker files inside a managed package directory, sorted for deterministic hashing. */
-function managedPackageFiles(directory: string): string[] {
-  const files: string[] = []
+type ManagedPackageFile = {
+  relativePath: string
+  content: Buffer
+}
+
+/**
+ * Reads a complete package tree without dereferencing links. Runtime packages
+ * are self-contained snapshots, so accepting a source symlink would make the
+ * marker prove different bytes from the path the agent later reads.
+ */
+function readManagedPackage(directory: string): ManagedPackageFile[] {
+  if (!fs.lstatSync(directory).isDirectory()) {
+    throw new Error(`Skill package ${directory} is not a directory`)
+  }
+
+  const files: ManagedPackageFile[] = []
 
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     if (entry.name === MANAGED_MARKER) {
@@ -19,34 +32,96 @@ function managedPackageFiles(directory: string): string[] {
     const entryPath = path.join(directory, entry.name)
 
     if (entry.isDirectory()) {
-      files.push(...managedPackageFiles(entryPath))
+      for (const nested of readManagedPackage(entryPath)) {
+        files.push({
+          relativePath: normalizedRelativePath(
+            path.join(entry.name, nested.relativePath),
+          ),
+          content: nested.content,
+        })
+      }
       continue
     }
 
     if (entry.isFile()) {
-      files.push(entryPath)
+      files.push({
+        relativePath: entry.name,
+        content: fs.readFileSync(entryPath),
+      })
+      continue
     }
+
+    throw new Error(
+      `Skill package ${directory} contains unsupported source entry ${entryPath}; symlinks and special files are not supported`,
+    )
   }
 
-  return files.sort((left, right) => left.localeCompare(right))
+  return files.sort((left, right) =>
+    left.relativePath.localeCompare(right.relativePath),
+  )
 }
 
-/** Content-addressed hash of a managed skill package directory. */
-function managedPackageHash(packageDir: string): string {
+/** Content-addressed hash of a package tree snapshot. */
+function managedPackageFilesHash(files: ManagedPackageFile[]): string {
   const hash = crypto.createHash('sha256')
 
-  for (const filePath of managedPackageFiles(packageDir)) {
-    const relativePath = normalizedRelativePath(
-      path.relative(packageDir, filePath),
-    )
-
-    hash.update(relativePath)
+  for (const file of files) {
+    hash.update(file.relativePath)
     hash.update('\0')
-    hash.update(fs.readFileSync(filePath))
+    hash.update(file.content)
     hash.update('\0')
   }
 
   return hash.digest('hex')
+}
+
+/** Content-addressed hash of a managed skill package directory. */
+function managedPackageHash(packageDir: string): string {
+  return managedPackageFilesHash(readManagedPackage(packageDir))
+}
+
+/**
+ * Returns the source package hash for the marker-era shape that linked only
+ * `SKILL.md` into the runtime. It is deliberately narrow: accepting any other
+ * symlink would let an unowned runtime directory inherit source ownership.
+ */
+function legacyLinkedPackageHash(
+  packageDir: string,
+  sourceDir: string,
+): string | null {
+  try {
+    if (!fs.lstatSync(packageDir).isDirectory()) return null
+
+    const entries = fs.readdirSync(packageDir).sort()
+    if (
+      entries.length !== 2 ||
+      entries[0] !== MANAGED_MARKER ||
+      entries[1] !== 'SKILL.md'
+    ) {
+      return null
+    }
+
+    const marker = JSON.parse(
+      fs.readFileSync(path.join(packageDir, MANAGED_MARKER), 'utf8'),
+    ) as ManagedRuntimeMarker
+    const skillPath = path.join(packageDir, 'SKILL.md')
+    const sourceHash = managedPackageHash(sourceDir)
+
+    if (
+      marker.schemaVersion !== 1 ||
+      marker.packageSha256 !== sourceHash ||
+      !fs.lstatSync(skillPath).isSymbolicLink()
+    ) {
+      return null
+    }
+
+    return path.resolve(packageDir, fs.readlinkSync(skillPath)) ===
+      path.join(sourceDir, 'SKILL.md')
+      ? sourceHash
+      : null
+  } catch {
+    return null
+  }
 }
 
 /** Shape of the JSON marker written inside managed runtime skill directories. */
@@ -55,4 +130,12 @@ type ManagedRuntimeMarker = {
   packageSha256?: unknown
 }
 
-export { MANAGED_MARKER, type ManagedRuntimeMarker, managedPackageHash }
+export {
+  MANAGED_MARKER,
+  type ManagedPackageFile,
+  type ManagedRuntimeMarker,
+  managedPackageFilesHash,
+  managedPackageHash,
+  legacyLinkedPackageHash,
+  readManagedPackage,
+}

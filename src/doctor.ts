@@ -26,6 +26,7 @@ import type {
   OwnedEntryStrategyResolver,
 } from './artifacts/doctor.ts'
 import { hashText, parseJsonc } from './validation.ts'
+import { MANAGED_MARKER, managedPackageHash } from './managed-packages.ts'
 import { list } from './list.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import { loadInheritedConfig } from './declared-config.ts'
@@ -1114,7 +1115,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
 type DoctorArtifactReport = {
   id: string
   path: string
-  kind: 'file' | 'symlink' | 'native-file'
+  kind: 'file' | 'symlink' | 'native-file' | 'package'
   ownerProof: string
   diskProof: string | null
   match: boolean
@@ -1200,6 +1201,24 @@ function readArtifactDiskProof(
       if (!fs.lstatSync(absolutePath).isFile()) return null
 
       return hashText(fs.readFileSync(absolutePath, 'utf8'))
+    } catch {
+      return null
+    }
+  }
+
+  if (entry.kind === 'package') {
+    try {
+      if (!fs.lstatSync(absolutePath).isDirectory()) return null
+
+      const marker = JSON.parse(
+        fs.readFileSync(path.join(absolutePath, MANAGED_MARKER), 'utf8'),
+      ) as { schemaVersion?: unknown; packageSha256?: unknown }
+      const packageSha256 = managedPackageHash(absolutePath)
+
+      return marker.schemaVersion === 1 &&
+        marker.packageSha256 === packageSha256
+        ? packageSha256
+        : null
     } catch {
       return null
     }
@@ -1305,7 +1324,11 @@ function buildDoctorReport(
     )
     .map((entry) => {
       const ownerProof =
-        entry.kind === 'symlink' ? entry.linkTarget : entry.contentHash
+        entry.kind === 'symlink'
+          ? entry.linkTarget
+          : entry.kind === 'package'
+            ? entry.packageSha256
+            : entry.contentHash
 
       const diskProof = readArtifactDiskProof(entry, rootDir)
 

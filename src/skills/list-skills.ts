@@ -8,7 +8,11 @@ import {
   resolveUserPath,
   siblingGeneratedPath,
 } from '../paths.ts'
-import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
+import {
+  legacyLinkedPackageHash,
+  MANAGED_MARKER,
+  managedPackageHash,
+} from '../managed-packages.ts'
 import type { ManagedRuntimeMarker } from '../managed-packages.ts'
 import { parseSkillFile, runtimeDirectoryName } from './skill-helpers.ts'
 import {
@@ -198,6 +202,7 @@ function legacyMarkerIsHealthy(
 
     return (
       marker.schemaVersion === 1 &&
+      marker.packageSha256 === managedPackageHash(entryPath) &&
       marker.packageSha256 === managedPackageHash(packagePath)
     )
   } catch {
@@ -216,14 +221,17 @@ function runtimeEntryIsHealthy({
   skill: LockSkill
 }): boolean {
   if (
-    skill.materialization === 'linked' &&
+    skill.materialization === 'copied' &&
     typeof skill.sourcePath === 'string'
   ) {
     const sourcePath = path.join(repoRoot, skill.sourcePath)
 
     return (
-      symlinkPointsTo(entryPath, sourcePath) ||
-      legacyMarkerIsHealthy(entryPath, sourcePath)
+      legacyMarkerIsHealthy(entryPath, sourcePath) ||
+      legacyLinkedPackageHash(entryPath, sourcePath) !== null ||
+      // Pre-copy runtime links are accepted only until the next generate can
+      // migrate them; a repointed link still fails this proof.
+      symlinkPointsTo(entryPath, sourcePath)
     )
   }
 

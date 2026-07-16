@@ -36,7 +36,10 @@ import type {
 import { retainDatetimeDeclinedEntryHashes } from './settings/settings-plan.ts'
 import type { SettingsEntriesRetention } from './settings/settings-plan.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
-import { removeLegacySkillPackages } from './skills/runtime-artifacts.ts'
+import {
+  materializeManagedPackages,
+  removeLegacySkillPackages,
+} from './skills/runtime-artifacts.ts'
 import type { SkillRuntimePlan } from './skills/runtime-artifacts.ts'
 import {
   isCaseInsensitiveFilesystem,
@@ -1177,12 +1180,18 @@ function applySkillRuntime(
     result: 'applied',
   }))
 
+  const packageOutcomes = materializeManagedPackages({
+    rootDir,
+    writes: runtime.packageWrites,
+    removals: runtime.packageRemovals,
+  })
+
   const runtimeOutcomes = materializeArtifacts({
     operations: runtime.operations,
     rootDir,
   })
 
-  return [...legacyOutcomes, ...runtimeOutcomes]
+  return [...legacyOutcomes, ...packageOutcomes, ...runtimeOutcomes]
 }
 
 /**

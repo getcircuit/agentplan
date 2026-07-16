@@ -54,6 +54,9 @@ type OwnedArrayEntryPaths = Record<string, OwnedArrayPathRecord>
  * - `file`: agentplan wrote the whole file; ownership proven by content hash.
  * - `symlink`: agentplan created the link; proven by the exact link target it
  *   created (a hash cannot describe a link).
+ * - `package`: agentplan copied a complete skill package; proven by one hash
+ *   over every non-marker file in that directory. The marker repeats this hash
+ *   on disk so package replacement and deletion can reject user additions.
  * - `owned-entries`: agentplan owns only individual MCP server entries inside a
  *   user-owned native config file (opencode.json, .gemini/settings.json,
  *   .codex/config.toml). The file belongs to the user; `entries` proves which
@@ -81,6 +84,7 @@ type OwnedArrayEntryPaths = Record<string, OwnedArrayPathRecord>
 type OwnedArtifact =
   | { id: string; path: string; kind: 'file'; contentHash: string }
   | { id: string; path: string; kind: 'symlink'; linkTarget: string }
+  | { id: string; path: string; kind: 'package'; packageSha256: string }
   | {
       id: string
       path: string
@@ -244,6 +248,16 @@ function parseOwnedArtifacts(value: unknown): OwnedArtifact[] {
         path: record.path,
         kind: 'symlink',
         linkTarget: record.linkTarget,
+      })
+    } else if (
+      record.kind === 'package' &&
+      typeof record.packageSha256 === 'string'
+    ) {
+      entries.push({
+        id: record.id,
+        path: record.path,
+        kind: 'package',
+        packageSha256: record.packageSha256,
       })
     } else if (
       record.kind === 'native-file' &&

@@ -153,7 +153,7 @@ test('folder skills sources install as standalone skills before agent wrappers',
     expect.objectContaining({
       name: 'acme-coding',
       source: 'knowledge:skills/acme-coding',
-      materialization: 'linked',
+      materialization: 'copied',
     }),
   ])
   expect(fs.existsSync('/workspace/.agents/skills/acme-coding/SKILL.md')).toBe(
@@ -815,7 +815,7 @@ test('source glob resolves matching directories', () => {
   expect(names).toEqual(['backend-only', 'web-only'])
   // Global skills are linked into the runtime surface.
   expect(
-    result.lock.every((e: SkillLockEntry) => e.materialization === 'linked'),
+    result.lock.every((e: SkillLockEntry) => e.materialization === 'copied'),
   ).toBe(true)
 })
 
@@ -845,7 +845,7 @@ test('source roots discover nested skill packages recursively', () => {
 
   expect(result.lock).toEqual([
     expect.objectContaining({
-      materialization: 'linked',
+      materialization: 'copied',
       name: 'acme-ai-instruction-writing',
       source: 'skills:acme/ai/instruction-writing',
     }),
@@ -969,15 +969,15 @@ test('runtime packages get ownership ledger entries with kind-specific proofs', 
 
   const result = generateWithInventory(options)
 
-  // A linked (global) package proves ownership by link target; a proxied
+  // A copied (global) package proves ownership by its complete package hash; a proxied
   // (scoped) package proves it by the generated SKILL.md content hash.
   expect(result.runtime.ledger).toEqual(
     expect.arrayContaining([
       {
         id: 'skill:acme-pr',
         path: '.agents/skills/acme-pr',
-        kind: 'symlink',
-        linkTarget: '../../skills/acme-pr',
+        kind: 'package',
+        packageSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
       },
       {
         id: 'skill:frontend-customer-facing',

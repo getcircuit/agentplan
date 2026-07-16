@@ -66,7 +66,7 @@ Exit codes: `0` on success (including dry runs and no-ops), `1` on error.
 
 ### clean
 
-Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: clean first rewrites or deletes manifest authority, then removes approved instruction copies, harness bridge symlinks, skill runtime symlinks, and custom-agent files; splices managed MCP/settings content from user-owned config files; and removes a matching `AGENTS.md`.
+Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: clean first rewrites or deletes manifest authority, then removes approved instruction copies, harness bridge symlinks, copied skill runtime packages, and custom-agent files; splices managed MCP/settings content from user-owned config files; and removes a matching `AGENTS.md`.
 
 ```
 agentplan clean [--config <path>] [--dry-run] [--json | --text]

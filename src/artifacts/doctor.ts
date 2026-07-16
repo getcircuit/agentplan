@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { hashText } from '../validation.ts'
+import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
 import { type OwnedArtifact, type OwnedEntryArtifact } from './ledger.ts'
 import { type OwnedEntryFormatStrategy } from './owned-entry.ts'
 
@@ -167,6 +168,31 @@ function doctorOwnedArtifactsOnDisk(
       entry.kind === 'owned-entries' ||
       entry.kind === 'owned-array-entries'
     ) {
+      continue
+    }
+
+    if (entry.kind === 'package') {
+      try {
+        if (!fs.lstatSync(absolutePath).isDirectory()) {
+          issues.push({ entry, state: 'diverged' })
+          continue
+        }
+        const marker = JSON.parse(
+          fs.readFileSync(path.join(absolutePath, MANAGED_MARKER), 'utf8'),
+        ) as { schemaVersion?: unknown; packageSha256?: unknown }
+        if (
+          marker.schemaVersion !== 1 ||
+          marker.packageSha256 !== entry.packageSha256 ||
+          managedPackageHash(absolutePath) !== entry.packageSha256
+        ) {
+          issues.push({ entry, state: 'diverged' })
+        }
+      } catch {
+        issues.push({
+          entry,
+          state: fs.existsSync(absolutePath) ? 'diverged' : 'missing',
+        })
+      }
       continue
     }
 

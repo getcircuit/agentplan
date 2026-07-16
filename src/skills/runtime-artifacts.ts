@@ -13,15 +13,24 @@ import {
   parentRealpathWithinRoot,
 } from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
-import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
-import type { ManagedRuntimeMarker } from '../managed-packages.ts'
+import {
+  legacyLinkedPackageHash,
+  MANAGED_MARKER,
+  managedPackageFilesHash,
+  managedPackageHash,
+  readManagedPackage,
+} from '../managed-packages.ts'
+import type {
+  ManagedPackageFile,
+  ManagedRuntimeMarker,
+} from '../managed-packages.ts'
 import { hashText } from '../validation.ts'
 import { generatedProxyShapeMatches } from './runtime-skill-state.ts'
 
-/** A linked or proxied package the current run wants in the runtime. */
+/** A copied or proxied package the current run wants in the runtime. */
 type DesiredSkillRuntimeEntry =
   | {
-      materialization: 'linked'
+      materialization: 'copied'
       runtimeName: string
       runtimeDir: string
       sourceDir: string
@@ -39,6 +48,8 @@ type DesiredSkillRuntimeEntry =
 type SkillRuntimePlan = {
   operations: ArtifactOperations
   ledger: OwnedArtifact[]
+  packageWrites: ManagedPackageWrite[]
+  packageRemovals: ManagedPackageRemoval[]
   /**
    * Root-relative directories from the deprecated `.agentplan-owned` marker
    * era. They hold copied files of unknown shape, so they are replaced
@@ -46,6 +57,25 @@ type SkillRuntimePlan = {
    * the file-granular executor. Delete this channel when marker support ends.
    */
   legacyRemovals: string[]
+}
+
+type ManagedPackageWrite = {
+  rootRelativePath: string
+  files: ManagedPackageFile[]
+  packageSha256: string
+  /** The exact prior package hash required before wholesale replacement. */
+  previousPackageSha256?: string
+  /** Source used to prove and migrate the marker-era linked package shape. */
+  previousLegacyLinkedSourceDir?: string
+  /** Old global-skill symlinks accepted only during migration. */
+  acceptedLinkTargets?: string[]
+  /** A managed proxy can be replaced by a package only with this file proof. */
+  previousProxyHash?: string
+}
+
+type ManagedPackageRemoval = {
+  rootRelativePath: string
+  packageSha256: string
 }
 
 /** What is on disk right now at one runtime path. */
@@ -70,6 +100,8 @@ function planSkillRuntimeArtifacts({
   const operations = emptyOperations()
   const ledger: OwnedArtifact[] = []
   const legacyRemovals: string[] = []
+  const packageWrites: ManagedPackageWrite[] = []
+  const packageRemovals: ManagedPackageRemoval[] = []
   const runtimeRootRelative = path.relative(rootDir, runtimeSkillsRoot)
 
   operations.ensureDirs.push(runtimeRootRelative)
@@ -98,6 +130,7 @@ function planSkillRuntimeArtifacts({
     planStaleEntry({
       ledgerEntry: previousEntry,
       legacyRemovals,
+      packageRemovals,
       operations,
       rootDir,
       runtimeName,
@@ -111,12 +144,13 @@ function planSkillRuntimeArtifacts({
       ledger,
       ledgerById,
       legacyRemovals,
+      packageWrites,
       operations,
       rootDir,
     })
   }
 
-  return { operations, ledger, legacyRemovals }
+  return { operations, ledger, legacyRemovals, packageWrites, packageRemovals }
 }
 
 function planDesiredEntry({
@@ -124,6 +158,7 @@ function planDesiredEntry({
   ledger,
   ledgerById,
   legacyRemovals,
+  packageWrites,
   operations,
   rootDir,
 }: {
@@ -131,6 +166,7 @@ function planDesiredEntry({
   ledger: OwnedArtifact[]
   ledgerById: Map<string, OwnedArtifact>
   legacyRemovals: string[]
+  packageWrites: ManagedPackageWrite[]
   operations: ArtifactOperations
   rootDir: string
 }): void {
@@ -138,98 +174,98 @@ function planDesiredEntry({
   const ledgerEntry = ledgerById.get(`skill:${entry.runtimeName}`)
   const packageRelative = path.relative(rootDir, entry.runtimeDir)
 
-  if (entry.materialization === 'linked') {
-    const linkTarget = path.relative(
-      path.dirname(entry.runtimeDir),
-      entry.sourceDir,
-    )
-
+  if (entry.materialization === 'copied') {
+    const files = readManagedPackage(entry.sourceDir)
+    const packageSha256 = managedPackageFilesHash(files)
     const ownedEntry: OwnedArtifact = {
       id: `skill:${entry.runtimeName}`,
       path: packageRelative,
-      kind: 'symlink',
-      linkTarget,
+      kind: 'package',
+      packageSha256,
     }
 
-    if (state.type === 'symlink') {
-      if (state.rawTarget === linkTarget) {
-        ledger.push(ownedEntry)
+    if (state.type === 'absent') {
+      packageWrites.push({
+        rootRelativePath: packageRelative,
+        files,
+        packageSha256,
+      })
+      ledger.push(ownedEntry)
+      return
+    }
 
+    if (state.type === 'legacy-dir') {
+      const currentSha256 = packageHashIfHealthy(entry.runtimeDir)
+      const legacyLinkedSha256 = legacyLinkedPackageHash(
+        entry.runtimeDir,
+        entry.sourceDir,
+      )
+
+      if (legacyLinkedSha256 !== null) {
+        packageWrites.push({
+          rootRelativePath: packageRelative,
+          files,
+          packageSha256,
+          previousLegacyLinkedSourceDir: entry.sourceDir,
+        })
+        ledger.push(ownedEntry)
         return
       }
 
+      if (currentSha256 === null) return
+      if (currentSha256 === packageSha256) {
+        ledger.push(ownedEntry)
+        return
+      }
+      if (
+        ledgerEntry?.kind === 'package' &&
+        ledgerEntry.packageSha256 !== currentSha256
+      ) {
+        return
+      }
+      packageWrites.push({
+        rootRelativePath: packageRelative,
+        files,
+        packageSha256,
+        previousPackageSha256: currentSha256,
+      })
+      ledger.push(ownedEntry)
+      return
+    }
+
+    if (state.type === 'symlink') {
       const accepted = managedLinkTargets({
         current: state,
         entry,
         ledgerEntry,
         runtimeDir: entry.runtimeDir,
       })
-
-      if (!accepted.includes(state.rawTarget)) {
-        // A symlink the user pointed somewhere else stays theirs.
-        return
-      }
-
-      operations.linkWrites.push({
+      if (!accepted.includes(state.rawTarget)) return
+      packageWrites.push({
         rootRelativePath: packageRelative,
-        target: linkTarget,
-        acceptedTargets: accepted,
+        files,
+        packageSha256,
+        acceptedLinkTargets: accepted,
       })
       ledger.push(ownedEntry)
-
-      return
-    }
-
-    if (state.type === 'absent') {
-      operations.linkWrites.push({
-        rootRelativePath: packageRelative,
-        target: linkTarget,
-        acceptedTargets: [],
-      })
-      ledger.push(ownedEntry)
-
-      return
-    }
-
-    if (state.type === 'legacy-dir') {
-      legacyRemovals.push(packageRelative)
-      operations.linkWrites.push({
-        rootRelativePath: packageRelative,
-        target: linkTarget,
-        acceptedTargets: [],
-      })
-      ledger.push(ownedEntry)
-
       return
     }
 
     if (state.type === 'proxy-dir') {
       const proof = proxyRemovalProof({
         content: state.skillFileContent,
-        entry,
+        entry: null,
         ledgerEntry,
       })
-
       if (proof === null) return
-      // Replacing a managed proxy with a link: remove the generated file (the
-      // executor runs removals before link writes), then create the link.
-      operations.removals.push({
-        rootRelativePath: path.posix.join(packageRelative, 'SKILL.md'),
-        previousContentHash: proof,
-        prune: true,
-        pruneWithin: path.relative(rootDir, path.dirname(entry.runtimeDir)),
-      })
-      operations.linkWrites.push({
+      packageWrites.push({
         rootRelativePath: packageRelative,
-        target: linkTarget,
-        acceptedTargets: [],
+        files,
+        packageSha256,
+        previousProxyHash: proof,
       })
       ledger.push(ownedEntry)
-
-      return
     }
-
-    // An unmanaged directory or file with the package's name is the user's.
     return
   }
 
@@ -332,6 +368,7 @@ function pathContainedUnder(base: string, candidate: string): boolean {
 function planStaleEntry({
   ledgerEntry,
   legacyRemovals,
+  packageRemovals,
   operations,
   rootDir,
   runtimeName,
@@ -339,6 +376,7 @@ function planStaleEntry({
 }: {
   ledgerEntry: OwnedArtifact
   legacyRemovals: string[]
+  packageRemovals: ManagedPackageRemoval[]
   operations: ArtifactOperations
   rootDir: string
   runtimeName: string
@@ -359,6 +397,16 @@ function planStaleEntry({
   }
 
   if (state.type === 'legacy-dir') {
+    if (
+      ledgerEntry.kind === 'package' &&
+      packageHashIfHealthy(runtimeDir) === ledgerEntry.packageSha256
+    ) {
+      packageRemovals.push({
+        rootRelativePath: packageRelative,
+        packageSha256: ledgerEntry.packageSha256,
+      })
+      return
+    }
     legacyRemovals.push(packageRelative)
 
     return
@@ -398,7 +446,7 @@ function planStaleEntry({
 
 /**
  * The raw link targets that prove a symlink at this package path is managed:
- * the ledger-recorded target and, for a desired linked entry, the spelling its
+ * the ledger-recorded target and, for a desired copied entry, the spelling its
  * source would produce plus the current raw value when it resolves to that
  * managed source directory (the desired-identity shape is the first-run
  * adoption marker for links written before the ledger existed).
@@ -420,7 +468,7 @@ function managedLinkTargets({
     accepted.push(ledgerEntry.linkTarget)
   }
 
-  if (entry && entry.materialization === 'linked') {
+  if (entry && entry.materialization === 'copied') {
     const sourceDir = entry.sourceDir
 
     accepted.push(path.relative(path.dirname(runtimeDir), sourceDir))
@@ -587,20 +635,146 @@ function removeLegacySkillPackages(
  * malformed, or unreadable marker proves nothing and returns false.
  */
 function legacyPackageOwnershipProven(packageDir: string): boolean {
-  const markerPath = path.join(packageDir, MANAGED_MARKER)
+  return packageHashIfHealthy(packageDir) !== null
+}
 
-  if (!fs.existsSync(markerPath)) return false
+/** Returns the marker-proven package hash, or null for a user-owned tree. */
+function packageHashIfHealthy(packageDir: string): string | null {
   try {
+    if (!fs.lstatSync(packageDir).isDirectory()) return null
+
+    const markerPath = path.join(packageDir, MANAGED_MARKER)
     const marker: unknown = JSON.parse(fs.readFileSync(markerPath, 'utf8'))
 
-    if (!isManagedRuntimeMarker(marker)) return false
-    return (
-      marker.schemaVersion === 1 &&
-      marker.packageSha256 === managedPackageHash(packageDir)
-    )
+    if (!isManagedRuntimeMarker(marker)) return null
+    if (
+      marker.schemaVersion !== 1 ||
+      typeof marker.packageSha256 !== 'string'
+    ) {
+      return null
+    }
+    return marker.packageSha256 === managedPackageHash(packageDir)
+      ? marker.packageSha256
+      : null
   } catch {
-    return false
+    return null
   }
+}
+
+/** Applies package writes/removals after re-proving the complete package tree. */
+function materializeManagedPackages({
+  rootDir,
+  writes,
+  removals,
+}: {
+  rootDir: string
+  writes: ManagedPackageWrite[]
+  removals: ManagedPackageRemoval[]
+}): {
+  rootRelativePath: string
+  operation: 'write' | 'remove'
+  result: 'applied' | 'unchanged' | 'declined'
+}[] {
+  const outcomes: {
+    rootRelativePath: string
+    operation: 'write' | 'remove'
+    result: 'applied' | 'unchanged' | 'declined'
+  }[] = []
+  const recordOutcome = (
+    rootRelativePath: string,
+    operation: 'write' | 'remove',
+    result: 'applied' | 'unchanged' | 'declined',
+  ) => outcomes.push({ rootRelativePath, operation, result })
+
+  for (const removal of removals) {
+    const target = path.join(rootDir, removal.rootRelativePath)
+    if (
+      !pathContainedUnder(rootDir, target) ||
+      !parentRealpathWithinRoot(rootDir, target)
+    ) {
+      recordOutcome(removal.rootRelativePath, 'remove', 'declined')
+      continue
+    }
+    if (!fs.existsSync(target)) {
+      recordOutcome(removal.rootRelativePath, 'remove', 'unchanged')
+      continue
+    }
+    if (packageHashIfHealthy(target) !== removal.packageSha256) {
+      recordOutcome(removal.rootRelativePath, 'remove', 'declined')
+      continue
+    }
+    fs.rmSync(target, { recursive: true, force: true })
+    recordOutcome(removal.rootRelativePath, 'remove', 'applied')
+  }
+
+  for (const write of writes) {
+    const target = path.join(rootDir, write.rootRelativePath)
+    if (
+      !pathContainedUnder(rootDir, target) ||
+      !parentRealpathWithinRoot(rootDir, target)
+    ) {
+      recordOutcome(write.rootRelativePath, 'write', 'declined')
+      continue
+    }
+    const state = classifyRuntimeDir(target)
+    if (state.type === 'legacy-dir') {
+      const legacyLinkedIsProven =
+        write.previousLegacyLinkedSourceDir !== undefined &&
+        legacyLinkedPackageHash(target, write.previousLegacyLinkedSourceDir) !==
+          null
+      const packageIsProven =
+        write.previousPackageSha256 !== undefined &&
+        packageHashIfHealthy(target) === write.previousPackageSha256
+
+      if (!legacyLinkedIsProven && !packageIsProven) {
+        recordOutcome(write.rootRelativePath, 'write', 'declined')
+        continue
+      }
+      fs.rmSync(target, { recursive: true, force: true })
+    } else if (state.type === 'symlink') {
+      if (!write.acceptedLinkTargets?.includes(state.rawTarget)) {
+        recordOutcome(write.rootRelativePath, 'write', 'declined')
+        continue
+      }
+      fs.unlinkSync(target)
+    } else if (state.type === 'proxy-dir') {
+      if (
+        write.previousProxyHash === undefined ||
+        hashText(state.skillFileContent) !== write.previousProxyHash
+      ) {
+        recordOutcome(write.rootRelativePath, 'write', 'declined')
+        continue
+      }
+      fs.rmSync(target, { recursive: true, force: true })
+    } else if (state.type === 'unmanaged') {
+      recordOutcome(write.rootRelativePath, 'write', 'declined')
+      continue
+    }
+
+    const temp = path.join(
+      path.dirname(target),
+      `.${path.basename(target)}.agentplan-${process.pid}-${Math.random().toString(16).slice(2)}`,
+    )
+    try {
+      fs.mkdirSync(temp, { recursive: true })
+      for (const file of write.files) {
+        const destination = path.join(temp, file.relativePath)
+        fs.mkdirSync(path.dirname(destination), { recursive: true })
+        fs.writeFileSync(destination, file.content)
+      }
+      fs.writeFileSync(
+        path.join(temp, MANAGED_MARKER),
+        `${JSON.stringify({ schemaVersion: 1, packageSha256: write.packageSha256 })}\n`,
+      )
+      fs.renameSync(temp, target)
+      recordOutcome(write.rootRelativePath, 'write', 'applied')
+    } catch {
+      fs.rmSync(temp, { recursive: true, force: true })
+      recordOutcome(write.rootRelativePath, 'write', 'declined')
+    }
+  }
+
+  return outcomes
 }
 
 /** Narrows parsed marker JSON to the marker record shape before reading it. */
@@ -609,11 +783,18 @@ function isManagedRuntimeMarker(value: unknown): value is ManagedRuntimeMarker {
 }
 
 function emptySkillRuntimePlan(): SkillRuntimePlan {
-  return { operations: emptyOperations(), ledger: [], legacyRemovals: [] }
+  return {
+    operations: emptyOperations(),
+    ledger: [],
+    legacyRemovals: [],
+    packageWrites: [],
+    packageRemovals: [],
+  }
 }
 
 export {
   emptySkillRuntimePlan,
+  materializeManagedPackages,
   planSkillRuntimeArtifacts,
   removeLegacySkillPackages,
 }

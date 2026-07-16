@@ -133,7 +133,7 @@ type SkillLockEntry = {
   source: string
   sourcePath: string
   enabled: boolean
-  materialization: 'linked' | 'proxied'
+  materialization: 'copied' | 'proxied'
   matchedBy?: string
   skillsets?: string[]
   note?: string
@@ -876,7 +876,7 @@ function effectiveEntries({
 
 type DesiredRuntimeEntry =
   | {
-      materialization: 'linked'
+      materialization: 'copied'
       runtimeName: string
       runtimeDir: string
       sourceDir: string
@@ -900,7 +900,7 @@ function desiredRuntimeEntry(
 
   if (entry.exposure === 'global') {
     return {
-      materialization: 'linked',
+      materialization: 'copied',
       runtimeName,
       runtimeDir,
       sourceDir: entry.sourcePath,
@@ -1168,7 +1168,7 @@ function skillLockEntry(
     ),
     enabled: entry.enabled,
     materialization:
-      entry.exposure === 'global' ? ('linked' as const) : ('proxied' as const),
+      entry.exposure === 'global' ? ('copied' as const) : ('proxied' as const),
     matchedBy: entry.matchedBy || undefined,
     skillsets: entry.skillsets.length > 0 ? entry.skillsets : undefined,
     note: entry.note || undefined,

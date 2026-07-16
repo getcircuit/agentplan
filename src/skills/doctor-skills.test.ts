@@ -826,7 +826,7 @@ test('validator rejects file:// URL preference', () => {
   expect(result.messages.join('\n')).toMatch(/file:\/\/ URLs are not supported/)
 })
 
-test('a linked skill whose source is deleted without regenerate is stale in list and doctor', () => {
+test('a copied skill whose source is deleted without regenerate is stale in list and doctor', () => {
   // The regression: after collapsing skills onto the unified ledger, list/doctor
   // recompute the inventory from config + on-disk sources. A LINKED skill
   // materialized as a bare managed symlink, then made undesired by deleting its
@@ -849,8 +849,8 @@ test('a linked skill whose source is deleted without regenerate is stale in list
   const configPath = generateWorkspace(options)
   const runtimeLink = '/workspace/.agents/skills/workspace-meta'
 
-  // A bare managed symlink, exactly the shape the linked case gaps on.
-  expect(fs.lstatSync(runtimeLink).isSymbolicLink()).toBe(true)
+  // The copied runtime package remains after its source is removed.
+  expect(fs.lstatSync(runtimeLink).isDirectory()).toBe(true)
 
   // Make it undesired WITHOUT regenerating: delete the source dir only. The
   // dangling symlink and the `skill:workspace-meta` ledger entry survive.

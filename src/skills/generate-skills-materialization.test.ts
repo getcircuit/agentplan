@@ -70,7 +70,7 @@ function expectUserPreferenceSchemaProperty(
   })
 }
 
-test('standalone skills symlink source package entries and folder-scoped skills are proxied', () => {
+test('standalone skills copy complete source packages and folder-scoped skills are proxied', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
       sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
@@ -106,7 +106,7 @@ test('standalone skills symlink source package entries and folder-scoped skills 
   const standalonePath = `${standalonePackage}/SKILL.md`
 
   expect(fs.existsSync(standalonePath)).toBe(true)
-  expect(fs.readlinkSync(standalonePackage)).toBe('../../skills/workspace-meta')
+  expect(fs.lstatSync(standalonePackage).isSymbolicLink()).toBe(false)
   expect(fs.readFileSync(standalonePath, 'utf8')).toContain(
     'Original workspace meta body.',
   )
@@ -119,7 +119,7 @@ test('standalone skills symlink source package entries and folder-scoped skills 
   ).toBe('Reference file.\n')
   expect(
     fs.existsSync('/workspace/.agents/skills/workspace-meta/.agentplan-owned'),
-  ).toBe(false)
+  ).toBe(true)
 
   const proxyPath =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
@@ -168,7 +168,7 @@ test('proxy frontmatter quotes descriptions that contain YAML-sensitive characte
   )
 })
 
-test('standalone legacy managed packages migrate to directory symlinks on generate', () => {
+test('marker-era linked standalone packages are replaced with copied packages', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
       sources: { global: ['skills'], scoped: [] },
@@ -183,31 +183,35 @@ test('standalone legacy managed packages migrate to directory symlinks on genera
     options: { body: 'Migrated source body.' },
   })
   const runtimeDir = '/workspace/.agents/skills/workspace-meta'
+  const sourceDir = path.posix.join(repoRoot, 'skills/workspace-meta')
 
   fs.mkdirSync(runtimeDir, { recursive: true })
   fs.symlinkSync(
-    '../../../skills/workspace-meta/SKILL.md',
+    path.posix.relative(runtimeDir, path.posix.join(sourceDir, 'SKILL.md')),
     path.posix.join(runtimeDir, 'SKILL.md'),
   )
-  // Record the real content hash the marker era wrote, so cleanup can prove it
-  // owns the package and migrate it. A placeholder hash would (correctly) read
-  // as drifted and preserve the directory, defeating the migration this checks.
+  // The marker era linked only SKILL.md, but proved that link against the
+  // source package hash. Generate accepts precisely this old shape once, then
+  // materializes a self-contained copied package.
   fs.writeFileSync(
     path.posix.join(runtimeDir, '.agentplan-owned'),
     `${JSON.stringify({
       schemaVersion: 1,
-      packageSha256: managedPackageHash(runtimeDir),
+      packageSha256: managedPackageHash(sourceDir),
     })}\n`,
   )
 
   executePlans(generateSkills(options))
 
-  expect(fs.readlinkSync(runtimeDir)).toBe('../../skills/workspace-meta')
+  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(false)
+  expect(
+    fs.lstatSync(path.posix.join(runtimeDir, 'SKILL.md')).isSymbolicLink(),
+  ).toBe(false)
   expect(
     fs.readFileSync(path.posix.join(runtimeDir, 'SKILL.md'), 'utf8'),
   ).toContain('Migrated source body.')
   expect(fs.existsSync(path.posix.join(runtimeDir, '.agentplan-owned'))).toBe(
-    false,
+    true,
   )
 })
 
@@ -698,7 +702,7 @@ test('same-name standalone skills retarget stale managed symlinks', () => {
 
   const runtimeDir = '/workspace/.agents/skills/workspace-meta'
 
-  expect(fs.readlinkSync(runtimeDir)).toBe('../../skills-b/workspace-meta')
+  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(false)
   expect(
     fs.readFileSync(path.posix.join(runtimeDir, 'SKILL.md'), 'utf8'),
   ).toContain('New package body.')
@@ -793,10 +797,7 @@ test('same-name generated proxies can become managed links', () => {
 
   const runtimeDir = '/workspace/.agents/skills/frontend-customer-facing'
 
-  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(true)
-  expect(fs.readlinkSync(runtimeDir)).toBe(
-    '../../skills/frontend-customer-facing',
-  )
+  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(false)
   expect(
     fs.readFileSync(path.posix.join(runtimeDir, 'SKILL.md'), 'utf8'),
   ).toContain('Standalone package.')
@@ -822,7 +823,7 @@ test('previously managed runtime names preserve user-owned replacement packages'
 
   const runtimeDir = '/workspace/.agents/skills/workspace-meta'
 
-  fs.unlinkSync(runtimeDir)
+  fs.rmSync(runtimeDir, { recursive: true, force: true })
   fs.mkdirSync(runtimeDir, { recursive: true })
   fs.writeFileSync(
     path.posix.join(runtimeDir, 'SKILL.md'),
@@ -949,7 +950,7 @@ test('ledger alone removes both a linked and a proxied skill no longer desired',
   const proxiedFile =
     '/workspace/.agents/skills/frontend-customer-facing/SKILL.md'
 
-  expect(fs.lstatSync(linkedDir).isSymbolicLink()).toBe(true)
+  expect(fs.lstatSync(linkedDir).isSymbolicLink()).toBe(false)
   expect(fs.existsSync(proxiedFile)).toBe(true)
 
   // The ledger from the first run carries both artifacts with their proofs.
@@ -998,12 +999,12 @@ test('ledger alone flips a linked skill to a proxy in place', () => {
 
   const runtimeDir = '/workspace/.agents/skills/frontend-customer-facing'
 
-  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(true)
+  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(false)
 
   const ledger = firstResult.runtime.ledger
 
   expect(ledger).toMatchObject([
-    { id: 'skill:frontend-customer-facing', kind: 'symlink' },
+    { id: 'skill:frontend-customer-facing', kind: 'package' },
   ])
 
   // Same runtime name, now sourced from a folder-scoped package so it must be
@@ -1057,7 +1058,7 @@ test('a user-owned symlink at a managed path survives ledger reconciliation', ()
   // matches neither the ledger's recorded target nor any desired source, so
   // the ledger proof fails and the symlink must be preserved.
   fs.mkdirSync('/workspace/user-skill', { recursive: true })
-  fs.unlinkSync(runtimeDir)
+  fs.rmSync(runtimeDir, { recursive: true, force: true })
   fs.symlinkSync('../../user-skill', runtimeDir)
 
   const result = generateWithInventory({

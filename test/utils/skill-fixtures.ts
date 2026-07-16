@@ -3,7 +3,10 @@ import fs from 'node:fs'
 
 import type { SkillGeneratorOptions } from '../../src/skills/generate-skills.ts'
 import { materializeArtifacts } from '../../src/artifacts/materialize.ts'
-import { removeLegacySkillPackages } from '../../src/skills/runtime-artifacts.ts'
+import {
+  materializeManagedPackages,
+  removeLegacySkillPackages,
+} from '../../src/skills/runtime-artifacts.ts'
 import type { SkillRuntimePlan } from '../../src/skills/runtime-artifacts.ts'
 
 type GenerateResult = {
@@ -145,6 +148,11 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
 function executePlans(result: GenerateResult, rootDir = '/workspace'): void {
   // Mirror applySkillRuntime exactly: legacy cleanup, then the engine ops.
   removeLegacySkillPackages(rootDir, result.runtime.legacyRemovals)
+  materializeManagedPackages({
+    rootDir,
+    writes: result.runtime.packageWrites,
+    removals: result.runtime.packageRemovals,
+  })
   materializeArtifacts({ operations: result.runtime.operations, rootDir })
 }
 

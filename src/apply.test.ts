@@ -238,6 +238,8 @@ test('a skills-runtime path colliding with a surface is rejected', () => {
       },
       ledger: [],
       legacyRemovals: [],
+      packageWrites: [],
+      packageRemovals: [],
     },
   }
 

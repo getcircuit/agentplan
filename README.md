@@ -1,7 +1,7 @@
 # agentplan
 
 One config, every agent tool. agentplan resolves a single `agentplan.jsonc`
-into a generated `AGENTS.md`, per-harness instruction files, skill symlinks,
+into a generated `AGENTS.md`, per-harness instruction files, consolidated skill packages,
 subagent definitions, and per-harness MCP config — for Claude Code, Codex,
 Cursor, Junie, Gemini, GitHub Copilot, OpenCode, and Pi.
 
@@ -53,7 +53,7 @@ Create an `agentplan.jsonc` and a base instruction file, then generate:
 agentplan generate
 ```
 
-This writes `AGENTS.md`, a `CLAUDE.md` bridge, `.claude/skills/` symlinks,
+This writes `AGENTS.md`, a `CLAUDE.md` bridge, a `.claude/skills/` bridge,
 `.mcp.json` (Claude Code) and `opencode.json` (OpenCode), plus the lock
 (`agentplan.lock.json`) and editor schema (`agentplan.schema.json`).
 
@@ -103,7 +103,7 @@ they're on).
 ```jsonc
 "sources": {
   "skills": {
-    "global": [".agents/skills"],   // symlinked straight into each tool
+    "global": [".agents/skills"],   // copied into Agentplan's runtime
     "scoped": ["packages/*/skills"]  // namespaced per directory, rendered as proxies
   }
 },
