@@ -558,12 +558,9 @@ function generateWorkspace({
     settingsOutputs,
   })
 
-  // The managed `.gitignore` reconcile and the settings owned-entry executor both
-  // run inside apply (the owned paths and per-file outcomes are settled only
-  // there), so their diagnostics are known only afterward. Merge both into the
-  // same diagnostics list every other surface fed, so the CLI emits them through
-  // the one diagnostic channel. A declined settings write is an error the user
-  // must see; the gitignore signal is a fail-closed warning.
+  // The settings owned-entry executor runs inside apply, so its diagnostics are
+  // known only afterward. Merge them into the same diagnostics list every other
+  // surface fed, so the CLI emits them through the one diagnostic channel.
   const appliedDiagnostics = [
     ...diagnostics,
     ...applied.settingsDeclinedDiagnostics,
@@ -579,7 +576,6 @@ function generateWorkspace({
         declined.key,
       ),
     ),
-    ...(applied.gitignoreDiagnostic ? [applied.gitignoreDiagnostic] : []),
   ]
 
   const changes = collectChanges(applied)

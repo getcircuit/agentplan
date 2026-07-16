@@ -430,7 +430,7 @@ function validateTarget(
         {
           source: from,
           detail:
-            'AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, and anything under .agents/skills are written by agentplan itself and cannot be targeted by a native file.',
+            'AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, and anything under .agents/skills are reserved and cannot be targeted by a native file.',
         },
       ),
     )

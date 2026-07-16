@@ -232,15 +232,6 @@ function checkShapeBody(
     }
   }
 
-  if (config.gitignore !== undefined && typeof config.gitignore !== 'boolean') {
-    diagnostics.push(
-      diagError(
-        'config-shape-gitignore',
-        'agentplan config "gitignore" must be a boolean',
-      ),
-    )
-  }
-
   if (config.targets !== undefined) {
     if (!isPlainObject(config.targets)) {
       diagnostics.push(

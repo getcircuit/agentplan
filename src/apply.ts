@@ -47,12 +47,6 @@ import {
   siblingGeneratedPath,
 } from './paths.ts'
 import type { GenerateResult } from './generate.ts'
-import {
-  computeManagedGitignoreEntries,
-  reconcileManagedGitignore,
-  stripManagedGitignore,
-} from './gitignore-block.ts'
-import type { GitignoreWriteResult } from './gitignore-block.ts'
 import { error, warning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
@@ -168,21 +162,13 @@ type ApplyResult = {
    */
   agentsOutcome: 'updated' | 'unchanged' | null
   /**
-   * A warning when the managed `.gitignore` block could not be reconciled or
-   * stripped because its markers are malformed (a stray or duplicate marker, a
-   * lone marker, two blocks, or an out-of-order pair). The reconcile/strip fails
-   * closed and leaves the file untouched; this diagnostic tells the user to
-   * repair it by hand. null when the block was well-formed or absent.
-   */
-  gitignoreDiagnostic: Diagnostic | null
-  /**
    * One error per settings target whose owned-entry operation was DECLINED at the
    * file level (fileResult 'declined'): the file could not be parsed, a
    * containment guard refused it, or its layout prevented a clean per-key splice.
    * A declined settings write leaves the target's owned keys unwritten, so this
    * makes the failure LOUD instead of silent. Empty in the common case (applied,
    * unchanged, or a quiet per-key drift decline). Merged into the run's one
-   * diagnostic channel by the caller, exactly like `gitignoreDiagnostic`.
+   * diagnostic channel by the caller.
    */
   settingsDeclinedDiagnostics: Diagnostic[]
   /**
@@ -207,37 +193,6 @@ type ApplyResult = {
     rootRelativePath: string
     key: string
   }[]
-}
-
-/**
- * The shared warning for a malformed managed `.gitignore` block. Both the
- * generate path (here) and the clean path (clean.ts) raise the identical
- * diagnostic so the user sees one consistent repair instruction whichever
- * command surfaced the anomaly.
- */
-function gitignoreMalformedWarning(): Diagnostic {
-  return warning(
-    'gitignore-block-malformed',
-    'agentplan .gitignore block is malformed (stray or duplicate marker); left untouched, repair it manually',
-    {
-      detail:
-        'The .gitignore must contain at most one "# BEGIN agentplan ... # END agentplan" pair. ' +
-        'A stray, duplicate, or out-of-order marker (often the result of a merge that added the block twice) ' +
-        'makes the managed region ambiguous, so agentplan left the file untouched rather than risk deleting your lines. ' +
-        'Remove the extra markers so exactly one well-formed block remains, then run generate again.',
-    },
-  )
-}
-
-/**
- * Maps a reconcile/strip result to the diagnostic the caller should surface.
- * Only the fail-closed 'malformed' case is user-facing; the write outcomes are
- * already reflected in the change summary.
- */
-function gitignoreDiagnosticFor(
-  result: GitignoreWriteResult,
-): Diagnostic | null {
-  return result === 'malformed' ? gitignoreMalformedWarning() : null
 }
 
 /**
@@ -531,13 +486,6 @@ function applyGenerateOutputs({
       )
     : []
 
-  // A relinquished native file (dropped downstream or removed from config)
-  // simply falls out of `nativeFileLedger`, so the managed `.gitignore` reconcile
-  // below drops its entry. That change is already visible in the report's native
-  // rows (a `removed` outcome), so no extra diagnostic is warranted: a dropped
-  // record only leaves the ledger when its removal applied or the file was
-  // already missing (design-05 transition table), i.e. the file is gone.
-
   // Materialize the skills runtime before the lock so the lock is written only
   // after every artifact it claims is on disk. The lock already records the
   // skills runtime ledger, so writing it first would leave a ledger claiming
@@ -551,7 +499,7 @@ function applyGenerateOutputs({
   // harness entries from the instructions engine, skill entries from the
   // skills planner, and custom-agent file entries from the custom-agents
   // planner. Built before the lock write so the same set drives both the lock
-  // and the `.gitignore` reconcile (the owned paths are known once here).
+  // and the final lock write (the owned paths are known once here).
   const ledgerArtifacts = result.lock
     ? [
         ...result.lock.artifacts,
@@ -567,8 +515,7 @@ function applyGenerateOutputs({
         // key left), exactly like every other surface — nothing is threaded past.
         ...ownedEntryLedger,
         // Native-file records are likewise outcome-derived (built above), so
-        // they join the ledger here. Being in ledgerArtifacts also enrolls them
-        // in the managed `.gitignore` reconcile below.
+        // they join the ledger here.
         ...nativeFileLedger,
       ]
     : []
@@ -600,37 +547,6 @@ function applyGenerateOutputs({
     )
   }
 
-  // The managed `.gitignore` block, reconciled AFTER the lock and schema are on
-  // disk (the owned paths are settled). The owned set is the ledger artifacts
-  // plus the three files agentplan always writes at the root (AGENTS.md, the
-  // lock, the schema), which are not ledger-owned but must still be ignored.
-  // writeIfChanged keeps a settled tree from churning the file. When the flag is
-  // off we STRIP any block a prior run left, so toggling it off cleans up.
-  let gitignoreResult: GitignoreWriteResult
-
-  if (result.manageGitignore) {
-    const lockPath = siblingGeneratedPath(configPath, 'lock.json')
-    // Each path is made absolute first (AGENTS.md is root-relative; the lock and
-    // schema are already absolute) so path.relative measures from rootDir, never
-    // from a process.cwd() that may sit elsewhere (e.g. `.acme-workspace`).
-    const alwaysWritten = [
-      path.join(rootDir, 'AGENTS.md'),
-      lockPath,
-      schemaPath,
-    ].map((filePath) =>
-      normalizedRelativePath(path.relative(rootDir, filePath)),
-    )
-
-    const entries = computeManagedGitignoreEntries([
-      ...ledgerArtifacts.map((artifact) => artifact.path),
-      ...alwaysWritten,
-    ])
-
-    gitignoreResult = reconcileManagedGitignore(rootDir, entries)
-  } else {
-    gitignoreResult = stripManagedGitignore(rootDir)
-  }
-
   return {
     mcpOutcomes,
     harnessOutcomes,
@@ -639,7 +555,6 @@ function applyGenerateOutputs({
     nativeFileOutcomes,
     ownedEntryOutcomes,
     agentsOutcome,
-    gitignoreDiagnostic: gitignoreDiagnosticFor(gitignoreResult),
     settingsDeclinedDiagnostics,
     settingsArrayMergeDeclined,
     settingsArrayMergeDatetimeDeclined,

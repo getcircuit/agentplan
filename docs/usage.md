@@ -120,7 +120,7 @@ lock retained (2 path(s) preserved)
 
 Report vocabulary: per artifact `removed` / `preserved (user-edited)` / `missing`; per managed entry `removed` / `preserved (user-edited)`; for `AGENTS.md`, `removed (matched generated)` / `preserved (you edited it)`; and a final `deleted lock + schema` or `lock retained (N path(s) preserved)`. `--dry-run` prints the same plan with `would delete lock + schema` and writes nothing.
 
-Exit codes: `0` on a full clean (or nothing to clean), `1` when any path was preserved or a malformed managed `.gitignore` block needs repair, so a script can tell a complete uninstall from one that left residue behind.
+Exit codes: `0` on a full clean (or nothing to clean), `1` when any path was preserved, so a script can tell a complete uninstall from one that left residue behind.
 
 ### list
 
@@ -392,7 +392,7 @@ Targets are restricted to known harness directories (the anti-dumping-ground gua
 - NOT an owned-entry MCP config file — `opencode.json`, `.mcp.json`, `.codex/config.toml`, `.cursor/mcp.json`, `.gemini/settings.json`, `.junie/mcp/mcp.json`, `.vscode/mcp.json`. agentplan splices individual MCP server entries into these (design-04); their managed content travels via the MCP surface, never a whole-file copy.
 - NOT a cross-read custom-agent directory — `.claude/agents` and `.codex/agents` — in v1. Cursor auto-reads both beyond its own `.cursor/agents`, and a verbatim copy cannot be proven valid for those other readers, so it is excluded. (A harness's own agent dir that no other harness reads, such as `.cursor/agents`, is a fine target.)
 - NOT `.github/*` (shared repo-hosting infrastructure, not a harness-private home) and NOT `.vscode/*` (no registered agent owns it; VS Code appears only as the `.vscode/mcp.json` owned-entry surface).
-- NOT a reserved agentplan output — `AGENTS.md`, `agentplan.jsonc`/`agentplan.json`, `agentplan.lock.json`, `agentplan.schema.json`, `.gitignore`, or anything under `.agents/skills`.
+- NOT a reserved Agentplan path — `AGENTS.md`, `agentplan.jsonc`/`agentplan.json`, `agentplan.lock.json`, `agentplan.schema.json`, `.gitignore`, or anything under `.agents/skills`.
 
 ### The executable bit
 
@@ -792,7 +792,7 @@ A shared base config ships a curated native-file set; every repo that extends it
 }
 ```
 
-`chmod +x` the source `statusline.sh` once so it lands executable. Run `agentplan generate` in the downstream repo and the two remaining files materialize under `.claude/`, join the managed `.gitignore` block, and update whenever the base's sources change.
+`chmod +x` the source `statusline.sh` once so it lands executable. Run `agentplan generate` in the downstream repo and the two remaining files materialize under `.claude/` and update whenever the base's sources change.
 
 The subset is deliberately narrow. Shared's `.codex/config.toml` and any `opencode.json` are owned-entry MCP config files — forbidden as a `to`, since their managed content travels via the MCP surface. `.vscode/settings.json` has no owning agent, so it is not a harness target. And the `.claude/agents/Explore.md` override is a cross-read agent directory, excluded in v1.
 

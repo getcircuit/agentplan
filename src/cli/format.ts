@@ -139,10 +139,7 @@ export function emitCleanReport(
     return 1
   }
 
-  if (
-    result.status === 'cleaned' &&
-    (result.meta.state === 'retained' || result.gitignore.state === 'malformed')
-  ) {
+  if (result.status === 'cleaned' && result.meta.state === 'retained') {
     return 1
   }
 

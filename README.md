@@ -66,15 +66,14 @@ sources. Everything else is generated — never edit it directly (see
 `agentplan.jsonc` accepts these top-level keys. `doctor` rejects unknown keys;
 `generate` tolerates them (so a shared config survives branch switches).
 
-| Key         | Type                                     | Purpose                                                                                                                                                    |
-| ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `$schema`   | string                                   | Editor schema pointer. Use `"./agentplan.schema.json"`.                                                                                                    |
-| `extends`   | `string \| string[]`                     | Base config(s) to inherit, resolved relative to this file. **One level only** — a base that itself `extends` is not chased.                                |
-| `sources`   | object                                   | External content pulled from disk: instructions, skills, custom agents, [whole harness-native files](#native-files), and [owned settings keys](#settings). |
-| `skills`    | `Record<string, "enabled"\|"disabled">`  | Which skills are on (cascade, see [Skills](#skills)).                                                                                                      |
-| `targets`   | `Record<AgentId, "enabled"\|"disabled">` | The one gate per harness (see [Harnesses](#supported-harnesses)).                                                                                          |
-| `mcp`       | `Record<name, server>`                   | MCP server registry (see [MCP servers](#mcp-servers)).                                                                                                     |
-| `gitignore` | boolean                                  | Whether agentplan writes a managed `.gitignore` block for its outputs.                                                                                     |
+| Key       | Type                                     | Purpose                                                                                                                                                    |
+| --------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$schema` | string                                   | Editor schema pointer. Use `"./agentplan.schema.json"`.                                                                                                    |
+| `extends` | `string \| string[]`                     | Base config(s) to inherit, resolved relative to this file. **One level only** — a base that itself `extends` is not chased.                                |
+| `sources` | object                                   | External content pulled from disk: instructions, skills, custom agents, [whole harness-native files](#native-files), and [owned settings keys](#settings). |
+| `skills`  | `Record<string, "enabled"\|"disabled">`  | Which skills are on (cascade, see [Skills](#skills)).                                                                                                      |
+| `targets` | `Record<AgentId, "enabled"\|"disabled">` | The one gate per harness (see [Harnesses](#supported-harnesses)).                                                                                          |
+| `mcp`     | `Record<name, server>`                   | MCP server registry (see [MCP servers](#mcp-servers)).                                                                                                     |
 
 Merge order is **base → your config → built-in defaults** (defaults last, so
 they never erase your intent). `targets` and `mcp` merge by key; an `mcp`

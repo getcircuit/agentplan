@@ -178,27 +178,6 @@ export function formatCleanReportText(result: CleanResult): string {
     lines.push('', `${stdoutColor('preserved', 'cyan')} AGENTS.md (${why})`)
   }
 
-  if (result.gitignore.state === 'stripped') {
-    const verb = result.dryRun ? 'would strip' : 'stripped'
-
-    lines.push('', `${stdoutColor(verb, 'yellow')} managed .gitignore block`)
-  } else if (result.gitignore.state === 'malformed') {
-    lines.push(
-      '',
-      stdoutColor(
-        'left .gitignore untouched: its agentplan block is malformed ' +
-          '(stray or duplicate marker). Repair it manually so exactly one ' +
-          '# BEGIN..# END pair remains.',
-        'yellow',
-      ),
-    )
-  } else if (result.gitignore.state === 'retained') {
-    lines.push(
-      '',
-      `${stdoutColor('retained', 'cyan')} managed .gitignore block (transaction stopped before stripping)`,
-    )
-  }
-
   lines.push('')
   if (result.meta.state === 'deleted') {
     lines.push(

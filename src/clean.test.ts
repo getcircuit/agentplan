@@ -15,7 +15,6 @@ import { readLockOwnedArtifacts } from './apply.ts'
 import { hashCanonicalValue } from './artifacts/canonical-value.ts'
 import { createJsoncOwnedEntryStrategy } from './artifacts/jsonc-strategy.ts'
 import { hashText, isRecord } from './validation.ts'
-import { emitCleanReport } from './cli/format.ts'
 
 const tempDirs: string[] = []
 
@@ -753,75 +752,18 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(false)
 })
 
-test('clean strips the managed .gitignore block and preserves user lines', () => {
+test('clean leaves an existing .gitignore byte-for-byte untouched', () => {
   const { configPath, root } = generatedWorkspace()
   const gitignorePath = path.join(root, '.gitignore')
-
-  // generate wrote the managed block. Prepend a user line so we can prove it
-  // survives the strip.
-  const generated = fs.readFileSync(gitignorePath, 'utf8')
-
-  expect(generated).toContain('# BEGIN agentplan')
-  fs.writeFileSync(gitignorePath, `node_modules/\n\n${generated}`)
+  const legacyBlock =
+    '# BEGIN agentplan (managed - do not edit)\n/AGENTS.md\n# END agentplan\n'
+  fs.writeFileSync(gitignorePath, legacyBlock)
 
   const result = cleanWorkspace({ configPath })
 
   expect(result.status).toBe('cleaned')
-  if (result.status !== 'cleaned') return
-  expect(result.gitignore.state).toBe('stripped')
-
-  const after = fs.readFileSync(gitignorePath, 'utf8')
-
-  expect(after).not.toContain('# BEGIN agentplan')
-  expect(after).toContain('node_modules/')
-})
-
-test('clean --dry-run reports a would-strip .gitignore but writes nothing', () => {
-  const { configPath, root } = generatedWorkspace()
-  const gitignorePath = path.join(root, '.gitignore')
-  const before = fs.readFileSync(gitignorePath, 'utf8')
-
-  expect(before).toContain('# BEGIN agentplan')
-
-  const result = cleanWorkspace({ configPath, dryRun: true })
-
-  expect(result.status).toBe('cleaned')
-  if (result.status !== 'cleaned') return
-  // The plan reports the would-strip, but the block is still on disk untouched.
-  expect(result.gitignore.state).toBe('stripped')
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(before)
-})
-
-test('clean reports a malformed .gitignore as malformed and leaves it untouched', () => {
-  // A merge left two BEGIN markers in the .gitignore. clean's detection shares
-  // the well-formed scanner generate uses, so it must NOT falsely claim it
-  // stripped the block (the substring check it replaced would have). Instead it
-  // reports 'malformed' and leaves every byte in place.
-  const { configPath, root } = generatedWorkspace()
-  const gitignorePath = path.join(root, '.gitignore')
-  const generated = fs.readFileSync(gitignorePath, 'utf8')
-
-  expect(generated).toContain('# BEGIN agentplan')
-  // Inject a stray duplicate BEGIN above the real block with a user line caught
-  // between them: a buggy strip would delete it.
-  const corrupted = `# BEGIN agentplan (managed - do not edit)\nkeep-this-user-line\n${
-    generated
-  }`
-
-  fs.writeFileSync(gitignorePath, corrupted)
-
-  const result = cleanWorkspace({ configPath })
-
-  expect(result.status).toBe('cleaned')
-  if (result.status !== 'cleaned') return
-  expect(result.gitignore.state).toBe('malformed')
-  vi.spyOn(console, 'log').mockImplementation(() => undefined)
-  expect(emitCleanReport(configPath, result, 'text')).toBe(1)
-  // The file is byte-for-byte unchanged; the user line survives.
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(corrupted)
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toContain(
-    'keep-this-user-line',
-  )
+  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(legacyBlock)
+  expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(false)
 })
 
 test('clean removes an MCP server, keeps a drifted sibling, and a later user-recreated identical server SURVIVES', () => {
@@ -917,8 +859,6 @@ test('clean with an UNKNOWN lock record strips nothing and retains the lock byte
   const mcpBefore = fs.readFileSync(mcpPath, 'utf8')
   const agentsPath = path.join(root, 'AGENTS.md')
   const agentsBefore = fs.readFileSync(agentsPath, 'utf8')
-  const gitignorePath = path.join(root, '.gitignore')
-  const gitignoreBefore = fs.readFileSync(gitignorePath, 'utf8')
   const lockPath = path.join(root, 'agentplan.lock.json')
   const lock = readMutableLock(lockPath)
 
@@ -940,7 +880,6 @@ test('clean with an UNKNOWN lock record strips nothing and retains the lock byte
   if (result.meta.state === 'retained') {
     expect(result.meta.unaccountedCount).toBeGreaterThanOrEqual(1)
   }
-  expect(result.gitignore.state).toBe('retained')
   expect(
     result.ownedEntries.some((report) =>
       report.entries.some((entry) => entry.result === 'declined'),
@@ -954,8 +893,6 @@ test('clean with an UNKNOWN lock record strips nothing and retains the lock byte
 
   expect(fs.readFileSync(mcpPath, 'utf8')).toBe(mcpBefore)
   expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBefore)
-  // The gitignore block is not stripped on the fail-closed path either.
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(gitignoreBefore)
   // The lock is byte-for-byte unchanged (never rewritten).
   expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
 })
@@ -1588,23 +1525,4 @@ test('clean preserves a same-byte AGENTS replacement when an inode is reused', (
   expect(result.meta.state).toBe('retained')
   expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBytes)
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
-})
-
-test('clean reports a managed gitignore block that becomes malformed at commit', () => {
-  const { configPath, root } = generatedWorkspace()
-  const gitignorePath = path.join(root, '.gitignore')
-  const generated = fs.readFileSync(gitignorePath, 'utf8')
-  const malformed = `# BEGIN agentplan (managed - do not edit)\n${generated}`
-
-  const result = cleanWorkspace({
-    configPath,
-    beforeCommit: () => fs.writeFileSync(gitignorePath, malformed),
-  })
-
-  expect(result.status).toBe('cleaned')
-  if (result.status !== 'cleaned') return
-  expect(result.gitignore.state).toBe('malformed')
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(malformed)
-  vi.spyOn(console, 'log').mockImplementation(() => undefined)
-  expect(emitCleanReport(configPath, result, 'text')).toBe(1)
 })

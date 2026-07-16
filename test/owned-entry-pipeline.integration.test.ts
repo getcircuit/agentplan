@@ -161,7 +161,6 @@ function generateResultWith(
     detectedTargets: new Set(),
     disabledTargets: new Set(),
     enabledTargets: new Set(),
-    manageGitignore: false,
   }
 }
 
