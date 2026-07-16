@@ -76,7 +76,7 @@ test('an owned file that is unchanged this run keeps the desired proof', () => {
 test('a user edit on a managed native file keeps its ledger record so it stays visible', () => {
   // Write declined on drift: the on-disk bytes no longer match the recorded
   // proof, so the write was refused. The prior record is RETAINED (not the
-  // unproven desired proof) so doctor and the gitignore block still see it.
+  // unproven desired proof) so doctor and future runs still see it.
   const prior = record({
     path: '.cursor/sandbox.json',
     contentHash: 'recorded',

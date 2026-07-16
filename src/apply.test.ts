@@ -29,7 +29,7 @@ import { hashText } from './validation.ts'
 /**
  * A minimal non-dry-run GenerateResult for driving applyGenerateOutputs in
  * isolation. Everything is empty by default; a test overrides only the fields it
- * exercises (agentsContent, surfacePlans, manageGitignore). The lock carries an
+ * exercises (agentsContent and surfacePlans). The lock carries an
  * empty artifacts ledger so apply writes a well-formed lock.
  */
 function minimalGenerateResult(
@@ -55,7 +55,6 @@ function minimalGenerateResult(
     detectedTargets: new Set(),
     disabledTargets: new Set(),
     enabledTargets: new Set(),
-    manageGitignore: false,
     ...overrides,
   }
 }

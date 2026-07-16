@@ -159,14 +159,6 @@ type GenerateResult = {
    * materializes and still counts as a cross-reader for conflict detection.
    */
   enabledTargets: Set<AgentId>
-  /**
-   * Whether this run should maintain the managed `.gitignore` block. Mirrors the
-   * config's `gitignore` flag, defaulting true. Apply reconciles the block from
-   * the owned ledger when true and strips any existing block when false, so the
-   * decision is made once here from the single config snapshot and the writer
-   * never re-reads the config.
-   */
-  manageGitignore: boolean
 }
 
 /** Sources section shape — shared between base and user configs. */
@@ -195,13 +187,6 @@ type UserConfig = {
   skills?: Record<string, SkillPreferenceValue>
   targets?: unknown
   mcp?: unknown
-  /**
-   * Whether generate maintains the managed `.gitignore` block. Defaults to true:
-   * the block keeps the ignore set in sync with what agentplan writes into
-   * normally-tracked trees. Explicit `false` turns it off AND strips any block a
-   * prior run left, so toggling it off cleans up after itself.
-   */
-  gitignore?: boolean
 }
 
 // Utilities
@@ -880,12 +865,6 @@ function buildUserSchema(): Record<string, unknown> {
         ),
       },
       mcp: buildMcpSchema(),
-      gitignore: {
-        type: 'boolean',
-        default: true,
-        description:
-          'Whether generate maintains the managed `.gitignore` block that keeps agentplan-owned generated files ignored. Defaults to true. Set false to turn it off; the next generate then strips any block a prior run left.',
-      },
     },
   }
 }
@@ -1359,11 +1338,6 @@ function generate(options: GeneratorOptions): GenerateResult {
     ),
   )
 
-  // The managed `.gitignore` block is on by default; only an explicit `false`
-  // disables it (and then apply strips any block a prior run left). Read once
-  // here from the single config snapshot so the writer never re-reads config.
-  const manageGitignore = userConfig.gitignore !== false
-
   if (options.dryRun) {
     return {
       dryRun: true,
@@ -1380,7 +1354,6 @@ function generate(options: GeneratorOptions): GenerateResult {
       detectedTargets: packagePlan.detectedTargets,
       disabledTargets,
       enabledTargets,
-      manageGitignore,
     }
   }
 
@@ -1399,7 +1372,6 @@ function generate(options: GeneratorOptions): GenerateResult {
     detectedTargets: packagePlan.detectedTargets,
     disabledTargets,
     enabledTargets,
-    manageGitignore,
   }
 }
 

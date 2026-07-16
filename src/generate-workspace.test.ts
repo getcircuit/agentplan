@@ -294,156 +294,18 @@ test('if the skills runtime apply throws, the lock is not written', () => {
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(false)
 })
 
-test('generate writes the managed .gitignore block covering its outputs', () => {
-  // The end-to-end exposure case: a custom-agent file under an un-ignored tree
-  // (.github/agents) must end up in the managed block so it is never silently
-  // committed. claudeCode + a custom agent gives us CLAUDE.md and .claude/agents.
+test('generate leaves an existing .gitignore byte-for-byte untouched', () => {
   const root = tempWorkspace()
   const configPath = writeConfig(root, { claudeCode: 'enabled' })
-
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
-
-  const result = generateWorkspace({ configPath })
-
-  expect(result.ok).toBe(true)
-
-  const block = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')
-
-  expect(block).toContain('# BEGIN agentplan')
-  // The always-written trio and a root bridge are all ignored, ROOT-ANCHORED
-  // with a leading slash so they match only at the repo root, never at depth.
-  expect(block).toContain('/AGENTS.md')
-  expect(block).toContain('/agentplan.lock.json')
-  expect(block).toContain('/agentplan.schema.json')
-  expect(block).toContain('/CLAUDE.md')
-  // The custom-agent dir collapsed to a directory line, not a per-file leaf.
-  expect(block).toContain('/.claude/agents/')
-  expect(block).not.toContain('.claude/agents/scout.md')
-
-  // A second generate keeps the block byte-stable (the writeIfChanged no-op).
-  const first = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')
-  const second = generateWorkspace({ configPath })
-
-  expect(second.ok).toBe(true)
-  expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toBe(first)
-})
-
-test('the managed block uses rootDir-relative paths regardless of process.cwd()', () => {
-  // Regression: the always-written trio (AGENTS.md, lock, schema) must be made
-  // root-relative against rootDir, not against process.cwd(). If a bare
-  // 'AGENTS.md' is fed to path.relative, Node resolves it against cwd, and a cwd
-  // that sits elsewhere (e.g. a nested dir) produces a wrong prefixed line like
-  // `../root/AGENTS.md`. Running with cwd pointed at a sibling dir proves the
-  // path is measured from rootDir.
-  const root = tempWorkspace()
-  const configPath = writeConfig(root, { claudeCode: 'enabled' })
-
-  writeAgent(root, 'scout', 'name: scout\ndescription: recon')
-
-  const elsewhere = tempWorkspace()
-  const originalCwd = process.cwd()
-
-  try {
-    process.chdir(elsewhere)
-    const result = generateWorkspace({ configPath })
-
-    expect(result.ok).toBe(true)
-  } finally {
-    process.chdir(originalCwd)
-  }
-
-  const block = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')
-
-  // The line is the root-anchored root-relative name, with no cwd-derived prefix.
-  expect(block).toContain('\n/AGENTS.md\n')
-  expect(block).not.toMatch(/\.\.[/\\].*AGENTS\.md/)
-  expect(block).toContain('\n/agentplan.lock.json\n')
-})
-
-test('generate surfaces a warning and leaves a malformed .gitignore untouched', () => {
-  // The data-loss guard at the generate boundary: a .gitignore with a stray
-  // duplicate BEGIN above the real block (the routine outcome of a merge that
-  // added the block twice) must NOT be rewritten. Generate leaves every byte in
-  // place, the at-risk user line survives, and a warning tells the user to fix
-  // the markers by hand. The run still succeeds (a gitignore anomaly is a
-  // warning, not a hard error that breaks generate).
-  const root = tempWorkspace()
-  const configPath = writeConfig(root, { claudeCode: 'enabled' })
-
-  writeAgent(root, 'scout', 'name: scout\ndescription: recon')
-
   const gitignorePath = path.join(root, '.gitignore')
-  const userSecret = 'secrets.env'
-  const malformed = [
-    'node_modules/',
-    '# BEGIN agentplan (managed - do not edit)', // stray, unpaired
-    userSecret, // the line a buggy strip would eat
-    '# BEGIN agentplan (managed - do not edit)', // real block start
-    '/AGENTS.md',
-    '# END agentplan',
-    '*.log',
-    '',
-  ].join('\n')
+  const legacyBlock =
+    '# BEGIN agentplan (managed - do not edit)\n/AGENTS.md\n# END agentplan\n'
+  fs.writeFileSync(gitignorePath, legacyBlock)
 
-  fs.writeFileSync(gitignorePath, malformed)
-
-  const result = generateWorkspace({ configPath })
-
-  // The run succeeds and the file is byte-for-byte untouched.
-  expect(result.ok).toBe(true)
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(malformed)
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toContain(userSecret)
-
-  // The malformed-block warning reached the report's diagnostics channel.
-  if (!result.ok) return
-  const malformedWarning = result.report.diagnostics.find(
-    (d) => d.code === 'gitignore-block-malformed',
-  )
-
-  expect(malformedWarning).toBeDefined()
-  expect(malformedWarning?.severity).toBe('warning')
-})
-
-test('gitignore:false strips an existing managed block and writes none', () => {
-  const root = tempWorkspace()
-  const configPath = writeConfig(root, { claudeCode: 'enabled' })
-
-  writeAgent(root, 'scout', 'name: scout\ndescription: recon')
-
-  // First run with the default (on) writes the block.
   expect(generateWorkspace({ configPath }).ok).toBe(true)
-  const gitignorePath = path.join(root, '.gitignore')
-
-  // Add a user line so we can prove it survives the strip.
-  fs.writeFileSync(
-    gitignorePath,
-    `node_modules/\n\n${fs.readFileSync(gitignorePath, 'utf8')}`,
-  )
-  expect(fs.readFileSync(gitignorePath, 'utf8')).toContain('# BEGIN agentplan')
-
-  // Flip the flag off and regenerate: the block is stripped, user line kept.
-  fs.writeFileSync(
-    configPath,
-    JSON.stringify({
-      sources: {
-        instructions: [],
-        customAgents: ['.agents/agents'],
-      },
-      targets: { claudeCode: 'enabled' },
-      skills: {},
-      gitignore: false,
-    }),
-  )
-
-  const result = generateWorkspace({ configPath })
-
-  expect(result.ok).toBe(true)
-
-  const after = fs.readFileSync(gitignorePath, 'utf8')
-
-  expect(after).not.toContain('# BEGIN agentplan')
-  expect(after).not.toContain('CLAUDE.md')
-  expect(after).toContain('node_modules/')
+  expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(legacyBlock)
+  expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true)
 })
 
 test('the read recompute exposes skills and schema from a single consistent resolve', () => {
@@ -512,7 +374,6 @@ test('the change summary reports a co-hosted file as written ONCE while both ent
       },
     ],
     agentsOutcome: null,
-    gitignoreDiagnostic: null,
     settingsDeclinedDiagnostics: [],
     settingsArrayMergeDeclined: [],
     settingsArrayMergeDatetimeDeclined: [],

@@ -120,7 +120,7 @@ function deriveNativeFileLedger(input: {
         // Declined on drift (or, defensively, any non-success/absent outcome):
         // never discard the prior claim, never overwrite it with an unproven
         // desired proof. The file stays managed-but-drifted so doctor and the
-        // gitignore block still see it.
+        // future runs still see it.
         next.push(prior)
       }
       // else: no prior + not applied/unchanged => squatter, left unclaimed.

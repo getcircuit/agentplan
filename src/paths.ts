@@ -97,8 +97,7 @@ function normalizedRelativePath(value: string): string {
  * Whether `candidate` is `dir` itself or a path nested under it, tested on
  * SEGMENT boundaries (not a naive substring prefix). Both inputs are
  * root-relative POSIX paths, so `.claude/x` is under `.claude` while `.clauderc`
- * is not. Shared by the gitignore-block folder collapse and the nativeFiles
- * target attribution so the two agree on what "under a directory" means.
+ * is not. Shared by native-file target attribution and path validation.
  */
 function isUnderDir(candidate: string, dir: string): boolean {
   return candidate === dir || candidate.startsWith(`${dir}/`)

@@ -149,15 +149,6 @@ test('LIVE: a sources.files config materializes files, records native-file lock 
       .sort(),
   ).toEqual(['.claude/statusline.sh', '.cursor/theme.json'])
 
-  // The managed .gitignore ignores both materialized native files.
-  const gitignore = realFs.readFileSync(
-    realPath.join(workspaceRoot, '.gitignore'),
-    'utf8',
-  )
-
-  expect(gitignore).toContain('.claude/statusline.sh')
-  expect(gitignore).toContain('.cursor/theme.json')
-
   // Second run is a clean no-op.
   const second = runGenerate(workspaceRoot, ['--text'])
 
@@ -227,7 +218,7 @@ test('LIVE: a from==to source↔output overlap is rejected before any source rea
   ).toBe(false)
 })
 
-test('LIVE: removing a native file from config removes it and drops its .gitignore line', () => {
+test('LIVE: removing a native file from config removes it from the lock', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
@@ -264,14 +255,6 @@ test('LIVE: removing a native file from config removes it and drops its .gitigno
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/statusline.sh')),
   ).toBe(false)
   expect(nativeFileRecords(workspaceRoot)).toEqual([])
-
-  // Its managed .gitignore line is gone, and the removal shows in the report.
-  const gitignore = realFs.readFileSync(
-    realPath.join(workspaceRoot, '.gitignore'),
-    'utf8',
-  )
-
-  expect(gitignore).not.toContain('.claude/statusline.sh')
 
   const output = `${removed.stdout}${removed.stderr}`
 

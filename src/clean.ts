@@ -57,7 +57,6 @@ import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
 import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
 import { canonicalizeRootRelativePath, siblingGeneratedPath } from './paths.ts'
 import { expectedContent } from './generate.ts'
-import { scanGitignoreBlock, stripManagedGitignore } from './gitignore-block.ts'
 import { writeIfChanged } from './write-atomic.ts'
 
 /** What happened (or, on a dry run, would happen) to one owned artifact. */
@@ -155,22 +154,6 @@ type CleanAgentsReport =
   /** No AGENTS.md on disk. */
   | { state: 'missing' }
 
-/**
- * What happened (or would happen) to the managed `.gitignore` block. clean
- * strips it as part of the uninstall regardless of the config flag (it undoes
- * what generate added). 'stripped': the block was present and well-formed, so it
- * was removed (or, on a dry run, would be). 'absent': no managed block, nothing
- * to do. 'malformed': the markers are ambiguous (a stray or duplicate marker,
- * two blocks, or an out-of-order pair), so clean left the .gitignore UNTOUCHED
- * and the user must repair it by hand. The strip shares the same well-formed
- * scanner generate uses, so detection can never disagree with what strip acts on.
- * 'retained' means a valid block was observed but the whole transaction failed
- * closed before any strip was attempted.
- */
-type CleanGitignoreReport = {
-  state: 'stripped' | 'absent' | 'malformed' | 'retained'
-}
-
 /** What happened (or would happen) to the lock and schema files. */
 type CleanMetaReport =
   /** Every owned artifact was removed, so the manifest itself was deleted. */
@@ -211,7 +194,6 @@ type CleanResult =
        */
       arrayEntries: CleanArrayEntryReport[]
       agents: CleanAgentsReport
-      gitignore: CleanGitignoreReport
       meta: CleanMetaReport
     }
 
@@ -679,23 +661,6 @@ function decideAgents(configPath: string, rootDir: string): CleanAgentsReport {
   }
 
   return { state: 'preserved', reason: 'drifted' }
-}
-
-/**
- * What clean should report (and do) about the managed `.gitignore` block, using
- * the SAME well-formed-block scanner generate's reconcile/strip use so detection
- * and action can never disagree. The substring check this replaced reported a
- * malformed block as strippable, then strip (which only acts on a well-formed
- * pair) left it in place, so clean falsely claimed it had stripped it. The
- * scanner returns 'present' (strippable), 'absent' (nothing to do), or
- * 'malformed' (leave untouched, warn).
- */
-function gitignoreReportState(rootDir: string): CleanGitignoreReport['state'] {
-  const state = scanGitignoreBlock(rootDir)
-
-  if (state === 'present') return 'stripped'
-  if (state === 'malformed') return 'malformed'
-  return 'absent'
 }
 
 /** Maps an owned-entry executor (or planner) result into the clean report state. */
@@ -1464,11 +1429,6 @@ function cleanWorkspace({
   const agentsPathIdentity = ownershipPathIdentity(rootDir, 'AGENTS.md')
   const agentsPreserved = agents.state === 'preserved'
 
-  // The managed `.gitignore` block, detected via the same well-formed scanner
-  // generate uses so detection never disagrees with the strip.
-  const gitignoreDetected = gitignoreReportState(rootDir)
-  let gitignoreState: CleanGitignoreReport['state'] = gitignoreDetected
-
   // ── PHASE B: DECIDE ────────────────────────────────────────────────────────────
   // An unknown raw artifact, overlapping logical ownership grain, or unsafe
   // physical path means the lock cannot be rewritten safely. Fail closed: strip
@@ -1483,8 +1443,6 @@ function cleanWorkspace({
       ownedEntryReports: ownedEntryPlans.map((plan) => plan.report),
       arrayRecords,
       agents,
-      gitignoreState:
-        gitignoreDetected === 'stripped' ? 'retained' : gitignoreDetected,
       kindByPath,
       unaccountedCount,
       knownRecordCount: allOwned.length,
@@ -1577,8 +1535,6 @@ function cleanWorkspace({
         ownedEntryReports: ownedEntryPlans.map((plan) => plan.report),
         arrayRecords,
         agents,
-        gitignoreState:
-          gitignoreDetected === 'stripped' ? 'retained' : gitignoreDetected,
         kindByPath,
         unaccountedCount: Math.max(1, unaccountedCount),
         knownRecordCount: allOwned.length,
@@ -1700,20 +1656,7 @@ function cleanWorkspace({
     )
     ownedEntries = coauthored.ownedEntries
     arrayEntries = coauthored.arrayEntries
-
-    // The `.gitignore` block strip is bounded ownership (its markers bound exactly
-    // what agentplan wrote), independent of lock-backed authority, so it runs on the
-    // commit path regardless of what survived.
-    if (gitignoreDetected === 'stripped') {
-      const stripResult = stripManagedGitignore(rootDir)
-      gitignoreState =
-        stripResult === 'stripped' || stripResult === 'malformed'
-          ? stripResult
-          : 'absent'
-    }
   }
-
-  const gitignore: CleanGitignoreReport = { state: gitignoreState }
 
   // Records with no resolvable strategy/surface could not be acted on; their claim
   // was kept fail-closed, so they count as unaccounted, not preserved.
@@ -1743,7 +1686,6 @@ function cleanWorkspace({
     ownedEntries,
     arrayEntries,
     agents: agentsReport,
-    gitignore,
     meta,
   }
 }
@@ -1753,7 +1695,7 @@ function cleanWorkspace({
  * retain the lock byte-for-byte, and report every record as retained/left in place.
  * A lock clean cannot fully parse cannot be safely rewritten, so no content is touched
  * (no whole-path removal, no entry splice, no array strip, no AGENTS.md removal, no
- * gitignore strip) and the lock file is left exactly as found. A future run repairs or
+ * artifact deletion) and the lock file is left exactly as found. A future run repairs or
  * drops the unknown record and cleans normally.
  */
 function retainedByteForByteResult(input: {
@@ -1765,7 +1707,6 @@ function retainedByteForByteResult(input: {
   ownedEntryReports: CleanOwnedEntryReport[]
   arrayRecords: OwnedArrayArtifact[]
   agents: CleanAgentsReport
-  gitignoreState: CleanGitignoreReport['state']
   kindByPath: Map<string, CleanArtifactReport['kind']>
   unaccountedCount: number
   knownRecordCount: number
@@ -1823,7 +1764,6 @@ function retainedByteForByteResult(input: {
     ownedEntries,
     arrayEntries,
     agents,
-    gitignore: { state: input.gitignoreState },
     meta: {
       state: 'retained',
       preservedCount:
@@ -1838,7 +1778,6 @@ export type {
   CleanAgentsReport,
   CleanArrayEntryReport,
   CleanArtifactReport,
-  CleanGitignoreReport,
   CleanMetaReport,
   CleanOwnedEntryReport,
   CleanResult,
