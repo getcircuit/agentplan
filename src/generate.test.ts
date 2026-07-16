@@ -348,7 +348,7 @@ test('strips a BOM and normalizes CRLF to LF in assembled source content', () =>
   expect(content).toContain('# Title\nLine one\nLine two')
 })
 
-test('warns on missing source file', () => {
+test('notices a missing optional source file', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -359,12 +359,15 @@ test('warns on missing source file', () => {
   const result = generate({ configPath })
 
   expect(
-    result.diagnostics
-      .map((d) =>
-        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
-      )
-      .join('\n'),
-  ).toContain('missing.md')
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'source-file-not-found',
+    ),
+  ).toMatchObject({
+    severity: 'notice',
+    code: 'source-file-not-found',
+    summary: 'Source file not found',
+    source: 'missing.md',
+  })
 })
 
 // Extends and merging
@@ -566,7 +569,7 @@ test('glob deduplicates across patterns', () => {
   expect(paths).toEqual(['agents.alpha.md', 'agents.beta.md'])
 })
 
-test('missing literal source covered by a glob does not warn', () => {
+test('missing literal source covered by a glob still emits a notice', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -580,12 +583,31 @@ test('missing literal source covered by a glob does not warn', () => {
   const result = generate({ configPath })
 
   expect(
-    result.diagnostics
-      .map((d) =>
-        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
-      )
-      .join('\n'),
-  ).not.toContain('AGENTS.role.md')
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'source-file-not-found',
+    ),
+  ).toMatchObject({
+    severity: 'notice',
+    source: 'AGENTS.role.md',
+  })
+})
+
+test('empty glob does not warn when another instruction source resolves', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['AGENTS.base.md', 'AGENTS.*.md'] },
+    },
+    sourceFiles: {
+      'AGENTS.base.md': '# Base',
+    },
+  })
+
+  const result = generate({ configPath })
+
+  expect(result.diagnostics).not.toContainEqual(
+    expect.objectContaining({ code: 'source-file-not-found' }),
+  )
 })
 
 test('missing non-overlay literal source covered by a glob still warns', () => {

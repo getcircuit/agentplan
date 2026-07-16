@@ -74,8 +74,8 @@ function globToRegExp(pattern: string): RegExp {
 
 /**
  * Whether a glob pattern matches a concrete path, by string alone — no disk
- * access. Used to dedupe a literal source already covered by a glob source, so
- * both operands are raw config-declared strings in the same namespace.
+ * access. This keeps the pure matching rules testable alongside the on-disk
+ * resolver.
  */
 function patternMatchesPath(pattern: string, filePath: string): boolean {
   if (!isGlobPattern(pattern)) return pattern === filePath

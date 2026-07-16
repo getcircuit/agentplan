@@ -17,7 +17,7 @@ import {
 import type { AgentId } from './agents/contract.ts'
 import { loadInheritedConfig } from './declared-config.ts'
 import type { ConfigLayer } from './declared-config.ts'
-import { warning as diagWarning } from './diagnostics.ts'
+import { notice as diagNotice, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { resolveAgentGate } from './gate.ts'
@@ -36,11 +36,7 @@ import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import type { McpConfig } from './mcp/validator.ts'
 import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
-import {
-  isGlobPattern,
-  patternMatchesPath,
-  resolveGlobFiles,
-} from './source-glob.ts'
+import { isGlobPattern, resolveGlobFiles } from './source-glob.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import { isRecord, normalizeSourceContent, parseJsonc } from './validation.ts'
 import {
@@ -391,8 +387,9 @@ function detectInstalledTargets(): Set<AgentId> {
  * Resolves a source path pattern into concrete file paths. Supports a wildcard
  * segment anywhere in the path, so a directory wildcard (one `*` standing in for
  * each child directory before an `AGENTS.md`) resolves, not just a basename
- * wildcard like `agents.*.md`. Missing non-glob sources produce warnings rather
- * than errors to allow optional files like AGENTS.user.md.
+ * wildcard like `agents.*.md`. Missing non-glob sources produce notices rather
+ * than errors so optional files remain visible without implying a configuration
+ * problem.
  */
 function resolveSourcePattern(
   ctx: GeneratorContext,
@@ -417,10 +414,6 @@ function resolveSourcePattern(
     path: match,
     matchedBy: pattern,
   }))
-}
-
-function isOptionalAgentsOverlay(pathValue: string): boolean {
-  return pathValue === 'AGENTS.role.md' || pathValue === 'AGENTS.user.md'
 }
 
 /**
@@ -457,18 +450,11 @@ function resolveAllSources(
   }
 
   for (const pattern of missingLiteralPatterns) {
-    const coveredByGlob = patterns.some(
-      (otherPattern) =>
-        otherPattern.includes('*') && patternMatchesPath(otherPattern, pattern),
+    diagnostics.push(
+      diagNotice('source-file-not-found', 'Source file not found', {
+        source: pattern,
+      }),
     )
-
-    if (!coveredByGlob || !isOptionalAgentsOverlay(pattern)) {
-      diagnostics.push(
-        diagWarning('source-file-not-found', 'Source file not found', {
-          source: pattern,
-        }),
-      )
-    }
   }
 
   for (const pattern of invalidLiteralPatterns) {

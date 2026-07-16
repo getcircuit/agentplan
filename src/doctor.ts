@@ -1054,7 +1054,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   // Validate AGENTS.md.
   validateAgentsFile(ctx, diagnostics)
 
-  // Re-run source resolution so doctor sees the same warnings generate would
+  // Re-run source resolution so doctor sees the same diagnostics generate would
   // emit (no-instruction-sources, missing source files, etc.). The drift
   // comparison below is gated on the absence of prior errors; the diagnostics
   // surfacing is not, because the operator benefits from knowing the config
