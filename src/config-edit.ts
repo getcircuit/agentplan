@@ -1,7 +1,13 @@
 import { modify, applyEdits, parse } from './vendor/jsonc-parser.mjs'
 import type { JSONPath } from './vendor/jsonc-parser.mjs'
 import { skillPreferenceKeyPatternSource } from './user-config-contract.ts'
-import { AGENTS } from './agents/index.ts'
+import {
+  AGENTS,
+  agentBridgeInstructionPaths,
+  isAgentId,
+} from './agents/index.ts'
+import type { AgentId } from './agents/contract.ts'
+import { normalizeInstructionTargets } from './declared-config.ts'
 import { isRecord } from './validation.ts'
 
 /**
@@ -31,8 +37,8 @@ type ConfigOp =
   | { kind: 'target.unset'; agentId: string }
   | { kind: 'source.skill.add'; exposure: Exposure; path: string }
   | { kind: 'source.skill.remove'; exposure: Exposure; path: string }
-  | { kind: 'source.instruction.add'; pattern: string }
-  | { kind: 'source.instruction.remove'; pattern: string }
+  | { kind: 'source.instruction.add'; pattern: string; targets?: AgentId[] }
+  | { kind: 'source.instruction.remove'; pattern: string; targets?: AgentId[] }
   | { kind: 'mcp.set'; name: string; server: Record<string, unknown> }
   | { kind: 'mcp.edit'; name: string; changes: McpServerEdit }
   | { kind: 'mcp.remove'; name: string }
@@ -73,6 +79,11 @@ const mcpNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 /** The top-level config keys that hold user overrides, cleared by config.reset. */
 const OVERRIDE_SECTIONS = ['skills', 'targets', 'mcp', 'sources'] as const
 const AGENT_IDS = new Set<string>(AGENTS.map((agent) => agent.id))
+const TARGETABLE_INSTRUCTION_AGENTS = new Set<AgentId>(
+  AGENTS.filter((agent) => agentBridgeInstructionPaths(agent).length > 0).map(
+    (agent) => agent.id,
+  ),
+)
 
 /** Reads the array currently at a config path, or an empty array if it is missing. */
 function arrayAt(configText: string, path: readonly string[]): unknown[] {
@@ -89,6 +100,14 @@ function arrayAt(configText: string, path: readonly string[]): unknown[] {
 /** A plan made of one edit, the common case. */
 function one(edit: SingleEdit): EditPlan {
   return { edits: [edit] }
+}
+
+function validInstructionTargets(targets: AgentId[]): boolean {
+  return (
+    targets.length > 0 &&
+    new Set(targets).size === targets.length &&
+    targets.every((target) => TARGETABLE_INSTRUCTION_AGENTS.has(target))
+  )
 }
 
 /** Plans an append into a config array (idempotent: a value already present is a no-op). */
@@ -116,6 +135,71 @@ function planArrayRemove(
   const index = arrayAt(configText, arrayPath).indexOf(value)
 
   if (index === -1) return { error: `Not found: ${value}` }
+  return one({ path: [...arrayPath, index], value: undefined })
+}
+
+function sameTargetSet(value: unknown, targets: AgentId[]): boolean {
+  if (!Array.isArray(value) || !value.every(isAgentId)) return false
+
+  return (
+    normalizeInstructionTargets(value).join('\0') ===
+    normalizeInstructionTargets(targets).join('\0')
+  )
+}
+
+function instructionEntryMatches(
+  value: unknown,
+  pattern: string,
+  targets: AgentId[] | undefined,
+): boolean {
+  if (!targets) return value === pattern
+
+  return (
+    isRecord(value) &&
+    value.from === pattern &&
+    sameTargetSet(value.targets, targets)
+  )
+}
+
+function planInstructionAdd(
+  configText: string,
+  pattern: string,
+  targets: AgentId[] | undefined,
+): EditPlan {
+  const arrayPath = ['sources', 'instructions']
+  const items = arrayAt(configText, arrayPath)
+  const normalizedTargets = targets
+    ? normalizeInstructionTargets(targets)
+    : undefined
+
+  if (
+    items.some((item) =>
+      instructionEntryMatches(item, pattern, normalizedTargets),
+    )
+  ) {
+    return { edits: [] }
+  }
+
+  return one({
+    path: [...arrayPath, items.length],
+    value: normalizedTargets
+      ? { from: pattern, targets: normalizedTargets }
+      : pattern,
+    isArrayInsertion: true,
+  })
+}
+
+function planInstructionRemove(
+  configText: string,
+  pattern: string,
+  targets: AgentId[] | undefined,
+): EditPlan {
+  const arrayPath = ['sources', 'instructions']
+  const index = arrayAt(configText, arrayPath).findIndex((item) =>
+    instructionEntryMatches(item, pattern, targets),
+  )
+
+  if (index === -1) return { error: `Not found: ${pattern}` }
   return one({ path: [...arrayPath, index], value: undefined })
 }
 
@@ -198,13 +282,14 @@ function planEdit(op: ConfigOp, configText: string): EditPlan {
       )
     case 'source.instruction.add':
       if (!op.pattern) return { error: 'Pattern is required' }
-      return planArrayAdd(configText, ['sources', 'instructions'], op.pattern)
+      if (op.targets && !validInstructionTargets(op.targets)) {
+        return {
+          error: 'Targets must be unique dedicated instruction-bridge agents',
+        }
+      }
+      return planInstructionAdd(configText, op.pattern, op.targets)
     case 'source.instruction.remove':
-      return planArrayRemove(
-        configText,
-        ['sources', 'instructions'],
-        op.pattern,
-      )
+      return planInstructionRemove(configText, op.pattern, op.targets)
     case 'mcp.set':
       if (!mcpNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }

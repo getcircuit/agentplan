@@ -63,6 +63,7 @@ type DiagnosticCode =
   | 'lock-shape-instructions-source-entry'
   | 'lock-shape-instructions-source-origin'
   | 'lock-shape-instructions-source-path'
+  | 'lock-shape-instructions-source-targets'
   | 'lock-shape-instructions-sources'
   | 'lock-shape-root'
   // Instruction verify: schema (verify.ts)

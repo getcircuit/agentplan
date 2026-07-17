@@ -24,7 +24,7 @@ afterEach(() => {
 })
 
 type Sources = {
-  instructions?: string[]
+  instructions?: Array<string | { from: string; targets: string[] }>
   skills?: { global?: string[]; scoped?: string[] }
   customAgents?: string[]
 }
@@ -103,6 +103,77 @@ test('a **/*.md custom-agent source is not a false positive', () => {
 
 test('sourcing the generated AGENTS.md as an instruction is rejected', () => {
   expect(hasOverlap(guard({ instructions: ['AGENTS.md'] }))).toBe(true)
+})
+
+test('targeting the generated AGENTS.md as an instruction is still rejected', () => {
+  expect(
+    hasOverlap(
+      guard({
+        instructions: [{ from: 'AGENTS.md', targets: ['claudeCode'] }],
+      }),
+    ),
+  ).toBe(true)
+})
+
+test('targeting a dedicated instruction bridge as its own source is rejected', () => {
+  expect(
+    hasOverlap(
+      guard({
+        instructions: [{ from: 'CLAUDE.md', targets: ['claudeCode'] }],
+      }),
+    ),
+  ).toBe(true)
+})
+
+test('a targeted instruction glob that would read managed bridges is rejected before they exist', () => {
+  expect(
+    hasOverlap(
+      guard({
+        instructions: [{ from: '*.md', targets: ['claudeCode'] }],
+      }),
+    ),
+  ).toBe(true)
+})
+
+test('a targeted instruction glob that reads an existing managed bridge remains rejected', () => {
+  writeFileSync(path.join(root, 'CLAUDE.md'), '# managed\n')
+
+  expect(
+    hasOverlap(
+      guard({
+        instructions: [{ from: '*.md', targets: ['claudeCode'] }],
+      }),
+    ),
+  ).toBe(true)
+})
+
+test('an absolute targeted instruction glob that would read managed bridges is rejected', () => {
+  expect(
+    hasOverlap(
+      guard({
+        instructions: [
+          { from: path.join(root, '*.md'), targets: ['claudeCode'] },
+        ],
+      }),
+    ),
+  ).toBe(true)
+})
+
+test('a targeted instruction glob that would read a native-file output is rejected before it exists', () => {
+  const diagnostics = guardMaterializableSources(root, {
+    sources: {
+      instructions: [{ from: '.claude/*.md', targets: ['claudeCode'] }],
+      files: [
+        {
+          from: 'source.md',
+          to: '.claude/generated.md',
+          targets: ['claudeCode'],
+        },
+      ],
+    },
+  })
+
+  expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
 })
 
 test('a root-level instruction file glob (AGENTS.*.md) is not a false positive', () => {

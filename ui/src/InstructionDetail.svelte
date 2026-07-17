@@ -34,7 +34,7 @@
 <DetailHeader title={abs(source.path)}>
   {#snippet eyebrow()}
     {#if resolution === 'files'}
-      <Badge role="count" title="Files this pattern contributes to AGENTS.md">
+      <Badge role="count" title="Files this pattern contributes to its instruction output">
         {count} file{count === 1 ? '' : 's'}
       </Badge>
     {:else if resolution === 'covered'}
@@ -65,7 +65,7 @@
       <button
         type="button"
         class="btn normal danger"
-        onclick={() => store.removeInstructionSource(source.path)}
+        onclick={() => store.removeInstructionSource(source.path, source.targets)}
       >
         Remove
       </button>
@@ -74,6 +74,9 @@
 </DetailHeader>
 
 <div class="body">
+  {#if source.targets}
+    <p class="muted">Included only in {source.targets.join(', ')} instruction bridges.</p>
+  {/if}
   {#if matched.length === 0}
     <p class="muted">This pattern contributes no content right now.</p>
   {:else}

@@ -82,13 +82,28 @@ server to change one field).
 
 ### Instructions
 
-`sources.instructions` is an ordered list of paths/globs. agentplan concatenates
-them (base files first, then yours, in array order) into the canonical
-`AGENTS.md`, then bridges that into each harness's native instruction file.
+`sources.instructions` is one ordered source list. Strings are universal:
+agentplan concatenates them (base first, then yours) into canonical `AGENTS.md`
+and every dedicated instruction bridge.
 
 ```jsonc
 "instructions": ["AGENTS.base.md", "AGENTS.*.md"]
 ```
+
+An object targets a source to selected harness bridges without including it in
+canonical `AGENTS.md`:
+
+```jsonc
+"instructions": [
+  "AGENTS.base.md",
+  { "from": "CLAUDE.extra.md", "targets": ["claudeCode"] }
+]
+```
+
+`targets` must be non-empty and duplicate-free. A targeted source is valid only
+for a harness with a dedicated instruction file: currently `claudeCode`,
+`junie`, and `gemini`. Harnesses that read `AGENTS.md` directly cannot isolate
+harness-specific content, so Agentplan rejects them as targeted audiences.
 
 Convention: `AGENTS.base.md` is the shared core; `AGENTS.*.md` (e.g.
 `AGENTS.role.md`, `AGENTS.user.md`) are overlays. `*` globs expand and assemble

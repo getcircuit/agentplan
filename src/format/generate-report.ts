@@ -65,7 +65,7 @@ type GenerateReport = {
   settingsArrayMergeDeclined: (SettingsArrayDeclined & {
     rootRelativePath: string
   })[]
-  /** Harness surface rows: instruction file copies and bridge symlinks. */
+  /** Harness surface rows: instruction bridges and skills bridge symlinks. */
   harnessArtifacts: GenerateSurfaceRow[]
   /** Skills runtime rows: package symlinks, proxy packages, legacy cleanup. */
   skillArtifacts: GenerateSurfaceRow[]

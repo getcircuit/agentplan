@@ -3,6 +3,11 @@ import type { ListResult } from '../list.ts'
 import type { ListSkillsResult } from '../skills/index.ts'
 import { stdoutColor } from './colors.ts'
 
+const audienceFormatter = new Intl.ListFormat(undefined, {
+  style: 'long',
+  type: 'conjunction',
+})
+
 /** Renders the Sources section, dropping the all-empty MATCHED BY column. */
 export function appendSourcesSection(
   lines: string[],
@@ -16,14 +21,31 @@ export function appendSourcesSection(
 
   const originW = 6
   const anyMatchedBy = sources.some((source) => Boolean(source.matchedBy))
+  const anyTargeted = sources.some((source) => source.targets !== undefined)
+  const audienceW = Math.max(
+    8,
+    ...sources.map(
+      (source) =>
+        (source.targets
+          ? audienceFormatter.format(source.targets)
+          : 'universal'
+        ).length,
+    ),
+  )
 
-  const header = anyMatchedBy
-    ? `  ${'PATH'.padEnd(pathW)}  ${'ORIGIN'.padEnd(originW)}  MATCHED BY`
-    : `  ${'PATH'.padEnd(pathW)}  ORIGIN`
+  const header = [
+    `  ${'PATH'.padEnd(pathW)}`,
+    'ORIGIN'.padEnd(originW),
+    ...(anyTargeted ? ['AUDIENCE'.padEnd(audienceW)] : []),
+    ...(anyMatchedBy ? ['MATCHED BY'] : []),
+  ].join('  ')
 
-  const divider = anyMatchedBy
-    ? `  ${'-'.repeat(pathW)}  ${'-'.repeat(originW)}  ${'-'.repeat(20)}`
-    : `  ${'-'.repeat(pathW)}  ${'-'.repeat(originW)}`
+  const divider = [
+    `  ${'-'.repeat(pathW)}`,
+    '-'.repeat(originW),
+    ...(anyTargeted ? ['-'.repeat(audienceW)] : []),
+    ...(anyMatchedBy ? ['-'.repeat(20)] : []),
+  ].join('  ')
 
   lines.push(
     stdoutColor('Sources:', 'bold'),
@@ -39,7 +61,7 @@ export function appendSourcesSection(
         ? stdoutColor(origin, 'blue')
         : stdoutColor(origin, 'green')
 
-    if (!anyMatchedBy) {
+    if (!anyMatchedBy && !anyTargeted) {
       lines.push(`  ${sourcePath}  ${originColored}`)
       continue
     }
@@ -47,8 +69,18 @@ export function appendSourcesSection(
     const matchedBy = source.matchedBy
       ? stdoutColor(source.matchedBy, 'cyan')
       : '-'
+    const audience = (
+      source.targets ? audienceFormatter.format(source.targets) : 'universal'
+    ).padEnd(audienceW)
 
-    lines.push(`  ${sourcePath}  ${originColored}  ${matchedBy}`)
+    lines.push(
+      [
+        `  ${sourcePath}`,
+        originColored,
+        ...(anyTargeted ? [audience] : []),
+        ...(anyMatchedBy ? [matchedBy] : []),
+      ].join('  '),
+    )
   }
 }
 

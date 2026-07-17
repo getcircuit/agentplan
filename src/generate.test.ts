@@ -49,6 +49,11 @@ function generateToFs(configPath: string) {
   return result
 }
 
+const instructionListFormatter = new Intl.ListFormat(undefined, {
+  style: 'long',
+  type: 'conjunction',
+})
+
 /**
  * The whole-file MCP ownership entries from a lock's unified `artifacts[]`.
  * Every MCP surface is owned-entries now (design-04), so production locks never
@@ -128,6 +133,24 @@ test('warns with no-instruction-sources when generate resolves zero sources', ()
   })
 })
 
+test('formats unmatched instruction patterns as a locale-aware list', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['first.md', 'second.md'] },
+    },
+  })
+
+  const result = generate({ configPath })
+  const warning = result.diagnostics.find(
+    (diagnostic) => diagnostic.code === 'no-instruction-sources',
+  )
+
+  expect(warning?.detail).toBe(
+    `Configured patterns matched no files: ${instructionListFormatter.format(['first.md', 'second.md'])}`,
+  )
+})
+
 test('does not warn no-instruction-sources when a source resolves', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
@@ -165,9 +188,9 @@ test('warns no-instruction-sources when every resolved source is whitespace-only
   )
 
   expect(warning?.severity).toBe('warning')
-  expect(warning?.detail).toContain('every match was empty or whitespace-only')
-  expect(warning?.detail).toContain('blank.md')
-  expect(warning?.detail).toContain('spaces.md')
+  expect(warning?.detail).toBe(
+    `Configured patterns matched files but every match was empty or whitespace-only: ${instructionListFormatter.format(['blank.md', 'spaces.md'])}`,
+  )
 })
 
 test('does not warn no-instruction-sources when at least one resolved source has content', () => {
@@ -277,6 +300,14 @@ test('generates schema file', () => {
   // The gate spans every surface, so it enumerates all agent ids (Gemini gates
   // its instruction bridge even though it has no MCP target).
   expect(Object.keys(schema.properties.targets.properties)).toEqual(AGENT_IDS)
+  const instructionItems =
+    schema.properties.sources.properties.instructions.items
+  expect(instructionItems.oneOf[0]).toEqual({ type: 'string' })
+  expect(instructionItems.oneOf[1].properties.targets).toMatchObject({
+    minItems: 1,
+    uniqueItems: true,
+    items: { enum: ['claudeCode', 'junie', 'gemini'] },
+  })
 })
 
 // Source assembly
@@ -700,6 +731,260 @@ test('missing literal source without glob coverage still warns', () => {
 })
 
 // Harness resolution
+
+test('targeted instructions reach only matching dedicated bridges in declaration order', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: {
+        instructions: [
+          'first.md',
+          { from: 'claude-overlay.md', targets: ['claudeCode'] },
+          'last.md',
+        ],
+      },
+      targets: { claudeCode: 'enabled', gemini: 'enabled' },
+    },
+    sourceFiles: {
+      'first.md': '# First',
+      'claude-overlay.md': '# Claude only',
+      'last.md': '# Last',
+    },
+  })
+
+  const result = generateToFs(configPath)
+  const canonical = fs.readFileSync('/workspace/AGENTS.md', 'utf8')
+  const claude = fs.readFileSync('/workspace/CLAUDE.md', 'utf8')
+  const gemini = fs.readFileSync('/workspace/GEMINI.md', 'utf8')
+
+  expect(canonical).toContain('# First')
+  expect(canonical).toContain('# Last')
+  expect(canonical).not.toContain('# Claude only')
+  expect(claude.indexOf('# First')).toBeLessThan(
+    claude.indexOf('# Claude only'),
+  )
+  expect(claude.indexOf('# Claude only')).toBeLessThan(claude.indexOf('# Last'))
+  expect(gemini).toBe(canonical)
+  expect(result.lock?.instructions.sources).toContainEqual({
+    path: 'claude-overlay.md',
+    origin: 'user',
+    targets: ['claudeCode'],
+  })
+})
+
+test('one targeted instruction can feed several dedicated bridges', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      sources: {
+        instructions: [
+          { from: 'shared-overlay.md', targets: ['claudeCode', 'gemini'] },
+        ],
+      },
+      targets: { claudeCode: 'enabled', gemini: 'enabled' },
+    },
+    sourceFiles: { 'shared-overlay.md': '# Shared overlay' },
+  })
+
+  generateToFs(configPath)
+
+  expect(fs.readFileSync('/workspace/AGENTS.md', 'utf8')).not.toContain(
+    '# Shared overlay',
+  )
+  expect(fs.readFileSync('/workspace/CLAUDE.md', 'utf8')).toContain(
+    '# Shared overlay',
+  )
+  expect(fs.readFileSync('/workspace/GEMINI.md', 'utf8')).toContain(
+    '# Shared overlay',
+  )
+})
+
+test('targeted sources preserve base-to-user order and dedupe per output', () => {
+  const { configPath } = createAgentplanWorkspace({
+    baseConfig: {
+      sources: {
+        instructions: [
+          'base.md',
+          { from: 'shared.md', targets: ['claudeCode'] },
+        ],
+      },
+    },
+    userConfig: {
+      extends: '.acme-workspace/agentplan.base.json',
+      sources: {
+        instructions: [
+          'shared.md',
+          { from: 'user-overlay.md', targets: ['claudeCode'] },
+        ],
+      },
+      targets: { claudeCode: 'enabled' },
+    },
+    sourceFiles: {
+      'base.md': '# Base',
+      'shared.md': '# Shared once',
+      'user-overlay.md': '# User overlay',
+    },
+  })
+
+  generateToFs(configPath)
+
+  const canonical = fs.readFileSync('/workspace/AGENTS.md', 'utf8')
+  const claude = fs.readFileSync('/workspace/CLAUDE.md', 'utf8')
+
+  expect(canonical).toContain('# Base')
+  expect(canonical).toContain('# Shared once')
+  expect(canonical).not.toContain('# User overlay')
+  expect(claude.match(/# Shared once/g)).toHaveLength(1)
+  expect(claude.indexOf('# Base')).toBeLessThan(claude.indexOf('# Shared once'))
+  expect(claude.indexOf('# Shared once')).toBeLessThan(
+    claude.indexOf('# User overlay'),
+  )
+})
+
+test('reversed target order is one declaration across base and user layers', () => {
+  const { configPath } = createAgentplanWorkspace({
+    baseConfig: {
+      sources: {
+        instructions: [
+          { from: 'overlay.md', targets: ['gemini', 'claudeCode'] },
+        ],
+      },
+    },
+    userConfig: {
+      extends: '.acme-workspace/agentplan.base.json',
+      sources: {
+        instructions: [
+          { from: 'overlay.md', targets: ['claudeCode', 'gemini'] },
+        ],
+      },
+      targets: { claudeCode: 'enabled', gemini: 'enabled' },
+    },
+    sourceFiles: { 'overlay.md': '# Overlay once' },
+  })
+
+  const result = generateToFs(configPath)
+  const overlayRows = result.lock?.instructions.sources.filter(
+    (source) => source.path === 'overlay.md',
+  )
+
+  expect(overlayRows).toEqual([
+    {
+      path: 'overlay.md',
+      origin: 'base',
+      targets: ['claudeCode', 'gemini'],
+    },
+  ])
+  expect(
+    fs.readFileSync('/workspace/CLAUDE.md', 'utf8').match(/# Overlay once/g),
+  ).toHaveLength(1)
+  expect(
+    fs.readFileSync('/workspace/GEMINI.md', 'utf8').match(/# Overlay once/g),
+  ).toHaveLength(1)
+})
+
+test('a disabled targeted bridge is omitted and materializes correctly when enabled', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      sources: {
+        instructions: [
+          'base.md',
+          { from: 'overlay.md', targets: ['claudeCode'] },
+        ],
+      },
+      targets: { claudeCode: 'disabled' },
+    },
+    sourceFiles: {
+      'base.md': '# Base',
+      'overlay.md': '# Overlay',
+    },
+  })
+
+  generateToFs(configPath)
+  expect(fs.existsSync('/workspace/CLAUDE.md')).toBe(false)
+
+  writeJson({
+    filePath: configPath,
+    data: {
+      sources: {
+        instructions: [
+          'base.md',
+          { from: 'overlay.md', targets: ['claudeCode'] },
+        ],
+      },
+      targets: { claudeCode: 'enabled' },
+    },
+  })
+  generateToFs(configPath)
+
+  expect(fs.readFileSync('/workspace/CLAUDE.md', 'utf8')).toContain('# Overlay')
+})
+
+test('rejects targeted instructions for an agent without a dedicated bridge', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      sources: {
+        instructions: [{ from: 'codex.md', targets: ['codex'] }],
+      },
+    },
+    sourceFiles: { 'codex.md': '# Must not leak' },
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /codex.*no dedicated instruction bridge/i,
+  )
+})
+
+test('rejects an invalid targeted instruction inherited from a base config', () => {
+  const { configPath } = createAgentplanWorkspace({
+    baseConfig: {
+      sources: {
+        instructions: [{ from: 'codex.md', targets: ['codex'] }],
+      },
+    },
+    userConfig: { extends: '.acme-workspace/agentplan.base.json' },
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /agentplan\.base\.json.*no dedicated instruction bridge/is,
+  )
+})
+
+test('a missing targeted source reports its audience', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      sources: {
+        instructions: [{ from: 'missing-overlay.md', targets: ['claudeCode'] }],
+      },
+    },
+  })
+
+  const diagnostic = generate({ configPath }).diagnostics.find(
+    (item) => item.code === 'source-file-not-found',
+  )
+
+  expect(diagnostic).toMatchObject({
+    source: 'missing-overlay.md',
+    detail: 'Targeted to: claudeCode',
+  })
+})
+
+test.each([
+  [{ from: 'x.md' }, /targets must be a non-empty array/i],
+  [{ from: 'x.md', targets: [] }, /targets must be a non-empty array/i],
+  [
+    { from: 'x.md', targets: ['claudeCode', 'claudeCode'] },
+    /duplicate target: claudeCode/i,
+  ],
+  [
+    { from: 'x.md', targets: ['claudeCode'], extra: true },
+    /unknown key: extra/i,
+  ],
+] as const)('rejects malformed targeted instruction %j', (entry, message) => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: { sources: { instructions: [entry] } },
+  })
+
+  expect(() => generate({ configPath })).toThrow(message)
+})
 
 test('harnesses default to inactive when not detected', () => {
   const { configPath } = createAgentplanWorkspace()
@@ -2132,9 +2417,9 @@ test('generate fails with UserFacingError when a targets value is not enabled or
   )
 })
 
-test('generate fails with UserFacingError when sources.instructions contains a non-string element', () => {
-  // A non-string item inside sources.instructions must be caught at the parse
-  // boundary before it reaches any path-resolution logic.
+test('generate rejects an instruction entry that is neither a string nor a targeted object', () => {
+  // A primitive that is neither supported entry form must be caught at the
+  // parse boundary before it reaches path resolution.
   const { configPath } = createAgentplanWorkspace({
     userConfigText: JSON.stringify({
       sources: { instructions: ['./../a.md', 42] },
@@ -2142,7 +2427,7 @@ test('generate fails with UserFacingError when sources.instructions contains a n
   })
 
   expect(() => generate({ configPath })).toThrow(
-    /sources\.instructions\[1\].*must be a string/i,
+    /sources\.instructions\[1\].*must be a string or an object/i,
   )
 
   expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
@@ -2150,8 +2435,8 @@ test('generate fails with UserFacingError when sources.instructions contains a n
 
 test('generate fails with UserFacingError when sources.customAgents is a string', () => {
   // The headline per-character bug: spreading a string into source paths produces
-  // one "source" per character. sources.customAgents is a flat string[] (like
-  // sources.instructions), so a bare string is rejected before
+  // one "source" per character. sources.customAgents is a flat string[], so a
+  // bare string is rejected before
   // mergeCustomAgentSources spreads it.
   const { configPath } = createAgentplanWorkspace({
     userConfigText: JSON.stringify({

@@ -13,7 +13,12 @@ import { expect, test, vi } from 'vitest'
 import './app.css'
 
 import type { Source } from './types'
-import { pickPath, importStore, setupStore } from './test-harness'
+import {
+  applyConfigOp,
+  pickPath,
+  importStore,
+  setupStore,
+} from './test-harness'
 import { seedState } from './test-fixtures'
 
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
@@ -151,6 +156,78 @@ test('selecting a pattern opens its content detail; empty placeholder otherwise'
   // Selecting the pattern opens its detail and reads the content it contributes.
   await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md$/ }).click()
   await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
+})
+
+test('same-path audiences select independently and targeted removal keeps its audience', async () => {
+  const state = seedState()
+
+  state.config.sources.instructions = [
+    {
+      path: 'shared.md',
+      provenance: 'user',
+      match: {
+        files: ['shared.md'],
+        isGlob: false,
+        covered: false,
+        matched: ['shared.md'],
+        resolution: 'files',
+        contents: { 'shared.md': '# Universal' },
+      },
+    },
+    {
+      path: 'shared.md',
+      key: 'shared.md\0claudeCode',
+      targets: ['claudeCode'],
+      provenance: 'user',
+      match: {
+        files: ['shared.md'],
+        isGlob: false,
+        covered: false,
+        matched: ['shared.md'],
+        resolution: 'files',
+        contents: { 'shared.md': '# Claude' },
+      },
+    },
+  ]
+  store.state = state
+  store.section = 'instructions'
+
+  const InstructionsPane = (await import('./InstructionsPane.svelte')).default
+  const { container } = render(InstructionsPane)
+  const rows = [
+    ...container.querySelectorAll<HTMLElement>(
+      '[role="button"][aria-label^="Select pattern"]',
+    ),
+  ]
+
+  expect(rows).toHaveLength(2)
+  expect(rows[0]?.getAttribute('aria-label')).toContain('for universal')
+  expect(rows[1]?.getAttribute('aria-label')).toContain('for claudeCode')
+  expect(rows[0]?.getAttribute('aria-label')).not.toBe(
+    rows[1]?.getAttribute('aria-label'),
+  )
+  rows[0].click()
+  await vi.waitFor(() => {
+    expect(rows[0].getAttribute('aria-current')).toBe('true')
+    expect(rows[1].getAttribute('aria-current')).toBeNull()
+  })
+  expect(page.getByText(/Included only in/).elements()).toHaveLength(0)
+
+  rows[1].click()
+  await vi.waitFor(() => {
+    expect(rows[0].getAttribute('aria-current')).toBeNull()
+    expect(rows[1].getAttribute('aria-current')).toBe('true')
+  })
+  await expect
+    .element(page.getByText('Included only in claudeCode instruction bridges.'))
+    .toBeInTheDocument()
+
+  await page.getByRole('button', { name: 'Remove' }).click()
+  expect(applyConfigOp).toHaveBeenCalledWith({
+    kind: 'source.instruction.remove',
+    pattern: 'shared.md',
+    targets: ['claudeCode'],
+  })
 })
 
 // 9. A covered glob (matches files already contributed by an earlier pattern) is

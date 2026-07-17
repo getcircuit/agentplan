@@ -3,12 +3,15 @@
 // redeclares a lossy subset.
 
 import type { OwnedArtifact } from './artifacts/ledger.ts'
+import type { AgentId } from './agents/contract.ts'
 
 /** One resolved instruction source in the lock. */
 type ResolvedInstructionSource = {
   path: string
   origin: 'base' | 'user'
   matchedBy?: string
+  /** Present only for a targeted source; absent means universal. */
+  targets?: AgentId[]
 }
 
 type InstructionsLock = {
@@ -22,7 +25,7 @@ type Lock = {
   /**
    * The lock's only persisted state, and the sole authority: the unified
    * ownership ledger for every surface — MCP artifacts (`mcp:<id>`), harness
-   * surfaces (instruction copies, bridge symlinks), skills runtime packages
+   * surfaces (instruction bridges, skills bridge symlinks), skills runtime packages
    * (linked and proxied), and custom-agent files. Entries exist only for owned
    * artifacts and carry only the proof read back. Live state (what is enabled,
    * how it resolves) is never snapshotted here; it is recomputed by rerunning

@@ -231,6 +231,27 @@ test('skills doctor accepts a sources.customAgents key (owned by another surface
   expect(result.messages.join('\n')).not.toContain('unknown key: customAgents')
 })
 
+test('skills doctor leaves targeted instruction validation to its owning surface', () => {
+  const configPath = '/workspace/agentplan.jsonc'
+
+  writeJson({
+    data: {
+      sources: {
+        instructions: [{ from: 'CLAUDE.overlay.md', targets: ['claudeCode'] }],
+        skills: { global: [], scoped: [] },
+      },
+      skills: { '*': 'enabled' },
+    },
+    filePath: configPath,
+  })
+
+  const result = captureValidation({ configPath })
+
+  expect(result.messages.join('\n')).not.toContain(
+    'sources.instructions[0] must be a source path string',
+  )
+})
+
 test('validator fails invalid user preference values', () => {
   const { options } = createSkillWorkspace({
     userSkills: { '*:*': 'yes', 'bad pattern': 'enabled' },

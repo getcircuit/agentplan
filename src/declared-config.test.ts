@@ -21,7 +21,10 @@ test('configLayer extracts the declared sections, ignoring noise', () => {
   })
 
   expect(layer).toEqual({
-    instructions: ['AGENTS.md', 'docs/*.md'],
+    instructions: [
+      { from: 'AGENTS.md', targets: null, layer: 'self' },
+      { from: 'docs/*.md', targets: null, layer: 'self' },
+    ],
     skillSources: { global: ['g'], scoped: ['s'] },
     customAgentSources: [],
     skills: {},
@@ -35,7 +38,7 @@ test('configLayer extracts the declared sections, ignoring noise', () => {
 test('configLayer extracts customAgents sources (flat, global-only)', () => {
   const layer = configLayer({
     sources: {
-      // A flat string[] like sources.instructions; non-string members are dropped.
+      // Custom-agent roots remain a flat string[]; non-string members are dropped.
       customAgents: ['.agents/agents', 42, '*/.agents/agents'],
     },
   })
@@ -43,6 +46,29 @@ test('configLayer extracts customAgents sources (flat, global-only)', () => {
   expect(layer.customAgentSources).toEqual([
     '.agents/agents',
     '*/.agents/agents',
+  ])
+})
+
+test('configLayer normalizes universal and targeted instructions into one ordered shape', () => {
+  const layer = configLayer(
+    {
+      sources: {
+        instructions: [
+          'AGENTS.base.md',
+          { from: 'CLAUDE.overlay.md', targets: ['claudeCode'] },
+        ],
+      },
+    },
+    'profile.jsonc',
+  )
+
+  expect(layer.instructions).toEqual([
+    { from: 'AGENTS.base.md', targets: null, layer: 'profile.jsonc' },
+    {
+      from: 'CLAUDE.overlay.md',
+      targets: ['claudeCode'],
+      layer: 'profile.jsonc',
+    },
   ])
 })
 
@@ -277,7 +303,10 @@ test('loadInheritedConfig reads and merges the extends chain', () => {
 
   const merged = loadInheritedConfig(dir, ['a.json', 'b.json'])
 
-  expect(merged.instructions).toEqual(['A.md', 'B.md'])
+  expect(merged.instructions).toEqual([
+    { from: 'A.md', targets: null, layer: 'a.json' },
+    { from: 'B.md', targets: null, layer: 'b.json' },
+  ])
   expect(merged.skillSources.global).toEqual(['ga'])
   expect(merged.mcp).toEqual({
     one: { url: 'https://a' },
@@ -299,7 +328,7 @@ test('loadInheritedConfig tolerates a missing or string extends', () => {
   )
   // A bare string extends resolves the single base.
   expect(loadInheritedConfig(dir, 'base.json').instructions).toEqual([
-    'Base.md',
+    { from: 'Base.md', targets: null, layer: 'base.json' },
   ])
 })
 
@@ -338,7 +367,9 @@ test('loadInheritedConfig warns when a declared base itself declares extends', (
   const merged = loadInheritedConfig(dir, 'mid.json', diagnostics)
 
   // The base's own content is inherited; only its inner extends is dropped.
-  expect(merged.instructions).toEqual(['Mid.md'])
+  expect(merged.instructions).toEqual([
+    { from: 'Mid.md', targets: null, layer: 'mid.json' },
+  ])
   expect(diagnostics).toHaveLength(1)
   expect(diagnostics[0]).toMatchObject({
     severity: 'warning',

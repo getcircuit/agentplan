@@ -72,7 +72,10 @@ normalizes to the owning adapter id.
 The declaration groups related native facts. Every group is an array so a
 harness can declare multiple entries without a single-or-array union.
 
-- `instructions`: managed instruction copies. `ambient` defaults to `true`.
+- `instructions`: native instruction locations. `AGENTS.md` is the shared
+  canonical surface; every other path is a dedicated bridge. Targeted
+  `sources.instructions` entries may name an agent only when it owns at least
+  one dedicated bridge. `ambient` defaults to `true`.
 - `skills`: harness skill locations. The relative link to `.agents/skills` is
   derived from the declared path.
 - `configs`: native config files, each declaring `path` and `format` once. A
@@ -114,6 +117,9 @@ The important rules are:
 4. Runtime consumers iterate all projected rows.
 5. The root target gate is resolved once per adapter and applies to every
    surface it owns. MCP additionally requires at least one declared server.
+6. Source declarations name agent ids, never native paths or surface ids.
+   Adapters own destinations; the instruction planner filters the ordered source
+   stream for each destination.
 
 ## Ownership and safety
 

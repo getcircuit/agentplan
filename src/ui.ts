@@ -11,6 +11,7 @@ import type { ConfigOp, McpServerEdit } from './config-edit.ts'
 import { resolveState } from './resolve-state.ts'
 import type { ResolvedState } from './resolve-state.ts'
 import { isRecord } from './validation.ts'
+import { isAgentId } from './agents/index.ts'
 
 /**
  * The browser-facing UI for Agentplan. It is a second frontend over the same
@@ -295,6 +296,12 @@ function parseConfigOp(body: unknown): ConfigOp | null {
 
   const srcPath = typeof body.path === 'string' ? body.path : ''
   const pattern = typeof body.pattern === 'string' ? body.pattern : ''
+  const targets =
+    body.targets === undefined
+      ? undefined
+      : Array.isArray(body.targets) && body.targets.every(isAgentId)
+        ? body.targets
+        : null
   const server = isRecord(body.server) ? body.server : null
   const enabled = typeof body.enabled === 'boolean' ? body.enabled : null
 
@@ -318,9 +325,21 @@ function parseConfigOp(body: unknown): ConfigOp | null {
         ? { kind: 'source.skill.remove', exposure, path: srcPath }
         : null
     case 'source.instruction.add':
-      return pattern ? { kind: 'source.instruction.add', pattern } : null
+      return pattern && targets !== null
+        ? {
+            kind: 'source.instruction.add',
+            pattern,
+            ...(targets ? { targets } : {}),
+          }
+        : null
     case 'source.instruction.remove':
-      return pattern ? { kind: 'source.instruction.remove', pattern } : null
+      return pattern && targets !== null
+        ? {
+            kind: 'source.instruction.remove',
+            pattern,
+            ...(targets ? { targets } : {}),
+          }
+        : null
     case 'mcp.set':
       return name && server ? { kind: 'mcp.set', name, server } : null
     case 'mcp.edit': {

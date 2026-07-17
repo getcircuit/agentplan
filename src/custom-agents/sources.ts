@@ -32,8 +32,7 @@ const IMPLICIT_CUSTOM_AGENT_SOURCE = '.agentplan/agents'
 
 /**
  * The user-declared custom-agent sources: a flat list of source dirs/globs,
- * global-only (there is no scoped/namespaced concept for agents). The same flat
- * `string[]` shape as `sources.instructions`.
+ * global-only (there is no scoped/namespaced concept for agents).
  */
 type CustomAgentSources = string[]
 

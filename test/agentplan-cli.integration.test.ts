@@ -415,6 +415,76 @@ describe('top-level commands', () => {
     expect(output.harnesses).toBeDefined()
   })
 
+  test('targeted instructions stay bridge-only across generate, list, doctor, and clean', () => {
+    const tempRoot = makeMinimalWorkspace({
+      agentplanConfig: {
+        $schema: './agentplan.schema.json',
+        sources: {
+          instructions: [
+            'shared.md',
+            { from: 'claude-overlay.md', targets: ['claudeCode'] },
+          ],
+          skills: { global: [], scoped: [] },
+        },
+        skills: {},
+        targets: { claudeCode: 'enabled' },
+      },
+      sourceFiles: {
+        'shared.md': '# Shared\n',
+        'claude-overlay.md': '# Claude only\n',
+      },
+    })
+    const configPath = path.join(tempRoot, 'agentplan.jsonc')
+
+    const generated = runAgentplanCli(
+      ['generate', '--config', configPath],
+      tempRoot,
+    )
+
+    expect(generated.status).toBe(0)
+    const canonical = fs.readFileSync(path.join(tempRoot, 'AGENTS.md'), 'utf8')
+    const claude = fs.readFileSync(path.join(tempRoot, 'CLAUDE.md'), 'utf8')
+
+    expect(canonical).toContain('# Shared')
+    expect(canonical).not.toContain('# Claude only')
+    expect(claude).toContain('# Shared')
+    expect(claude).toContain('# Claude only')
+
+    const listed = runAgentplanCli(
+      ['list', '--text', '--config', configPath],
+      tempRoot,
+    )
+
+    expect(listed.status).toBe(0)
+    expect(listed.stdout).toContain('AUDIENCE')
+    expect(listed.stdout).toMatch(/claude-overlay\.md\s+user\s+claudeCode/)
+
+    const healthy = runAgentplanCli(
+      ['doctor', '--config', configPath],
+      tempRoot,
+    )
+
+    expect(healthy.status).toBe(0)
+
+    fs.writeFileSync(path.join(tempRoot, 'claude-overlay.md'), '# Changed\n')
+    const stale = runAgentplanCli(['doctor', '--config', configPath], tempRoot)
+
+    expect(stale.status).toBe(1)
+    expect(stale.stderr).toContain('stale managed artifact CLAUDE.md')
+
+    const cleaned = runAgentplanCli(['clean', '--config', configPath], tempRoot)
+
+    expect(cleaned.status).toBe(0)
+    for (const artifact of [
+      'AGENTS.md',
+      'CLAUDE.md',
+      'agentplan.lock.json',
+      'agentplan.schema.json',
+    ]) {
+      expect(fs.existsSync(path.join(tempRoot, artifact))).toBe(false)
+    }
+  })
+
   test('list fails when lock is missing', () => {
     const tempRoot = makeMinimalWorkspace()
 

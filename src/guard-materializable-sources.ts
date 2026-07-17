@@ -25,6 +25,7 @@ import { customAgentSourceGuardTargets } from './custom-agents/sources.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
 import { resolveUserPath } from './paths.ts'
+import { isGlobPattern, patternMatchesPath } from './source-glob.ts'
 import { runtimeSkillsRoot } from './skills/index.ts'
 import { resolveSourcePath } from './skills/skill-helpers.ts'
 import { candidateDir, detectOverlaps } from './source-output-guard.ts'
@@ -110,6 +111,37 @@ function literalSourceCandidate(
 }
 
 /**
+ * Keeps safe file globs precise while also guarding every managed output they
+ * could read, including outputs that do not exist yet. Without those future
+ * candidates, one generation can create a bridge that feeds itself on the next.
+ */
+function instructionSourceCandidates(
+  rootDir: string,
+  pattern: string,
+  outputRelativePaths: string[],
+): LabeledCandidate[] {
+  const candidates = [literalSourceCandidate(rootDir, 'instructions', pattern)]
+
+  if (!isGlobPattern(pattern)) return candidates
+
+  const absolutePattern = resolveUserPath(rootDir, pattern)
+
+  for (const outputPath of outputRelativePaths) {
+    if (
+      !patternMatchesPath(absolutePattern, resolveUserPath(rootDir, outputPath))
+    ) {
+      continue
+    }
+    candidates.push({
+      label: `instructions: ${pattern}`,
+      dir: candidateDir(resolveUserPath(rootDir, outputPath)),
+    })
+  }
+
+  return candidates
+}
+
+/**
  * Every declared source across all four families, resolved through the exact
  * path resolution each surface generator uses (glob-aware for skills/custom
  * agents, dir-portion-only for instructions), as labeled candidates ready for
@@ -119,6 +151,7 @@ function literalSourceCandidate(
 function declaredSourceCandidates(
   rootDir: string,
   userConfig: unknown,
+  outputRelativePaths: string[],
 ): LabeledCandidate[] {
   // The declared sources are the user config's own `sources` merged with those
   // it inherits via `extends` (one level, same as the surface generators). The
@@ -134,10 +167,6 @@ function declaredSourceCandidates(
     loadInheritedConfig(rootDir, extendsValue),
     configLayer(userConfig ?? {}),
   )
-
-  // The managed output paths, passed to the custom-agent resolver so it can also
-  // flag an output a glob source WOULD read before that output exists.
-  const outputRelativePaths = materializedOutputs(rootDir).map((o) => o.label)
 
   return [
     ...merged.skillSources.global.flatMap((pattern) =>
@@ -162,8 +191,8 @@ function declaredSourceCandidates(
         dir: candidateDir(target),
       })),
     ),
-    ...merged.instructions.map((pattern) =>
-      literalSourceCandidate(rootDir, 'instructions', pattern),
+    ...merged.instructions.flatMap((source) =>
+      instructionSourceCandidates(rootDir, source.from, outputRelativePaths),
     ),
   ]
 }
@@ -278,9 +307,17 @@ function guardMaterializableSources(
   // is still rejected.
   const native = nativeFileGuardCandidates(resolvedRoot, userConfig)
   const settings = settingsGuardCandidates(resolvedRoot, userConfig)
+  const outputs = [
+    ...materializedOutputs(resolvedRoot),
+    ...native.outputs,
+    ...settings.outputs,
+  ]
+  const outputRelativePaths = outputs.map((output) =>
+    path.relative(resolvedRoot, output.dir.lexical),
+  )
 
   const sources = [
-    ...declaredSourceCandidates(resolvedRoot, userConfig),
+    ...declaredSourceCandidates(resolvedRoot, userConfig, outputRelativePaths),
     ...native.sources,
     ...settings.sources,
   ].filter(
@@ -291,11 +328,7 @@ function guardMaterializableSources(
   return detectOverlaps({
     code: 'source-output-overlap',
     sources,
-    outputs: [
-      ...materializedOutputs(resolvedRoot),
-      ...native.outputs,
-      ...settings.outputs,
-    ],
+    outputs,
     buildMessage: ({ sourceLabel, outputLabel, relation }) => ({
       summary: `Configured source ${sourceLabel} overlaps a materialized output: ${outputLabel}`,
       detail:

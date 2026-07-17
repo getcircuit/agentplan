@@ -14,7 +14,7 @@
   // Selecting a pattern opens its detail: the files it matches, each with its
   // absolute path, a `covered` tag when an earlier pattern already claimed it, a
   // per-file Copy, and the read-only content it contributes. The composed
-  // AGENTS.md is the concatenation of every contributed file. Copy and Remove
+  // Each output is the concatenation of its selected contributed files. Copy and Remove
   // live in the detail; the "Add pattern" form stays at the bottom of the list.
   import { store } from './store.svelte'
   import PaneHeader from './lib/PaneHeader.svelte'
@@ -28,7 +28,7 @@
 
   const selectedPath = $derived(store.selectedId('instructions'))
   const selectedSource = $derived(
-    sources.find((source) => source.path === selectedPath) ?? null,
+    sources.find((source) => (source.key ?? source.path) === selectedPath) ?? null,
   )
 
   // Instruction patterns and the files they match render as absolute paths,
@@ -75,7 +75,7 @@
 {#if config}
   <PaneHeader
     title="Instruction patterns"
-    description="AGENTS.md is assembled from these patterns in order. Select a pattern to read the exact content it contributes. Edits rewrite the composed file automatically."
+    description="Instruction outputs are assembled from these patterns in order. Universal sources feed AGENTS.md; targeted sources feed only the named bridges."
   />
 
   <MasterDetail selected={selectedSource != null} onBack={() => store.clearSelection('instructions')}>
@@ -89,13 +89,13 @@
         </div>
       {:else}
         <div class="rows">
-          {#each sources as source (source.path)}
+          {#each sources as source (source.key ?? source.path)}
             <InstructionRow
               {source}
               {abs}
               inherited={source.provenance === 'inherited'}
-              selected={source.path === selectedPath}
-              onSelect={() => store.selectItem('instructions', source.path)}
+              selected={(source.key ?? source.path) === selectedPath}
+              onSelect={() => store.selectItem('instructions', source.key ?? source.path)}
             />
           {/each}
         </div>

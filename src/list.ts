@@ -52,7 +52,7 @@ type ListSkillsSummary = {
 /**
  * A detected agent that reads the canonical AGENTS.md and `.agents/skills/`
  * surfaces natively, with no bridge file generated for it. Agents that need a
- * bridge (a non-canonical instruction copy or a skills symlink) are tracked in
+ * bridge (a non-canonical instruction bridge or a skills symlink) are tracked in
  * `harnesses` instead. The "why inactive" detail (which config path was
  * searched) is derived from the registry at render time, so it is not
  * duplicated onto this entry.
@@ -109,7 +109,7 @@ type ListResult = {
 }
 
 /**
- * Agents with no bridge surface (no instruction copy, no skills bridge) read
+ * Agents with no bridge surface (no instruction bridge, no skills bridge) read
  * the root AGENTS.md directly and never appear in the lock's `harnesses` map;
  * surface them here so the overview can acknowledge tools the workspace silently
  * supports.

@@ -26,6 +26,9 @@
 
   const resolution = $derived(source.match?.resolution ?? 'not-found')
   const count = $derived(source.match?.files.length ?? 0)
+  // Two declarations may name the same pattern but feed different audiences.
+  // Keep that distinction in both the visible row and its accessible name.
+  const audience = $derived(source.targets?.join(', ') ?? 'universal')
 </script>
 
 <div
@@ -33,7 +36,7 @@
   class:selected
   role="button"
   tabindex="0"
-  aria-label={`Select pattern ${abs(source.path)}`}
+  aria-label={`Select pattern ${abs(source.path)} for ${audience}`}
   aria-current={selected ? 'true' : undefined}
   onclick={onSelect}
   onkeydown={(event) => {
@@ -48,10 +51,13 @@
       <Provenance {inherited} overridden={!inherited} label={false} />
     </span>
     <span class="pattern" class:failed={resolution === 'not-found'}>{abs(source.path)}</span>
+    {#if source.targets}
+      <span class="targets">→ {audience}</span>
+    {/if}
   </span>
 
   {#if resolution === 'files'}
-    <Badge role="count" title="Files this pattern contributes to AGENTS.md">
+    <Badge role="count" title="Files this pattern contributes to its instruction output">
       {count} file{count === 1 ? '' : 's'}
     </Badge>
   {:else if resolution === 'covered'}
@@ -121,5 +127,11 @@
 
   .pattern.failed {
     color: var(--critical-bg-emphasis);
+  }
+
+  .targets {
+    color: var(--default-fg-subdued);
+    font-size: var(--text-sm);
+    white-space: nowrap;
   }
 </style>

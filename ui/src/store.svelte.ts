@@ -431,8 +431,12 @@ class Store {
     return this.mutate({ kind: 'source.instruction.add', pattern })
   }
 
-  public removeInstructionSource(pattern: string) {
-    return this.mutate({ kind: 'source.instruction.remove', pattern })
+  public removeInstructionSource(pattern: string, targets?: string[]) {
+    return this.mutate({
+      kind: 'source.instruction.remove',
+      pattern,
+      ...(targets ? { targets } : {}),
+    })
   }
 
   public setMcpServer(name: string, server: McpServerDef) {

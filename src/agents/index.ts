@@ -178,7 +178,7 @@ function agentBridgeInstructionPaths(agent: Agent): string[] {
 
 /**
  * True when agentplan generates a bridge for this agent: a non-canonical
- * instruction copy, a skills bridge, or both. Agents without one read the
+ * instruction bridge, a skills bridge, or both. Agents without one read the
  * canonical AGENTS.md and `.agents/skills/` directly.
  */
 function agentNeedsBridge(agent: Agent): boolean {
@@ -228,7 +228,7 @@ function isRepoContainedWritePath(value: string): boolean {
 }
 
 /**
- * Every path field on a surface that agentplan WRITES to (a file, a bridge copy,
+ * Every path field on a surface that agentplan WRITES to (a file, an instruction bridge,
  * a symlink location, or a native subagent dir), joined onto the repo root at
  * materialization. The exhaustive switch over the surface union forces a new
  * surface kind (or a new write-path field) to be classified here rather than

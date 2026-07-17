@@ -133,7 +133,7 @@ type SurfacedOwnedEntryOutcome = OwnedEntryOutcome & { surfaceId: string }
 type ApplyResult = {
   /** Per-operation MCP outcomes, for reports that describe what happened. */
   mcpOutcomes: ArtifactOutcome[]
-  /** Outcomes for harness surfaces (instruction copies, bridge symlinks). */
+  /** Outcomes for harness surfaces (instruction bridges, skills bridge symlinks). */
   harnessOutcomes: ArtifactOutcome[]
   /** Outcomes for the skills runtime (package symlinks, proxies, cleanup). */
   skillOutcomes: ArtifactOutcome[]
@@ -198,7 +198,7 @@ type ApplyResult = {
 /**
  * Applies a successful generate run to disk, in this order: the user config
  * (only when it was just created), the cross-surface disjointness preflight,
- * AGENTS.md, the MCP artifacts, the harness surfaces (instruction copies, bridge
+ * AGENTS.md, the MCP artifacts, the harness surfaces (instruction bridges, skills bridge
  * symlinks), the custom-agent files, the native files, the skills runtime, the
  * unified lock, and the schema. The preflight runs BEFORE any output is written,
  * so a cross-surface path collision (e.g. a native `to` colliding with a

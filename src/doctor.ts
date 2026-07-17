@@ -9,6 +9,7 @@ import {
   detectStaleHarnessConfigPaths,
 } from './harnesses.ts'
 import type { AgentId } from './agents/contract.ts'
+import { isAgentId } from './agents/index.ts'
 import type { TargetPreference } from './gate.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type {
@@ -41,6 +42,7 @@ import {
   UserFacingError,
   detectInstalledTargets,
   expectedContent,
+  expectedInstructionContents,
   planMcpCapabilities,
 } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
@@ -52,7 +54,11 @@ import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
 import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/targets.ts'
 import { siblingGeneratedPath } from './paths.ts'
-import { isPlainObject, validateUserConfig } from './config-shape.ts'
+import {
+  isPlainObject,
+  validateUserConfig,
+  validateUserConfigShape,
+} from './config-shape.ts'
 
 type ValidatorOptions = {
   configPath: string
@@ -171,9 +177,9 @@ function readJsoncFile<T>(
 
 /**
  * Verifies the unified ownership ledger for every surface at once: each
- * owned artifact (instruction copies, bridge symlinks, skill runtime
+ * owned artifact (instruction bridges, bridge symlinks, skill runtime
  * packages) must still match its recorded proof on disk, and instruction
- * copies must carry the content the current config produces. This is the one
+ * bridges must carry the content the current config produces. This is the one
  * place artifact state is judged; the skills validator only cross-checks its
  * bookkeeping against this ledger.
  */
@@ -273,24 +279,38 @@ function validateOwnedArtifacts(
     }
   }
 
-  // Instruction copies mirror AGENTS.md, so a ledger hash that differs from
-  // the currently expected content means the copy is stale, not edited.
+  // Each instruction bridge has its own audience composition. A ledger hash that
+  // differs from that bridge's expected content means the bridge is stale.
   const instructionEntries = entries.filter(
     (entry) => entry.kind === 'file' && entry.id.startsWith('instructions:'),
   )
 
   if (instructionEntries.length > 0) {
-    let expectedHash: string | null = null
+    let expectedHashes: Map<string, string> | null = null
 
     try {
-      expectedHash = hashText(expectedContent(configPath).content)
+      const expected = expectedInstructionContents(configPath)
+      expectedHashes = new Map(
+        Object.entries(HARNESSES).flatMap(([agentId, harness]) =>
+          harness.instructions.map((bridge) => [
+            bridge.ledgerId,
+            hashText(expected.byAgent[agentId as AgentId]),
+          ]),
+        ),
+      )
     } catch {
       // Config errors are reported by the config validation path.
     }
 
-    if (expectedHash !== null) {
+    if (expectedHashes !== null) {
       for (const entry of instructionEntries) {
-        if (entry.kind === 'file' && entry.contentHash !== expectedHash) {
+        const expectedHash = expectedHashes.get(entry.id)
+
+        if (
+          entry.kind === 'file' &&
+          expectedHash !== undefined &&
+          entry.contentHash !== expectedHash
+        ) {
           diagnostics.push(
             diagError(
               'owned-artifact-stale',
@@ -609,6 +629,27 @@ function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
             ),
           )
         }
+
+        if (source.targets !== undefined) {
+          if (
+            !Array.isArray(source.targets) ||
+            source.targets.length === 0 ||
+            !source.targets.every(
+              (target) =>
+                typeof target === 'string' &&
+                isAgentId(target) &&
+                HARNESSES[target]?.instructions.length > 0,
+            ) ||
+            new Set(source.targets).size !== source.targets.length
+          ) {
+            diagnostics.push(
+              diagError(
+                'lock-shape-instructions-source-targets',
+                `agentplan.lock.json instructions.sources[${index}].targets must be a non-empty, duplicate-free array of agents with dedicated instruction bridges`,
+              ),
+            )
+          }
+        }
       }
     }
   }
@@ -796,7 +837,7 @@ function resolveTargetsConfig(
   return merged
 }
 
-/** Verifies that active harness instruction copies and skills bridge symlinks exist. */
+/** Verifies that active harness instruction bridges and skills bridge symlinks exist. */
 function validateHarnessBridges(
   ctx: DoctorContext,
   config: Record<string, unknown> | null,
@@ -968,6 +1009,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   const gitTracks = options.gitTracks ?? gitTracksPath
 
   const diagnostics: Diagnostic[] = []
+  let configCanPlan = false
 
   // Validate user config.
   const userConfig =
@@ -981,14 +1023,32 @@ function doctor(options: ValidatorOptions): DoctorResult {
       : options.preloadedConfig
 
   if (userConfig) {
+    const planDiagnostics: Diagnostic[] = []
+    const inheritedDiagnostics: Diagnostic[] = []
+
     validateUserConfig(userConfig, diagnostics)
+    validateUserConfigShape(userConfig, planDiagnostics)
+    if (!hasErrors(planDiagnostics)) {
+      loadInheritedConfig(ctx.rootDir, userConfig.extends, inheritedDiagnostics)
+    }
+    diagnostics.push(...inheritedDiagnostics)
+    configCanPlan =
+      !hasErrors(planDiagnostics) && !hasErrors(inheritedDiagnostics)
 
     // Safety gate, run early (before the lock/schema/AGENTS.md/bridge checks
     // below, all of which assume sources and outputs are disjoint): a
     // configured source must never overlap a materialized output path. Doctor
     // must catch this exactly like generate does, or a dangerous config could
     // sit undetected between generate runs.
-    diagnostics.push(...guardMaterializableSources(ctx.rootDir, userConfig))
+    if (configCanPlan) {
+      const guardDiagnostics = guardMaterializableSources(
+        ctx.rootDir,
+        userConfig,
+      )
+
+      diagnostics.push(...guardDiagnostics)
+      configCanPlan = !hasErrors(guardDiagnostics)
+    }
   } else if (options.preloadedConfig === null) {
     diagnostics.push(
       diagWarning('config-not-loaded', 'missing agentplan config'),
@@ -1100,7 +1160,9 @@ function doctor(options: ValidatorOptions): DoctorResult {
 
     validateHarnessBridges(ctx, userConfig, diagnostics, detectedTargets)
     validateHarnessConfigPaths(diagnostics, detectedTargets)
-    validateMcpState(ctx, diagnostics, detectedTargets)
+    if (configCanPlan) {
+      validateMcpState(ctx, diagnostics, detectedTargets)
+    }
   }
 
   return { diagnostics }

@@ -119,6 +119,71 @@ test('array extends passes doctor and resolves inherited config from both bases'
   expect(status).toBe(0)
 })
 
+test('doctor reports invalid inherited targeted instructions as config errors', () => {
+  writeJson({
+    data: {
+      sources: {
+        instructions: [{ from: 'claude.md', targets: ['claudeCode'] }],
+      },
+    },
+    filePath: '/workspace/base.json',
+  })
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      extends: 'base.json',
+    },
+    sourceFiles: { 'claude.md': '# Claude' },
+  })
+
+  generateToFs(configPath)
+  writeJson({
+    data: {
+      sources: {
+        instructions: [{ from: 'claude.md', targets: ['codex'] }],
+      },
+    },
+    filePath: '/workspace/base.json',
+  })
+
+  const { diagnostics } = runVerify(configPath)
+
+  expect(
+    diagnostics.some((d) => d.code === 'config-shape-sources-instructions'),
+  ).toBe(true)
+  expect(diagnostics.some((d) => d.code === 'mcp-config-invalid')).toBe(false)
+})
+
+test('unknown config keys do not hide a source-output overlap', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      futureKey: true,
+      sources: { instructions: ['AGENTS.md'] },
+    },
+  })
+
+  const { diagnostics } = runVerify(configPath)
+
+  expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
+  expect(diagnostics.some((d) => d.code === 'mcp-config-invalid')).toBe(false)
+})
+
+test('doctor reports one diagnostic for one malformed targeted user entry', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      sources: {
+        instructions: [{ from: 'codex.md', targets: ['codex'] }],
+      },
+    },
+  })
+
+  const { diagnostics } = runVerify(configPath)
+
+  expect(
+    diagnostics.filter((d) => d.code === 'config-shape-sources-instructions'),
+  ).toHaveLength(1)
+})
+
 test('doctor surfaces no-instruction-sources when AGENTS.md would be empty', () => {
   // The user-facing motivation for routing the warning through verify is so
   // `agentplan doctor` reports the same misconfiguration as `agentplan
@@ -1070,6 +1135,37 @@ test('doctor reports stale instruction copies when the config moved on', () => {
   const { status, diagnostics: diags } = runVerify(configPath)
 
   expect(status).toBe(1)
+  expect(
+    diags.find(
+      (d) => d.code === 'owned-artifact-stale' && d.source === 'CLAUDE.md',
+    ),
+  ).toBeDefined()
+})
+
+test('doctor compares a targeted bridge against its own composition', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      sources: {
+        instructions: [
+          'base.md',
+          { from: 'claude-overlay.md', targets: ['claudeCode'] },
+        ],
+      },
+      targets: { claudeCode: 'enabled' },
+    },
+    sourceFiles: {
+      'base.md': '# Base',
+      'claude-overlay.md': '# Claude only',
+    },
+  })
+
+  generateToFs(configPath)
+
+  expect(runVerify(configPath)).toMatchObject({ status: 0, diagnostics: [] })
+
+  fs.writeFileSync('/workspace/claude-overlay.md', '# Changed Claude only\n')
+  const { diagnostics: diags } = runVerify(configPath)
+
   expect(
     diags.find(
       (d) => d.code === 'owned-artifact-stale' && d.source === 'CLAUDE.md',

@@ -102,6 +102,10 @@ export type McpServer = {
 export type Source = {
   path: string
   provenance: Provenance
+  // Instruction sources only: dedicated bridge audiences; absent means universal.
+  targets?: string[]
+  // Instruction sources only: stable identity when a path has several audiences.
+  key?: string
   // Custom-agent sources only: the tool-owned, always-on built-in root
   // (`.agentplan/agents`), read regardless of config and not removable, so the UI
   // marks it implicit rather than as a removable inherited source.
@@ -116,11 +120,9 @@ export type Source = {
   matched?: string[]
   // Instruction sources only. `files` are the files this pattern contributes to
   // AGENTS.md (empty when it contributes nothing). `matched` are every file the
-  // pattern matches on disk: for a literal it equals `files` (itself, or empty);
-  // for a glob it can exceed `files` when an earlier pattern already claimed some
-  // (those extras are covered). `covered` is true for a glob that DOES match
-  // files on disk but whose every match was already contributed by an earlier
-  // pattern: it is redundant, not dead, and must not read as an error.
+  // pattern matches on disk. It can exceed `files` when an earlier source for
+  // the same audience already claimed a match. `covered` means the source does
+  // match files but contributes none after first-match deduplication.
   // `resolution` is the single verdict the badge renders, decided in core.
   // `contents` maps each matched file to its text (capped) for read-only display.
   match?: {
@@ -272,8 +274,8 @@ export type ConfigOp =
   | { kind: 'target.unset'; agentId: string }
   | { kind: 'source.skill.add'; exposure: Exposure; path: string }
   | { kind: 'source.skill.remove'; exposure: Exposure; path: string }
-  | { kind: 'source.instruction.add'; pattern: string }
-  | { kind: 'source.instruction.remove'; pattern: string }
+  | { kind: 'source.instruction.add'; pattern: string; targets?: string[] }
+  | { kind: 'source.instruction.remove'; pattern: string; targets?: string[] }
   | { kind: 'mcp.set'; name: string; server: McpServerDef }
   | { kind: 'mcp.edit'; name: string; changes: McpServerEdit }
   | { kind: 'mcp.remove'; name: string }

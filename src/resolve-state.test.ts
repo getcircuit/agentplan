@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 
 import { applyGenerateOutputs } from './apply.ts'
 import { generate } from './generate.ts'
@@ -280,6 +280,77 @@ test('lists declared instruction patterns even when they match nothing', () => {
       },
     },
   ])
+})
+
+test('lists targeted instruction audience and keeps same-path sources distinct', () => {
+  const configPath = tempConfig(`{
+    "sources": {
+      "instructions": [
+        "shared.md",
+        { "from": "shared.md", "targets": ["claudeCode"] }
+      ]
+    },
+    "targets": { "claudeCode": "enabled" }
+  }`)
+  const root = path.dirname(configPath)
+  fs.writeFileSync(path.join(root, 'shared.md'), '# Shared')
+
+  applyGenerateOutputs({
+    configPath,
+    result: generate({ configPath, detectedTargets: new Set<AgentId>() }),
+    skillOutputs: null,
+  })
+
+  const instructions = resolveState({ configPath }).config.sources.instructions
+
+  expect(instructions).toHaveLength(2)
+  expect(instructions[0]).toMatchObject({
+    path: 'shared.md',
+    provenance: 'user',
+  })
+  expect(instructions[0]?.targets).toBeUndefined()
+  expect(instructions[1]).toMatchObject({
+    path: 'shared.md',
+    targets: ['claudeCode'],
+    provenance: 'user',
+    match: {
+      files: [],
+      matched: ['shared.md'],
+      covered: true,
+      resolution: 'covered',
+    },
+  })
+  expect(instructions[1]?.key).toBeDefined()
+})
+
+test('treats a literal source that disappears during state resolution as absent', () => {
+  const configPath = tempConfig(`{
+    "sources": { "instructions": ["AGENTS.role.md"] }
+  }`)
+  const literalPath = path.join(path.dirname(configPath), 'AGENTS.role.md')
+  fs.writeFileSync(literalPath, '# Role')
+
+  const statSync = fs.statSync
+  let literalStats = 0
+  const spy = vi.spyOn(fs, 'statSync').mockImplementation((...args) => {
+    if (String(args[0]) === literalPath && ++literalStats === 1) {
+      throw new Error('source disappeared')
+    }
+    return statSync(...args)
+  })
+
+  try {
+    const instruction = resolveState({ configPath }).config.sources
+      .instructions[0]
+
+    expect(literalStats).toBe(1)
+    expect(instruction?.match).toMatchObject({
+      matched: [],
+      resolution: 'not-found',
+    })
+  } finally {
+    spy.mockRestore()
+  }
 })
 
 test('a glob that contributes nothing but matches a file on disk reads as covered', () => {

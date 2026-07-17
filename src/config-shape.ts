@@ -1,5 +1,10 @@
 import { error as diagError } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import {
+  agentBridgeInstructionPaths,
+  isAgentId,
+  getAgent,
+} from './agents/index.ts'
 import { userConfigAllowedKeys } from './user-config-contract.ts'
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -25,6 +30,91 @@ function validateNoExtraKeys(
         diagError('config-unknown-key', `${label} has unknown key: ${key}`, {
           source: key,
         }),
+      )
+    }
+  }
+}
+
+function validateInstructionEntry(
+  item: unknown,
+  index: number,
+  diagnostics: Diagnostic[],
+): void {
+  const source = `sources.instructions[${index}]`
+
+  if (typeof item === 'string') return
+  if (!isPlainObject(item)) {
+    diagnostics.push(
+      diagError(
+        'config-shape-sources-instructions',
+        `agentplan config ${source} must be a string or an object with from and targets`,
+      ),
+    )
+    return
+  }
+
+  validateNoExtraKeys(
+    item,
+    ['from', 'targets'],
+    `agentplan config ${source}`,
+    diagnostics,
+  )
+
+  if (typeof item.from !== 'string' || item.from.length === 0) {
+    diagnostics.push(
+      diagError(
+        'config-shape-sources-instructions',
+        `agentplan config ${source}.from must be a non-empty string`,
+      ),
+    )
+  }
+
+  if (!Array.isArray(item.targets) || item.targets.length === 0) {
+    diagnostics.push(
+      diagError(
+        'config-shape-sources-instructions',
+        `agentplan config ${source}.targets must be a non-empty array`,
+      ),
+    )
+    return
+  }
+
+  const seen = new Set<string>()
+
+  for (const [targetIndex, target] of item.targets.entries()) {
+    const targetSource = `${source}.targets[${targetIndex}]`
+
+    if (typeof target !== 'string' || !isAgentId(target)) {
+      diagnostics.push(
+        diagError(
+          'config-shape-sources-instructions',
+          `agentplan config ${targetSource} must be a supported agent id`,
+        ),
+      )
+      continue
+    }
+
+    if (seen.has(target)) {
+      diagnostics.push(
+        diagError(
+          'config-shape-sources-instructions',
+          `agentplan config ${source}.targets contains duplicate target: ${target}`,
+        ),
+      )
+      continue
+    }
+    seen.add(target)
+
+    if (agentBridgeInstructionPaths(getAgent(target)).length === 0) {
+      diagnostics.push(
+        diagError(
+          'config-shape-sources-instructions',
+          `agentplan config ${targetSource} targets ${target}, which has no dedicated instruction bridge`,
+          {
+            detail:
+              'Targeted instructions cannot be isolated for agents that read the canonical AGENTS.md directly.',
+          },
+        ),
       )
     }
   }
@@ -110,14 +200,7 @@ function checkShapeBody(
           for (const [index, item] of (
             config.sources.instructions as unknown[]
           ).entries()) {
-            if (typeof item !== 'string') {
-              diagnostics.push(
-                diagError(
-                  'config-shape-sources-instructions',
-                  `agentplan config sources.instructions[${index}] must be a string`,
-                ),
-              )
-            }
+            validateInstructionEntry(item, index, diagnostics)
           }
         }
       }

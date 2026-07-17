@@ -31,8 +31,8 @@ type DoctorCustomAgentsOptions = {
 
 /**
  * Validates the `sources.customAgents` config slice shape. Custom-agent sources
- * are a flat list of source roots (global-only, no scoped concept), the same
- * shape as `sources.instructions`: when present it must be an array of strings.
+ * are a flat list of source roots (global-only, no scoped concept): when
+ * present it must be an array of strings.
  */
 function validateSourceShape(raw: unknown, diagnostics: Diagnostic[]): void {
   if (raw === undefined) return

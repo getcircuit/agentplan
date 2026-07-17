@@ -199,6 +199,80 @@ test('source.instruction.add appends a pattern', () => {
   expect(result.text).toContain('docs/**/*.md')
 })
 
+test('source.instruction add and remove preserve a targeted entry as one value', () => {
+  const added = editConfig(base, {
+    kind: 'source.instruction.add',
+    pattern: 'CLAUDE.overlay.md',
+    targets: ['claudeCode'],
+  })
+
+  expect(added.ok).toBe(true)
+  if (!added.ok) return
+  expect(added.text).toContain('"from": "CLAUDE.overlay.md"')
+  expect(added.text).toContain('"targets"')
+  expect(added.text).toContain('"claudeCode"')
+
+  const removed = editConfig(added.text, {
+    kind: 'source.instruction.remove',
+    pattern: 'CLAUDE.overlay.md',
+    targets: ['claudeCode'],
+  })
+
+  expect(removed.ok).toBe(true)
+  if (!removed.ok) return
+  expect(removed.text).not.toContain('CLAUDE.overlay.md')
+})
+
+test('source.instruction matches targeted entries semantically across property and target order', () => {
+  const config = `{
+    "sources": {
+      "instructions": [
+        { "targets": ["gemini", "claudeCode"], "from": "overlay.md" }
+      ]
+    }
+  }`
+
+  const duplicate = editConfig(config, {
+    kind: 'source.instruction.add',
+    pattern: 'overlay.md',
+    targets: ['claudeCode', 'gemini'],
+  })
+  expect(duplicate).toEqual({ ok: true, text: config, changed: false })
+
+  const removed = editConfig(config, {
+    kind: 'source.instruction.remove',
+    pattern: 'overlay.md',
+    targets: ['claudeCode', 'gemini'],
+  })
+  expect(removed.ok).toBe(true)
+  if (!removed.ok) return
+  expect(removed.text).not.toContain('overlay.md')
+})
+
+test('source.instruction.add rejects empty, duplicate, and non-bridge targets', () => {
+  expect(
+    editConfig(base, {
+      kind: 'source.instruction.add',
+      pattern: 'x.md',
+      targets: [],
+    }).ok,
+  ).toBe(false)
+  expect(
+    editConfig(base, {
+      kind: 'source.instruction.add',
+      pattern: 'x.md',
+      targets: ['claudeCode', 'claudeCode'],
+    }).ok,
+  ).toBe(false)
+  expect(
+    editConfig(base, {
+      kind: 'source.instruction.add',
+      pattern: 'x.md',
+      targets: ['codex'],
+    }).ok,
+  ).toBe(false)
+})
+
 test('rejects an invalid server name', () => {
   const result = editConfig(base, {
     kind: 'mcp.set',

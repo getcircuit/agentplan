@@ -317,12 +317,11 @@ function validateSourcesObject({
     'files' in value ||
     'settings' in value
   ) {
-    // The full agentplan `sources` object. `customAgents`, `files`, and
-    // `settings` are owned by the custom-agents, native-file, and settings
-    // surfaces, not the skills surface, but the skills doctor reads the same
-    // top-level `sources` object, so it must accept those keys rather than flag
-    // them unknown. Their shapes are validated by their own surfaces (`files`
-    // and `settings` by config-shape + their resolvers).
+    // The full agentplan `sources` object. Only `skills` belongs to this doctor;
+    // the other source families are validated by their owning surfaces. Accept
+    // their keys without redeclaring their shapes here, or this validator will
+    // reject new instruction/custom-agent/file/settings forms that generation
+    // already understands.
     validateNoExtraKeys({
       allowedKeys: [
         'instructions',
@@ -334,13 +333,6 @@ function validateSourcesObject({
       diagnostics,
       label,
       value,
-    })
-    validateStringArray({
-      diagnostics,
-      label: `${label}.instructions`,
-      pattern: /^[^\s]+$/,
-      patternDescription: 'source path string',
-      value: value.instructions,
     })
     validateSourcesObject({
       diagnostics,

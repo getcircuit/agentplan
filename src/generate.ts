@@ -11,13 +11,18 @@ import type { HarnessResolution } from './harnesses.ts'
 import {
   AGENTS,
   AGENT_IDS,
+  agentBridgeInstructionPaths,
   assertRegistryWritePathsContained,
   mcpSurfaces,
 } from './agents/index.ts'
 import type { AgentId } from './agents/contract.ts'
-import { loadInheritedConfig } from './declared-config.ts'
-import type { ConfigLayer } from './declared-config.ts'
-import { notice as diagNotice, warning as diagWarning } from './diagnostics.ts'
+import { configLayer, loadInheritedConfig } from './declared-config.ts'
+import type { ConfigLayer, InstructionSource } from './declared-config.ts'
+import {
+  hasErrors,
+  notice as diagNotice,
+  warning as diagWarning,
+} from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { resolveAgentGate } from './gate.ts'
@@ -78,7 +83,7 @@ type GeneratorContext = {
 }
 
 type ResolvedConfig = {
-  instructionSources: string[]
+  instructionSources: InstructionSource[]
   /** The unified root gate, keyed by AgentId, validated and merged. */
   targets: Record<string, TargetPreference>
   mcp: McpConfig
@@ -159,7 +164,7 @@ type GenerateResult = {
 
 /** Sources section shape — shared between base and user configs. */
 type SourcesConfig = {
-  instructions?: string[]
+  instructions?: Array<string | { from: string; targets: AgentId[] }>
   skills?: {
     global?: string[]
     scoped?: string[]
@@ -240,14 +245,19 @@ function loadUserConfig(ctx: GeneratorContext): UserConfig {
   return config
 }
 
-/** Concatenates and deduplicates two string arrays, preserving order. */
-function mergeStringArrays(base: string[], user: string[]): string[] {
-  const result: string[] = []
+/** Concatenates and deduplicates exact instruction declarations, preserving order. */
+function mergeInstructionSources(
+  base: InstructionSource[],
+  user: InstructionSource[],
+): InstructionSource[] {
+  const result: InstructionSource[] = []
   const seen = new Set<string>()
 
   for (const item of [...base, ...user]) {
-    if (!seen.has(item)) {
-      seen.add(item)
+    const key = `${item.from}\0${item.targets?.join('\0') ?? ''}`
+
+    if (!seen.has(key)) {
+      seen.add(key)
       result.push(item)
     }
   }
@@ -266,7 +276,7 @@ function resolveConfig(
   userConfig: UserConfig,
   inherited: ConfigLayer,
 ): ResolvedConfig {
-  const userInstructions = userConfig.sources?.instructions || []
+  const userInstructions = configLayer(userConfig).instructions
 
   const targetsResult = resolveRootTargets(
     inherited.targets,
@@ -296,13 +306,35 @@ function resolveConfig(
   }
 
   return {
-    instructionSources: mergeStringArrays(
+    instructionSources: mergeInstructionSources(
       inherited.instructions,
       userInstructions,
     ),
     targets: targetsResult.value,
     mcp: mcpResult.value,
   }
+}
+
+function loadValidatedInheritedConfig(
+  ctx: GeneratorContext,
+  extendsValue: unknown,
+  diagnostics: Diagnostic[],
+): ConfigLayer {
+  const inherited = loadInheritedConfig(ctx.rootDir, extendsValue, diagnostics)
+
+  if (hasErrors(diagnostics)) {
+    throw new UserFacingError(
+      `invalid agentplan extends config\n${diagnostics
+        .filter((diagnostic) => diagnostic.severity === 'error')
+        .map(
+          (diagnostic) =>
+            `${diagnostic.source ?? 'extends'}: ${diagnostic.summary}`,
+        )
+        .join('\n')}`,
+    )
+  }
+
+  return inherited
 }
 
 /**
@@ -401,6 +433,18 @@ function resolveSourcePattern(
   }))
 }
 
+type ResolvedInstructionEntry = {
+  path: string
+  matchedBy?: string
+  targets: AgentId[] | null
+  layer: string
+}
+
+const displayListFormatter = new Intl.ListFormat(undefined, {
+  style: 'long',
+  type: 'conjunction',
+})
+
 /**
  * Resolves all source patterns into an ordered list of concrete file paths.
  * Deduplicates across patterns — if a file matches multiple patterns, the
@@ -408,58 +452,85 @@ function resolveSourcePattern(
  */
 function resolveAllSources(
   ctx: GeneratorContext,
-  patterns: string[],
+  sources: InstructionSource[],
   diagnostics: Diagnostic[],
-): Array<{ path: string; matchedBy?: string }> {
-  const resolvedEntries: Array<{ path: string; matchedBy?: string }> = []
-  const missingLiteralPatterns: string[] = []
-  const invalidLiteralPatterns: string[] = []
-  const seen = new Set<string>()
+): ResolvedInstructionEntry[] {
+  const resolvedEntries: ResolvedInstructionEntry[] = []
 
-  for (const pattern of patterns) {
-    const resolved = resolveSourcePattern(ctx, pattern)
+  for (const source of sources) {
+    const resolved = resolveSourcePattern(ctx, source.from)
 
-    if (resolved.length === 0 && !pattern.includes('*')) {
-      const absolutePath = resolveUserPath(ctx.rootDir, pattern)
+    if (resolved.length === 0 && !isGlobPattern(source.from)) {
+      const absolutePath = resolveUserPath(ctx.rootDir, source.from)
+      const detail = source.targets
+        ? `Targeted to: ${displayListFormatter.format(source.targets)}`
+        : undefined
 
       if (!fs.existsSync(absolutePath)) {
-        missingLiteralPatterns.push(pattern)
+        diagnostics.push(
+          diagNotice('source-file-not-found', 'Source file not found', {
+            source: source.from,
+            detail,
+          }),
+        )
         continue
       }
 
-      invalidLiteralPatterns.push(pattern)
+      diagnostics.push(
+        diagWarning('source-not-a-file', 'Source path is not a file', {
+          source: source.from,
+          detail,
+        }),
+      )
       continue
     }
 
-    resolvedEntries.push(...resolved)
-  }
-
-  for (const pattern of missingLiteralPatterns) {
-    diagnostics.push(
-      diagNotice('source-file-not-found', 'Source file not found', {
-        source: pattern,
-      }),
+    resolvedEntries.push(
+      ...resolved.map((entry) => ({
+        ...entry,
+        targets: source.targets,
+        layer: source.layer,
+      })),
     )
   }
 
-  for (const pattern of invalidLiteralPatterns) {
-    diagnostics.push(
-      diagWarning('source-not-a-file', 'Source path is not a file', {
-        source: pattern,
-      }),
-    )
+  return resolvedEntries
+}
+
+/** Selects one output's audience and deduplicates concrete files, first wins. */
+function selectInstructionSources(
+  entries: ResolvedInstructionEntry[],
+  target: AgentId | null,
+): ResolvedInstructionEntry[] {
+  const seen = new Set<string>()
+  const selected: ResolvedInstructionEntry[] = []
+
+  for (const entry of entries) {
+    const included =
+      entry.targets === null ||
+      (target !== null && entry.targets.includes(target))
+
+    if (!included || seen.has(entry.path)) continue
+    seen.add(entry.path)
+    selected.push(entry)
   }
 
-  const result: Array<{ path: string; matchedBy?: string }> = []
+  return selected
+}
 
-  for (const entry of resolvedEntries) {
-    if (!seen.has(entry.path)) {
-      seen.add(entry.path)
-      result.push(entry)
-    }
-  }
+/** Deduplicates lock rows by concrete path and audience, preserving order. */
+function dedupeResolvedDeclarations(
+  entries: ResolvedInstructionEntry[],
+): ResolvedInstructionEntry[] {
+  const seen = new Set<string>()
 
-  return result
+  return entries.filter((entry) => {
+    const key = `${entry.path}\0${entry.targets?.join('\0') ?? ''}`
+
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 /**
@@ -472,7 +543,7 @@ function resolveAllSources(
  * means.
  */
 function checkInstructionSourcesProduceContent(
-  configuredPatterns: string[],
+  configuredPatterns: InstructionSource[],
   resolvedSources: Array<{ path: string; matchedBy?: string }>,
   sourceContents: SourceContentMap,
 ): Diagnostic | null {
@@ -488,11 +559,13 @@ function checkInstructionSourcesProduceContent(
     detail =
       'No instruction patterns are configured. Add files under sources.instructions in agentplan.jsonc, or set "extends" to a base config that does.'
   } else if (resolvedSources.length === 0) {
-    detail = `Configured patterns matched no files: ${configuredPatterns.join(', ')}`
+    detail = `Configured patterns matched no files: ${displayListFormatter.format(
+      configuredPatterns.map((source) => source.from),
+    )}`
   } else {
-    detail = `Configured patterns matched files but every match was empty or whitespace-only: ${resolvedSources
-      .map((source) => source.path)
-      .join(', ')}`
+    detail = `Configured patterns matched files but every match was empty or whitespace-only: ${displayListFormatter.format(
+      resolvedSources.map((source) => source.path),
+    )}`
   }
 
   return diagWarning(
@@ -594,7 +667,7 @@ function assembleContent(
  * Assembles the unified instruction lock from resolved sources and harness
  * state. The unified `artifacts[]` ledger carries every surface's ownership: any
  * carried-forward MCP records lead (a deferred owned-entry migration whose file
- * did not parse this run), then the harness entries (instruction copies, bridge
+ * did not parse this run), then the harness entries (instruction bridges, skills bridge
  * symlinks). Apply appends the owned-entry MCP, skills, and custom-agent entries
  * after these.
  */
@@ -602,6 +675,7 @@ function buildLock(
   resolvedSources: Array<{
     path: string
     matchedBy?: string
+    targets: AgentId[] | null
     origin: 'base' | 'user'
   }>,
   harnesses: Record<string, HarnessResolution>,
@@ -619,6 +693,9 @@ function buildLock(
 
         if (source.matchedBy) {
           entry.matchedBy = source.matchedBy
+        }
+        if (source.targets) {
+          entry.targets = source.targets
         }
 
         return entry
@@ -788,8 +865,31 @@ function buildUserSchema(): Record<string, unknown> {
           instructions: {
             type: 'array',
             description:
-              'Markdown source files to concatenate into the generated AGENTS.md. Supports glob patterns. Order matters.',
-            items: { type: 'string' },
+              'Ordered Markdown sources. Strings are universal; targeted objects reach only the named agents’ dedicated instruction bridges.',
+            items: {
+              oneOf: [
+                { type: 'string' },
+                {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['from', 'targets'],
+                  properties: {
+                    from: { type: 'string', minLength: 1 },
+                    targets: {
+                      type: 'array',
+                      minItems: 1,
+                      uniqueItems: true,
+                      items: {
+                        enum: AGENTS.filter(
+                          (agent) =>
+                            agentBridgeInstructionPaths(agent).length > 0,
+                        ).map((agent) => agent.id),
+                      },
+                    },
+                  },
+                },
+              ],
+            },
           },
           skills: {
             type: 'object',
@@ -1083,19 +1183,12 @@ function defaultUserConfigTemplate(): string {
  * are marked 'user'.
  */
 function classifySources(
-  resolvedSources: Array<{ path: string; matchedBy?: string }>,
-  baseSources: string[],
-  _userSources: string[],
-): Array<{ path: string; matchedBy?: string; origin: 'base' | 'user' }> {
-  const basePatternSet = new Set(baseSources)
-
-  return resolvedSources.map((source) => {
-    // If the source was matched by a glob, check if that glob came from base.
-    const pattern = source.matchedBy || source.path
-    const origin = basePatternSet.has(pattern) ? 'base' : 'user'
-
-    return { ...source, origin }
-  })
+  resolvedSources: ResolvedInstructionEntry[],
+): Array<ResolvedInstructionEntry & { origin: 'base' | 'user' }> {
+  return resolvedSources.map((source) => ({
+    ...source,
+    origin: source.layer === 'self' ? 'user' : 'base',
+  }))
 }
 
 // Main
@@ -1144,26 +1237,24 @@ function generate(options: GeneratorOptions): GenerateResult {
     }
   }
 
-  const inherited = loadInheritedConfig(
-    ctx.rootDir,
+  const inherited = loadValidatedInheritedConfig(
+    ctx,
     userConfig.extends,
     diagnostics,
   )
 
   const resolved = resolveConfig(ctx, userConfig, inherited)
-  // Inherited instruction patterns drive base-vs-user origin classification.
-  const baseInstructions = inherited.instructions
-
-  const resolvedSources = resolveAllSources(
+  const allResolvedSources = resolveAllSources(
     ctx,
     resolved.instructionSources,
     diagnostics,
   )
+  const resolvedSources = selectInstructionSources(allResolvedSources, null)
 
   // One read per source feeds both the empty-content check and assembly.
-  const sourceContents = loadSourceContents(ctx, resolvedSources)
+  const sourceContents = loadSourceContents(ctx, allResolvedSources)
   const emptyInstructionsDiagnostic = checkInstructionSourcesProduceContent(
-    resolved.instructionSources,
+    resolved.instructionSources.filter((source) => source.targets === null),
     resolvedSources,
     sourceContents,
   )
@@ -1172,10 +1263,18 @@ function generate(options: GeneratorOptions): GenerateResult {
     diagnostics.push(emptyInstructionsDiagnostic)
   }
 
+  const contributingEntries = new Set<ResolvedInstructionEntry>(resolvedSources)
+
+  for (const agentId of AGENT_IDS) {
+    for (const entry of selectInstructionSources(allResolvedSources, agentId)) {
+      contributingEntries.add(entry)
+    }
+  }
+
   const classifiedSources = classifySources(
-    resolvedSources,
-    baseInstructions,
-    userConfig.sources?.instructions || [],
+    dedupeResolvedDeclarations(
+      allResolvedSources.filter((entry) => contributingEntries.has(entry)),
+    ),
   )
 
   const detectedTargets = options.detectedTargets ?? detectInstalledTargets()
@@ -1253,10 +1352,19 @@ function generate(options: GeneratorOptions): GenerateResult {
   })
 
   const agentsContent = assembleContent(resolvedSources, sourceContents)
+  const instructionContentByAgent = Object.fromEntries(
+    AGENT_IDS.map((agentId) => [
+      agentId,
+      assembleContent(
+        selectInstructionSources(allResolvedSources, agentId),
+        sourceContents,
+      ),
+    ]),
+  ) as Record<AgentId, string>
   const previousOwnedArtifacts = readPreviousOwnedArtifacts(previousLock)
   const harnessPlan = planHarnessArtifacts({
     rootDir: ctx.rootDir,
-    agentsContent,
+    instructionContentByAgent,
     harnesses,
     previousArtifacts: previousOwnedArtifacts,
   })
@@ -1362,11 +1470,13 @@ function generate(options: GeneratorOptions): GenerateResult {
 }
 
 /**
- * Returns the expected AGENTS.md content for a given config path without
- * writing any files. Used by verify to detect content drift.
+ * Returns the expected canonical and per-agent instruction content for a given
+ * config path without writing files. Doctor uses it to detect canonical and
+ * bridge drift.
  */
-function expectedContent(configPath: string): {
-  content: string
+function expectedInstructionContents(configPath: string): {
+  canonical: string
+  byAgent: Record<AgentId, string>
   diagnostics: Diagnostic[]
 } {
   const ctx: GeneratorContext = {
@@ -1376,22 +1486,23 @@ function expectedContent(configPath: string): {
 
   const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
-  const inherited = loadInheritedConfig(
-    ctx.rootDir,
+  const inherited = loadValidatedInheritedConfig(
+    ctx,
     userConfig.extends,
     diagnostics,
   )
 
   const resolved = resolveConfig(ctx, userConfig, inherited)
-  const resolvedSources = resolveAllSources(
+  const allResolvedSources = resolveAllSources(
     ctx,
     resolved.instructionSources,
     diagnostics,
   )
+  const resolvedSources = selectInstructionSources(allResolvedSources, null)
 
-  const sourceContents = loadSourceContents(ctx, resolvedSources)
+  const sourceContents = loadSourceContents(ctx, allResolvedSources)
   const emptyInstructionsDiagnostic = checkInstructionSourcesProduceContent(
-    resolved.instructionSources,
+    resolved.instructionSources.filter((source) => source.targets === null),
     resolvedSources,
     sourceContents,
   )
@@ -1401,9 +1512,28 @@ function expectedContent(configPath: string): {
   }
 
   return {
-    content: assembleContent(resolvedSources, sourceContents),
+    canonical: assembleContent(resolvedSources, sourceContents),
+    byAgent: Object.fromEntries(
+      AGENT_IDS.map((agentId) => [
+        agentId,
+        assembleContent(
+          selectInstructionSources(allResolvedSources, agentId),
+          sourceContents,
+        ),
+      ]),
+    ) as Record<AgentId, string>,
     diagnostics,
   }
+}
+
+/** Returns the expected canonical AGENTS.md content for clean and verification. */
+function expectedContent(configPath: string): {
+  content: string
+  diagnostics: Diagnostic[]
+} {
+  const expected = expectedInstructionContents(configPath)
+
+  return { content: expected.canonical, diagnostics: expected.diagnostics }
 }
 
 function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
@@ -1427,6 +1557,7 @@ export {
   UserFacingError,
   detectInstalledTargets,
   expectedContent,
+  expectedInstructionContents,
   generate,
   planMcpCapabilities,
   type GenerateResult,

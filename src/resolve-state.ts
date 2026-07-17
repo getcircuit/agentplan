@@ -239,6 +239,10 @@ type ResolvedMcpServer = {
 type ResolvedSource = {
   path: string
   provenance: Provenance
+  /** Instruction sources only: dedicated bridge audiences; absent means universal. */
+  targets?: AgentId[]
+  /** Instruction sources only: stable identity when one path has several audiences. */
+  key?: string
   /**
    * Custom-agent sources only: the tool-owned, always-on built-in root
    * (`.agentplan/agents`). It is read regardless of config and cannot be removed,
@@ -260,8 +264,9 @@ type ResolvedSource = {
    * Instruction sources only. `files` are what this pattern contributes to
    * AGENTS.md (empty when it contributes nothing). `matched` are all files it
    * matches on disk: for a glob it can exceed `files` (the extras were claimed
-   * by an earlier pattern), which `covered` flags. A literal matches only itself
-   * so `matched` equals `files` and the UI never drills into it. `resolution` is
+   * by an earlier source for the same audience), which `covered` flags. A
+   * literal's `matched` still names the existing file when it was covered.
+   * `resolution` is
    * the single verdict the badge renders, decided in core so the UI never
    * re-derives it from the booleans. `contents` maps each matched file to its
    * text (capped) for read-only display.
@@ -527,8 +532,8 @@ function instructionContents(
  * How a declared instruction pattern resolves. `files` are what it contributes
  * to AGENTS.md (from the lock, post-dedup). `matched` are all files it matches
  * on disk: for a glob this can exceed `files` when an earlier pattern already
- * claimed some, which is what `covered` flags. A literal matches only itself, so
- * `matched` equals `files` and the UI never offers a drill-down on it.
+ * claimed some, which is what `covered` flags. A literal also reports its
+ * existing file in `matched` when an earlier source covered it for that audience.
  */
 function instructionResolution(match: {
   files: string[]
@@ -540,8 +545,22 @@ function instructionResolution(match: {
   return match.isGlob ? 'matches-nothing' : 'not-found'
 }
 
+/**
+ * State is a best-effort view: a source can disappear or become unreadable
+ * between planning and inspection. Treat that as absent instead of failing the
+ * whole projection.
+ */
+function isFile(absolutePath: string): boolean {
+  try {
+    return fs.statSync(absolutePath).isFile()
+  } catch {
+    return false
+  }
+}
+
 function instructionMatch(
   pattern: string,
+  targets: AgentId[] | null,
   resolved: ListResult['sources'],
   repoRoot: string,
 ): {
@@ -554,15 +573,24 @@ function instructionMatch(
 } {
   const isGlob = pattern.includes('*')
   const files = resolved
-    .filter((source) =>
-      isGlob
-        ? source.matchedBy === pattern
-        : !source.matchedBy && source.path === pattern,
+    .filter(
+      (source) =>
+        (targets === null
+          ? source.targets === undefined
+          : JSON.stringify(source.targets) === JSON.stringify(targets)) &&
+        (isGlob
+          ? source.matchedBy === pattern
+          : !source.matchedBy && source.path === pattern),
     )
     .map((source) => source.path)
 
-  const matched = isGlob ? resolveGlobFiles(repoRoot, pattern) : files
-  const covered = isGlob && files.length === 0 && matched.length > 0
+  const literalPath = resolveUserPath(repoRoot, pattern)
+  const matched = isGlob
+    ? resolveGlobFiles(repoRoot, pattern)
+    : isFile(literalPath)
+      ? [pattern]
+      : []
+  const covered = files.length === 0 && matched.length > 0
 
   return {
     files,
@@ -631,14 +659,29 @@ function resolveSources(
 ): { skills: ResolvedSource[]; instructions: ResolvedSource[] } {
   const resolved = instruction?.sources ?? []
 
-  const userInstructionSet = new Set(user.instructions)
+  const userInstructionSet = new Set(
+    user.instructions.map(
+      (source) => `${source.from}\0${source.targets?.join('\0') ?? ''}`,
+    ),
+  )
   const instructions: ResolvedSource[] = [
-    ...new Set([...inherited.instructions, ...user.instructions]),
-  ].map((pattern) => ({
-    path: pattern,
-    provenance: userInstructionSet.has(pattern) ? 'user' : 'inherited',
-    match: instructionMatch(pattern, resolved, repoRoot),
-  }))
+    ...new Map(
+      [...inherited.instructions, ...user.instructions].map((source) => [
+        `${source.from}\0${source.targets?.join('\0') ?? ''}`,
+        source,
+      ]),
+    ).values(),
+  ].map((source) => {
+    const key = `${source.from}\0${source.targets?.join('\0') ?? ''}`
+
+    return {
+      path: source.from,
+      ...(source.targets ? { key } : {}),
+      ...(source.targets ? { targets: source.targets } : {}),
+      provenance: userInstructionSet.has(key) ? 'user' : 'inherited',
+      match: instructionMatch(source.from, source.targets, resolved, repoRoot),
+    }
+  })
 
   const skills: ResolvedSource[] = []
 

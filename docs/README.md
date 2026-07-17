@@ -10,7 +10,7 @@ New here? Read down to [Where to go next](#where-to-go-next), pick the task you 
 
 ## The problem
 
-Every agent tool reads its setup from a different file in a different format. opencode reads `opencode.json`, Claude Code reads `.mcp.json` and `CLAUDE.md`, Codex reads TOML, and Cursor, Junie, Gemini, Copilot, and Pi each want their own. A workspace that uses more than one of them keeps the same server list, the same instructions, and the same skills in several incompatible shapes, with no safe way to update them together or to notice when one has drifted.
+Every agent tool reads its setup from a different file in a different format. opencode reads `opencode.json`, Claude Code reads `.mcp.json` and `CLAUDE.md`, Codex reads TOML, and Cursor, Junie, Gemini, Copilot, and Pi each want their own. A workspace that uses more than one of them must keep server lists, shared and tool-specific instructions, and skills synchronized across several incompatible shapes, with no safe way to update them together or notice when one has drifted.
 
 Agentplan makes `agentplan.jsonc` the single source. You edit one file; it writes the rest, and it never overwrites an edit you made by hand.
 
@@ -58,7 +58,7 @@ Four ideas carry the whole tool.
 
 **One canonical config.** `agentplan.jsonc` is the single source of truth. The bare `mcp` map lists your servers; the root `targets` map, keyed by tool, decides who gets files. You edit this one file, and Agentplan derives everything else from it.
 
-**Surfaces.** A tool needs more than MCP servers, so Agentplan manages up to six surfaces per tool: an MCP config file, an instruction bridge (a managed copy like `CLAUDE.md` for tools that do not read `AGENTS.md` directly), a skills symlink, subagent definitions, individually owned settings keys, and whole harness-native files. Each tool declares which surfaces it has; any can be absent.
+**Surfaces.** A tool needs more than MCP servers, so Agentplan manages up to six surfaces per tool: an MCP config file, a composed instruction bridge like `CLAUDE.md` for tools that do not read `AGENTS.md` directly, a skills symlink, subagent definitions, individually owned settings keys, and whole harness-native files. Each tool declares which surfaces it has; any can be absent.
 
 **Detection decides who gets files.** Agentplan checks whether each tool is installed by looking for its global config under your home directory. Installed tools get their instruction and skill bridges automatically. A tool gets MCP config only when it is installed and you have declared servers. Override either way with `targets.<agentId>: "enabled"` or `"disabled"`.
 
@@ -73,7 +73,7 @@ The rest is precise terminology for those ideas:
 | Target         | A resolved destination row projected from a surface. For an MCP surface it is the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                                |
 | Output family  | The rendering format a target uses (`opencode`, `mcpServers`, `codexToml`, or `vscodeServers`). Multiple targets can share one family.                                                                                |
 | Materialize    | Write, update, or remove the on-disk artifact for a target according to the plan.                                                                                                                                     |
-| Bridge         | A managed instruction copy (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.                                                        |
+| Bridge         | A composed native instruction file (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.                                                |
 | Harness        | The bridge layer for a specific tool. An agent with instruction or skill bridge surfaces is gated by its `AgentId` under root `targets`; the bridge is managed via `harnesses.ts`.                                    |
 | Lock ownership | Agentplan touches an artifact only when its on-disk state matches the recorded proof in `agentplan.lock.json`: a SHA-256 content hash for files, the exact link target for symlinks. A mismatch means you changed it. |
 | Drift          | A managed file whose current hash differs from the lock. It is preserved, never clobbered.                                                                                                                            |

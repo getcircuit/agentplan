@@ -6,6 +6,35 @@ description: CLI reference, config reference, worked recipes, decisions, and tes
 
 Agentplan resolves one config into instructions, skills, MCP, settings, custom-agent, and native-file surfaces for each harness. This document covers the CLI, config, worked recipes, design decisions, and testing approach.
 
+## Instruction sources
+
+`sources.instructions` is one ordered array. A string is universal and
+contributes to canonical `AGENTS.md` plus every dedicated instruction bridge. A
+targeted entry has exactly `from` and `targets`:
+
+```jsonc
+{
+  "sources": {
+    "instructions": [
+      "AGENTS.base.md",
+      { "from": "CLAUDE.extra.md", "targets": ["claudeCode"] },
+    ],
+  },
+}
+```
+
+Base entries precede user entries. Each output filters that one stream, expands
+globs, and keeps the first occurrence of a concrete file. `AGENTS.md` selects
+only strings; a dedicated bridge selects strings plus entries naming its agent.
+`targets` must be non-empty, duplicate-free supported agent ids. An agent that
+reads `AGENTS.md` directly cannot isolate targeted content and is rejected.
+The root `targets` gate controls output, not declaration validity: a targeted
+source remains valid while its harness is disabled, but no bridge is written
+until that harness is enabled.
+
+Strings remain the normal form for shared instructions. There are no content
+markers, destination paths, wildcard audiences, replacement modes, or aliases.
+
 ## CLI reference
 
 The binary is `agentplan`. Without `--config`, it walks upward from the current directory to find the nearest `agentplan.jsonc` (then `agentplan.json`), stopping at your home directory. Pass `--config <path>` to override.
@@ -66,7 +95,7 @@ Exit codes: `0` on success (including dry runs and no-ops), `1` on error.
 
 ### clean
 
-Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: clean first rewrites or deletes manifest authority, then removes approved instruction copies, harness bridge symlinks, copied skill runtime packages, and custom-agent files; splices managed MCP/settings content from user-owned config files; and removes a matching `AGENTS.md`.
+Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: clean first rewrites or deletes manifest authority, then removes approved instruction bridges, skills bridge symlinks, copied skill runtime packages, and custom-agent files; splices managed MCP/settings content from user-owned config files; and removes a matching `AGENTS.md`.
 
 ```
 agentplan clean [--config <path>] [--dry-run] [--json | --text]
@@ -188,6 +217,10 @@ Exit codes: `0` when there are no errors (warnings are non-fatal), `1` when any 
 ### ui
 
 Opens the browser dashboard: a local editor for the whole agentplan setup (skills, skillsets, MCP servers, instruction sources, and harness gates). Edits apply immediately and regenerate the affected surfaces, so there is no separate `generate` step while the dashboard is open.
+
+The dashboard authors universal instruction paths. Targeted entry creation
+remains an advanced JSONC edit; the dashboard displays and removes targeted
+entries by their full audience.
 
 ```
 agentplan ui [--config <path>] [--no-open]
@@ -512,7 +545,7 @@ When a settings file also holds MCP servers, its MCP container key is reserved. 
 
 ## Worked recipes
 
-Harness bridges (instruction file copies and skill symlinks, such as `CLAUDE.md` and `.claude/skills`) activate automatically when the corresponding tool is detected installed on the system. Detection checks each Agent's declared `globalConfigPaths` under the user's home directory. A root `targets.<agentId>: "enabled"/"disabled"` preference overrides detection for any agent. A bridge has no intrinsic precondition, so the gate alone decides it.
+Harness bridges (instruction files and skills symlinks, such as `CLAUDE.md` and `.claude/skills`) activate automatically when the corresponding tool is detected installed on the system. Detection checks each Agent's declared `globalConfigPaths` under the user's home directory. A root `targets.<agentId>: "enabled"/"disabled"` preference overrides detection for any agent. A bridge has no intrinsic precondition, so the gate alone decides it.
 
 The MCP artifact reads the same `targets` gate and ANDs one intrinsic precondition: a target defaults to enabled when servers are declared and the tool is detected installed. Base-declared servers count, because extending the shared base config is itself the opt-in. To stay in control, disable an agent with `targets.<agentId>: "disabled"`, disable a single server with a per-server `{ "enabled": false }` override, or declare your own servers. Explicit `targets.<agentId>` always wins. Because the gate composes each surface's precondition, an agent set to `"enabled"` with no servers still gets its bridges but no empty `.mcp.json`.
 

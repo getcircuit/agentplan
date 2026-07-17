@@ -1,10 +1,13 @@
 import fs from 'node:fs'
 
+import { hasErrors, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import { warning as diagWarning } from './diagnostics.ts'
+import type { AgentId } from './agents/contract.ts'
+import { AGENT_IDS, isAgentId } from './agents/index.ts'
 import type { NativeFileEntry } from './native-files-resolve.ts'
 import { resolveUserPath } from './paths.ts'
 import { isRecord, parseJsonc } from './validation.ts'
+import { validateUserConfigShape } from './config-shape.ts'
 
 // The single reader of what an agentplan config declares. Generation (strict,
 // throws on invalid) and the UI read-state (tolerant, adds provenance) both
@@ -14,14 +17,33 @@ import { isRecord, parseJsonc } from './validation.ts'
 /**
  * The normalized shape of one source family's declared roots. Skills use both
  * buckets (global links directly, scoped namespaces per repo); custom agents are
- * global-only with no scoped concept, so they are a flat `string[]` (the same
- * shape as `instructions`), not a bucket.
+ * global-only with no scoped concept, so they are a flat `string[]`, not a
+ * bucket.
  */
 type SourceBucket = { global: string[]; scoped: string[] }
 
+/**
+ * One normalized instruction declaration. Strings and targeted objects enter
+ * this shape at the config boundary so the rest of the pipeline has one source
+ * model. `targets: null` means the source is universal.
+ */
+type InstructionSource = {
+  from: string
+  targets: AgentId[] | null
+  /** Config layer that declared the source (`self` or an extends path). */
+  layer: string
+}
+
+/** Canonicalizes an instruction target set into registry order. */
+function normalizeInstructionTargets(targets: AgentId[]): AgentId[] {
+  const selected = new Set(targets)
+
+  return AGENT_IDS.filter((agentId) => selected.has(agentId))
+}
+
 /** The declared sections of one config layer, normalized to plain shapes. */
 type ConfigLayer = {
-  instructions: string[]
+  instructions: InstructionSource[]
   skillSources: SourceBucket
   customAgentSources: string[]
   /** Raw skill preference map (key -> "enabled"|"disabled"|"file:..."). */
@@ -80,6 +102,39 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : []
+}
+
+/** Normalizes valid instruction declarations; shape validation owns errors. */
+function instructionEntries(raw: unknown, layer: string): InstructionSource[] {
+  const instructions = recordAt(raw, 'sources').instructions
+
+  if (!Array.isArray(instructions)) return []
+
+  const normalized: InstructionSource[] = []
+
+  for (const entry of instructions) {
+    if (typeof entry === 'string') {
+      normalized.push({ from: entry, targets: null, layer })
+      continue
+    }
+
+    if (
+      !isRecord(entry) ||
+      typeof entry.from !== 'string' ||
+      !Array.isArray(entry.targets) ||
+      !entry.targets.every(isAgentId)
+    ) {
+      continue
+    }
+
+    normalized.push({
+      from: entry.from,
+      targets: normalizeInstructionTargets(entry.targets),
+      layer,
+    })
+  }
+
+  return normalized
 }
 
 function recordAt(value: unknown, key: string): Record<string, unknown> {
@@ -179,7 +234,7 @@ function configLayer(raw: unknown, layer = 'self'): ConfigLayer {
   const skillSources = recordAt(sources, 'skills')
 
   return {
-    instructions: stringArray(sources.instructions),
+    instructions: instructionEntries(raw, layer),
     skillSources: {
       global: stringArray(skillSources.global),
       scoped: stringArray(skillSources.scoped),
@@ -262,6 +317,17 @@ function readConfigFile(
   try {
     const parsed = parseJsonc(fs.readFileSync(absolute, 'utf8'))
 
+    if (diagnostics) {
+      const shapeDiagnostics: Diagnostic[] = []
+      validateUserConfigShape(parsed, shapeDiagnostics)
+
+      for (const diagnostic of shapeDiagnostics) {
+        diagnostics.push({ ...diagnostic, source: displayPath })
+      }
+
+      if (hasErrors(shapeDiagnostics)) return null
+    }
+
     // `extends` resolves one level only (see loadInheritedConfig): a base that
     // itself declares `extends` has that inner chain silently dropped. Surface
     // it so the user knows the grandparent's content was not inherited, instead
@@ -331,6 +397,7 @@ function loadInheritedConfig(
 
 export {
   type ConfigLayer,
+  type InstructionSource,
   type SettingsEntry,
   type SourceBucket,
   configLayer,
@@ -338,4 +405,5 @@ export {
   loadInheritedConfig,
   mergeLayers,
   normalizeExtends,
+  normalizeInstructionTargets,
 }
