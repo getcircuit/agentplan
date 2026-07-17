@@ -20,6 +20,12 @@
 
 
 
+
+## 0.10.0
+<sub>2026-07-17</sub>
+
+- *(minor)* Add harness-targeted instruction sources.
+
 ## 0.9.6
 <sub>2026-07-16</sub>
 
