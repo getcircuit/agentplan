@@ -16,6 +16,7 @@ import type { ArtifactOperations } from '../artifacts/materialize.ts'
 import {
   legacyLinkedPackageHash,
   MANAGED_MARKER,
+  managedPackageExecutableStateMatches,
   managedPackageFilesHash,
   managedPackageHash,
   readManagedPackage,
@@ -214,6 +215,14 @@ function planDesiredEntry({
 
       if (currentSha256 === null) return
       if (currentSha256 === packageSha256) {
+        if (!managedPackageExecutableStateMatches(entry.runtimeDir, files)) {
+          packageWrites.push({
+            rootRelativePath: packageRelative,
+            files,
+            packageSha256,
+            previousPackageSha256: currentSha256,
+          })
+        }
         ledger.push(ownedEntry)
         return
       }
@@ -761,6 +770,10 @@ function materializeManagedPackages({
         const destination = path.join(temp, file.relativePath)
         fs.mkdirSync(path.dirname(destination), { recursive: true })
         fs.writeFileSync(destination, file.content)
+        // Carry only the source executable bits. Generated package files keep
+        // the normal read/write baseline instead of inheriting unrelated source
+        // permissions such as group-writable or read-only state.
+        fs.chmodSync(destination, file.executable ? 0o755 : 0o644)
       }
       fs.writeFileSync(
         path.join(temp, MANAGED_MARKER),

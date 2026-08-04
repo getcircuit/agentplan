@@ -10,6 +10,8 @@ const MANAGED_MARKER = '.agentplan-owned'
 type ManagedPackageFile = {
   relativePath: string
   content: Buffer
+  /** Source executable state; read/write permissions are intentionally not copied. */
+  executable: boolean
 }
 
 /**
@@ -38,6 +40,7 @@ function readManagedPackage(directory: string): ManagedPackageFile[] {
             path.join(entry.name, nested.relativePath),
           ),
           content: nested.content,
+          executable: nested.executable,
         })
       }
       continue
@@ -47,6 +50,7 @@ function readManagedPackage(directory: string): ManagedPackageFile[] {
       files.push({
         relativePath: entry.name,
         content: fs.readFileSync(entryPath),
+        executable: (fs.lstatSync(entryPath).mode & 0o111) !== 0,
       })
       continue
     }
@@ -78,6 +82,28 @@ function managedPackageFilesHash(files: ManagedPackageFile[]): string {
 /** Content-addressed hash of a managed skill package directory. */
 function managedPackageHash(packageDir: string): string {
   return managedPackageFilesHash(readManagedPackage(packageDir))
+}
+
+/**
+ * Checks whether a materialized package carries the expected executable bits.
+ * Package ownership remains content-addressed for compatibility with existing
+ * markers, so callers use this alongside the package hash before deciding a
+ * byte-identical package is unchanged.
+ */
+function managedPackageExecutableStateMatches(
+  packageDir: string,
+  expectedFiles: ManagedPackageFile[],
+): boolean {
+  try {
+    return expectedFiles.every((file) => {
+      const stats = fs.lstatSync(path.join(packageDir, file.relativePath))
+      const expectedExecutableBits = file.executable ? 0o111 : 0
+
+      return stats.isFile() && (stats.mode & 0o111) === expectedExecutableBits
+    })
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -135,6 +161,7 @@ export {
   type ManagedPackageFile,
   type ManagedRuntimeMarker,
   managedPackageFilesHash,
+  managedPackageExecutableStateMatches,
   managedPackageHash,
   legacyLinkedPackageHash,
   readManagedPackage,
