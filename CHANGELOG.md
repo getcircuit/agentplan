@@ -21,6 +21,12 @@
 
 
 
+
+## 0.10.1
+<sub>2026-08-04</sub>
+
+- *(patch)* Preserve executable file modes when materializing managed skill packages
+
 ## 0.10.0
 <sub>2026-07-17</sub>
 
