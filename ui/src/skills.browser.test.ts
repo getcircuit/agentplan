@@ -105,15 +105,15 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   state.config.skills = [
     seedSkill({
       name: 'pinned',
-      source: 'shared:pinned',
+      source: 'base:pinned',
       enabled: true,
       provenance: 'user',
-      reason: { pattern: 'shared:pinned', via: 'manifest', kind: 'exact', label: 'pinned' },
+      reason: { pattern: 'base:pinned', via: 'manifest', kind: 'exact', label: 'pinned' },
     }),
   ]
   store.state = state
   store.section = 'skills'
-  store.selected = { skills: 'shared:pinned' }
+  store.selected = { skills: 'base:pinned' }
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
 
@@ -125,7 +125,7 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.unset' }>
 
   expect(op.kind).toBe('skill.unset')
-  expect(op.key).toBe('shared:pinned')
+  expect(op.key).toBe('base:pinned')
 })
 
 // Selecting a skill opens its detail with the plain-language why; with nothing

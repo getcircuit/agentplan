@@ -530,8 +530,8 @@ function classifyFrom(from: string): SourceKind {
  * sides keeps `relativeToPrefix` a real invariant that never throws on matcher
  * output.
  *
- * There is no folder special case: a wildcard-free folder like `shared/.cursor`
- * (trailing slash) canonicalizes to `shared/.cursor` with no wildcard segment, so
+ * There is no folder special case: a wildcard-free folder like `base/.cursor`
+ * (trailing slash) canonicalizes to `base/.cursor` with no wildcard segment, so
  * ALL its segments are literal and the prefix is the whole path (the folder
  * itself); a wildcard-bearing folder whose leading segment is `packs` plus a star
  * canonicalizes to that same `packs`-star segment, whose first segment has a
@@ -542,7 +542,7 @@ function classifyFrom(from: string): SourceKind {
  *
  * ponytail: assumes a workspace-relative `from` (the design's rule: `from`
  * resolves against the config root). A `~`/absolute glob root is not spelled in
- * the carryable Shared set and is out of scope here.
+ * the carryable base config set and is out of scope here.
  */
 function fixedPrefix(from: string): string {
   const literalSegments: string[] = []

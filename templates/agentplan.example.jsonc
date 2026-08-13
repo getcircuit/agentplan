@@ -1,6 +1,6 @@
 {
   "$schema": "./agentplan.schema.json",
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "sources": {
     "instructions": [
       // Add extra instruction sources here.
@@ -24,7 +24,7 @@
   },
   "skills": {
     // Override skill enablement here.
-    // Selector syntax reference: .acme-workspace/features/agentplan/src/skills/
+    // See docs/usage.md for selector syntax.
     // Match every discovered skill.
     // "*": "enabled",
     // Match skills whose source SKILL.md declares `skillsets: [product-web]`.
@@ -34,7 +34,7 @@
     // Match one skill from one namespace by skill name.
     // "frontend:vercel-react-best-practices": "enabled",
     // Match one public skill by runtime name, from any namespace.
-    // "acme-linear": "enabled",
+    // "issue-tracker": "enabled",
     // Match skills with the same source skill name from any namespace.
     // "*:pr": "disabled",
     // Match skill names with a wildcard inside one namespace.
@@ -48,9 +48,9 @@
     // Match any source path explicitly, independent of namespace syntax.
     // "source:*/.agents/skills/**": "disabled",
     // Match global source paths from a corpus-owned global source.
-    // "skills:skills/acme-pr": "enabled",
+    // "skills:skills/review": "enabled",
     // Match workspace-owned global skill sources.
-    // "workspace:skills/acme-workspace-setup": "enabled",
+    // "workspace:skills/setup": "enabled",
   },
   "mcp": {
     "targets": {

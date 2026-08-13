@@ -26,13 +26,13 @@ test('a skillset expands to reveal its members', async () => {
   state.config.skills = [
     seedSkill({
       name: 'react',
-      source: 'shared:react',
+      source: 'base:react',
       skillsets: ['frontend'],
       reason: { pattern: 'skillset:frontend', via: 'manifest', kind: 'skillset', label: 'frontend' },
     }),
     seedSkill({
       name: 'svelte',
-      source: 'shared:svelte',
+      source: 'base:svelte',
       skillsets: ['frontend'],
       reason: { pattern: 'skillset:frontend', via: 'manifest', kind: 'skillset', label: 'frontend' },
     }),

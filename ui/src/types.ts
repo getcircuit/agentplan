@@ -64,7 +64,7 @@ export type Skillset = {
 }
 
 // One merged skill preference rule. `key` is the raw preference key: `*`
-// (global), `<namespace>:*` (namespace wildcard, e.g. `shared:*`), `source:<root>`
+// (global), `<namespace>:*` (namespace wildcard, e.g. `base:*`), `source:<root>`
 // (a whole source root), `skillset:<name>`, or an exact skill key. The UI reads
 // this to show group-rule state and the user's override set, and to drive bulk
 // enable/disable (write a wildcard rule) and reset-to-default (unset a rule).

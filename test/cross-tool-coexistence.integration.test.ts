@@ -30,7 +30,7 @@ const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
 const agentplanCli = path.join(workspaceRoot, 'cli.ts')
 const vercelSkillsBin = path.join(
   workspaceRoot,
-  '.acme-workspace/node_modules/.bin/skills',
+  '.workspace/node_modules/.bin/skills',
 )
 
 const testWithVercelSkills = fs.existsSync(vercelSkillsBin) ? test : test.skip

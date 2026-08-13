@@ -22,14 +22,14 @@ afterEach(() => {
 /**
  * Builds a workspace whose config declares real skill sources so `list`
  * recomputes the same inventory it used to read from a hand-built `lock.skills`
- * snapshot: `acme-coding` (global/linked, enabled) and
+ * snapshot: `project-coding` (global/linked, enabled) and
  * `frontend-vercel-react-best-practices` (scoped/proxied, disabled). The lock is
  * still written — `generate` writes it and `list` uses its mtime for staleness —
  * but nothing here reads `lock.skills`.
  */
 function makeTempWorkspace(): string {
   const workspaceRoot = realFs.mkdtempSync(
-    realPath.join(os.tmpdir(), 'acme-skills-'),
+    realPath.join(os.tmpdir(), 'project-skills-'),
   )
 
   tempRoots.push(workspaceRoot)
@@ -65,8 +65,8 @@ function makeTempWorkspace(): string {
   )
   writeStandaloneSourceSkill(
     workspaceRoot,
-    'knowledge/skills/acme-coding',
-    skillPackageFile('acme-coding'),
+    'knowledge/skills/project-coding',
+    skillPackageFile('project-coding'),
   )
   writeStandaloneSourceSkill(
     workspaceRoot,
@@ -75,8 +75,8 @@ function makeTempWorkspace(): string {
   )
   writeManagedStandaloneRuntimeSkill(
     workspaceRoot,
-    'acme-coding',
-    'knowledge/skills/acme-coding',
+    'project-coding',
+    'knowledge/skills/project-coding',
   )
   const syncedTime = new Date('2026-01-01T00:00:00Z')
 
@@ -203,7 +203,7 @@ test('skills command renders colored status and scope columns', () => {
     /\u001B\[2mfrontend-\u001B\[22mvercel-react-best-practices\s+\u001B\[31mdisabled\u001B\[39m\s+\u001B\[33mscoped\s+\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /acme-coding\s+\u001B\[32menabled\s+\u001B\[39m\s+\u001B\[34mstandalone\u001B\[39m/,
+    /project-coding\s+\u001B\[32menabled\s+\u001B\[39m\s+\u001B\[34mstandalone\u001B\[39m/,
   )
   expect(result.stdout).toMatch(/\u001B\[36m\*\u001B\[39m/)
   expect(result.stdout).toMatch(
@@ -215,7 +215,7 @@ test('skills command renders colored status and scope columns', () => {
 test('skills command colors the recomputed matched-by selector', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  // `acme-coding` matches the `*` preference, so recompute yields
+  // `project-coding` matches the `*` preference, so recompute yields
   // `matchedBy: manifest:*`; the list surface colors the `*` selector cyan.
   const result = runTextListSkills(workspaceRoot)
 
@@ -230,7 +230,7 @@ test('skills command filters by enabled state', () => {
 
   expect(result.status).toBe(0)
   expect(result.stdout).toContain('vercel-react-best-practices')
-  expect(result.stdout).not.toContain('acme-coding')
+  expect(result.stdout).not.toContain('project-coding')
 })
 
 test('module-level filter "enabled" returns only enabled skills', () => {
@@ -241,7 +241,7 @@ test('module-level filter "enabled" returns only enabled skills', () => {
 
   expect(result).not.toBeNull()
   expect(result!.skills.every((skill) => skill.enabled)).toBe(true)
-  expect(result!.skills.some((skill) => skill.name === 'acme-coding')).toBe(
+  expect(result!.skills.some((skill) => skill.name === 'project-coding')).toBe(
     true,
   )
 })
@@ -279,11 +279,11 @@ test('recomputes the full inventory from sources with no lock.skills present', (
 
   const byName = new Map(result!.skills.map((skill) => [skill.name, skill]))
 
-  expect(byName.get('acme-coding')).toMatchObject({
-    name: 'acme-coding',
+  expect(byName.get('project-coding')).toMatchObject({
+    name: 'project-coding',
     namespace: 'knowledge',
-    source: 'knowledge:skills/acme-coding',
-    sourcePath: 'knowledge/skills/acme-coding',
+    source: 'knowledge:skills/project-coding',
+    sourcePath: 'knowledge/skills/project-coding',
     materialization: 'copied',
     enabled: true,
     matchedBy: 'manifest:*',
@@ -355,7 +355,7 @@ test('reports a disabled-but-materialized skill exactly once', () => {
 
 test('degrades to an explicit empty inventory when sources are absent', () => {
   const workspaceRoot = realFs.mkdtempSync(
-    realPath.join(os.tmpdir(), 'acme-skills-empty-'),
+    realPath.join(os.tmpdir(), 'project-skills-empty-'),
   )
 
   tempRoots.push(workspaceRoot)
@@ -381,7 +381,7 @@ test('degrades to an explicit empty inventory when sources are absent', () => {
 
 test('degrades to null on a shape-invalid config instead of throwing', () => {
   const workspaceRoot = realFs.mkdtempSync(
-    realPath.join(os.tmpdir(), 'acme-skills-badshape-'),
+    realPath.join(os.tmpdir(), 'project-skills-badshape-'),
   )
 
   tempRoots.push(workspaceRoot)
@@ -400,7 +400,7 @@ test('degrades to null on a shape-invalid config instead of throwing', () => {
 
 test('degrades on an unresolvable file: pin instead of throwing', () => {
   const workspaceRoot = realFs.mkdtempSync(
-    realPath.join(os.tmpdir(), 'acme-skills-badpin-'),
+    realPath.join(os.tmpdir(), 'project-skills-badpin-'),
   )
 
   tempRoots.push(workspaceRoot)
@@ -425,7 +425,7 @@ test('degrades on an unresolvable file: pin instead of throwing', () => {
 
 test('returns null only when the config file itself is absent', () => {
   const workspaceRoot = realFs.mkdtempSync(
-    realPath.join(os.tmpdir(), 'acme-skills-noconfig-'),
+    realPath.join(os.tmpdir(), 'project-skills-noconfig-'),
   )
 
   tempRoots.push(workspaceRoot)
@@ -493,7 +493,7 @@ test('skills command can render JSON for scripts', () => {
     unmanagedRuntimeSkills: ['blanc'],
   })
   expect(parsed.skills.map((skill: { name: string }) => skill.name)).toEqual([
-    'acme-coding',
+    'project-coding',
     'frontend-vercel-react-best-practices',
   ])
 })
@@ -513,9 +513,7 @@ test('skills command lists unmanaged runtime skills separately in text output', 
 
   expect(result.status).toBe(0)
   expect(result.stdout).toMatch(/Skills status: \u001B\[32msynced\u001B\[39m/)
-  expect(result.stdout).toMatch(
-    /\u001B\[1mProject-local unmanaged skills:\u001B\[22m/,
-  )
+  expect(result.stdout).toMatch(/\u001B\[1mLocal unmanaged skills:\u001B\[22m/)
   expect(result.stdout).toMatch(/blanc\s+\.agents\/skills\/blanc/)
 })
 
@@ -534,7 +532,7 @@ test('skills command defaults to JSON when stdout is not a TTY', () => {
 test('skills command reports out of sync runtime state with next step', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  realFs.rmSync(realPath.join(workspaceRoot, '.agents/skills/acme-coding'), {
+  realFs.rmSync(realPath.join(workspaceRoot, '.agents/skills/project-coding'), {
     recursive: true,
   })
   makeDisabledSkillSynced(workspaceRoot)
@@ -546,7 +544,7 @@ test('skills command reports out of sync runtime state with next step', () => {
     /Skills status: \u001B\[33mout of sync\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /Reason: missing or stale runtime skill: \.agents\/skills\/acme-coding/,
+    /Reason: missing or stale runtime skill: \.agents\/skills\/project-coding/,
   )
   expect(result.stdout).toMatch(
     /\u001B\[1mNEXT: agentplan skills generate\u001B\[22m/,
@@ -556,7 +554,7 @@ test('skills command reports out of sync runtime state with next step', () => {
 test('skills command reports stale runtime links derived from lock surfaces', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeManagedRuntimeSkill(workspaceRoot, 'acme-stale', '# stale\n')
+  writeManagedRuntimeSkill(workspaceRoot, 'project-stale', '# stale\n')
 
   const result = runTextListSkills(workspaceRoot)
 
@@ -565,7 +563,7 @@ test('skills command reports stale runtime links derived from lock surfaces', ()
     /Skills status: \u001B\[33mout of sync\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /Reason: stale managed runtime skill: \.agents\/skills\/acme-stale/,
+    /Reason: stale managed runtime skill: \.agents\/skills\/project-stale/,
   )
 })
 
@@ -588,7 +586,7 @@ test('skills command reports out of sync when user config is newer than the lock
             scoped: ['frontend/.agents/skills'],
           },
         },
-        skills: { 'acme-coding': 'disabled' },
+        skills: { 'project-coding': 'disabled' },
       },
       null,
       2,
@@ -614,7 +612,7 @@ test('skills command reports out of sync when extended base config is newer than
   const lockFile = realPath.join(workspaceRoot, 'agentplan.lock.json')
   const baseConfigPath = realPath.join(
     workspaceRoot,
-    '.acme-workspace/agentplan.base.json',
+    './agentplan.default.json',
   )
 
   const oldLockTime = new Date('2024-01-01T00:00:00Z')
@@ -627,7 +625,7 @@ test('skills command reports out of sync when extended base config is newer than
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
     `${JSON.stringify(
       {
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
           skills: {
             global: ['knowledge/skills'],
@@ -662,7 +660,10 @@ test('skills command reports out of sync when standalone source package changes'
   const workspaceRoot = makeTempWorkspace()
 
   realFs.writeFileSync(
-    realPath.join(workspaceRoot, 'knowledge/skills/acme-coding/reference.md'),
+    realPath.join(
+      workspaceRoot,
+      'knowledge/skills/project-coding/reference.md',
+    ),
     'New source file.\n',
   )
 
@@ -673,6 +674,6 @@ test('skills command reports out of sync when standalone source package changes'
     /Skills status: \u001B\[33mout of sync\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /Reason: missing or stale runtime skill: \.agents\/skills\/acme-coding/,
+    /Reason: missing or stale runtime skill: \.agents\/skills\/project-coding/,
   )
 })

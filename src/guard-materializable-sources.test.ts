@@ -234,7 +234,7 @@ test('a settings entry with a disjoint fragment and target is clean', () => {
     sources: {
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },

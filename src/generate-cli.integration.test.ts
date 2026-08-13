@@ -951,7 +951,7 @@ describe.each(mcpServersLifecycleCases)(
           },
           search: {
             url: 'https://mcp.example.com/search',
-            headers: { 'X-Acme-Workspace': '${WORKSPACE_ID}' },
+            headers: { 'X-Workspace-Id': '${WORKSPACE_ID}' },
           },
         },
       })
@@ -1012,7 +1012,7 @@ describe.each(mcpServersLifecycleCases)(
           },
           search: {
             url: 'https://mcp.example.com/search',
-            headers: { 'X-Acme-Workspace': '${WORKSPACE_ID}' },
+            headers: { 'X-Workspace-Id': '${WORKSPACE_ID}' },
           },
         },
       })
@@ -1926,7 +1926,7 @@ test('generate materializes representative remote MCP server shapes', () => {
         url: 'https://mcp.example.com/authenticated',
         headers: {
           Authorization: 'Bearer ${MCP_REMOTE_TOKEN}',
-          'X-Acme-Workspace': '${WORKSPACE_ID}',
+          'X-Workspace-Id': '${WORKSPACE_ID}',
         },
         oauth: false,
       },
@@ -1953,7 +1953,7 @@ test('generate materializes representative remote MCP server shapes', () => {
     url: 'https://mcp.example.com/authenticated',
     headers: {
       Authorization: 'Bearer ${MCP_REMOTE_TOKEN}',
-      'X-Acme-Workspace': '${WORKSPACE_ID}',
+      'X-Workspace-Id': '${WORKSPACE_ID}',
     },
     oauth: false,
     enabled: true,

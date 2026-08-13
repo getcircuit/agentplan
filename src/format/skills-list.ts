@@ -87,7 +87,7 @@ export function formatSkillsListText(result: ListSkillsResult): string {
 
     lines.push(
       '',
-      stdoutColor('Project-local unmanaged skills:', 'bold'),
+      stdoutColor('Local unmanaged skills:', 'bold'),
       stdoutColor(`${'NAME'.padEnd(unmanagedNameW)}  SOURCE`, 'bold'),
       stdoutColor(
         `${'-'.repeat(unmanagedNameW)}  ${'-'.repeat(unmanagedSourceW)}`,

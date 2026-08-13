@@ -53,7 +53,7 @@ Example (text output, the default; pass `--json` for machine-readable output):
 
 ```
 Generate complete.
-Config: /workspace/.acme-workspace/agentplan.jsonc
+Config: /path/to/project/agentplan.jsonc
 
 Managed MCP entries:
   written  opencode.json :: docs
@@ -70,7 +70,7 @@ agentplan generate --dry-run --json
 
 ```json
 {
-  "configPath": "/workspace/.acme-workspace/agentplan.jsonc",
+  "configPath": "/path/to/project/agentplan.jsonc",
   "dryRun": true,
   "noOp": false,
   "agents": null,
@@ -169,7 +169,7 @@ Config: /path/to/workspace/agentplan.jsonc
 Sources:
   PATH                             ORIGIN
   -------------------------------  ------
-  .acme-workspace/AGENTS.base.md  base
+  AGENTS.base.md  base
   AGENTS.role.md                   base
   AGENTS.user.md                   base
 
@@ -250,7 +250,7 @@ MCP server config lives in the `mcp` top-level key of `agentplan.jsonc`, a bare 
   // Inherits base config from the workspace layer.
   // targets and mcp from the base are merged
   // per the rules below before user values are applied.
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
 
   // targets is the single root gate, keyed by AgentId. One entry gates
   // every surface an agent owns (instruction bridge, skills bridge, MCP
@@ -365,12 +365,12 @@ It lives under `sources` because `sources` is **external content pulled from a f
 {
   "sources": {
     "files": [
-      { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" }, // file -> file
+      { "from": "base/.claude/statusline.sh", "to": ".claude/statusline.sh" }, // file -> file
       {
-        "from": "shared/.claude/output-styles/**/*.md",
+        "from": "base/.claude/output-styles/**/*.md",
         "to": ".claude/output-styles/",
       }, // glob -> folder
-      { "from": "shared/.cursor/", "to": ".cursor/" }, // folder -> folder
+      { "from": "base/.cursor/", "to": ".cursor/" }, // folder -> folder
     ],
   },
 }
@@ -384,14 +384,14 @@ It lives under `sources` because `sources` is **external content pulled from a f
 
 The `from` shape and whether `to` is a directory decide the mapping:
 
-| `from`         | `to`            | Result                                                                      |
-| -------------- | --------------- | --------------------------------------------------------------------------- |
-| literal file   | file            | 1:1 (`shared/x.sh` -> `.claude/x.sh`)                                        |
-| literal file   | directory (`/`) | lands at the basename (`shared/x.sh` -> `.claude/x.sh` for `to: ".claude/"`) |
-| glob or folder | directory (`/`) | mirrors the subtree below the fixed (non-wildcard) prefix, never flattened  |
-| glob or folder | file            | config error — many sources cannot share one filename                       |
+| `from`         | `to`            | Result                                                                     |
+| -------------- | --------------- | -------------------------------------------------------------------------- |
+| literal file   | file            | 1:1 (`base/x.sh` -> `.claude/x.sh`)                                        |
+| literal file   | directory (`/`) | lands at the basename (`base/x.sh` -> `.claude/x.sh` for `to: ".claude/"`) |
+| glob or folder | directory (`/`) | mirrors the subtree below the fixed (non-wildcard) prefix, never flattened |
+| glob or folder | file            | config error — many sources cannot share one filename                      |
 
-Mirroring is by segment, so two same-named files in different source directories land at distinct targets. `shared/styles/**/*.md` matching `a/one.md` and `b/one.md` into `to: ".claude/styles/"` produces `.claude/styles/a/one.md` and `.claude/styles/b/one.md`, not a collision.
+Mirroring is by segment, so two same-named files in different source directories land at distinct targets. `base/styles/**/*.md` matching `a/one.md` and `b/one.md` into `to: ".claude/styles/"` produces `.claude/styles/a/one.md` and `.claude/styles/b/one.md`, not a collision.
 
 A literal `from` naming a missing file is a config error (you named a specific thing). A glob or folder that currently matches nothing is a warning, not an error — a valid pattern before its source directory is populated is legitimate and simply materializes nothing.
 
@@ -402,8 +402,8 @@ A downstream config adjusts an inherited set by declaring the same `to`. Resolut
 ```jsonc
 // base config
 "sources": { "files": [
-  { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" },
-  { "from": "shared/.cursor/sandbox.json",  "to": ".cursor/sandbox.json" },
+  { "from": "base/.claude/statusline.sh", "to": ".claude/statusline.sh" },
+  { "from": "base/.cursor/sandbox.json",  "to": ".cursor/sandbox.json" },
 ] }
 
 // downstream config
@@ -449,12 +449,12 @@ It lives under `sources` because `sources` is **external content pulled from a f
     "settings": [
       // Own the whole fragment: every top-level key it holds.
       {
-        "from": "shared/.claude/settings.keys.json",
+        "from": "base/.claude/settings.keys.json",
         "to": ".claude/settings.json",
       },
       // Narrow with `keys`: own only these top-level keys of the fragment.
       {
-        "from": "shared/.codex/config.keys.toml",
+        "from": "base/.codex/config.keys.toml",
         "to": ".codex/config.toml",
         "keys": ["model", "approval_policy"],
       },
@@ -525,7 +525,7 @@ A settings entry writes only to an ENABLED harness, the same `targets` gate ever
 ```jsonc
 // base config
 "sources": { "settings": [
-  { "from": "shared/.claude/settings.keys.json", "to": ".claude/settings.json", "keys": ["outputStyle", "statusLine"] },
+  { "from": "base/.claude/settings.keys.json", "to": ".claude/settings.json", "keys": ["outputStyle", "statusLine"] },
 ] }
 
 // downstream config
@@ -555,7 +555,7 @@ Add a server to `mcp`. Every detected tool's target is implicitly enabled. The e
 
 ```jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "mcp": {
     "local-docs": {
       "command": "node",
@@ -575,7 +575,7 @@ Output:
 
 ```
 Generate complete.
-Config: /workspace/.acme-workspace/agentplan.jsonc
+Config: /path/to/project/agentplan.jsonc
 
 Managed MCP entries:
   written  opencode.json :: local-docs
@@ -587,7 +587,7 @@ Set root `targets.claudeCode` to `"enabled"`. Both local stdio and remote http s
 
 ```jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "targets": {
     "claudeCode": "enabled",
   },
@@ -623,7 +623,7 @@ Generated `.mcp.json`:
 
 ```jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "targets": {
     "cursor": "enabled",
   },
@@ -635,7 +635,7 @@ Generated `.mcp.json`:
     "search": {
       "url": "https://mcp.example.com/search",
       "headers": {
-        "X-Acme-Workspace": "${WORKSPACE_ID}",
+        "X-Workspace-Id": "${WORKSPACE_ID}",
       },
     },
   },
@@ -654,7 +654,7 @@ Generated `.cursor/mcp.json` (disabled servers are omitted; remote OAuth servers
     "search": {
       "url": "https://mcp.example.com/search",
       "headers": {
-        "X-Acme-Workspace": "${WORKSPACE_ID}"
+        "X-Workspace-Id": "${WORKSPACE_ID}"
       }
     }
   }
@@ -667,7 +667,7 @@ Set root `targets.junie` to `"enabled"`. The generated file uses the same `mcpSe
 
 ```jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "targets": {
     "junie": "enabled",
   },
@@ -699,7 +699,7 @@ Codex uses a TOML output family, not `mcpServers` JSON. Set root `targets.codex`
 
 ```jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "targets": {
     "codex": "enabled",
   },
@@ -794,19 +794,19 @@ The edited entry is yours now: generate declines to overwrite it while sibling m
 
 ### Distribute a curated native-file set via a base config
 
-A shared base config ships a curated native-file set; every repo that extends it inherits the files and re-materializes them on `generate`. This is the justifying consumer for `sources.files`. The example uses the carryable subset of [`example-org/shared`](https://github.com/example-org/shared)'s native residue: a Claude output style, a `statusline.sh`, and a `.cursor/sandbox.json`.
+A shared base config can distribute a small set of native files. Downstream projects inherit the files and materialize them on `generate`. This example includes a Claude output style, a `statusline.sh`, and a Cursor sandbox config.
 
 ```jsonc
-// .acme-workspace/agentplan.base.json (the shared base)
+// ./agentplan.default.json (the shared base)
 {
   "sources": {
     "files": [
       {
-        "from": "shared/.claude/output-styles/shared.md",
-        "to": ".claude/output-styles/shared.md",
+        "from": "base/.claude/output-styles/base.md",
+        "to": ".claude/output-styles/base.md",
       },
-      { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" },
-      { "from": "shared/.cursor/sandbox.json", "to": ".cursor/sandbox.json" },
+      { "from": "base/.claude/statusline.sh", "to": ".claude/statusline.sh" },
+      { "from": "base/.cursor/sandbox.json", "to": ".cursor/sandbox.json" },
     ],
   },
 }
@@ -815,7 +815,7 @@ A shared base config ships a curated native-file set; every repo that extends it
 ```jsonc
 // a downstream repo's agentplan.jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   // Inherits all three native files. Repoint or drop individually as needed:
   "sources": {
     "files": [
@@ -827,29 +827,29 @@ A shared base config ships a curated native-file set; every repo that extends it
 
 `chmod +x` the source `statusline.sh` once so it lands executable. Run `agentplan generate` in the downstream repo and the two remaining files materialize under `.claude/` and update whenever the base's sources change.
 
-The subset is deliberately narrow. Shared's `.codex/config.toml` and any `opencode.json` are owned-entry MCP config files — forbidden as a `to`, since their managed content travels via the MCP surface. `.vscode/settings.json` has no owning agent, so it is not a harness target. And the `.claude/agents/Explore.md` override is a cross-read agent directory, excluded in v1.
+The set stays narrow. `.codex/config.toml` and `opencode.json` contain MCP entries, so `sources.files` cannot target them. `.vscode/settings.json` has no owning agent and is not a harness target. `.claude/agents/Explore.md` is a cross-read agent directory and is excluded in v1.
 
 ### Distribute settings across harnesses from one base config
 
 A shared base config owns a few settings keys in each harness's own config file, sourced from per-harness fragments. Every repo that extends it inherits the keys and re-splices them on `generate`; the user's own keys in those files are left intact. This is the justifying consumer for `sources.settings`.
 
 ```jsonc
-// .acme-workspace/agentplan.base.json (the shared base)
+// ./agentplan.default.json (the shared base)
 {
   "sources": {
     "settings": [
       {
-        "from": "shared/.claude/settings.keys.json",
+        "from": "base/.claude/settings.keys.json",
         "to": ".claude/settings.json",
         "keys": ["outputStyle"],
       },
       {
-        "from": "shared/.codex/config.keys.toml",
+        "from": "base/.codex/config.keys.toml",
         "to": ".codex/config.toml",
         "keys": ["model", "approval_policy"],
       },
       {
-        "from": "shared/opencode.keys.json",
+        "from": "base/opencode.keys.json",
         "to": "opencode.json",
         "keys": ["theme"],
       },
@@ -861,19 +861,19 @@ A shared base config owns a few settings keys in each harness's own config file,
 The three fragments hold just the owned keys:
 
 ```jsonc
-// shared/.claude/settings.keys.json
-{ "outputStyle": "shared" }
+// base/.claude/settings.keys.json
+{ "outputStyle": "base" }
 ```
 
 ```toml
-# shared/.codex/config.keys.toml
+# base/.codex/config.keys.toml
 model = "gpt-5.6"
 approval_policy = "on-request"
 ```
 
 ```jsonc
-// shared/opencode.keys.json
-{ "theme": "shared-dark" }
+// base/opencode.keys.json
+{ "theme": "base-dark" }
 ```
 
 A downstream repo just extends the base:
@@ -881,7 +881,7 @@ A downstream repo just extends the base:
 ```jsonc
 // a downstream repo's agentplan.jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   // Inherits all four keys. Override or drop individually as needed:
   "sources": {
     "settings": [
@@ -896,7 +896,7 @@ Run `agentplan generate` in the downstream repo. Assuming the three harnesses ar
 ```json
 {
   "permissions": { "allow": ["Bash(git status)"] },
-  "outputStyle": "shared"
+  "outputStyle": "base"
 }
 ```
 

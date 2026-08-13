@@ -156,18 +156,18 @@ test('namespaceless user preference matches a public skill name', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
       '*': 'disabled',
-      'acme-linear': 'enabled',
+      'project-linear': 'enabled',
     },
   })
 
   writeSkill({
-    name: 'acme-linear',
-    relativePath: 'skills/acme-linear',
+    name: 'project-linear',
+    relativePath: 'skills/project-linear',
     root: repoRoot,
   })
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
   })
 
@@ -181,8 +181,8 @@ test('namespaceless user preference matches a public skill name', () => {
       skill.matchedBy,
     ]),
   ).toEqual([
-    ['acme-coding', false, 'manifest:*'],
-    ['acme-linear', true, 'manifest:acme-linear'],
+    ['project-coding', false, 'manifest:*'],
+    ['project-linear', true, 'manifest:project-linear'],
   ])
 })
 
@@ -378,14 +378,14 @@ test('skillset keys in skills enable matching skills', () => {
   })
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
   writeSkill({
-    name: 'acme-figma',
-    relativePath: 'skills/acme-figma',
+    name: 'project-figma',
+    relativePath: 'skills/project-figma',
     root: repoRoot,
   })
 
@@ -395,8 +395,8 @@ test('skillset keys in skills enable matching skills', () => {
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
-    ['acme-coding', true],
-    ['acme-figma', false],
+    ['project-coding', true],
+    ['project-figma', false],
   ])
 })
 
@@ -418,15 +418,15 @@ test('extends resolves policy from pointed base file', () => {
   options.extends = 'custom/base.json'
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
   })
   const result = generateWithInventory(options)
 
   executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
-    ['acme-coding', true],
+    ['project-coding', true],
   ])
 })
 
@@ -448,27 +448,27 @@ test('extends array merges multiple base configs left-to-right', () => {
   // Second base: disables a specific skill
   fs.writeFileSync(
     path.posix.join(repoRoot, 'bases/strict.json'),
-    JSON.stringify({ skills: { 'acme-debug': 'disabled' } }),
+    JSON.stringify({ skills: { 'project-debug': 'disabled' } }),
   )
 
   options.extends = ['bases/common.json', 'bases/strict.json']
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
   })
   writeSkill({
-    name: 'acme-debug',
-    relativePath: 'skills/acme-debug',
+    name: 'project-debug',
+    relativePath: 'skills/project-debug',
     root: repoRoot,
   })
   const result = generateWithInventory(options)
 
   executePlans(result)
   expect(result.lock.map((s: SkillLockEntry) => [s.name, s.enabled])).toEqual([
-    ['acme-coding', true],
-    ['acme-debug', false],
+    ['project-coding', true],
+    ['project-debug', false],
   ])
 })
 
@@ -482,8 +482,8 @@ test('user skillset preference overrides base skills', () => {
   })
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
@@ -493,26 +493,26 @@ test('user skillset preference overrides base skills', () => {
   executePlans(result)
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
-  ).toEqual([['acme-coding', false]])
+  ).toEqual([['project-coding', false]])
 })
 
 test('exact skill key beats skillset key in user preferences', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
       'skillset:product-web': 'disabled',
-      'skills:acme-coding': 'enabled',
+      'skills:project-coding': 'enabled',
     },
   })
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
   writeSkill({
-    name: 'acme-pr',
-    relativePath: 'skills/acme-pr',
+    name: 'project-pr',
+    relativePath: 'skills/project-pr',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
@@ -523,8 +523,8 @@ test('exact skill key beats skillset key in user preferences', () => {
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
-    ['acme-coding', true],
-    ['acme-pr', false],
+    ['project-coding', true],
+    ['project-pr', false],
   ])
 })
 
@@ -534,14 +534,14 @@ test('skillset key beats repo:* wildcard in user preferences', () => {
   })
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
   writeSkill({
-    name: 'acme-other',
-    relativePath: 'skills/acme-other',
+    name: 'project-other',
+    relativePath: 'skills/project-other',
     root: repoRoot,
   })
 
@@ -551,8 +551,8 @@ test('skillset key beats repo:* wildcard in user preferences', () => {
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
-    ['acme-coding', true],
-    ['acme-other', false],
+    ['project-coding', true],
+    ['project-other', false],
   ])
 })
 
@@ -566,14 +566,14 @@ test('skillset key in skills enables matching skills', () => {
   })
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
   writeSkill({
-    name: 'acme-other',
-    relativePath: 'skills/acme-other',
+    name: 'project-other',
+    relativePath: 'skills/project-other',
     root: repoRoot,
   })
 
@@ -583,8 +583,8 @@ test('skillset key in skills enables matching skills', () => {
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
-    ['acme-coding', true],
-    ['acme-other', false],
+    ['project-coding', true],
+    ['project-other', false],
   ])
 })
 
@@ -602,8 +602,8 @@ test('source preference can disable scoped sources while keeping global sources 
   fs.mkdirSync(path.posix.join(repoRoot, 'knowledge'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'knowledge/skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'knowledge/skills/project-coding',
     root: repoRoot,
   })
   writeSkill({
@@ -622,7 +622,7 @@ test('source preference can disable scoped sources while keeping global sources 
       skill.matchedBy,
     ]),
   ).toEqual([
-    ['acme-coding', true, 'manifest:*:skills'],
+    ['project-coding', true, 'manifest:*:skills'],
     ['frontend-web-helper', false, 'manifest:*:.agents/skills/**'],
   ])
 })

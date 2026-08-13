@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, expect, test } from 'vitest'
 
 // Standalone-bootstrap proof: the tool must run from an arbitrary directory that
-// has no `.acme-workspace` and no relation to the Acme repo. We resolve the
+// has no `.workspace` and no relation to the repository under test. We resolve the
 // CLI and the shipped neutral default base config relative to this file so the
 // proof survives a repo move.
 const cliPath = fileURLToPath(new URL('../cli.ts', import.meta.url))
@@ -29,7 +29,7 @@ function makeStandaloneWorkspace(): string {
 
   tempRoots.push(workspaceRoot)
 
-  // A fresh project that has never heard of Acme: just its own config that
+  // A fresh project with only its own config and instruction source.
   // extends the tool's shipped neutral default, plus one instruction file the
   // default's `AGENTS.*.md` glob picks up.
   realFs.copyFileSync(
@@ -70,7 +70,7 @@ function runAgentplan(workspaceRoot: string, args: string[]) {
   })
 }
 
-test('generate runs from a non-Acme directory with the neutral default base', () => {
+test('generate runs from an unrelated directory with the neutral default base', () => {
   const workspaceRoot = makeStandaloneWorkspace()
 
   const result = runAgentplan(workspaceRoot, ['generate', '--text'])
@@ -78,8 +78,8 @@ test('generate runs from a non-Acme directory with the neutral default base', ()
   expect(result.status).toBe(0)
   expect(result.stdout).toContain('Generate complete.')
   // The tool resolves its config from the cwd-relative upward walk, with no
-  // `.acme-workspace` anywhere in scope.
-  expect(`${result.stdout}${result.stderr}`).not.toContain('.acme-workspace')
+  // `.workspace` anywhere in scope.
+  expect(`${result.stdout}${result.stderr}`).not.toContain('.workspace')
 
   // The neutral default's instruction glob produced a real AGENTS.md.
   const agentsPath = realPath.join(workspaceRoot, 'AGENTS.md')
@@ -97,10 +97,10 @@ test('generate runs from a non-Acme directory with the neutral default base', ()
 })
 
 test('standalone bootstrap: a portable config declaring MCP and a custom agent generates, is idempotent, and passes doctor', () => {
-  // The headline portability proof: from a fresh non-Acme tree carrying only a
+  // The portability proof: a fresh tree carrying only a
   // portable `agentplan.jsonc` that extends the shipped neutral default, declare
   // BOTH an MCP server AND a custom agent, then prove the tool runs end to end
-  // with no `.acme-workspace` assumption, writes the right per-harness
+  // with no `.workspace` assumption, writes the right per-harness
   // artifacts, is idempotent on a second run, and exits doctor 0.
   const workspaceRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-bootstrap-'),
@@ -144,7 +144,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
   )
   // The custom agent lives in the implicit, always-on `.agentplan/agents`
   // source: no config (default or user) declares a customAgents source, so this
-  // also proves the built-in source is read on a portable, non-Acme tree.
+  // also proves the built-in source is read on a portable tree.
   const agentDir = realPath.join(workspaceRoot, '.agentplan/agents')
 
   realFs.mkdirSync(agentDir, { recursive: true })
@@ -167,8 +167,8 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
 
   expect(first.status).toBe(0)
   expect(first.stdout).toContain('Generate complete.')
-  // No part of the standalone run leaks the Acme workspace assumption.
-  expect(`${first.stdout}${first.stderr}`).not.toContain('.acme-workspace')
+  // No part of the standalone run depends on a workspace layout.
+  expect(`${first.stdout}${first.stderr}`).not.toContain('.workspace')
 
   // Per-harness MCP artifacts: claudeCode's mcpServers file and copilot's
   // vscodeServers file, each in its own output family.

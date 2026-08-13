@@ -13,7 +13,7 @@ were refined in code; the shipped behavior and usage guide are authoritative.
 
 ## Problem
 
-A harness's own config file — Claude Code's `.claude/settings.json`, Codex's `.codex/config.toml`, `opencode.json`, `.gemini/settings.json`, VS Code's `.vscode/settings.json` — is **co-authored**: the user writes their keys, and a shared base (the Shared pilot) wants to contribute a few — an output style, a statusline command, a model default, a sandbox policy. Neither existing surface serves this:
+A harness config file can be co-authored. You keep your keys while a shared base contributes an output style, a statusline command, a model default, or a sandbox policy. Neither existing surface provides that behavior:
 
 - `files` (whole-file, single-author) would own the entire settings file — clobbering the user's keys, or divorcing the whole file the moment they edit it. That is the exact whole-file ownership design-04 rejected ("never own the container").
 - `mcp` owns entries under one key (`mcpServers.<name>`); it does not own arbitrary top-level keys.
@@ -31,9 +31,9 @@ This is **cross-harness by construction**, not Claude-anything: `to` may be any 
 ```jsonc
 "sources": {
   "settings": [
-    { "from": "shared/.claude/settings.keys.json", "to": ".claude/settings.json" },
-    { "from": "shared/.codex/config.keys.toml",    "to": ".codex/config.toml" },
-    { "from": "shared/opencode.keys.json",         "to": "opencode.json", "keys": ["theme"] }
+    { "from": "base/.claude/settings.keys.json", "to": ".claude/settings.json" },
+    { "from": "base/.codex/config.keys.toml",    "to": ".codex/config.toml" },
+    { "from": "base/opencode.keys.json",         "to": "opencode.json", "keys": ["theme"] }
   ]
 }
 ```
@@ -99,7 +99,7 @@ Placement follows the `sources` rule (external content pulled from disk) — NOT
 2. Engine: per-key read/splice/hash reusing the owned-entry executor (JSON + TOML), generalized from the server-entry shape to a declared-key shape.
 3. Resolution: `(to, key)`-keyed fold across `extends` layers (override / drop tombstone / same-layer-duplicate error), mirroring design-05's file fold.
 4. The surface: parse/validate (`keys` optional with own-all default, keys-xor-drop with `drop` carrying the keys to drop, reserved-key rejection; array-containing keys route to the [design-08](design-08-array-element-merge.md) element merge), plan, apply (post-execution ledger like `mcp`), doctor/list/clean rows, gitignore is N/A (these files are the user's, not gitignored).
-5. Docs: usage + lifecycle; pilot recipe (Shared settings fragments across claude/codex/opencode).
+5. Docs: usage + lifecycle; pilot recipe (base config settings fragments across claude/codex/opencode).
 
 ## Test matrix (e2e per scenario)
 

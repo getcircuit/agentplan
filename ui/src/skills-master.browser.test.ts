@@ -36,10 +36,10 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
   ]
   // The namespace's ambient is the enabling `*` default, so disabling it is a
   // real override rather than a restatement.
-  state.config.groupAmbients = { 'shared:*': 'enabled' }
+  state.config.groupAmbients = { 'base:*': 'enabled' }
   state.config.skills = [
-    seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: true }),
-    seedSkill({ name: 'beta', source: 'shared:beta', enabled: true }),
+    seedSkill({ name: 'alpha', source: 'base:alpha', enabled: true }),
+    seedSkill({ name: 'beta', source: 'base:beta', enabled: true }),
   ]
   store.state = state
   store.section = 'skills'
@@ -49,8 +49,8 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
   render(SkillsPane)
 
   // Both children are on, so the namespace master reads "on"; clicking it
-  // disables the whole namespace via the single `shared:*` rule.
-  const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
+  // disables the whole namespace via the single `base:*` rule.
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace base' })
 
   await master.click()
 
@@ -58,7 +58,7 @@ test('namespace master toggle writes skill.set with the <ns>:* key', async () =>
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
 
   expect(op.kind).toBe('skill.set')
-  expect(op.key).toBe('shared:*')
+  expect(op.key).toBe('base:*')
   expect(op.state).toBe('disabled')
 })
 
@@ -71,15 +71,15 @@ test('the namespace master reflects the group rule and annotates exceptions', as
 
   // The whole namespace is disabled by a group rule, but one skill is re-enabled.
   state.config.preferences = [
-    { key: 'shared:*', state: 'disabled', provenance: 'user', kind: 'group' },
+    { key: 'base:*', state: 'disabled', provenance: 'user', kind: 'group' },
   ]
   state.config.skills = [
-    seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: false }),
+    seedSkill({ name: 'alpha', source: 'base:alpha', enabled: false }),
     seedSkill({
       name: 'beta',
-      source: 'shared:beta',
+      source: 'base:beta',
       enabled: true,
-      reason: { pattern: 'shared:beta', via: 'manifest', kind: 'exact', label: 'beta' },
+      reason: { pattern: 'base:beta', via: 'manifest', kind: 'exact', label: 'beta' },
       provenance: 'user',
     }),
   ]
@@ -91,7 +91,7 @@ test('the namespace master reflects the group rule and annotates exceptions', as
   render(SkillsPane)
 
   // The master reads the rule (disabled -> off), never stuck on mixed.
-  const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace base' })
 
   await expect.element(master).toHaveAttribute('aria-checked', 'false')
 
@@ -255,7 +255,7 @@ test('toggling a group back to its ambient default unsets the rule', async () =>
   expect(op.key).toBe('frontend:*')
 })
 
-// 7e. A real override IS written: an inherited base `shared:* disabled` is the
+// 7e. A real override IS written: an inherited base `base:* disabled` is the
 // ambient default, so toggling the master to "enabled" diverges from it and must
 // write the rule. The inherited rule makes the master read "off", so the click
 // targets `enabled` (Switch: off -> enabled).
@@ -268,7 +268,7 @@ test('master toggle writes a rule that overrides an inherited base default', asy
   state.config.preferences = [
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
     {
-      key: 'shared:*',
+      key: 'base:*',
       state: 'disabled',
       provenance: 'inherited',
       kind: 'group',
@@ -276,10 +276,10 @@ test('master toggle writes a rule that overrides an inherited base default', asy
   ]
   // The base disables this namespace, so its ambient is disabled; enabling it
   // from the master is a real divergence that writes the rule.
-  state.config.groupAmbients = { 'shared:*': 'disabled' }
+  state.config.groupAmbients = { 'base:*': 'disabled' }
   state.config.skills = [
-    seedSkill({ name: 'alpha', source: 'shared:alpha', enabled: false }),
-    seedSkill({ name: 'beta', source: 'shared:beta', enabled: false }),
+    seedSkill({ name: 'alpha', source: 'base:alpha', enabled: false }),
+    seedSkill({ name: 'beta', source: 'base:beta', enabled: false }),
   ]
   store.state = state
   store.section = 'skills'
@@ -288,9 +288,9 @@ test('master toggle writes a rule that overrides an inherited base default', asy
 
   render(SkillsPane)
 
-  // The inherited `shared:* disabled` makes the master read "off"; clicking it
+  // The inherited `base:* disabled` makes the master read "off"; clicking it
   // targets `enabled`, which overrides the base default, so a rule is written.
-  const master = page.getByRole('checkbox', { name: 'Toggle namespace shared' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace base' })
 
   await master.click()
 
@@ -298,7 +298,7 @@ test('master toggle writes a rule that overrides an inherited base default', asy
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
 
   expect(op.kind).toBe('skill.set')
-  expect(op.key).toBe('shared:*')
+  expect(op.key).toBe('base:*')
   expect(op.state).toBe('enabled')
 })
 

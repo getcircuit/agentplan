@@ -135,8 +135,8 @@ test('folder skills sources install as standalone skills before agent wrappers',
     recursive: true,
   })
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'knowledge/skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'knowledge/skills/project-coding',
     root: repoRoot,
   })
   fs.symlinkSync(
@@ -151,16 +151,18 @@ test('folder skills sources install as standalone skills before agent wrappers',
 
   expect(result.lock).toEqual([
     expect.objectContaining({
-      name: 'acme-coding',
-      source: 'knowledge:skills/acme-coding',
+      name: 'project-coding',
+      source: 'knowledge:skills/project-coding',
       materialization: 'copied',
     }),
   ])
-  expect(fs.existsSync('/workspace/.agents/skills/acme-coding/SKILL.md')).toBe(
-    true,
-  )
   expect(
-    fs.existsSync('/workspace/.agents/skills/knowledge-acme-coding/SKILL.md'),
+    fs.existsSync('/workspace/.agents/skills/project-coding/SKILL.md'),
+  ).toBe(true)
+  expect(
+    fs.existsSync(
+      '/workspace/.agents/skills/knowledge-project-coding/SKILL.md',
+    ),
   ).toBe(false)
 })
 
@@ -669,14 +671,14 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'acme-knowledge': 'file:./skills/acme-knowledge',
-      'skills:acme-knowledge': 'enabled',
+      'project-knowledge': 'file:./skills/project-knowledge',
+      'skills:project-knowledge': 'enabled',
     },
   })
 
   writeSkill({
-    name: 'acme-knowledge',
-    relativePath: 'skills/acme-knowledge',
+    name: 'project-knowledge',
+    relativePath: 'skills/project-knowledge',
     root: '/workspace',
   })
 
@@ -692,8 +694,8 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
 
   expect(result.lock).toEqual([
     expect.objectContaining({
-      name: 'acme-knowledge',
-      source: 'skills:acme-knowledge',
+      name: 'project-knowledge',
+      source: 'skills:project-knowledge',
       enabled: true,
     }),
   ])
@@ -829,8 +831,8 @@ test('source roots discover nested skill packages recursively', () => {
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   writeSkill({
-    name: 'acme-ai-instruction-writing',
-    relativePath: 'skills/acme/ai/instruction-writing',
+    name: 'project-ai-instruction-writing',
+    relativePath: 'skills/project/ai/instruction-writing',
     root: repoRoot,
   })
   writeSkill({
@@ -846,8 +848,8 @@ test('source roots discover nested skill packages recursively', () => {
   expect(result.lock).toEqual([
     expect.objectContaining({
       materialization: 'copied',
-      name: 'acme-ai-instruction-writing',
-      source: 'skills:acme/ai/instruction-writing',
+      name: 'project-ai-instruction-writing',
+      source: 'skills:project/ai/instruction-writing',
     }),
     expect.objectContaining({
       materialization: 'proxied',
@@ -871,7 +873,7 @@ test('user * wildcard overrides base skill preferences entirely', () => {
       sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
       skills: { '*': 'enabled', '*:.agents/skills/pr': 'disabled' },
     },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/agentplan.base.json'),
+    filePath: path.posix.join(repoRoot, './agentplan.default.json'),
   })
 
   options.skills = { '*': 'enabled' }
@@ -918,10 +920,10 @@ test('base skills apply when user does not declare * wildcard', () => {
       sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
       skills: { '*': 'enabled', '*:.agents/skills/pr': 'disabled' },
     },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/agentplan.base.json'),
+    filePath: path.posix.join(repoRoot, './agentplan.default.json'),
   })
 
-  options.skills = { 'shared:*': 'disabled' }
+  options.skills = { 'base:*': 'disabled' }
 
   writeSkill({
     name: 'team-skill',
@@ -956,8 +958,8 @@ test('runtime packages get ownership ledger entries with kind-specific proofs', 
   })
 
   writeSkill({
-    name: 'acme-pr',
-    relativePath: 'skills/acme-pr',
+    name: 'project-pr',
+    relativePath: 'skills/project-pr',
     root: repoRoot,
   })
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
@@ -974,8 +976,8 @@ test('runtime packages get ownership ledger entries with kind-specific proofs', 
   expect(result.runtime.ledger).toEqual(
     expect.arrayContaining([
       {
-        id: 'skill:acme-pr',
-        path: '.agents/skills/acme-pr',
+        id: 'skill:project-pr',
+        path: '.agents/skills/project-pr',
         kind: 'package',
         packageSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
       },

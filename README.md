@@ -196,7 +196,7 @@ known harness directories.
 ```jsonc
 "sources": {
   "files": [
-    { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" }
+    { "from": "base/.claude/statusline.sh", "to": ".claude/statusline.sh" }
   ]
 }
 ```
@@ -221,7 +221,7 @@ field), and `keys` is the required list of top-level keys to own.
 "sources": {
   "settings": [
     {
-      "from": "shared/.claude/settings.keys.json",
+      "from": "base/.claude/settings.keys.json",
       "to": ".claude/settings.json",
       "keys": ["outputStyle", "statusLine"]
     }

@@ -53,7 +53,7 @@ type CreateAgentplanWorkspaceOptions = {
   userConfig?: Record<string, unknown>
   /** Base config data. If provided, written to the extends path. */
   baseConfig?: Record<string, unknown>
-  /** Path for the base config relative to root (default: .acme-workspace/agentplan.base.json). */
+  /** Path for the base config relative to root (default: ./agentplan.default.json). */
   baseConfigPath?: string
   /** Source files to create: key is relative path, value is markdown content. */
   sourceFiles?: Record<string, string>
@@ -64,8 +64,7 @@ function createAgentplanWorkspace(
 ) {
   const rootDir = '/workspace'
   const configPath = path.posix.join(rootDir, 'agentplan.jsonc')
-  const baseConfigRelPath =
-    options.baseConfigPath || '.acme-workspace/agentplan.base.json'
+  const baseConfigRelPath = options.baseConfigPath || './agentplan.default.json'
 
   fs.mkdirSync(rootDir, { recursive: true })
 

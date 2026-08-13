@@ -47,7 +47,7 @@ Three rules govern how the pieces sit together, above any single token. They are
 
 **Weight.** Visual weight tracks importance, carried by only three levers: size (the type scale), color (the foreground contrast steps), and font weight (400 or 500, never heavier). A name is 500 at body size; secondary text is muted; metadata is subdued and small; the one primary action is filled while quiet actions are bare text. Importance is never signalled by inventing a new size or a third font weight.
 
-**Conversation between components.** Components answer to each other through the shared grid, they are not assembled in isolation. Every toggle aligns to the same right rail, every badge sits on the same baseline, the detail action bar lines up with the row edge it came from, and the gap between siblings is always a `--space-*` step, so rhythm stays consistent across panes. Two components that serve the same intent share a treatment; two that differ contrast on purpose. A control that does not converse with its neighbors, a one-off size, an off-rail edge, a bespoke gap, is the thing to remove.
+**Conversation between components.** Components answer to each other through the shared grid, they are not assembled in isolation. Every toggle aligns to the same right rail, every badge sits on the same baseline, the detail action bar lines up with the row edge it came from, and the gap between siblings is always a `--space-*` step, so rhythm stays consistent across panes. Two components that serve the same intent share a treatment; two that differ contrast on purpose. A control that does not converse with its neighbors, a one-off size, an off-rail edge, a beproject gap, is the thing to remove.
 
 ## Token Source and the Scale Knob
 

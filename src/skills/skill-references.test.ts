@@ -23,28 +23,34 @@ test('reference patterns match exact repo and skill names', () => {
 })
 
 test('reference patterns support wildcard repo and skill sides', () => {
-  expect(skillReferenceMatchesPattern('frontend:acme-router', '*:*')).toBe(
+  expect(skillReferenceMatchesPattern('frontend:project-router', '*:*')).toBe(
     true,
   )
   expect(
-    skillReferenceMatchesPattern('frontend:acme-router', '*:acme-router'),
+    skillReferenceMatchesPattern('frontend:project-router', '*:project-router'),
   ).toBe(true)
   expect(
-    skillReferenceMatchesPattern('frontend:acme-router', 'frontend:*'),
+    skillReferenceMatchesPattern('frontend:project-router', 'frontend:*'),
   ).toBe(true)
   expect(
-    skillReferenceMatchesPattern('frontend:acme-router', 'frontend:acme-*'),
+    skillReferenceMatchesPattern(
+      'frontend:project-router',
+      'frontend:project-*',
+    ),
   ).toBe(true)
   expect(
     skillReferenceMatchesPattern('frontend:sweet-potato', 'frontend:*-potato'),
   ).toBe(true)
   expect(
-    skillReferenceMatchesPattern('frontend:acme-router', 'web*:acme-router'),
+    skillReferenceMatchesPattern(
+      'frontend:project-router',
+      'web*:project-router',
+    ),
   ).toBe(true)
   expect(
     skillReferenceMatchesPattern(
-      'internal-tools:acme-router',
-      'web*:acme-router',
+      'internal-tools:project-router',
+      'web*:project-router',
     ),
   ).toBe(false)
 })
@@ -89,15 +95,15 @@ test('reference aliases include short skill name and both source path forms', ()
 
 test('reference key schema requires a repo and value separated by colon', () => {
   expect(skillReferencePattern.test('*:*')).toBe(true)
-  expect(skillReferencePattern.test('frontend:acme-*')).toBe(true)
+  expect(skillReferencePattern.test('frontend:project-*')).toBe(true)
   expect(skillReferencePattern.test('frontend')).toBe(false)
   expect(skillReferencePattern.test('frontend:')).toBe(false)
-  expect(skillReferencePattern.test(':acme-router')).toBe(false)
+  expect(skillReferencePattern.test(':project-router')).toBe(false)
 })
 
 test('reference specificity prefers more concrete patterns', () => {
   expect(
-    skillReferencePatternSpecificity('frontend:acme-router'),
+    skillReferencePatternSpecificity('frontend:project-router'),
   ).toBeGreaterThan(skillReferencePatternSpecificity('frontend:*'))
   expect(skillReferencePatternSpecificity('frontend:*-potato')).toBeGreaterThan(
     skillReferencePatternSpecificity('*:sweet-potato'),

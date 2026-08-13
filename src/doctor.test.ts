@@ -77,19 +77,19 @@ test('array extends passes doctor and resolves inherited config from both bases'
   // the array shape and resolve targets/sources from every base, not just one.
   writeJson({
     data: { sources: { instructions: ['a.md'] } },
-    filePath: '/workspace/.acme-workspace/a.json',
+    filePath: '/workspace/.workspace/a.json',
   })
   writeJson({
     data: {
       sources: { instructions: ['b.md'] },
       targets: { claudeCode: 'enabled' },
     },
-    filePath: '/workspace/.acme-workspace/b.json',
+    filePath: '/workspace/.workspace/b.json',
   })
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
-      extends: ['.acme-workspace/a.json', '.acme-workspace/b.json'],
+      extends: ['.workspace/a.json', '.workspace/b.json'],
       sources: { instructions: ['user.md'] },
     },
     sourceFiles: {
@@ -877,7 +877,7 @@ test('doctor accepts valid user-owned remote mcpServers URL and header shapes', 
             url: 'https://mcp.example.com/authenticated',
             headers: {
               Authorization: 'Bearer ${MCP_REMOTE_TOKEN}',
-              'X-Acme-Workspace': '${WORKSPACE_ID}',
+              'X-Workspace-Id': '${WORKSPACE_ID}',
             },
           },
           plain: {

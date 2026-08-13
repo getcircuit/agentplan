@@ -37,12 +37,12 @@ function codes(diagnostics: Array<{ code: string }>): string[] {
 
 test('an entry with no keys owns every top-level key in the fragment', () => {
   writeFragment(
-    'shared/claude.json',
+    'base/claude.json',
     JSON.stringify({ outputStyle: 'dark', statusLine: { type: 'command' } }),
   )
 
   const { effective, diagnostics } = resolve([
-    { to: '.claude/settings.json', from: 'shared/claude.json', layer: 'self' },
+    { to: '.claude/settings.json', from: 'base/claude.json', layer: 'self' },
   ])
 
   expect(diagnostics).toEqual([])
@@ -52,25 +52,25 @@ test('an entry with no keys owns every top-level key in the fragment', () => {
       key: 'outputStyle',
       value: 'dark',
       format: 'json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
     },
     {
       to: '.claude/settings.json',
       key: 'statusLine',
       value: { type: 'command' },
       format: 'json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
     },
   ])
 })
 
 test('an empty keys list is an error', () => {
-  writeFragment('shared/claude.json', JSON.stringify({ outputStyle: 'dark' }))
+  writeFragment('base/claude.json', JSON.stringify({ outputStyle: 'dark' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: [],
       layer: 'self',
     },
@@ -82,14 +82,14 @@ test('an empty keys list is an error', () => {
 
 test('an explicit keys list narrows ownership to that subset of the fragment', () => {
   writeFragment(
-    'shared/claude.json',
+    'base/claude.json',
     JSON.stringify({ outputStyle: 'dark', statusLine: { type: 'command' } }),
   )
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: ['outputStyle'],
       layer: 'self',
     },
@@ -103,7 +103,7 @@ test('an explicit keys list narrows ownership to that subset of the fragment', (
       key: 'outputStyle',
       value: 'dark',
       format: 'json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
     },
   ])
 })
@@ -111,14 +111,14 @@ test('an explicit keys list narrows ownership to that subset of the fragment', (
 test('a reserved key (the co-hosted MCP block key) is a hard error', () => {
   // opencode.json is also the opencode MCP owned-entry file, so `mcp` is reserved.
   writeFragment(
-    'shared/opencode.json',
+    'base/opencode.json',
     JSON.stringify({ theme: 'dark', mcp: { some: 'server' } }),
   )
 
   const { effective, diagnostics } = resolve([
     {
       to: 'opencode.json',
-      from: 'shared/opencode.json',
+      from: 'base/opencode.json',
       keys: ['theme', 'mcp'],
       layer: 'self',
     },
@@ -131,7 +131,7 @@ test('a reserved key (the co-hosted MCP block key) is a hard error', () => {
       key: 'theme',
       value: 'dark',
       format: 'json',
-      from: 'shared/opencode.json',
+      from: 'base/opencode.json',
     },
   ])
   expect(codes(diagnostics)).toEqual(['settings-reserved-key'])
@@ -168,12 +168,12 @@ test('a non-string keys member is a structural error, not a silent drop', () => 
   // `keys` is the OWNERSHIP IDENTITY: a non-string member is malformed config, not
   // a key, so the whole entry is rejected loud rather than the member vanishing
   // via a coercion. A valid string member alongside it does not rescue the entry.
-  writeFragment('shared/claude.json', JSON.stringify({ outputStyle: 'dark' }))
+  writeFragment('base/claude.json', JSON.stringify({ outputStyle: 'dark' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: ['outputStyle', 7],
       layer: 'self',
     },
@@ -186,14 +186,14 @@ test('a non-string keys member is a structural error, not a silent drop', () => 
 test('an all-string keys list still binds after the member validation', () => {
   // The counterpart to the non-string rejection: a well-formed list still binds.
   writeFragment(
-    'shared/claude.json',
+    'base/claude.json',
     JSON.stringify({ outputStyle: 'dark', statusLine: { type: 'command' } }),
   )
 
   const listResult = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: ['outputStyle'],
       layer: 'self',
     },
@@ -205,12 +205,12 @@ test('an all-string keys list still binds after the member validation', () => {
 })
 
 test('a "to" that is not a settings file is an error', () => {
-  writeFragment('shared/x.json', JSON.stringify({ foo: 1 }))
+  writeFragment('base/x.json', JSON.stringify({ foo: 1 }))
 
   const { effective, diagnostics } = resolve([
     {
       to: 'random/file.json',
-      from: 'shared/x.json',
+      from: 'base/x.json',
       keys: ['foo'],
       layer: 'self',
     },
@@ -225,14 +225,14 @@ test('a "to" that is not a settings file is an error', () => {
 
 test('an array-valued key now binds (routed to the design-08 merge, not rejected)', () => {
   writeFragment(
-    'shared/claude.json',
+    'base/claude.json',
     JSON.stringify({ permissions: ['a', 'b'], outputStyle: 'dark' }),
   )
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: ['permissions', 'outputStyle'],
       layer: 'self',
     },
@@ -247,14 +247,14 @@ test('an array-valued key now binds (routed to the design-08 merge, not rejected
       key: 'permissions',
       value: ['a', 'b'],
       format: 'json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
     },
     {
       to: '.claude/settings.json',
       key: 'outputStyle',
       value: 'dark',
       format: 'json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
     },
   ])
   expect(diagnostics).toEqual([])
@@ -262,14 +262,14 @@ test('an array-valued key now binds (routed to the design-08 merge, not rejected
 
 test('a whole-object key is owned', () => {
   writeFragment(
-    'shared/claude.json',
+    'base/claude.json',
     JSON.stringify({ statusLine: { type: 'command', command: 'echo hi' } }),
   )
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: ['statusLine'],
       layer: 'self',
     },
@@ -282,7 +282,7 @@ test('a whole-object key is owned', () => {
       key: 'statusLine',
       value: { type: 'command', command: 'echo hi' },
       format: 'json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
     },
   ])
 })
@@ -291,7 +291,7 @@ test('a missing fragment is an error', () => {
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/nope.json',
+      from: 'base/nope.json',
       keys: ['outputStyle'],
       layer: 'self',
     },
@@ -302,12 +302,12 @@ test('a missing fragment is an error', () => {
 })
 
 test('a declared key absent from the fragment is an error', () => {
-  writeFragment('shared/claude.json', JSON.stringify({ outputStyle: 'dark' }))
+  writeFragment('base/claude.json', JSON.stringify({ outputStyle: 'dark' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: ['statusLine'],
       layer: 'self',
     },
@@ -356,19 +356,19 @@ test('base and child own disjoint keys of one file: both are effective', () => {
 })
 
 test('a same-layer duplicate (to, key) is a config error', () => {
-  writeFragment('shared/a.json', JSON.stringify({ outputStyle: 'a' }))
-  writeFragment('shared/b.json', JSON.stringify({ outputStyle: 'b' }))
+  writeFragment('base/a.json', JSON.stringify({ outputStyle: 'a' }))
+  writeFragment('base/b.json', JSON.stringify({ outputStyle: 'b' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/a.json',
+      from: 'base/a.json',
       keys: ['outputStyle'],
       layer: 'self',
     },
     {
       to: '.claude/settings.json',
-      from: 'shared/b.json',
+      from: 'base/b.json',
       keys: ['outputStyle'],
       layer: 'self',
     },
@@ -381,7 +381,7 @@ test('a same-layer duplicate (to, key) is a config error', () => {
       key: 'outputStyle',
       value: 'a',
       format: 'json',
-      from: 'shared/a.json',
+      from: 'base/a.json',
     },
   ])
   expect(codes(diagnostics)).toEqual(['settings-duplicate-key'])
@@ -475,19 +475,19 @@ test('a tombstone spelled differently cancels an inherited binding (canonical fo
 test('two materializing entries spelling one file differently for one key is a hard error', () => {
   // The canonical identity also makes two spellings of one key in ONE layer a
   // same-layer duplicate (a hard error), never a silent double-own.
-  writeFragment('shared/a.json', JSON.stringify({ theme: 'a' }))
-  writeFragment('shared/b.json', JSON.stringify({ theme: 'b' }))
+  writeFragment('base/a.json', JSON.stringify({ theme: 'a' }))
+  writeFragment('base/b.json', JSON.stringify({ theme: 'b' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: 'opencode.json',
-      from: 'shared/a.json',
+      from: 'base/a.json',
       keys: ['theme'],
       layer: 'self',
     },
     {
       to: './opencode.json',
-      from: 'shared/b.json',
+      from: 'base/b.json',
       keys: ['theme'],
       layer: 'self',
     },
@@ -502,7 +502,7 @@ test('two materializing entries spelling one file differently for one key is a h
       key: 'theme',
       value: 'a',
       format: 'json',
-      from: 'shared/a.json',
+      from: 'base/a.json',
     },
   ])
 })
@@ -596,7 +596,7 @@ test('an entry with both from and drop is a structural error', () => {
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       drop: ['outputStyle'],
       layer: 'self',
     },
@@ -609,12 +609,12 @@ test('an entry with both from and drop is a structural error', () => {
 test('a non-array keys (a number) is rejected loud and binds nothing', () => {
   // `keys` reaches the resolver RAW, so a malformed non-array value can no longer
   // be silently erased into a live own-all: it is a hard structural error.
-  writeFragment('shared/claude.json', JSON.stringify({ outputStyle: 'dark' }))
+  writeFragment('base/claude.json', JSON.stringify({ outputStyle: 'dark' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: 3,
       layer: 'self',
     },
@@ -628,12 +628,12 @@ test('the removed "*" keys wildcard is a dedicated migration error, binding noth
   // The wildcard was removed this branch. A config still carrying `keys: "*"` must
   // get an unambiguous migration error (omit `keys` to own the whole fragment),
   // never a silent own-all.
-  writeFragment('shared/claude.json', JSON.stringify({ outputStyle: 'dark' }))
+  writeFragment('base/claude.json', JSON.stringify({ outputStyle: 'dark' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       keys: '*',
       layer: 'self',
     },
@@ -669,12 +669,12 @@ test('an entry with from and a non-array drop is a from+drop shape error (the mo
   // `{ from, to, drop: true }`: both the from+drop coexist error and the drop-not-
   // an-array error could apply. The from+drop coexist error is checked first and is
   // the more informative, so that is the deterministic outcome.
-  writeFragment('shared/claude.json', JSON.stringify({ outputStyle: 'dark' }))
+  writeFragment('base/claude.json', JSON.stringify({ outputStyle: 'dark' }))
 
   const { effective, diagnostics } = resolve([
     {
       to: '.claude/settings.json',
-      from: 'shared/claude.json',
+      from: 'base/claude.json',
       drop: true,
       layer: 'self',
     },
@@ -698,14 +698,14 @@ test('a tombstone whose drop is a non-array (a bare true) is rejected loud', () 
 
 test('a TOML target carries format: "toml" and reads the fragment as TOML', () => {
   writeFragment(
-    'shared/codex.toml',
+    'base/codex.toml',
     'model = "gpt-5"\napproval_policy = "on-request"\n',
   )
 
   const { effective, diagnostics } = resolve([
     {
       to: '.codex/config.toml',
-      from: 'shared/codex.toml',
+      from: 'base/codex.toml',
       keys: ['model', 'approval_policy'],
       layer: 'self',
     },
@@ -718,14 +718,14 @@ test('a TOML target carries format: "toml" and reads the fragment as TOML', () =
       key: 'model',
       value: 'gpt-5',
       format: 'toml',
-      from: 'shared/codex.toml',
+      from: 'base/codex.toml',
     },
     {
       to: '.codex/config.toml',
       key: 'approval_policy',
       value: 'on-request',
       format: 'toml',
-      from: 'shared/codex.toml',
+      from: 'base/codex.toml',
     },
   ])
 })
@@ -736,19 +736,19 @@ test('one fragment used by a TOML target and a JSON target is parsed in EACH for
   // the cache and hand its parse to the other target — so the JSON target would
   // wrongly succeed on a TOML parse. Keyed by (path, format), the JSON target
   // re-parses in its own format and correctly reports the fragment unreadable.
-  writeFragment('shared/shared.conf', 'model = "gpt-5"\n')
+  writeFragment('base/shared.conf', 'model = "gpt-5"\n')
 
   const { effective, diagnostics } = resolve([
     // TOML target first — the order that poisons a path-only cache.
     {
       to: '.codex/config.toml',
-      from: 'shared/shared.conf',
+      from: 'base/shared.conf',
       keys: ['model'],
       layer: 'self',
     },
     {
       to: 'opencode.json',
-      from: 'shared/shared.conf',
+      from: 'base/shared.conf',
       keys: ['model'],
       layer: 'self',
     },
@@ -761,7 +761,7 @@ test('one fragment used by a TOML target and a JSON target is parsed in EACH for
       key: 'model',
       value: 'gpt-5',
       format: 'toml',
-      from: 'shared/shared.conf',
+      from: 'base/shared.conf',
     },
   ])
   // The JSON target got its OWN (failing) JSON parse, not the TOML one.

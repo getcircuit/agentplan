@@ -189,7 +189,7 @@ Canonical config input:
     "search": {
       "url": "https://mcp.example.com/search",
       "headers": {
-        "X-Acme-Workspace": "${WORKSPACE_ID}",
+        "X-Workspace-Id": "${WORKSPACE_ID}",
       },
       "oauth": { "scopes": ["read"] },
       "enabled": true,
@@ -206,7 +206,7 @@ Generated artifact (within the `mcp` object):
     "type": "remote",
     "url": "https://mcp.example.com/search",
     "headers": {
-      "X-Acme-Workspace": "${WORKSPACE_ID}"
+      "X-Workspace-Id": "${WORKSPACE_ID}"
     },
     "oauth": { "scopes": ["read"] },
     "enabled": true

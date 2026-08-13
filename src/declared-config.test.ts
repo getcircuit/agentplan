@@ -137,13 +137,13 @@ test('configLayer extracts sources.settings tagged with the layer id, skipping m
       sources: {
         settings: [
           {
-            from: 'shared/.claude/settings.keys.json',
+            from: 'base/.claude/settings.keys.json',
             to: '.claude/settings.json',
             keys: ['outputStyle', 'statusLine'],
           },
           // No `keys` → own-all: the entry keeps no `keys`, so the resolver
           // discovers the fragment's top-level keys.
-          { from: 'shared/opencode.keys.json', to: 'opencode.json' },
+          { from: 'base/opencode.keys.json', to: 'opencode.json' },
           // A per-key tombstone: `drop` is an array, preserved RAW.
           { to: '.codex/config.toml', drop: ['model'] },
           42, // non-object → skipped
@@ -152,7 +152,7 @@ test('configLayer extracts sources.settings tagged with the layer id, skipping m
           // A non-array `keys` passes through RAW too: it is NOT dropped, so the
           // resolver can reject the malformed shape loud instead of it silently
           // normalizing into a live own-all.
-          { from: 'shared/x.keys.json', to: '.vscode/settings.json', keys: 3 },
+          { from: 'base/x.keys.json', to: '.vscode/settings.json', keys: 3 },
           // A non-array `drop` (a bare `true`) likewise passes through RAW so the
           // resolver rejects it, rather than it vanishing into a live own-all.
           { to: '.claude/drop-true.json', drop: true },
@@ -165,13 +165,13 @@ test('configLayer extracts sources.settings tagged with the layer id, skipping m
   expect(layer.settings).toEqual([
     {
       to: '.claude/settings.json',
-      from: 'shared/.claude/settings.keys.json',
+      from: 'base/.claude/settings.keys.json',
       keys: ['outputStyle', 'statusLine'],
       layer: 'base.jsonc',
     },
     {
       to: 'opencode.json',
-      from: 'shared/opencode.keys.json',
+      from: 'base/opencode.keys.json',
       layer: 'base.jsonc',
     },
     // `drop` is the tombstone identity: an array passes through RAW (the resolver
@@ -189,7 +189,7 @@ test('configLayer extracts sources.settings tagged with the layer id, skipping m
     // the malformed shape loud instead of it silently narrowing to a valid own-all.
     {
       to: '.vscode/settings.json',
-      from: 'shared/x.keys.json',
+      from: 'base/x.keys.json',
       keys: 3,
       layer: 'base.jsonc',
     },
@@ -204,11 +204,11 @@ test('configLayer yields empty settings for a non-array and defaults the layer t
 
   const selfLayer = configLayer({
     sources: {
-      settings: [{ to: '.claude/settings.json', from: 'shared/keys.json' }],
+      settings: [{ to: '.claude/settings.json', from: 'base/keys.json' }],
     },
   })
   expect(selfLayer.settings).toEqual([
-    { to: '.claude/settings.json', from: 'shared/keys.json', layer: 'self' },
+    { to: '.claude/settings.json', from: 'base/keys.json', layer: 'self' },
   ])
 })
 

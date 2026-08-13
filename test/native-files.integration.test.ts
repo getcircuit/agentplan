@@ -107,14 +107,14 @@ function nativeFileRecords(workspaceRoot: string): { path: string }[] {
 test('LIVE: a sources.files config materializes files, records native-file lock entries, and doctors clean idempotently', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
-  writeSource(workspaceRoot, 'shared/theme.json', '{ "theme": "dark" }\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/theme.json', '{ "theme": "dark" }\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
       files: [
-        { from: 'shared/statusline.sh', to: '.claude/statusline.sh' },
-        { from: 'shared/theme.json', to: '.cursor/theme.json' },
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+        { from: 'base/theme.json', to: '.cursor/theme.json' },
       ],
     },
     // Both target harnesses enabled so both native files materialize (the gate
@@ -164,13 +164,13 @@ test('LIVE: a sources.files config materializes files, records native-file lock 
 test('LIVE: a user squatter at a native `to` is preserved and left unclaimed', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho managed\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho managed\n')
   // The user already authored a file exactly where a native file would land.
   writeSource(workspaceRoot, '.claude/statusline.sh', '#!/bin/sh\necho MINE\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/statusline.sh', to: '.claude/statusline.sh' }],
+      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
     },
     targets: {},
     skills: {},
@@ -221,11 +221,11 @@ test('LIVE: a from==to source↔output overlap is rejected before any source rea
 test('LIVE: removing a native file from config removes it from the lock', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/statusline.sh', to: '.claude/statusline.sh' }],
+      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
     },
     targets: {},
     skills: {},
@@ -265,11 +265,11 @@ test('LIVE: removing a native file from config removes it from the lock', () => 
 test('LIVE: a native-only change is reported (not "No changes") and dry-run lists planned native writes', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/statusline.sh', to: '.claude/statusline.sh' }],
+      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
     },
     targets: {},
     skills: {},
@@ -287,7 +287,7 @@ test('LIVE: a native-only change is reported (not "No changes") and dry-run list
   expect(runGenerate(workspaceRoot, ['--text']).stdout).toContain('No changes.')
 
   // Change ONLY the native source; the report must reflect it, not "No changes".
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho changed\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho changed\n')
 
   const changed = runGenerate(workspaceRoot, ['--text'])
 
@@ -300,11 +300,11 @@ test('LIVE: a native-only change is reported (not "No changes") and dry-run list
 test('LIVE: a lock with duplicate native-file records for one path is handled without throwing', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/statusline.sh', to: '.claude/statusline.sh' }],
+      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
     },
     targets: {},
     skills: {},
@@ -356,11 +356,11 @@ test('LIVE: a forged native-file record at an owned-entry surface path is preser
   // such a path (native-target rejects it), so the by-PATH guard preserves it.
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/statusline.sh', to: '.claude/statusline.sh' }],
+      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
     },
     targets: {},
     skills: {},
@@ -437,14 +437,14 @@ test('LIVE: a forged native-file record at an owned-entry surface path is preser
 test('LIVE: doctor reports executable-bit drift on a byte-identical native file', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  const sourcePath = realPath.join(workspaceRoot, 'shared/statusline.sh')
+  const sourcePath = realPath.join(workspaceRoot, 'base/statusline.sh')
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   realFs.chmodSync(sourcePath, 0o755)
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/statusline.sh', to: '.claude/statusline.sh' }],
+      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
     },
     targets: {},
     skills: {},
@@ -473,13 +473,13 @@ test('LIVE: doctor reports executable-bit drift on a byte-identical native file'
 test('LIVE: clean dry-run parity — a dry clean reports the same native-file removal a real clean performs', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
 
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/statusline.sh', to: '.claude/statusline.sh' }],
+      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
     },
     targets: {},
     skills: {},
@@ -524,7 +524,7 @@ test('LIVE: a native file coexists with a custom-agent file in the same director
 
   writeSource(
     workspaceRoot,
-    'shared/agents/agentA.md',
+    'base/agents/agentA.md',
     `---
 name: agentA
 description: A delegate agent used to prove native/custom-agent coexistence in one directory.
@@ -533,12 +533,12 @@ description: A delegate agent used to prove native/custom-agent coexistence in o
 You are agentA. Do the task and report back.
 `,
   )
-  writeSource(workspaceRoot, 'shared/note.txt', 'a shared note\n')
+  writeSource(workspaceRoot, 'base/note.txt', 'a shared note\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      customAgents: ['shared/agents'],
-      files: [{ from: 'shared/note.txt', to: '.cursor/agents/note.txt' }],
+      customAgents: ['base/agents'],
+      files: [{ from: 'base/note.txt', to: '.cursor/agents/note.txt' }],
     },
     targets: {},
     skills: {},
@@ -571,12 +571,12 @@ test('LIVE: a glob that stops matching a previously-materialized file removes it
   const workspaceRoot = makeTempWorkspace()
 
   // Two sources match the glob on the first run; both materialize and record.
-  writeSource(workspaceRoot, 'shared/styles/one.md', 'one\n')
-  writeSource(workspaceRoot, 'shared/styles/two.md', 'two\n')
+  writeSource(workspaceRoot, 'base/styles/one.md', 'one\n')
+  writeSource(workspaceRoot, 'base/styles/two.md', 'two\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'shared/styles/*.md', to: '.claude/output-styles/' }],
+      files: [{ from: 'base/styles/*.md', to: '.claude/output-styles/' }],
     },
     targets: {},
     skills: {},
@@ -590,7 +590,7 @@ test('LIVE: a glob that stops matching a previously-materialized file removes it
   ).toEqual(['.claude/output-styles/one.md', '.claude/output-styles/two.md'])
 
   // Remove one source file so the SAME glob now matches only one file.
-  realFs.rmSync(realPath.join(workspaceRoot, 'shared/styles/two.md'))
+  realFs.rmSync(realPath.join(workspaceRoot, 'base/styles/two.md'))
 
   const shrunk = runGenerate(workspaceRoot, ['--text'])
 
@@ -616,17 +616,17 @@ test('LIVE: a glob that stops matching a previously-materialized file removes it
 test('LIVE: list reports native-file rows', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
-  realFs.chmodSync(realPath.join(workspaceRoot, 'shared/statusline.sh'), 0o755)
-  writeSource(workspaceRoot, 'shared/theme.json', '{ "theme": "dark" }\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
+  realFs.chmodSync(realPath.join(workspaceRoot, 'base/statusline.sh'), 0o755)
+  writeSource(workspaceRoot, 'base/theme.json', '{ "theme": "dark" }\n')
   const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
 
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
       files: [
-        { from: 'shared/statusline.sh', to: '.claude/statusline.sh' },
-        { from: 'shared/theme.json', to: '.cursor/theme.json' },
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+        { from: 'base/theme.json', to: '.cursor/theme.json' },
       ],
     },
     // cursor enabled so its `.cursor/theme.json` target materializes (the gate
@@ -661,16 +661,16 @@ test('LIVE: a native file for a DISABLED harness is not materialized, while an e
   // byte-identical to an ungated run).
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/statusline.sh', '#!/bin/sh\necho hi\n')
-  writeSource(workspaceRoot, 'shared/sandbox.json', '{ "sandbox": true }\n')
+  writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
+  writeSource(workspaceRoot, 'base/sandbox.json', '{ "sandbox": true }\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
       files: [
         // claudeCode is enabled (detected via the fake-home marker).
-        { from: 'shared/statusline.sh', to: '.claude/statusline.sh' },
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
         // cursor is explicitly disabled below, so this `to` is gated out.
-        { from: 'shared/sandbox.json', to: '.cursor/sandbox.json' },
+        { from: 'base/sandbox.json', to: '.cursor/sandbox.json' },
       ],
     },
     targets: { cursor: 'disabled' },
@@ -709,15 +709,15 @@ test('LIVE: disabling a harness removes its previously-materialized native file,
   // its lock record retained), exactly like every other whole-file surface.
   const workspaceRoot = makeTempWorkspace()
 
-  writeSource(workspaceRoot, 'shared/sandbox.json', '{ "sandbox": true }\n')
-  writeSource(workspaceRoot, 'shared/keep.json', '{ "keep": true }\n')
+  writeSource(workspaceRoot, 'base/sandbox.json', '{ "sandbox": true }\n')
+  writeSource(workspaceRoot, 'base/keep.json', '{ "keep": true }\n')
 
   const enabledConfig = {
     sources: {
       instructions: [],
       files: [
-        { from: 'shared/sandbox.json', to: '.cursor/sandbox.json' },
-        { from: 'shared/keep.json', to: '.cursor/keep.json' },
+        { from: 'base/sandbox.json', to: '.cursor/sandbox.json' },
+        { from: 'base/keep.json', to: '.cursor/keep.json' },
       ],
     },
     targets: { cursor: 'enabled' },

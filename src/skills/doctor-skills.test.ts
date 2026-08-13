@@ -201,7 +201,7 @@ test('validator fails malformed workspace skill manifest', () => {
 
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /.*agentplan\.base\.json has unknown key: unexpected/,
+    /.*agentplan\.default\.json has unknown key: unexpected/,
   )
   expect(result.messages.join('\n')).toMatch(
     /sources\.global\[0\] must be a source path string/,
@@ -453,8 +453,8 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
@@ -487,7 +487,7 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
       skill.enabled,
     ]),
   ).toEqual([
-    ['acme-coding', 'skills:acme-coding', true],
+    ['project-coding', 'skills:project-coding', true],
     [
       'frontend-checkout-review',
       'frontend:.agents/skills/checkout-review',
@@ -519,18 +519,18 @@ test('validator accepts bare public skill name overrides in user config', () => 
     },
     userSkills: {
       '*': 'disabled',
-      'acme-knowledge': 'enabled',
+      'project-knowledge': 'enabled',
     },
   })
 
   writeSkill({
-    name: 'acme-knowledge',
-    relativePath: 'skills/acme-knowledge',
+    name: 'project-knowledge',
+    relativePath: 'skills/project-knowledge',
     root: repoRoot,
   })
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
   })
 
@@ -585,7 +585,7 @@ test('validator passes when user * wildcard overrides base disabled patterns', (
       sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
       skills: { '*': 'enabled', '*:.agents/skills/pr': 'disabled' },
     },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/agentplan.base.json'),
+    filePath: path.posix.join(repoRoot, './agentplan.default.json'),
   })
 
   options.skills = { '*': 'enabled' }
@@ -1275,8 +1275,8 @@ test('a drifted generated schema warns about missing autocomplete but stays exit
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1313,8 +1313,8 @@ test('a generated schema missing properties.skills warns with the skills-propert
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1341,8 +1341,8 @@ test('a generated schema with dropped constraints and a non-object properties ma
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1371,8 +1371,8 @@ test('a correct generated schema produces no schema-autocomplete findings', () =
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1390,8 +1390,8 @@ test('a correct generated schema produces no stale-autocomplete findings', () =>
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1410,8 +1410,8 @@ test('a stale on-disk autocomplete key warns but stays exit 0', () => {
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1454,8 +1454,8 @@ test('a present-but-corrupted autocomplete key is caught (empty oneOf)', () => {
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1487,8 +1487,8 @@ test('a present-but-corrupted autocomplete key is caught (wrong enum)', () => {
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-workspace-meta',
-    relativePath: 'skills/acme-workspace-meta',
+    name: 'project-workspace-meta',
+    relativePath: 'skills/project-workspace-meta',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -1499,7 +1499,7 @@ test('a present-but-corrupted autocomplete key is caught (wrong enum)', () => {
   // The public skill name is a concrete key with neither `*` nor `:`, so its
   // finding uses the skill-autocomplete code. Keep the oneOf shape but swap the
   // enum for wrong values.
-  const skillKey = 'acme-workspace-meta'
+  const skillKey = 'project-workspace-meta'
   const original = schema.properties.skills.properties[skillKey]
 
   expect(Array.isArray(original?.oneOf)).toBe(true)

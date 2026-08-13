@@ -93,7 +93,7 @@ type UserSkillPreferenceValue = 'disabled' | 'enabled' | FilePreference
  * Agentplan discovers the skill from that path automatically — no separate
  * `sources` entry is needed. The path must resolve to exactly one package.
  *
- * Example: `"file:knowledge/skills/acme-knowledge/dist/acme-knowledge"`
+ * Example: `"file:knowledge/skills/project-knowledge/dist/project-knowledge"`
  */
 
 type SkillState = UserSkillPreferenceValue

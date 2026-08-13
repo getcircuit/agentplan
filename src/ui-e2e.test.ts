@@ -34,7 +34,7 @@ function seedWorkspace(): void {
 
   vol.fromJSON({
     [`${WORK}/base.json`]: pretty({
-      skills: { '*': 'enabled', 'shared:*': 'disabled' },
+      skills: { '*': 'enabled', 'base:*': 'disabled' },
       mcp: { docs: { url: 'https://docs.example.com' } },
       sources: { instructions: ['AGENTS.*.md'] },
     }),
@@ -97,7 +97,7 @@ test('GET /state resolves the merged config from the in-memory workspace', async
 
   // Inherited preference rules surface with provenance.
   expect(state.config.preferences).toContainEqual({
-    key: 'shared:*',
+    key: 'base:*',
     state: 'disabled',
     provenance: 'inherited',
     kind: 'group',

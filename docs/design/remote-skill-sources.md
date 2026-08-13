@@ -8,7 +8,7 @@ description: Design spec for remote skill sources from GitHub. Lets an agentplan
 
 ## Problem
 
-Today a skill source is a local directory. `sources.skills` is a `SourceBucket { global: string[]; scoped: string[] }` (`src/declared-config.ts:19`), and every entry is resolved on disk by `resolveSourcePath` (`src/skills/skill-helpers.ts:193`): it `expandHome`s a leading `~`, `path.resolve`s against `ctx.rootDir`, optionally expands one glob segment, and returns existing, non-symlink directories. A skill that many repos want (the Acme "vercel-skills" set) has to be **vendored** — copied into each repo and committed — because there is no way to point at a package that lives somewhere else.
+Today a skill source is a local directory. `sources.skills` resolves each entry on disk. Teams that share a skill set must copy it into every consuming repository because Agentplan cannot reference a package stored elsewhere.
 
 Vendoring couples every consuming repo to a copy: updates are N manual syncs, drift is invisible, and the copies bloat each repo's diff. This feature lets a config declare a skill package that lives on GitHub and have agentplan resolve, fetch, cache, lock, and use it — so one upstream package is shared across repos with a pinned, reproducible SHA.
 
@@ -50,7 +50,7 @@ The `SourceBucket` type in `src/declared-config.ts:19` does not change — a `gi
 ```jsonc
 // agentplan.jsonc — a shared package on the default branch, pinned at resolve time
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "sources": {
     "skills": {
       "global": [
@@ -58,7 +58,7 @@ The `SourceBucket` type in `src/declared-config.ts:19` does not change — a `gi
         "github:example-org/vercel-skills@v3", // remote, tag ref
       ],
       "scoped": [
-        "github:example-org/acme-skills/frontend", // remote subpath, default branch
+        "github:example/skills/web", // remote subpath, default branch
       ],
     },
   },
@@ -269,7 +269,7 @@ Users see a newer upstream ref exists and update the pin deliberately.
 
 ## 8. Migration off vercel-skills
 
-Today Acme vendors the "vercel-skills" set into each consuming repo; the non-clobber invariant that agentplan-managed skills and Vercel skills touch only their own dir is tracked in `tracked task` (rehome that invariant into this repo). The migration path:
+Teams can move a shared vendored skill set to a GitHub repository without changing the ownership rule: Agentplan-managed and externally installed skills keep separate directories. The migration path:
 
 1. **Publish** the vercel-skills packages to a shared GitHub repo (e.g. `example-org/vercel-skills`), one `SKILL.md` package per skill under a `skills/` tree. Tag a release (`v1`) so consumers pin a tag, not a moving branch.
 2. **Per consuming repo:** replace the vendored source entry in `agentplan.jsonc` with a `github:` source:

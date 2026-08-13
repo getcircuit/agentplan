@@ -499,20 +499,20 @@ test('generated schema includes skillset keys from skill frontmatter', () => {
   const { options, repoRoot } = createSkillWorkspace()
 
   writeSkill({
-    name: 'acme-coding',
-    relativePath: 'skills/acme-coding',
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
   writeSkill({
-    name: 'acme-figma',
-    relativePath: 'skills/acme-figma',
+    name: 'project-figma',
+    relativePath: 'skills/project-figma',
     root: repoRoot,
     options: { skillsets: ['product-web', 'design'] },
   })
   writeSkill({
-    name: 'acme-pr',
-    relativePath: 'skills/acme-pr',
+    name: 'project-pr',
+    relativePath: 'skills/project-pr',
     root: repoRoot,
   })
 

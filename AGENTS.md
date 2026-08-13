@@ -15,7 +15,7 @@ Guidance for agents working in the `agentplan` repository.
   - Distributing whole harness-native files (output styles, statuslines, sandbox configs) via `sources.files` → [docs/usage.md](docs/usage.md#sourcesfiles), [docs/design/design-05-native-files.md](docs/design/design-05-native-files.md)
   - Owning individual settings keys inside a harness's own config file via `sources.settings` → [docs/usage.md](docs/usage.md#sourcessettings), [docs/design/design-06-settings.md](docs/design/design-06-settings.md)
   - Touching `src/vendor/` → [docs/vendoring.md](docs/vendoring.md)
-  - Design specs, frozen extraction research, and planning artifacts live under [docs/design/](docs/design/)
+  - Design specs live under [docs/design/](docs/design/)
 
 Do not assume a specific absolute filesystem path; contributors clone into different directories.
 
@@ -25,7 +25,7 @@ agentplan resolves instruction sources and MCP server config from a single
 `agentplan.jsonc` into a generated `AGENTS.md`, harness bridge files, managed
 skills, and per-harness MCP artifacts, using lock-backed content hashes so it
 only rewrites files it can prove it owns. It is the tool that produces agent
-configuration for other Acme repos.
+configuration for any project.
 
 ## Core Rules
 

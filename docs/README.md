@@ -32,7 +32,7 @@ Declare a server in `agentplan.jsonc`:
 
 ```jsonc
 {
-  "extends": ".acme-workspace/agentplan.base.json",
+  "extends": "./agentplan.default.json",
   "mcp": {
     "docs": {
       "command": "node",

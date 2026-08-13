@@ -4,13 +4,13 @@ description: ADR for a nativeFiles surface: agentplan materializes declared harn
 
 # Design 05: Native files
 
-Status: IMPLEMENTED on branch `feat/native-files` (beads tracked task–.7), reviewed per-bead by GPT-5.6-sol, full `yarn check` green. This doc is now the design reference for the shipped surface; `[review]`/`[implemented]` notes record the decisions and their corrections. Shape is explicit `from`/`to` pairs: a config is read by humans far more than the validator runs, so it must read as paths (source → destination) on sight. An earlier mirror-root keyed-map form was rejected for hiding the destination behind an implicit strip-the-key rule. The `from`/`to` shape and registry-based attribution survived five adversarial reviews (GPT-5.5, GPT-5.6-terra, Qwen3.7-max, GLM-5.2, GPT-5.6-sol, all high) plus a blind first-principles pass (Opus 4.8). Every review found the SHAPE sound but the reuse claims overstated; the corrections are folded below and flagged **[review]**. The last pair (GLM + Sol) found two blockers in the newest, previously-unreviewed parts: (1) override-by-declared-`to` missed **cross-layer partial-directory shadowing** (a child file landing inside an inherited dir mapping collides at expansion, not caught by the fold) — now a hard error; (2) an outcome-only ledger cannot provide **both** squatter-protection and crash-recovery (a byte-identical squatter and a pre-lock-crash write are indistinguishable) — now a stated tradeoff with a transition table. They also caught that the archetype listed forbidden owned-entry paths (`.codex/config.toml` et al.) as carryable. Both must-confirm gates the reviews raised are now resolved by the config owner: (1) the justifying consumer is base-config distribution via `extends` along the **curated-vs-barebones** axis (real today) — independent of `example-org/workspace` (a separate agentplan-based root-materializing system, agnostic to that axis) and of whether Shared itself adopts agentplan; the earlier "Shared at workspace root" framing conflated two unrelated systems and is dropped; (2) consumers DO use `extends` for these pairs, so per-entry override + drop is now a v1 requirement (see Override and suppression). Allowlist width is settled: harness dirs only.
+Status: implemented. This document records the design for `sources.files`; [usage.md](../usage.md#sourcesfiles) describes the supported configuration. A file mapping uses explicit `from` and `to` paths so readers can see both sides of the copy. The implementation rejects collisions after expansion and records ownership by the final target path.
 
 ## Problem
 
-Some harness-adjacent artifacts are plain whole files with no translation need: a Claude output style, a `statusline.sh`, a `.cursor/sandbox.json`, a Claude-specific agent definition that the portable custom-agent schema deliberately rejects. Design-04's round-one review ruled that a file-drop surface must be earned by "a use case git can't serve." That use case is **base-config distribution via `extends`**: a shared agentplan base config declares a curated native-file set, and downstream configs inherit it — the same already-real mechanism that distributes instructions, skills, and MCP servers today. The alternative is manual copy that goes stale silently; auto-update on `generate` is the point of a materializer.
+Some harness files need no translation: a Claude output style, a `statusline.sh`, or a Cursor sandbox config. A shared base config can declare them once and downstream configurations inherit them through `extends`. Agentplan copies the source again on `generate`, but only while the target still matches its ownership record.
 
-The axis this surface serves is **curated vs barebones**, not "workspace vs Shared". At Acme, [`example-org/shared`](https://github.com/example-org/shared) is a sibling-launched, harness-agnostic config. `nativeFiles` carries only files beneath a registered harness-owned native root that are not reserved by another surface, such as Claude output-style files, `statusline.sh`, and `.cursor/sandbox.json`. Settings files travel through the settings surface; MCP containers travel through MCP; subagent definitions travel through custom agents. [`example-org/workspace`](https://github.com/example-org/workspace) is an independent consumer that materializes the resulting workspace surfaces.
+`sources.files` supports a curated setup without tying it to a particular workspace. It accepts files beneath registered harness directories that no other surface owns. Use `sources.settings` for individual settings keys, `mcp` for MCP entries, and custom agents for subagent definitions.
 
 Because the consumer is `extends`-based, downstream configs must be able to **override** and **drop** individual inherited pairs — a base cannot be all-or-nothing. That capability is part of v1, specified in the config shape below.
 
@@ -39,12 +39,12 @@ A `nativeFiles` surface: the config declares explicit `{ from, to }` pairs. agen
 {
   "sources": {
     "files": [
-      { "from": "shared/.cursor/", "to": ".cursor/" }, // folder → folder
+      { "from": "base/.cursor/", "to": ".cursor/" }, // folder → folder
       {
-        "from": "shared/.claude/output-styles/*.md",
+        "from": "base/.claude/output-styles/*.md",
         "to": ".claude/output-styles/",
       }, // glob → folder (NOT .claude/agents — a cross-read dir, rejected in v1)
-      { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" }, // file → file
+      { "from": "base/.claude/statusline.sh", "to": ".claude/statusline.sh" }, // file → file
     ],
   },
 }
@@ -65,8 +65,8 @@ The distribution consumer needs downstream configs to adjust an inherited set, s
 ```jsonc
 // base config
 "sources": { "files": [
-  { "from": "shared/.claude/statusline.sh", "to": ".claude/statusline.sh" },
-  { "from": "shared/.cursor/sandbox.json",  "to": ".cursor/sandbox.json" }
+  { "from": "base/.claude/statusline.sh", "to": ".claude/statusline.sh" },
+  { "from": "base/.cursor/sandbox.json",  "to": ".cursor/sandbox.json" }
 ] }
 
 // downstream config
@@ -88,7 +88,7 @@ An entry expands to zero or more concrete file drops; one `native-file:<expanded
 
 - **literal `from` + file `to`** → 1:1.
 - **literal `from` + dir `to`** → `to/<basename(from)>`.
-- **glob (or folder) `from` + dir `to`** → each match maps to `to/<match path relative to the fixed prefix>`. **[review]** The fixed prefix is defined at **segment** granularity: the complete literal path segments before the first segment containing a wildcard (for `foo*/**/*.md` the prefix is the parent of `foo*`, not `foo`; for a folder `from` it is the folder itself). So `shared/.claude/output-styles/**/*.md` (or `shared/.cursor/`) into a dir `to` **mirrors the subtree**, it does not flatten — two same-named files in different source dirs land at distinct targets instead of colliding.
+- **glob (or folder) `from` + dir `to`** → each match maps to `to/<match path relative to the fixed prefix>`. **[review]** The fixed prefix is defined at **segment** granularity: the complete literal path segments before the first segment containing a wildcard (for `foo*/**/*.md` the prefix is the parent of `foo*`, not `foo`; for a folder `from` it is the folder itself). So `base/.claude/output-styles/**/*.md` (or `base/.cursor/`) into a dir `to` **mirrors the subtree**, it does not flatten — two same-named files in different source dirs land at distinct targets instead of colliding.
 - **glob (or folder) `from` + file `to`** → config error (N sources cannot share one filename; a directory cannot collapse to a single file).
 
 **[review]** Two source-matcher ceilings the existing machinery imposes (`src/source-glob.ts`), both named, not silently inherited: (a) `isGlobPattern` recognizes `*` only — brace alternation (`{a,b}`) is NOT expanded and a `from` relying on it is treated as a literal path (which then matches nothing → the missing-literal error). Documented unsupported; do not spec braces as both "literal" and "error" (an earlier draft did). (b) The walker follows directory symlinks with no cycle detection, so a `loop -> .` recurses infinitely (DoS) and an external symlink escapes the tree. This affects **explicit globs too, not just folder sugar** — both must route through **one native-source walker that rejects symlinked directories everywhere**, not a special case only for the folder form.
@@ -126,7 +126,7 @@ Consequences:
 
 ### Executable bit (from source mode, not config)
 
-`statusline.sh` must land executable. The exec bit is a property of the **source file on disk**, not a config field. `chmod +x shared/.claude/statusline.sh` once, and the bit rides along with the verbatim copy. No `executable: true` field (keeps `to`/`from` plain strings), no chezmoi-style `executable_` filename prefix, no separate exec-path list (split brain). **[review]** The mechanics need more than the current write path, though:
+`statusline.sh` must land executable. The exec bit is a property of the **source file on disk**, not a config field. `chmod +x base/.claude/statusline.sh` once, and the bit rides along with the verbatim copy. No `executable: true` field (keeps `to`/`from` plain strings), no chezmoi-style `executable_` filename prefix, no separate exec-path list (split brain). **[review]** The mechanics need more than the current write path, though:
 
 - Record and reconcile only the **executable bits** (`mode & 0o111`), not the full mode — the requirement is "runnable," and copying the source's read/write bits would leak unrelated permission state. The mask correctly excludes setuid/setgid/sticky (0o4000/0o2000/0o1000).
 - **[review] Mode publication must be atomic.** `writeAtomic` creates a umask-masked temp file and renames it (`src/write-atomic.ts`). A `chmod` _after_ the rename opens a crash window where correct bytes are published non-executable, and (per the ledger table) no lock lands to trigger repair. So the writer must `chmod` the **temp file before the rename**, carrying desired exec bits on `ArtifactWrite`.
@@ -136,15 +136,15 @@ Consequences:
 
 ### Binary sources (v1 ceiling)
 
-**[review]** The artifact write path is text-only: `ArtifactWrite.content` is a `string`, ownership is proven by reading the target as UTF-8 and hashing the string (`src/artifacts/materialize.ts`, `src/validation.ts`). A non-UTF-8 `from` (PNG, font, compiled binary) would be corrupted on read and drift-hashed incorrectly. v1 defines "valid source" as UTF-8-decodable and **rejects a binary source with a fatal decode error during pre-plan source resolution** — NOT at config parse, since which files a glob/folder matches is unknown until expansion. The real Shared set (statusline.sh, JSON, TOML, md) is all text, so text-only is not a crippling limit; but the check must run at read time, per matched file. Byte-faithful copies (Buffer-capable `ArtifactWrite` + byte hashing across write/doctor/clean) are a named upgrade, materially more than "an additive lock field."
+**[review]** The artifact write path is text-only: `ArtifactWrite.content` is a `string`, ownership is proven by reading the target as UTF-8 and hashing the string (`src/artifacts/materialize.ts`, `src/validation.ts`). A non-UTF-8 `from` (PNG, font, compiled binary) would be corrupted on read and drift-hashed incorrectly. v1 defines "valid source" as UTF-8-decodable and **rejects a binary source with a fatal decode error during pre-plan source resolution** — NOT at config parse, since which files a glob/folder matches is unknown until expansion. The real base config set (statusline.sh, JSON, TOML, md) is all text, so text-only is not a crippling limit; but the check must run at read time, per matched file. Byte-faithful copies (Buffer-capable `ArtifactWrite` + byte hashing across write/doctor/clean) are a named upgrade, materially more than "an additive lock field."
 
 ### Out of scope (named ceilings, upgrade paths exist)
 
-- Path/variable rendering inside file content (`{workspace}`, `{repo:name}` — the Shared sibling-path problem). v1 copies verbatim; files whose content embeds machine-relative paths are not yet good candidates, and the API gives no signal before shipping such a file.
+- Path/variable rendering inside file content (`{workspace}`, `{repo:name}` — the base config sibling-path problem). v1 copies verbatim; files whose content embeds machine-relative paths are not yet good candidates, and the API gives no signal before shipping such a file.
 - Dropping a single file out of an inherited **directory** mapping (`dir → dir`). Override/drop granularity is the declared `to`, so you can repoint or drop the whole directory declaration, not one file within it. Re-declare the subset explicitly if you need finer control.
 - Source-≠-target only via restaging is fine; no relocation beyond what `from`/`to` express.
 - The settings-entries definition kind (owning keys inside `.claude/settings.json` etc.) — separate work on the owning-a-new-definition-kind recipe.
-- Array-element ownership (Shared `permissions` lists) — unsolved by design; possibly never.
+- Array-element ownership (base config `permissions` lists) — unsolved by design; possibly never.
 - Per-harness materialization gate — **IMPLEMENTED**. Native files honor the shared `targets` gate: a `to` under a disabled harness's root is not written, and a previously-written one is removed when ownership still proves. Settings use the same gate but remove only their proven keys, never the co-authored containing file. A user-edited native file at a now-disabled `to` is preserved by the same content-hash removal proof.
 - Remote sources — composes later with the remote-skill-sources design.
 
@@ -155,7 +155,7 @@ Consequences:
 3. Registry: native path-pattern allowlist with `{owner, readers}` per pattern; a per-pattern stance on whether readers tolerate the owner's opaque format (or exclude cross-read agent dirs from v1).
 4. Config resolution: a layer-tagged `nativeFiles` entry list with its own resolver (NOT `mergeLayers`), shared by generate and `resolve-state.ts`; left-to-right fold by declared `to` (repoint / `drop` tombstone / same-layer duplicate error) BEFORE expansion.
 5. The surface: parse/validation (schema + UI autocomplete, `from`-xor-`drop`, bare-dir error), planning, a post-plan preflight disjointness pass hoisted above the AGENTS.md write, apply, and doctor/list/clean rows (repoint shows surviving-`from` provenance).
-6. Docs: usage + lifecycle sections; pilot recipe (Shared, carryable subset only) as documentation, not code.
+6. Docs: usage + lifecycle sections; pilot recipe (base config, carryable subset only) as documentation, not code.
 
 ## Test matrix (e2e per scenario, per the design-04 discipline)
 

@@ -108,7 +108,7 @@ This is the opposite of a passthrough generator. Tools like [Ruler](https://gith
 | `reasoning`             | `standard` \| `extended` \| `deep`                                 | raw effort / reasoning tokens      | deferred (bead `tracked task`)                   |
 | per-harness `model` pin | explicit, per-harness, shape-validated, no portability claim       | raw `model`                        | deferred (bead `tracked task`)                   |
 
-The reasoning behind the gate, the four outcomes, and the lanes ahead are in [design-03-agent-trait-translation.md](design/design-03-agent-trait-translation.md). The per-harness invocation facts behind `surface` are in [design/harness-invocation-matrix.md](design/extraction/harness-invocation-matrix.md); the surface capabilities behind the table are in [design/harness-capability-matrix.md](design/extraction/harness-capability-matrix.md).
+The design rationale for the gate and its outcomes is in [design-03-agent-trait-translation.md](design/design-03-agent-trait-translation.md).
 
 ## The model: one canonical file, per-harness renderers
 
@@ -170,9 +170,6 @@ Each rendered file is locked independently. The lock id is `custom-agent:<surfac
 ## References and further reading
 
 - [design-03-agent-trait-translation.md](design/design-03-agent-trait-translation.md): the trait-translation layer behind `readonly` and `surface`, the express / afford / drop / skip gate, and the deferred lanes (`permissions`, `maxTurns`, `reasoning`, per-harness model pins).
-- [design/harness-invocation-matrix.md](design/extraction/harness-invocation-matrix.md): how a custom agent is invoked on each harness, and which three can run one as the session primary. The evidence behind `surface`. Verified against primary docs, 2026-06-30.
-- [design/harness-capability-matrix.md](design/extraction/harness-capability-matrix.md): which config surfaces each harness supports and the frontmatter field union. The evidence behind the per-harness table.
-- [design/harness-research/](design/extraction/harness-research/) and [design/subagent-convention/](design/extraction/subagent-convention/): per-harness provenance with source URLs and access dates (frozen).
 - [harnesses.md](harnesses.md): the agent registry, surface kinds, and detection.
 - [lifecycle.md](lifecycle.md): the full generate / materialize pipeline.
 - [Ruler](https://github.com/intellectronica/ruler): a related multi-harness generator that takes the passthrough approach (raw `tools` / `model` / `is_background` per target), the contrast that motivates agentplan's portable core.

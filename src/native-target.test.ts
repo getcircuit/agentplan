@@ -80,7 +80,7 @@ test('a statusline and a nested output style both attribute to Claude Code', () 
     owner: 'claudeCode',
     readers: [],
   })
-  expect(attributeNativeTarget('.claude/output-styles/shared.md')).toEqual({
+  expect(attributeNativeTarget('.claude/output-styles/base.md')).toEqual({
     owner: 'claudeCode',
     readers: [],
   })

@@ -233,13 +233,13 @@ describe('isMoreSpecific', () => {
   })
 
   test('higher tier wins', () => {
-    expect(isMoreSpecific('frontend:acme-router', '*')).toBe(true)
-    expect(isMoreSpecific('*', 'frontend:acme-router')).toBe(false)
+    expect(isMoreSpecific('frontend:project-router', '*')).toBe(true)
+    expect(isMoreSpecific('*', 'frontend:project-router')).toBe(false)
   })
 
   test('same tier uses pattern specificity', () => {
-    expect(isMoreSpecific('frontend:acme-*', 'frontend:*')).toBe(true)
-    expect(isMoreSpecific('frontend:*', 'frontend:acme-*')).toBe(false)
+    expect(isMoreSpecific('frontend:project-*', 'frontend:*')).toBe(true)
+    expect(isMoreSpecific('frontend:*', 'frontend:project-*')).toBe(false)
   })
 
   test('an exact skill key beats a whole-source disable regardless of length', () => {
@@ -365,7 +365,7 @@ describe('sourceOwner', () => {
     const root = '/workspace'
     const result = sourceOwner(
       { rootDir: root },
-      path.join(root, '.acme-workspace', 'skills'),
+      path.join(root, '.workspace', 'skills'),
       'global',
     )
 

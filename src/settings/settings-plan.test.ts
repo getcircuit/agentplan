@@ -11,7 +11,7 @@ function setting(
   value: unknown,
   format: 'json' | 'toml' = 'json',
 ): ResolvedSetting {
-  return { to, key, value, format, from: `shared/${key}.json` }
+  return { to, key, value, format, from: `base/${key}.json` }
 }
 
 function priorRecord(

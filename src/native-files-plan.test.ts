@@ -55,10 +55,10 @@ function codes(diagnostics: Array<{ code: string }>): string[] {
 }
 
 test('literal source with a file target maps 1:1', () => {
-  writeSource('shared/.claude/statusline.sh', 'echo hi\n')
+  writeSource('base/.claude/statusline.sh', 'echo hi\n')
 
   const result = plan([
-    { from: 'shared/.claude/statusline.sh', to: '.claude/statusline.sh' },
+    { from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' },
   ])
 
   expect(result.diagnostics).toEqual([])
@@ -82,16 +82,16 @@ test('literal source with a file target maps 1:1', () => {
 })
 
 test('a target whose owning harness is disabled is not-desired and never written', () => {
-  writeSource('shared/statusline.sh', 'echo hi\n')
-  writeSource('shared/sandbox.json', '{}\n')
+  writeSource('base/statusline.sh', 'echo hi\n')
+  writeSource('base/sandbox.json', '{}\n')
 
   // claudeCode enabled, cursor disabled: the `.cursor` target is gated out with
   // NO diagnostic (not an error, just not-desired), while the `.claude` sibling
   // materializes exactly as it would ungated.
   const result = plan(
     [
-      { from: 'shared/statusline.sh', to: '.claude/statusline.sh' },
-      { from: 'shared/sandbox.json', to: '.cursor/sandbox.json' },
+      { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      { from: 'base/sandbox.json', to: '.cursor/sandbox.json' },
     ],
     [],
     new Set<AgentId>(['claudeCode']),
@@ -105,7 +105,7 @@ test('a target whose owning harness is disabled is not-desired and never written
 })
 
 test('a prior record for a now-disabled harness is orphan-removed', () => {
-  writeSource('shared/sandbox.json', '{}\n')
+  writeSource('base/sandbox.json', '{}\n')
 
   // The path was materialized while cursor was enabled; cursor is now disabled,
   // so the entry is not-desired and its prior record has no desired write left —
@@ -119,7 +119,7 @@ test('a prior record for a now-disabled harness is orphan-removed', () => {
   }
 
   const result = plan(
-    [{ from: 'shared/sandbox.json', to: '.cursor/sandbox.json' }],
+    [{ from: 'base/sandbox.json', to: '.cursor/sandbox.json' }],
     [priorRecord],
     new Set<AgentId>(['claudeCode']),
   )
@@ -133,9 +133,9 @@ test('a prior record for a now-disabled harness is orphan-removed', () => {
 })
 
 test('literal source with a directory target lands at the basename', () => {
-  writeSource('shared/statusline.sh', 'echo hi\n')
+  writeSource('base/statusline.sh', 'echo hi\n')
 
-  const result = plan([{ from: 'shared/statusline.sh', to: '.claude/' }])
+  const result = plan([{ from: 'base/statusline.sh', to: '.claude/' }])
 
   expect(result.diagnostics).toEqual([])
   expect(result.writes.map((w) => w.rootRelativePath)).toEqual([
@@ -144,12 +144,12 @@ test('literal source with a directory target lands at the basename', () => {
 })
 
 test('glob source into a directory target mirrors the nested subtree', () => {
-  writeSource('shared/.claude/output-styles/a/style.md', 'a\n')
-  writeSource('shared/.claude/output-styles/b/style.md', 'b\n')
+  writeSource('base/.claude/output-styles/a/style.md', 'a\n')
+  writeSource('base/.claude/output-styles/b/style.md', 'b\n')
 
   const result = plan([
     {
-      from: 'shared/.claude/output-styles/**/*.md',
+      from: 'base/.claude/output-styles/**/*.md',
       to: '.claude/output-styles/',
     },
   ])
@@ -164,10 +164,10 @@ test('glob source into a directory target mirrors the nested subtree', () => {
 })
 
 test('folder source into a directory target mirrors the whole tree', () => {
-  writeSource('shared/.cursor/sandbox.json', '{}\n')
-  writeSource('shared/.cursor/nested/rules.json', '{}\n')
+  writeSource('base/.cursor/sandbox.json', '{}\n')
+  writeSource('base/.cursor/nested/rules.json', '{}\n')
 
-  const result = plan([{ from: 'shared/.cursor/', to: '.cursor/' }])
+  const result = plan([{ from: 'base/.cursor/', to: '.cursor/' }])
 
   expect(result.diagnostics).toEqual([])
   expect(result.writes.map((w) => w.rootRelativePath).sort()).toEqual([
@@ -177,11 +177,11 @@ test('folder source into a directory target mirrors the whole tree', () => {
 })
 
 test('a glob source with a file target is a hard error', () => {
-  writeSource('shared/.claude/output-styles/x.md', 'x\n')
+  writeSource('base/.claude/output-styles/x.md', 'x\n')
 
   const result = plan([
     {
-      from: 'shared/.claude/output-styles/*.md',
+      from: 'base/.claude/output-styles/*.md',
       to: '.claude/output-styles.md',
     },
   ])
@@ -191,9 +191,9 @@ test('a glob source with a file target is a hard error', () => {
 })
 
 test('a folder source with a file target is a hard error', () => {
-  writeSource('shared/.cursor/sandbox.json', '{}\n')
+  writeSource('base/.cursor/sandbox.json', '{}\n')
 
-  const result = plan([{ from: 'shared/.cursor/', to: '.cursor/sandbox.json' }])
+  const result = plan([{ from: 'base/.cursor/', to: '.cursor/sandbox.json' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-dir-to-file'])
   expect(result.writes).toEqual([])
@@ -205,11 +205,11 @@ test('a brace-only `from` is treated as a literal path, not a brace expansion', 
   // The sibling files `config.a.md`/`config.b.md` exist, but no literally-named
   // file does, so the entry is a missing-literal error — proving the braces were
   // never expanded to match those two files.
-  writeSource('shared/.claude/config.a.md', 'a\n')
-  writeSource('shared/.claude/config.b.md', 'b\n')
+  writeSource('base/.claude/config.a.md', 'a\n')
+  writeSource('base/.claude/config.b.md', 'b\n')
 
   const missing = plan([
-    { from: 'shared/.claude/config.{a,b}.md', to: '.claude/' },
+    { from: 'base/.claude/config.{a,b}.md', to: '.claude/' },
   ])
 
   expect(codes(missing.diagnostics)).toEqual(['native-file-source-missing'])
@@ -217,10 +217,10 @@ test('a brace-only `from` is treated as a literal path, not a brace expansion', 
 
   // And when a file with that exact literal name exists, it maps 1:1 to it —
   // still no expansion, just a plain file whose name happens to contain braces.
-  writeSource('shared/.claude/config.{a,b}.md', 'literal\n')
+  writeSource('base/.claude/config.{a,b}.md', 'literal\n')
 
   const literal = plan([
-    { from: 'shared/.claude/config.{a,b}.md', to: '.claude/' },
+    { from: 'base/.claude/config.{a,b}.md', to: '.claude/' },
   ])
 
   expect(literal.diagnostics).toEqual([])
@@ -231,7 +231,7 @@ test('a brace-only `from` is treated as a literal path, not a brace expansion', 
 
 test('a missing literal source is a hard error', () => {
   const result = plan([
-    { from: 'shared/.claude/statusline.sh', to: '.claude/statusline.sh' },
+    { from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' },
   ])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-source-missing'])
@@ -239,19 +239,19 @@ test('a missing literal source is a hard error', () => {
 })
 
 test('a literal source that is a directory errors with a trailing-slash hint', () => {
-  fs.mkdirSync(path.join(rootDir, 'shared/.cursor'), { recursive: true })
+  fs.mkdirSync(path.join(rootDir, 'base/.cursor'), { recursive: true })
 
-  const result = plan([{ from: 'shared/.cursor', to: '.cursor/sandbox.json' }])
+  const result = plan([{ from: 'base/.cursor', to: '.cursor/sandbox.json' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-source-is-dir'])
-  expect(result.diagnostics[0].detail).toContain('shared/.cursor/')
+  expect(result.diagnostics[0].detail).toContain('base/.cursor/')
   expect(result.writes).toEqual([])
 })
 
 test('a glob matching zero files warns and materializes nothing', () => {
-  fs.mkdirSync(path.join(rootDir, 'shared/.claude'), { recursive: true })
+  fs.mkdirSync(path.join(rootDir, 'base/.claude'), { recursive: true })
 
-  const result = plan([{ from: 'shared/.claude/*.sh', to: '.claude/' }])
+  const result = plan([{ from: 'base/.claude/*.sh', to: '.claude/' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-source-empty-match'])
   expect(result.diagnostics[0].severity).toBe('warning')
@@ -259,11 +259,11 @@ test('a glob matching zero files warns and materializes nothing', () => {
 })
 
 test('an executable source produces an executable write and record', () => {
-  writeSource('shared/.claude/statusline.sh', 'echo hi\n')
-  fs.chmodSync(path.join(rootDir, 'shared/.claude/statusline.sh'), 0o755)
+  writeSource('base/.claude/statusline.sh', 'echo hi\n')
+  fs.chmodSync(path.join(rootDir, 'base/.claude/statusline.sh'), 0o755)
 
   const result = plan([
-    { from: 'shared/.claude/statusline.sh', to: '.claude/statusline.sh' },
+    { from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' },
   ])
 
   expect(result.writes[0].executable).toBe(true)
@@ -271,11 +271,11 @@ test('an executable source produces an executable write and record', () => {
 })
 
 test('a non-executable text source is not marked executable', () => {
-  writeSource('shared/.cursor/sandbox.json', '{}\n')
-  fs.chmodSync(path.join(rootDir, 'shared/.cursor/sandbox.json'), 0o644)
+  writeSource('base/.cursor/sandbox.json', '{}\n')
+  fs.chmodSync(path.join(rootDir, 'base/.cursor/sandbox.json'), 0o644)
 
   const result = plan([
-    { from: 'shared/.cursor/sandbox.json', to: '.cursor/sandbox.json' },
+    { from: 'base/.cursor/sandbox.json', to: '.cursor/sandbox.json' },
   ])
 
   expect(result.writes[0].executable).toBe(false)
@@ -283,13 +283,13 @@ test('a non-executable text source is not marked executable', () => {
 })
 
 test('a binary source is a diagnostic, not a crash', () => {
-  const absolute = path.join(rootDir, 'shared/.cursor/blob.bin')
+  const absolute = path.join(rootDir, 'base/.cursor/blob.bin')
   fs.mkdirSync(path.dirname(absolute), { recursive: true })
   // Bytes that are not valid UTF-8.
   fs.writeFileSync(absolute, Buffer.from([0xff, 0xfe, 0x00, 0x80]))
 
   const result = plan([
-    { from: 'shared/.cursor/blob.bin', to: '.cursor/blob.bin' },
+    { from: 'base/.cursor/blob.bin', to: '.cursor/blob.bin' },
   ])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-source-binary'])
@@ -297,9 +297,9 @@ test('a binary source is a diagnostic, not a crash', () => {
 })
 
 test('an owned-entry target is rejected', () => {
-  writeSource('shared/mcp.json', '{}\n')
+  writeSource('base/mcp.json', '{}\n')
 
-  const result = plan([{ from: 'shared/mcp.json', to: '.cursor/mcp.json' }])
+  const result = plan([{ from: 'base/mcp.json', to: '.cursor/mcp.json' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-rejected'])
   expect(result.diagnostics[0].summary).toContain('owned-entry')
@@ -307,10 +307,10 @@ test('an owned-entry target is rejected', () => {
 })
 
 test('a cross-read agent-dir target is rejected', () => {
-  writeSource('shared/Explore.md', 'agent\n')
+  writeSource('base/Explore.md', 'agent\n')
 
   const result = plan([
-    { from: 'shared/Explore.md', to: '.claude/agents/Explore.md' },
+    { from: 'base/Explore.md', to: '.claude/agents/Explore.md' },
   ])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-rejected'])
@@ -319,18 +319,18 @@ test('a cross-read agent-dir target is rejected', () => {
 })
 
 test('a non-harness target is rejected', () => {
-  writeSource('shared/prettierrc', '{}\n')
+  writeSource('base/prettierrc', '{}\n')
 
-  const result = plan([{ from: 'shared/prettierrc', to: '.prettierrc' }])
+  const result = plan([{ from: 'base/prettierrc', to: '.prettierrc' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-rejected'])
   expect(result.writes).toEqual([])
 })
 
 test('a reserved output target is rejected before attribution', () => {
-  writeSource('shared/AGENTS.md', 'hi\n')
+  writeSource('base/AGENTS.md', 'hi\n')
 
-  const result = plan([{ from: 'shared/AGENTS.md', to: 'AGENTS.md' }])
+  const result = plan([{ from: 'base/AGENTS.md', to: 'AGENTS.md' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
   expect(result.writes).toEqual([])
@@ -366,11 +366,11 @@ test('partial-directory shadowing across entries collides and hard-errors', () =
 })
 
 test('the same source fanned to two distinct targets is allowed', () => {
-  writeSource('shared/statusline.sh', 'echo hi\n')
+  writeSource('base/statusline.sh', 'echo hi\n')
 
   const result = plan([
-    { from: 'shared/statusline.sh', to: '.claude/statusline.sh' },
-    { from: 'shared/statusline.sh', to: '.cursor/statusline.sh' },
+    { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+    { from: 'base/statusline.sh', to: '.cursor/statusline.sh' },
   ])
 
   expect(result.diagnostics).toEqual([])
@@ -381,10 +381,10 @@ test('the same source fanned to two distinct targets is allowed', () => {
 })
 
 test('previousContentHash is wired from a matching prior record', () => {
-  writeSource('shared/.claude/statusline.sh', 'new\n')
+  writeSource('base/.claude/statusline.sh', 'new\n')
 
   const result = plan(
-    [{ from: 'shared/.claude/statusline.sh', to: '.claude/statusline.sh' }],
+    [{ from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' }],
     [
       {
         id: 'native-file:.claude/statusline.sh',
@@ -401,10 +401,10 @@ test('previousContentHash is wired from a matching prior record', () => {
 })
 
 test('a prior record absent from the new desired set becomes a removal', () => {
-  writeSource('shared/.claude/statusline.sh', 'echo hi\n')
+  writeSource('base/.claude/statusline.sh', 'echo hi\n')
 
   const result = plan(
-    [{ from: 'shared/.claude/statusline.sh', to: '.claude/statusline.sh' }],
+    [{ from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' }],
     [
       {
         id: 'native-file:.cursor/sandbox.json',
@@ -524,38 +524,36 @@ test('targets differing only in case collide on a case-insensitive filesystem', 
 // --- reserved outputs ----------------------------------------------------
 
 test('the source config file is a reserved output target', () => {
-  writeSource('shared/agentplan.jsonc', '{}\n')
+  writeSource('base/agentplan.jsonc', '{}\n')
 
-  const result = plan([
-    { from: 'shared/agentplan.jsonc', to: 'agentplan.jsonc' },
-  ])
+  const result = plan([{ from: 'base/agentplan.jsonc', to: 'agentplan.jsonc' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
   expect(result.writes).toEqual([])
 })
 
 test('a reserved target reached through a .. alias is still rejected', () => {
-  writeSource('shared/AGENTS.md', 'hi\n')
+  writeSource('base/AGENTS.md', 'hi\n')
 
-  const result = plan([{ from: 'shared/AGENTS.md', to: '.claude/../AGENTS.md' }])
+  const result = plan([{ from: 'base/AGENTS.md', to: '.claude/../AGENTS.md' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
   expect(result.writes).toEqual([])
 })
 
 test('a target under the skills runtime root is a reserved output', () => {
-  writeSource('shared/x.md', 'x\n')
+  writeSource('base/x.md', 'x\n')
 
-  const result = plan([{ from: 'shared/x.md', to: '.agents/skills/x.md' }])
+  const result = plan([{ from: 'base/x.md', to: '.agents/skills/x.md' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
   expect(result.writes).toEqual([])
 })
 
 test('the sibling lock file is a reserved output target', () => {
-  writeSource('shared/lock.json', '{}\n')
+  writeSource('base/lock.json', '{}\n')
 
-  const result = plan([{ from: 'shared/lock.json', to: 'agentplan.lock.json' }])
+  const result = plan([{ from: 'base/lock.json', to: 'agentplan.lock.json' }])
 
   expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
   expect(result.writes).toEqual([])

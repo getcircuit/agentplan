@@ -31,11 +31,11 @@ function makeMinimalWorkspace(options?: {
   baseConfig?: Record<string, unknown>
   sourceFiles?: Record<string, string>
 }): string {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-'))
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'project-cli-'))
 
   tempRoots.push(tempRoot)
 
-  fs.mkdirSync(path.join(tempRoot, '.acme-workspace'), { recursive: true })
+  fs.mkdirSync(path.join(tempRoot, '.workspace'), { recursive: true })
 
   const baseConfig = options?.baseConfig || {
     sources: { global: [], scoped: [] },
@@ -43,13 +43,13 @@ function makeMinimalWorkspace(options?: {
   }
 
   fs.writeFileSync(
-    path.join(tempRoot, '.acme-workspace/agentplan.base.json'),
+    path.join(tempRoot, './agentplan.default.json'),
     JSON.stringify(baseConfig, null, 2),
   )
 
   const agentplanConfig = options?.agentplanConfig || {
     $schema: './agentplan.schema.json',
-    extends: '.acme-workspace/agentplan.base.json',
+    extends: './agentplan.default.json',
     sources: { instructions: [], skills: { global: [], scoped: [] } },
     skills: {},
     targets: {},
@@ -61,10 +61,7 @@ function makeMinimalWorkspace(options?: {
   )
 
   // Minimal source files for instruction generation
-  fs.writeFileSync(
-    path.join(tempRoot, '.acme-workspace/AGENTS.base.md'),
-    '# Base\n',
-  )
+  fs.writeFileSync(path.join(tempRoot, 'AGENTS.base.md'), '# Base\n')
   fs.writeFileSync(path.join(tempRoot, 'AGENTS.user.md'), '# User\n')
 
   for (const [filePath, content] of Object.entries(
@@ -116,9 +113,9 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md', 'AGENTS.user.md'],
+          instructions: ['AGENTS.base.md', 'AGENTS.user.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -156,9 +153,9 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md'],
+          instructions: ['AGENTS.base.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -185,9 +182,9 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md', 'AGENTS.user.md'],
+          instructions: ['AGENTS.base.md', 'AGENTS.user.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -214,19 +211,19 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       baseConfig: {
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md', 'AGENTS.*.md'],
+          instructions: ['AGENTS.base.md', 'AGENTS.*.md'],
         },
         skills: { '*': 'enabled' },
       },
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: { instructions: [], skills: { global: [], scoped: [] } },
         skills: {},
         targets: {},
       },
       sourceFiles: {
-        'AGENTS.role.md': '# Role\n\nThe user is a Acme engineer.\n',
+        'AGENTS.role.md': '# Role\n\nThe user is a backend engineer.\n',
         'AGENTS.user.md': '# User Preferences\n\nBe terse.\n',
       },
     })
@@ -253,13 +250,13 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       baseConfig: {
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md', 'AGENTS.*.md'],
+          instructions: ['AGENTS.base.md', 'AGENTS.*.md'],
         },
         skills: { '*': 'enabled' },
       },
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: { instructions: [], skills: { global: [], scoped: [] } },
         skills: {},
         targets: {},
@@ -286,13 +283,13 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       baseConfig: {
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md', 'AGENTS.*.md'],
+          instructions: ['AGENTS.base.md', 'AGENTS.*.md'],
         },
         skills: { '*': 'enabled' },
       },
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
           // User config also explicitly lists AGENTS.user.md
           instructions: ['AGENTS.user.md'],
@@ -327,9 +324,9 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md'],
+          instructions: ['AGENTS.base.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -349,9 +346,9 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md'],
+          instructions: ['AGENTS.base.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -388,9 +385,9 @@ describe('top-level commands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md'],
+          instructions: ['AGENTS.base.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -525,9 +522,9 @@ describe('agentplan skills subcommands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md'],
+          instructions: ['AGENTS.base.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -568,9 +565,9 @@ describe('agentplan skills subcommands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md'],
+          instructions: ['AGENTS.base.md'],
           skills: { global: [], scoped: [] },
         },
         skills: {},
@@ -595,9 +592,9 @@ describe('agentplan skills subcommands', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
-        extends: '.acme-workspace/agentplan.base.json',
+        extends: './agentplan.default.json',
         sources: {
-          instructions: ['.acme-workspace/AGENTS.base.md'],
+          instructions: ['AGENTS.base.md'],
           skills: { global: ['./test-skills'], scoped: [] },
         },
         skills: {},
@@ -654,12 +651,12 @@ describe('agentplan skills subcommands', () => {
   })
 
   test('skills list finds config by walking up from cwd', () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-root-'))
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'project-cli-root-'))
 
     tempRoots.push(tempRoot)
     const nestedDir = path.join(tempRoot, 'frontend/packages/example')
 
-    fs.mkdirSync(path.join(tempRoot, '.acme-workspace'), { recursive: true })
+    fs.mkdirSync(path.join(tempRoot, '.workspace'), { recursive: true })
     fs.mkdirSync(nestedDir, { recursive: true })
     fs.writeFileSync(
       path.join(tempRoot, 'agentplan.jsonc'),
@@ -676,7 +673,9 @@ describe('agentplan skills subcommands', () => {
   })
 
   test('skills enable writes preference to config', () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-skills-'))
+    const tempRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-cli-skills-'),
+    )
 
     tempRoots.push(tempRoot)
     fs.writeFileSync(
@@ -696,7 +695,9 @@ describe('agentplan skills subcommands', () => {
   })
 
   test('skills disable writes preference to config', () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-skills-'))
+    const tempRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-cli-skills-'),
+    )
 
     tempRoots.push(tempRoot)
     fs.writeFileSync(
@@ -723,7 +724,7 @@ describe('agentplan skills subcommands', () => {
   })
 
   test('skills generate fails with missing config', () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'acme-cli-'))
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'project-cli-'))
 
     tempRoots.push(tempRoot)
 

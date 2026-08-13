@@ -516,9 +516,9 @@ test('POST /regenerate is gated like a mutation: token and loopback origin requi
 // clean relative path; outside we keep the absolute path (a `..` chain reads
 // worse), and a trailing slash from the picker is normalized away.
 test('workspacePath keeps in-workspace picks relative and out-of-workspace picks absolute', () => {
-  const root = '/Users/me/Projects/Acme'
+  const root = '/Users/me/Projects/demo'
 
-  expect(workspacePath(root, '/Users/me/Projects/Acme/skills/skills')).toBe(
+  expect(workspacePath(root, '/Users/me/Projects/demo/skills/skills')).toBe(
     'skills/skills',
   )
   expect(workspacePath(root, '/Users/me/Projects/skills/')).toBe(

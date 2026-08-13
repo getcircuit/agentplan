@@ -91,7 +91,7 @@ const documentedCodexExample = {
     github: {
       url: 'https://api.githubcopilot.com/mcp/',
       headers: {
-        'X-Acme-Workspace': '${WORKSPACE_ID}',
+        'X-Workspace-Id': '${WORKSPACE_ID}',
       },
       oauth: {
         scopes: ['repo'],
@@ -120,7 +120,7 @@ const documentedCursorExample = {
     search: {
       url: 'https://mcp.example.com/search',
       headers: {
-        'X-Acme-Workspace': '${WORKSPACE_ID}',
+        'X-Workspace-Id': '${WORKSPACE_ID}',
       },
     },
     'disabled-upstream': {
@@ -145,7 +145,7 @@ const documentedJunieExample = {
     search: {
       url: 'https://mcp.example.com/search',
       headers: {
-        'X-Acme-Workspace': '${WORKSPACE_ID}',
+        'X-Workspace-Id': '${WORKSPACE_ID}',
       },
     },
     'disabled-upstream': {
@@ -170,7 +170,7 @@ const documentedGeminiExample = {
     search: {
       url: 'https://mcp.example.com/search',
       headers: {
-        'X-Acme-Workspace': '${WORKSPACE_ID}',
+        'X-Workspace-Id': '${WORKSPACE_ID}',
       },
     },
     'disabled-upstream': {
@@ -385,7 +385,7 @@ scopes = ["repo"]
 oauth_resource = "https://api.githubcopilot.com"
 
 [mcp_servers."github".http_headers]
-X-Acme-Workspace = "\${WORKSPACE_ID}"
+X-Workspace-Id = "\${WORKSPACE_ID}"
 
 [mcp_servers."local-docs"]
 command = "node"
@@ -441,7 +441,7 @@ test('documented Cursor MCP example materializes common mcpServers JSON', () => 
       search: {
         url: 'https://mcp.example.com/search',
         headers: {
-          'X-Acme-Workspace': '${WORKSPACE_ID}',
+          'X-Workspace-Id': '${WORKSPACE_ID}',
         },
       },
     },
@@ -484,7 +484,7 @@ test('documented Junie MCP example materializes common mcpServers JSON', () => {
       search: {
         url: 'https://mcp.example.com/search',
         headers: {
-          'X-Acme-Workspace': '${WORKSPACE_ID}',
+          'X-Workspace-Id': '${WORKSPACE_ID}',
         },
       },
     },
@@ -537,7 +537,7 @@ test('documented Gemini MCP example tags remote servers with type http', () => {
         type: 'http',
         url: 'https://mcp.example.com/search',
         headers: {
-          'X-Acme-Workspace': '${WORKSPACE_ID}',
+          'X-Workspace-Id': '${WORKSPACE_ID}',
         },
       },
     },

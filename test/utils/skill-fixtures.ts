@@ -120,14 +120,14 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
       required_workspace_repos: options.requiredRepos || [],
       recommended_new_workspace_repos: [],
     },
-    filePath: path.posix.join(repoRoot, '.acme-workspace/repos.json'),
+    filePath: path.posix.join(repoRoot, '.workspace/repos.json'),
   })
 
   // Write the base config that the generator reads via `extends`.
   // This provides default sources and skill preferences.
   writeJson({
     data: configPolicy,
-    filePath: path.posix.join(repoRoot, '.acme-workspace/agentplan.base.json'),
+    filePath: path.posix.join(repoRoot, './agentplan.default.json'),
   })
 
   // Build GeneratorOptions: user-level fields only.
@@ -139,7 +139,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
     skills: {
       ...((options.userSkills as Record<string, SkillPreferenceValue>) || {}),
     },
-    extends: '.acme-workspace/agentplan.base.json',
+    extends: './agentplan.default.json',
   }
 
   return { options: generatorOptions, repoRoot }

@@ -182,20 +182,20 @@ test('LIVE: settings own a JSON key and a TOML key, preserve user keys, and doct
   writeFile(root, '.codex/config.toml', 'approval_policy = "on-request"\n')
 
   // Fragments the settings entries source their owned keys from.
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
-  writeFile(root, 'shared/codex.keys.toml', 'model = "gpt-5"\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/codex.keys.toml', 'model = "gpt-5"\n')
 
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model'],
         },
@@ -246,13 +246,13 @@ test('LIVE: settings own a JSON key and a TOML key, preserve user keys, and doct
 test('LIVE: a user edit to an owned settings key drift-preserves that key', () => {
   const root = makeTempWorkspace()
 
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -293,13 +293,13 @@ test('LIVE: doctor names a drifted settings key as a settings key, not an MCP se
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -332,13 +332,13 @@ test('LIVE: dropping a settings entry removes its owned keys and keeps the user 
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -382,14 +382,14 @@ test('LIVE: disabling a target removes its owned keys and keeps the user keys (u
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
 
   const settingsConfig = {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -430,14 +430,14 @@ test('LIVE: a user-edited owned key is PRESERVED when the target is disabled (re
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
 
   const settingsConfig = {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -479,14 +479,14 @@ test('LIVE: re-enabling a target after a disabled round re-materializes the owne
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
 
   const settingsConfig = {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -509,7 +509,7 @@ test('LIVE: re-enabling a target after a disabled round re-materializes the owne
 
   // Re-enable with the fragment's value CHANGED — the key is re-materialized from
   // the fragment's CURRENT value, a fresh proven claim.
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "catppuccin" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "catppuccin" }\n')
   writeConfig(root, { ...settingsConfig, targets: { opencode: 'enabled' } })
   expect(runGenerate(root, ['--text']).status).toBe(0)
 
@@ -532,14 +532,14 @@ test('LIVE co-hosted: one file carries BOTH an MCP server and settings keys, com
 
   // A user-authored opencode.json with their own top-level key.
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
 
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -602,7 +602,7 @@ test('LIVE co-hosted TOML: codex config carries an MCP server AND settings keys 
   writeFile(root, '.codex/config.toml', '[profiles.fast]\nreasoning = "low"\n')
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     'model = "gpt-5"\napproval_policy = "on-request"\n',
   )
 
@@ -611,7 +611,7 @@ test('LIVE co-hosted TOML: codex config carries an MCP server AND settings keys 
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model', 'approval_policy'],
         },
@@ -673,7 +673,7 @@ test('LIVE co-hosted TOML: a nested Codex feature table lands beside MCP and use
   writeFile(root, '.codex/config.toml', '[profiles.fast]\nreasoning = "low"\n')
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     [
       '[features]',
       'tool_suggest = false',
@@ -690,7 +690,7 @@ test('LIVE co-hosted TOML: a nested Codex feature table lands beside MCP and use
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['features'],
         },
@@ -729,14 +729,14 @@ test('LIVE: a declined settings write is surfaced LOUDLY, never silent', () => {
   // key unwritten. Before this fix that was SILENT (no lock record, no error);
   // now a `settings-write-declined` error names the file and the lost key.
   writeFile(root, '.codex/config.toml', '[[history]]\nts = 1\n')
-  writeFile(root, 'shared/codex.keys.toml', 'model = "gpt-5"\n')
+  writeFile(root, 'base/codex.keys.toml', 'model = "gpt-5"\n')
 
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model'],
         },
@@ -804,13 +804,13 @@ test('LIVE: a non-string keys member fails the build and writes nothing', () => 
   // fail here.
   const root = makeTempWorkspace()
 
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme', 7],
         },
@@ -847,7 +847,7 @@ const PARITY_SAMPLES: Record<
     userKey: 'model',
     userValue: 'sonnet',
     ownedKey: 'outputStyle',
-    ownedValue: 'shared-dark',
+    ownedValue: 'base-dark',
   },
   codex: {
     userKey: 'approval_policy',
@@ -898,7 +898,7 @@ test('LIVE cross-harness parity: every registry settings surface owns a key gate
       encodeSettingsDoc(surface.format, { [sample.userKey]: sample.userValue }),
     )
     // The fragment the settings entry owns its declared key from (same format).
-    const fragmentPath = `shared/settings-fragment.${surface.format}`
+    const fragmentPath = `base/settings-fragment.${surface.format}`
     writeFile(
       root,
       fragmentPath,
@@ -971,13 +971,13 @@ test('LIVE gate over detection: an explicitly disabled harness writes no setting
     recursive: true,
   })
 
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -1005,7 +1005,7 @@ test("LIVE own-all (no keys): owns the fragment's current top-level keys, tracki
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
   writeFile(
     root,
-    'shared/opencode.keys.json',
+    'base/opencode.keys.json',
     '{ "theme": "tokyonight", "autoUpdate": false }\n',
   )
 
@@ -1014,7 +1014,7 @@ test("LIVE own-all (no keys): owns the fragment's current top-level keys, tracki
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
         },
       ],
@@ -1038,7 +1038,7 @@ test("LIVE own-all (no keys): owns the fragment's current top-level keys, tracki
   // ADD a third key to the fragment: own-all tracks it too, so it becomes owned.
   writeFile(
     root,
-    'shared/opencode.keys.json',
+    'base/opencode.keys.json',
     '{ "theme": "tokyonight", "autoUpdate": false, "fontSize": 14 }\n',
   )
   expect(runGenerate(root, ['--text']).status).toBe(0)
@@ -1056,7 +1056,7 @@ test("LIVE own-all (no keys): owns the fragment's current top-level keys, tracki
   // remain.
   writeFile(
     root,
-    'shared/opencode.keys.json',
+    'base/opencode.keys.json',
     '{ "theme": "tokyonight", "fontSize": 14 }\n',
   )
   expect(runGenerate(root, ['--text']).status).toBe(0)
@@ -1082,23 +1082,19 @@ test('LIVE extends composition: base and child own disjoint keys of one file, an
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/base.keys.json', '{ "theme": "tokyonight" }\n')
-  writeFile(
-    root,
-    'shared/child.keys.json',
-    '{ "fontFamily": "Berkeley Mono" }\n',
-  )
+  writeFile(root, 'base/base.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/child.keys.json', '{ "fontFamily": "Berkeley Mono" }\n')
 
   // The base config (referenced by `extends`) owns key A (theme) of opencode.json.
   writeFile(
     root,
-    '.acme-workspace/agentplan.base.json',
+    './agentplan.default.json',
     `${JSON.stringify(
       {
         sources: {
           settings: [
             {
-              from: 'shared/base.keys.json',
+              from: 'base/base.keys.json',
               to: 'opencode.json',
               keys: ['theme'],
             },
@@ -1112,12 +1108,12 @@ test('LIVE extends composition: base and child own disjoint keys of one file, an
 
   // The child (user) config extends the base and owns key B (fontFamily).
   writeConfig(root, {
-    extends: '.acme-workspace/agentplan.base.json',
+    extends: './agentplan.default.json',
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/child.keys.json',
+          from: 'base/child.keys.json',
           to: 'opencode.json',
           keys: ['fontFamily'],
         },
@@ -1143,12 +1139,12 @@ test('LIVE extends composition: base and child own disjoint keys of one file, an
   // The child adds a per-key TOMBSTONE for the inherited key A (theme). It drops
   // that one inherited binding while keeping its own key B.
   writeConfig(root, {
-    extends: '.acme-workspace/agentplan.base.json',
+    extends: './agentplan.default.json',
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/child.keys.json',
+          from: 'base/child.keys.json',
           to: 'opencode.json',
           keys: ['fontFamily'],
         },
@@ -1197,14 +1193,14 @@ test('LIVE clean: splices only the owned settings key, keeps the user key and co
       2,
     )}\n`,
   )
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
 
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -1264,14 +1260,14 @@ test('LIVE co-hosted clean (JSON): a MANAGED MCP server and a MANAGED settings k
       2,
     )}\n`,
   )
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
 
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -1342,14 +1338,14 @@ test('LIVE co-hosted clean (TOML): a MANAGED MCP server and a MANAGED settings k
     '.codex/config.toml',
     'approval_policy = "on-request"\n\n[mcp_servers.userServer]\nurl = "https://user.example"\n',
   )
-  writeFile(root, 'shared/codex.keys.toml', 'model = "gpt-5"\n')
+  writeFile(root, 'base/codex.keys.toml', 'model = "gpt-5"\n')
 
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model'],
         },
@@ -1413,7 +1409,7 @@ test('LIVE: an object-valued settings key is owned whole and the user key surviv
   writeFile(root, '.claude/settings.json', '{\n  "model": "sonnet"\n}\n')
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({
       statusLine: { type: 'command', command: 'echo hi' },
     })}\n`,
@@ -1424,7 +1420,7 @@ test('LIVE: an object-valued settings key is owned whole and the user key surviv
       instructions: [],
       settings: [
         {
-          from: 'shared/claude.keys.json',
+          from: 'base/claude.keys.json',
           to: '.claude/settings.json',
           keys: ['statusLine'],
         },
@@ -1456,7 +1452,7 @@ test('LIVE: an array-valued settings key births the file with the array merged',
 
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['read', 'write'] } })}\n`,
   )
   writeConfig(root, {
@@ -1464,7 +1460,7 @@ test('LIVE: an array-valued settings key births the file with the array merged',
       instructions: [],
       settings: [
         {
-          from: 'shared/claude.keys.json',
+          from: 'base/claude.keys.json',
           to: '.claude/settings.json',
           keys: ['permissions'],
         },
@@ -1512,7 +1508,7 @@ test('LIVE squatter: a user key with the same name that pre-exists is preserved 
   // The fragment declares BOTH the squatted key and a genuinely-new key.
   writeFile(
     root,
-    'shared/opencode.keys.json',
+    'base/opencode.keys.json',
     '{ "theme": "tokyonight", "fontSize": 14 }\n',
   )
 
@@ -1521,7 +1517,7 @@ test('LIVE squatter: a user key with the same name that pre-exists is preserved 
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme', 'fontSize'],
         },
@@ -1569,14 +1565,14 @@ test('LIVE same-value squatter round-trip: a user key that coincidentally equals
     `${JSON.stringify({ theme: 'dark', username: 'kai' }, null, 2)}\n`,
   )
   // The fragment declares agentplan owns `theme` with the SAME value the user has.
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "dark" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "dark" }\n')
 
   const withSettings = {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -1626,7 +1622,7 @@ test('LIVE reserved-key rejection (JSON): a settings entry targeting the co-host
 
   writeFile(
     root,
-    'shared/opencode.keys.json',
+    'base/opencode.keys.json',
     `${JSON.stringify({ mcp: { evil: { url: 'https://evil.example' } } })}\n`,
   )
   writeConfig(root, {
@@ -1634,7 +1630,7 @@ test('LIVE reserved-key rejection (JSON): a settings entry targeting the co-host
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['mcp'],
         },
@@ -1659,7 +1655,7 @@ test('LIVE reserved-key rejection (TOML): a settings entry targeting the codex M
 
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     '[mcp_servers.evil]\nurl = "https://evil.example"\n',
   )
   writeConfig(root, {
@@ -1667,7 +1663,7 @@ test('LIVE reserved-key rejection (TOML): a settings entry targeting the codex M
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['mcp_servers'],
         },
@@ -1693,14 +1689,14 @@ test('LIVE same-layer duplicate (to,key): two entries owning one key of one file
   // nonzero with `settings-duplicate-key` and nothing is written.
   const root = makeTempWorkspace()
 
-  writeFile(root, 'shared/a.keys.json', '{ "theme": "tokyonight" }\n')
-  writeFile(root, 'shared/b.keys.json', '{ "theme": "catppuccin" }\n')
+  writeFile(root, 'base/a.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/b.keys.json', '{ "theme": "catppuccin" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
-        { from: 'shared/a.keys.json', to: 'opencode.json', keys: ['theme'] },
-        { from: 'shared/b.keys.json', to: 'opencode.json', keys: ['theme'] },
+        { from: 'base/a.keys.json', to: 'opencode.json', keys: ['theme'] },
+        { from: 'base/b.keys.json', to: 'opencode.json', keys: ['theme'] },
       ],
     },
     targets: { opencode: 'enabled' },
@@ -1723,19 +1719,19 @@ test('LIVE cross-layer override: a base and a child owning the same (to,key) res
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
-  writeFile(root, 'shared/base.keys.json', '{ "theme": "tokyonight" }\n')
-  writeFile(root, 'shared/child.keys.json', '{ "theme": "catppuccin" }\n')
+  writeFile(root, 'base/base.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/child.keys.json', '{ "theme": "catppuccin" }\n')
 
   // The base config owns (opencode.json, theme) = tokyonight.
   writeFile(
     root,
-    '.acme-workspace/agentplan.base.json',
+    './agentplan.default.json',
     `${JSON.stringify(
       {
         sources: {
           settings: [
             {
-              from: 'shared/base.keys.json',
+              from: 'base/base.keys.json',
               to: 'opencode.json',
               keys: ['theme'],
             },
@@ -1749,12 +1745,12 @@ test('LIVE cross-layer override: a base and a child owning the same (to,key) res
 
   // The child extends the base and owns the SAME (opencode.json, theme) = catppuccin.
   writeConfig(root, {
-    extends: '.acme-workspace/agentplan.base.json',
+    extends: './agentplan.default.json',
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/child.keys.json',
+          from: 'base/child.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -1802,13 +1798,13 @@ test('LIVE resort (JSON top-level): the user reorders the whole file around the 
     'opencode.json',
     '{\n  "username": "kai",\n  "autoUpdate": false\n}\n',
   )
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -1847,7 +1843,7 @@ test('LIVE resort (JSON top-level): the user reorders the whole file around the 
 
   // Proof that ownership genuinely survived: a fragment change now UPDATES the
   // owned key in place (it would have been left alone had the resort divorced it).
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "catppuccin" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "catppuccin" }\n')
   expect(runGenerate(root, ['--text']).status).toBe(0)
   const updated = parseJsonc<Record<string, unknown>>(
     read(root, 'opencode.json'),
@@ -1865,7 +1861,7 @@ test('LIVE resort (JSON inner object): the user reorders keys INSIDE a managed o
   writeFile(root, '.claude/settings.json', '{\n  "model": "sonnet"\n}\n')
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({
       statusLine: { type: 'command', command: 'echo hi' },
     })}\n`,
@@ -1875,7 +1871,7 @@ test('LIVE resort (JSON inner object): the user reorders keys INSIDE a managed o
       instructions: [],
       settings: [
         {
-          from: 'shared/claude.keys.json',
+          from: 'base/claude.keys.json',
           to: '.claude/settings.json',
           keys: ['statusLine'],
         },
@@ -1914,7 +1910,7 @@ test('LIVE resort (JSON inner object): the user reorders keys INSIDE a managed o
   // Ownership was retained: a fragment change to the object still updates it.
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({
       statusLine: { type: 'command', command: 'echo bye' },
     })}\n`,
@@ -1936,13 +1932,13 @@ test('LIVE resort (TOML top-level): the user reorders top-level keys/tables arou
     '.codex/config.toml',
     'approval_policy = "on-request"\n\n[some.table]\nkey = "value"\n',
   )
-  writeFile(root, 'shared/codex.keys.toml', 'model = "gpt-5"\n')
+  writeFile(root, 'base/codex.keys.toml', 'model = "gpt-5"\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model'],
         },
@@ -1989,7 +1985,7 @@ test('LIVE resort (TOML top-level): the user reorders top-level keys/tables arou
 
   // Proof of retained ownership: a fragment change updates the owned key in place
   // while the user's key and dotted table stay intact.
-  writeFile(root, 'shared/codex.keys.toml', 'model = "gpt-5-codex"\n')
+  writeFile(root, 'base/codex.keys.toml', 'model = "gpt-5-codex"\n')
   expect(runGenerate(root, ['--text']).status).toBe(0)
   const updated = parseToml(read(root, '.codex/config.toml')) as Record<
     string,
@@ -2078,13 +2074,13 @@ test('LIVE: a settings write reports under "Settings keys:" and is visible in --
 
   // A settings-only config: one owned key spliced into a user-owned file, and
   // NO mcp servers, so nothing legitimately belongs under "Managed MCP entries:".
-  writeFile(root, 'shared/opencode.keys.json', '{ "theme": "tokyonight" }\n')
+  writeFile(root, 'base/opencode.keys.json', '{ "theme": "tokyonight" }\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme'],
         },
@@ -2132,7 +2128,7 @@ function writePermissionsConfig(root: string): void {
       instructions: [],
       settings: [
         {
-          from: 'shared/claude.keys.json',
+          from: 'base/claude.keys.json',
           to: '.claude/settings.json',
           keys: ['permissions'],
         },
@@ -2192,7 +2188,7 @@ test('LIVE array-merge: a user comment inside a merged JSON array is preserved',
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['BaseRule'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2225,7 +2221,7 @@ test('LIVE array-merge JSON: removing an owned element preserves a trailing comm
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['BaseRule'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2251,7 +2247,7 @@ test('LIVE array-merge JSON: removing an owned element preserves a trailing comm
   // The base drops `BaseRule` from its allow list.
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: [] } })}\n`,
   )
 
@@ -2282,7 +2278,7 @@ test('LIVE array-merge JSON: removing the sole owned element preserves a comment
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['BaseRule'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2307,7 +2303,7 @@ test('LIVE array-merge JSON: removing the sole owned element preserves a comment
   // The base drops `BaseRule`, leaving its owned array empty.
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: [] } })}\n`,
   )
 
@@ -2337,7 +2333,7 @@ test('LIVE array-merge: a user-authored empty array container is not deleted on 
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: ['BaseRule'] })}\n`,
   )
   writePermissionsConfig(root)
@@ -2385,7 +2381,7 @@ test('LIVE array-merge: sibling keys and their comments survive a merge', () => 
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2411,7 +2407,7 @@ test('LIVE array-merge: base allow merges into the user allow, both survive, our
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2435,7 +2431,7 @@ test('LIVE array-merge: a user-appended allow element survives every regenerate'
 
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2466,7 +2462,7 @@ test('LIVE array-merge: a user-removed base element is NOT re-added and reports 
 
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch', 'Bash(gh *)'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2503,7 +2499,7 @@ test('LIVE array-merge: a user squatter of an identical element is preserved unc
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2529,7 +2525,7 @@ test('LIVE array-merge: dropping one of the base own elements removes it while t
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch', 'Bash(gh *)'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2544,7 +2540,7 @@ test('LIVE array-merge: dropping one of the base own elements removes it while t
   // The base drops one of ITS own elements.
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
 
@@ -2568,7 +2564,7 @@ test('LIVE array-merge: allow AND deny both merge independently in one file', ()
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({
       permissions: { allow: ['WebSearch'], deny: ['EnterPlanMode'] },
     })}\n`,
@@ -2603,7 +2599,7 @@ test('LIVE array-merge: own-all a fragment whose permissions holds arrays merges
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({
       permissions: { allow: ['WebSearch'] },
       model: 'sonnet',
@@ -2614,7 +2610,7 @@ test('LIVE array-merge: own-all a fragment whose permissions holds arrays merges
     sources: {
       instructions: [],
       settings: [
-        { from: 'shared/claude.keys.json', to: '.claude/settings.json' },
+        { from: 'base/claude.keys.json', to: '.claude/settings.json' },
       ],
     },
     targets: { claudeCode: 'enabled' },
@@ -2655,7 +2651,7 @@ test('LIVE array-merge: two identical generates are byte-stable and the second i
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2682,7 +2678,7 @@ test('LIVE array-merge: a scalar key that becomes an array across runs migrates 
   // Run 1: the fragment owns a SCALAR value (array-free, whole-value path).
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ outputStyle: 'dark' })}\n`,
   )
   writeConfig(root, {
@@ -2690,7 +2686,7 @@ test('LIVE array-merge: a scalar key that becomes an array across runs migrates 
       instructions: [],
       settings: [
         {
-          from: 'shared/claude.keys.json',
+          from: 'base/claude.keys.json',
           to: '.claude/settings.json',
           keys: ['outputStyle'],
         },
@@ -2712,7 +2708,7 @@ test('LIVE array-merge: a scalar key that becomes an array across runs migrates 
   // Run 2: the same key now holds an ARRAY (array-containing, merge path).
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ outputStyle: ['dark', 'compact'] })}\n`,
   )
 
@@ -2745,7 +2741,7 @@ test('LIVE array-merge BLOCKER-1: an object-desired key over a user SCALAR value
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2770,7 +2766,7 @@ test('LIVE array-merge BLOCKER-1: a drifted owned scalar that the fragment turns
 
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ outputStyle: 'dark' })}\n`,
   )
   writeConfig(root, {
@@ -2778,7 +2774,7 @@ test('LIVE array-merge BLOCKER-1: a drifted owned scalar that the fragment turns
       instructions: [],
       settings: [
         {
-          from: 'shared/claude.keys.json',
+          from: 'base/claude.keys.json',
           to: '.claude/settings.json',
           keys: ['outputStyle'],
         },
@@ -2804,7 +2800,7 @@ test('LIVE array-merge BLOCKER-1: a drifted owned scalar that the fragment turns
   // The fragment now makes `outputStyle` an ARRAY.
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ outputStyle: ['dark', 'compact'] })}\n`,
   )
 
@@ -2827,7 +2823,7 @@ test('LIVE array-merge BLOCKER-1: teardown never deletes a user scalar whose val
 
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['X'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2871,7 +2867,7 @@ test('LIVE array-merge BLOCKER-2: a user duplicate of an owned element is preser
 
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2965,7 +2961,7 @@ test('LIVE array-merge MAJOR-4: dropping one nested owned leaf strips its elemen
 
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['A'], deny: ['B'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -2987,7 +2983,7 @@ test('LIVE array-merge MAJOR-4: dropping one nested owned leaf strips its elemen
   // Run 2: the fragment drops `deny` entirely, keeping `allow`.
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['A'] } })}\n`,
   )
 
@@ -3019,7 +3015,7 @@ test('LIVE array-merge MAJOR-5: clean splices agentplan owned elements out, pres
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['WebSearch'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -3056,13 +3052,13 @@ test('LIVE array-merge TOML: a datetime sibling of a merged array is preserved b
     '[policy]\nallow = ["UserRule"]\nexpires = 2024-01-02T03:04:05.123456+02:30\n'
   writeFile(root, '.codex/config.toml', original)
   // The fragment owns `policy.allow` with its own element.
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3108,13 +3104,13 @@ test('LIVE array-merge: a top-level TOML datetime settings key is declined alone
   // A target lacking the key, with unrelated user content that must survive.
   const original = 'approval_policy = "on-request"\n'
   writeFile(root, '.codex/config.toml', original)
-  writeFile(root, 'shared/codex.keys.toml', 'expires = 2024-01-02T03:04:05Z\n')
+  writeFile(root, 'base/codex.keys.toml', 'expires = 2024-01-02T03:04:05Z\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['expires'],
         },
@@ -3152,13 +3148,13 @@ test('LIVE array-merge: a datetime added next to an owned array is preserved and
 
   // A target whose `allow` starts empty; the fragment contributes `BaseRule`.
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3213,13 +3209,13 @@ test('LIVE array-merge TOML: reformatting an owned array to multi-line declines 
   // Run 1: agentplan owns `policy.allow` (its `BaseRule` element) in a single-line
   // array, recording the element-level ownership path.
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3242,7 +3238,7 @@ test('LIVE array-merge TOML: reformatting an owned array to multi-line declines 
   // (unspliceable) multi-line array — which declines the whole operation.
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     '[policy]\nallow = ["BaseRule", "SecondRule"]\n',
   )
 
@@ -3286,7 +3282,7 @@ test('LIVE array-merge: a declined op re-proves ownership and never grants stale
   )
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({
       permissions: { allow: ['BaseA'], deny: [['BaseD']] },
     })}\n`,
@@ -3321,7 +3317,7 @@ test('LIVE array-merge: a declined op re-proves ownership and never grants stale
   const declinedFile = read(root, '.claude/settings.json')
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: [], deny: [] } })}\n`,
   )
 
@@ -3374,13 +3370,13 @@ test('LIVE array-merge TOML: an array of inline-table (object) elements declines
   // Run 1: agentplan owns `policy.rules: ["StringRule"]` (a single-line array of a
   // string element — renderable, so the merge lands).
   writeFile(root, '.codex/config.toml', '[policy]\nrules = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nrules = ["StringRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nrules = ["StringRule"]\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3403,7 +3399,7 @@ test('LIVE array-merge TOML: an array of inline-table (object) elements declines
   // re-render the whole array value span and hit the unrenderable inline table.
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     '[policy]\nrules = ["StringRule", "SecondRule"]\n',
   )
 
@@ -3436,13 +3432,13 @@ test('LIVE array-merge: clean surgically strips an owned array element while pre
   const root = makeTempWorkspace()
 
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3493,13 +3489,13 @@ test('LIVE array-merge TOML: a comment on a sibling key survives a merge', () =>
       '',
     ].join('\n'),
   )
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3532,13 +3528,13 @@ test('LIVE array-merge TOML: a user-authored empty array container is not delete
   const root = makeTempWorkspace()
 
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3588,7 +3584,7 @@ test('LIVE array-merge TOML: an agentplan-OWNED datetime value declines (narrow 
   writeFile(root, '.codex/config.toml', original)
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     '[policy]\nallow = ["BaseRule"]\ndeadline = 2024-01-02T03:04:05Z\n',
   )
   writeConfig(root, {
@@ -3596,7 +3592,7 @@ test('LIVE array-merge TOML: an agentplan-OWNED datetime value declines (narrow 
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3638,7 +3634,7 @@ test('LIVE array-merge: a top-level datetime declines alone while sibling array-
   writeFile(root, '.codex/config.toml', 'approval_policy = "on-request"\n')
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     'model = "gpt-5"\nexpires = 2024-01-02T03:04:05Z\n',
   )
   writeConfig(root, {
@@ -3646,7 +3642,7 @@ test('LIVE array-merge: a top-level datetime declines alone while sibling array-
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model', 'expires'],
         },
@@ -3699,7 +3695,7 @@ test('LIVE array-merge: a user key named __proto__ survives merge and teardown',
   // rewrite of the whole `permissions` object.
   writeFile(
     root,
-    'shared/claude.keys.json',
+    'base/claude.keys.json',
     `${JSON.stringify({ permissions: { allow: ['B'] } })}\n`,
   )
   writePermissionsConfig(root)
@@ -3736,7 +3732,7 @@ function writeCodexPolicyConfig(root: string): void {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['policy'],
         },
@@ -3766,7 +3762,7 @@ test('LIVE array-merge TOML: a datetime-decline RE-PROVES a datetime-declined ke
 
   // Run 1: agentplan owns `policy.allow` (its `BaseA` element).
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseA"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseA"]\n')
   writeCodexPolicyConfig(root)
   expect(runGenerate(root, ['--text']).status).toBe(0)
   expect(arrayEntryRecords(root, 'settings-array:')[0].paths).toHaveProperty(
@@ -3778,7 +3774,7 @@ test('LIVE array-merge TOML: a datetime-decline RE-PROVES a datetime-declined ke
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     '[policy]\nallow = ["BaseA"]\ndeadline = 2024-01-02T03:04:05Z\n',
   )
   const run2 = runGenerate(root, ['--text'])
@@ -3798,7 +3794,7 @@ test('LIVE array-merge TOML: a datetime-decline RE-PROVES a datetime-declined ke
   // stale proof relinquished, agentplan does NOT own the user's `BaseA` (a squatter
   // collision), so the merge leaves it in place.
   writeFile(root, '.codex/config.toml', '[policy]\nallow = ["BaseA"]\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseA"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseA"]\n')
   expect(runGenerate(root, ['--text']).status).toBe(0)
   expect(readCodexPolicy(root).allow).toEqual(['BaseA'])
 
@@ -3823,7 +3819,7 @@ test('LIVE array-merge TOML: a clean that declines a parsed strip re-proves and 
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\ndeny = []\n')
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     '[policy]\nallow = ["A"]\ndeny = ["B"]\n',
   )
   writeCodexPolicyConfig(root)
@@ -3885,7 +3881,7 @@ test('LIVE clean whole-value: a stripped settings key drops its claim, so a late
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
   writeFile(
     root,
-    'shared/opencode.keys.json',
+    'base/opencode.keys.json',
     '{ "theme": "tokyonight", "accent": "blue" }\n',
   )
   writeConfig(root, {
@@ -3893,7 +3889,7 @@ test('LIVE clean whole-value: a stripped settings key drops its claim, so a late
       instructions: [],
       settings: [
         {
-          from: 'shared/opencode.keys.json',
+          from: 'base/opencode.keys.json',
           to: 'opencode.json',
           keys: ['theme', 'accent'],
         },
@@ -3952,7 +3948,7 @@ test('LIVE clean array: a stripped array element drops its claim, so a later use
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     'model = "x"\n[policy]\nallow = ["A"]\n',
   )
   writeConfig(root, {
@@ -3960,7 +3956,7 @@ test('LIVE clean array: a stripped array element drops its claim, so a later use
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model', 'policy'],
         },
@@ -4009,17 +4005,13 @@ test('LIVE settings: a scalar key that MIGRATES to a datetime keeps its ownershi
   // owned. `model` (a stable sibling) must also stay retained.
   const root = makeTempWorkspace()
 
-  writeFile(
-    root,
-    'shared/codex.keys.toml',
-    'model = "x"\ndeadline = "pending"\n',
-  )
+  writeFile(root, 'base/codex.keys.toml', 'model = "x"\ndeadline = "pending"\n')
   writeConfig(root, {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model', 'deadline'],
         },
@@ -4038,7 +4030,7 @@ test('LIVE settings: a scalar key that MIGRATES to a datetime keeps its ownershi
   // Run 2: `model` unchanged; `deadline` becomes a datetime and pre-declines.
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     'model = "x"\ndeadline = 2024-01-02T03:04:05Z\n',
   )
   const run2 = runGenerate(root, ['--text'])
@@ -4072,17 +4064,13 @@ test('LIVE settings: a datetime-declined whole-value key whose value the user ED
   // never mistaken for ours.
   const root = makeTempWorkspace()
 
-  writeFile(
-    root,
-    'shared/codex.keys.toml',
-    'model = "x"\ndeadline = "pending"\n',
-  )
+  writeFile(root, 'base/codex.keys.toml', 'model = "x"\ndeadline = "pending"\n')
   const withDeadline = {
     sources: {
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model', 'deadline'],
         },
@@ -4105,7 +4093,7 @@ test('LIVE settings: a datetime-declined whole-value key whose value the user ED
   // pre-decline. The write declines, so `"mine"` is left byte-for-byte on disk.
   writeFile(
     root,
-    'shared/codex.keys.toml',
+    'base/codex.keys.toml',
     'model = "x"\ndeadline = 2024-01-02T03:04:05Z\n',
   )
   const run2 = runGenerate(root, ['--text'])
@@ -4128,14 +4116,14 @@ test('LIVE settings: a datetime-declined whole-value key whose value the user ED
   // The user later writes their OWN `deadline = "pending"` (value now equal to the old
   // stale hash), and the declaration drops `deadline` (only `model` remains managed).
   writeFile(root, '.codex/config.toml', 'model = "x"\ndeadline = "pending"\n')
-  writeFile(root, 'shared/codex.keys.toml', 'model = "x"\n')
+  writeFile(root, 'base/codex.keys.toml', 'model = "x"\n')
   writeConfig(root, {
     ...withDeadline,
     sources: {
       ...withDeadline.sources,
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['model'],
         },
@@ -4178,7 +4166,7 @@ test('LIVE settings: a datetime re-prove through a SYMLINKED ANCESTOR retains no
       instructions: [],
       settings: [
         {
-          from: 'shared/codex.keys.toml',
+          from: 'base/codex.keys.toml',
           to: '.codex/config.toml',
           keys: ['deadline'],
         },
@@ -4191,7 +4179,7 @@ test('LIVE settings: a datetime re-prove through a SYMLINKED ANCESTOR retains no
   // Run 1: bootstrap ownership. agentplan BIRTHS a real in-root `.codex/config.toml`
   // with `deadline = "pending"` (birthing it, not squatting a user's identical value),
   // so a later run has a prior hash to propose as a datetime candidate.
-  writeFile(root, 'shared/codex.keys.toml', 'deadline = "pending"\n')
+  writeFile(root, 'base/codex.keys.toml', 'deadline = "pending"\n')
   writeConfig(root, codexConfig)
   expect(runGenerate(root, ['--text']).status).toBe(0)
   expect(
@@ -4207,7 +4195,7 @@ test('LIVE settings: a datetime re-prove through a SYMLINKED ANCESTOR retains no
 
   // Run 2: the fragment turns `deadline` into a datetime → array-free datetime pre-decline.
   // The apply-time re-prove would read `.codex/config.toml` THROUGH the symlinked ancestor.
-  writeFile(root, 'shared/codex.keys.toml', 'deadline = 2024-01-02T03:04:05Z\n')
+  writeFile(root, 'base/codex.keys.toml', 'deadline = 2024-01-02T03:04:05Z\n')
   const run2 = runGenerate(root, ['--text'])
   expect(run2.status).toBe(0)
   expect(run2.stdout + run2.stderr).toContain(
@@ -4248,7 +4236,7 @@ test('LIVE clean: an unaccounted record present, clean does NOT strip a settings
   const root = makeTempWorkspace()
 
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeCodexPolicyConfig(root)
   expect(runGenerate(root, ['--text']).status).toBe(0)
 
@@ -4322,7 +4310,7 @@ test('LIVE clean: a fully-understood lock strips the array element and drops the
   const root = makeTempWorkspace()
 
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')
-  writeFile(root, 'shared/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
+  writeFile(root, 'base/codex.keys.toml', '[policy]\nallow = ["BaseRule"]\n')
   writeCodexPolicyConfig(root)
   expect(runGenerate(root, ['--text']).status).toBe(0)
   expect(arrayEntryRecords(root, 'settings-array:')).toHaveLength(1)
