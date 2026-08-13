@@ -22,6 +22,13 @@
 
 
 
+
+## 0.10.2
+<sub>2026-08-13</sub>
+
+- *(patch)* Report copied runtime skills that are missing ledger ownership.
+- *(patch)* Use the CI credential when Bumpy pushes release commits.
+
 ## 0.10.1
 <sub>2026-08-04</sub>
 
