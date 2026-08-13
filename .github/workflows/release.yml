@@ -68,19 +68,19 @@ jobs:
         id: bumpy-plan
         if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_GH_TOKEN }}
         run: npx "@varlock/bumpy@${{ steps.bumpy-version.outputs.version }}" ci plan
 
       - name: Cut release
         if: github.event_name == 'push' && steps.bumpy-plan.outputs.mode != 'nothing'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_GH_TOKEN }}
         run: npx "@varlock/bumpy@${{ steps.bumpy-version.outputs.version }}" ci release --auto-publish
 
       - name: Attach release assets
         if: github.event_name == 'push' && steps.bumpy-plan.outputs.mode != 'nothing'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.CI_GH_TOKEN }}
         run: |
           version="$(jq -r .version package.json)"
           echo "Released $version — building and attaching assets to agentplan@$version"
