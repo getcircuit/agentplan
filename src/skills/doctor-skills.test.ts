@@ -1054,6 +1054,52 @@ test('a desired healthy skill produces no stale-runtime problem in list or docto
   )
 })
 
+test('a marker-owned runtime skill missing its ledger entry is out of sync in list and doctor', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+
+  const configPath = generateWorkspace(options)
+  const lockPath = path.posix.join(repoRoot, 'agentplan.lock.json')
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
+  // This mirrors a pre-ledger runtime package: its marker proves the copied
+  // package is intact, but the lock has no matching ownership entry.
+  writeJson({ data: { ...lock, artifacts: [] }, filePath: lockPath })
+
+  const listResult = listSkills({ configPath })
+
+  expect(listResult).not.toBeNull()
+  expect(listResult!.status).toBe('out-of-sync')
+  expect(
+    listResult!.problems.some(
+      (problem) =>
+        problem.message ===
+        'managed runtime skill is missing its ledger entry: .agents/skills/workspace-meta',
+    ),
+  ).toBe(true)
+
+  const doctorResult = doctorSkills({ configPath })
+
+  expect(
+    doctorResult.diagnostics.some(
+      (diagnostic) =>
+        diagnostic.code === 'skills-runtime-missing-ledger' &&
+        diagnostic.summary ===
+          'managed runtime skill is missing its ledger entry: .agents/skills/workspace-meta',
+    ),
+  ).toBe(true)
+})
+
 test('doctor does not crash on a shape-invalid config; the drift check is skipped and shape errors still surface', () => {
   const configPath = '/workspace/agentplan.jsonc'
 

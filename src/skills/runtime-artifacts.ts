@@ -19,12 +19,10 @@ import {
   managedPackageExecutableStateMatches,
   managedPackageFilesHash,
   managedPackageHash,
+  markerOwnedPackageHash,
   readManagedPackage,
 } from '../managed-packages.ts'
-import type {
-  ManagedPackageFile,
-  ManagedRuntimeMarker,
-} from '../managed-packages.ts'
+import type { ManagedPackageFile } from '../managed-packages.ts'
 import { hashText } from '../validation.ts'
 import { generatedProxyShapeMatches } from './runtime-skill-state.ts'
 
@@ -649,25 +647,7 @@ function legacyPackageOwnershipProven(packageDir: string): boolean {
 
 /** Returns the marker-proven package hash, or null for a user-owned tree. */
 function packageHashIfHealthy(packageDir: string): string | null {
-  try {
-    if (!fs.lstatSync(packageDir).isDirectory()) return null
-
-    const markerPath = path.join(packageDir, MANAGED_MARKER)
-    const marker: unknown = JSON.parse(fs.readFileSync(markerPath, 'utf8'))
-
-    if (!isManagedRuntimeMarker(marker)) return null
-    if (
-      marker.schemaVersion !== 1 ||
-      typeof marker.packageSha256 !== 'string'
-    ) {
-      return null
-    }
-    return marker.packageSha256 === managedPackageHash(packageDir)
-      ? marker.packageSha256
-      : null
-  } catch {
-    return null
-  }
+  return markerOwnedPackageHash(packageDir)
 }
 
 /** Applies package writes/removals after re-proving the complete package tree. */
@@ -788,11 +768,6 @@ function materializeManagedPackages({
   }
 
   return outcomes
-}
-
-/** Narrows parsed marker JSON to the marker record shape before reading it. */
-function isManagedRuntimeMarker(value: unknown): value is ManagedRuntimeMarker {
-  return typeof value === 'object' && value !== null
 }
 
 function emptySkillRuntimePlan(): SkillRuntimePlan {

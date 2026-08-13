@@ -171,6 +171,7 @@ type DiagnosticCode =
   | 'skills-config-unresolved'
   | 'skills-reserved-instruction-file'
   | 'skills-runtime-proxy-unexpected-entry'
+  | 'skills-runtime-missing-ledger'
   | 'skills-runtime-stale'
   | 'skills-schema-draft-version'
   | 'skills-schema-missing-constraints'

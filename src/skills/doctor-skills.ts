@@ -13,6 +13,7 @@ import {
 import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
 import type { ComputeResolvedSkillsResult } from '../generate-workspace.ts'
 import {
+  missingLedgerRuntimeSkillNames,
   readLockForDrift,
   staleLedgerRuntimeSkillNames,
 } from './runtime-drift.ts'
@@ -890,6 +891,23 @@ function validateRuntimeDrift({
       diagError(
         'skills-runtime-stale',
         `stale managed runtime skill: .agents/skills/${runtimeName}`,
+        {
+          source: `.agents/skills/${runtimeName}`,
+          fix: { kind: 'run', command: 'agentplan skills generate' },
+        },
+      ),
+    )
+  }
+
+  for (const runtimeName of missingLedgerRuntimeSkillNames({
+    expectedRuntimeNames,
+    lock: readLockForDrift(lockPath),
+    rootDir: ctx.rootDir,
+  })) {
+    diagnostics.push(
+      diagError(
+        'skills-runtime-missing-ledger',
+        `managed runtime skill is missing its ledger entry: .agents/skills/${runtimeName}`,
         {
           source: `.agents/skills/${runtimeName}`,
           fix: { kind: 'run', command: 'agentplan skills generate' },

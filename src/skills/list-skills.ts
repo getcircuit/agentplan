@@ -12,8 +12,8 @@ import {
   legacyLinkedPackageHash,
   MANAGED_MARKER,
   managedPackageHash,
+  markerOwnedPackageHash,
 } from '../managed-packages.ts'
-import type { ManagedRuntimeMarker } from '../managed-packages.ts'
 import { parseSkillFile, runtimeDirectoryName } from './skill-helpers.ts'
 import {
   generatedProxyShapeMatches,
@@ -21,6 +21,7 @@ import {
 } from './runtime-skill-state.ts'
 import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
 import {
+  missingLedgerRuntimeSkillNames,
   readLockForDrift,
   staleLedgerRuntimeSkillNames,
 } from './runtime-drift.ts'
@@ -196,14 +197,9 @@ function legacyMarkerIsHealthy(
   }
 
   try {
-    const marker = JSON.parse(
-      fs.readFileSync(path.join(entryPath, MANAGED_MARKER), 'utf8'),
-    ) as ManagedRuntimeMarker
-
     return (
-      marker.schemaVersion === 1 &&
-      marker.packageSha256 === managedPackageHash(entryPath) &&
-      marker.packageSha256 === managedPackageHash(packagePath)
+      markerOwnedPackageHash(entryPath) !== null &&
+      markerOwnedPackageHash(entryPath) === managedPackageHash(packagePath)
     )
   } catch {
     return false
@@ -397,6 +393,17 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
     problems.push({
       code: 'error',
       message: `stale managed runtime skill: .agents/skills/${runtimeName}`,
+    })
+  }
+
+  for (const runtimeName of missingLedgerRuntimeSkillNames({
+    expectedRuntimeNames,
+    lock: fs.existsSync(lockFile) ? readLockForDrift(lockFile) : {},
+    rootDir: repoRoot,
+  })) {
+    problems.push({
+      code: 'error',
+      message: `managed runtime skill is missing its ledger entry: .agents/skills/${runtimeName}`,
     })
   }
 

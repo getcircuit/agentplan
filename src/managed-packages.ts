@@ -84,6 +84,29 @@ function managedPackageHash(packageDir: string): string {
   return managedPackageFilesHash(readManagedPackage(packageDir))
 }
 
+/** Returns the marker hash when an intact runtime package proves Agentplan ownership. */
+function markerOwnedPackageHash(packageDir: string): string | null {
+  try {
+    if (!fs.lstatSync(packageDir).isDirectory()) return null
+
+    const marker = JSON.parse(
+      fs.readFileSync(path.join(packageDir, MANAGED_MARKER), 'utf8'),
+    ) as ManagedRuntimeMarker
+
+    if (
+      marker.schemaVersion !== 1 ||
+      typeof marker.packageSha256 !== 'string' ||
+      marker.packageSha256 !== managedPackageHash(packageDir)
+    ) {
+      return null
+    }
+
+    return marker.packageSha256
+  } catch {
+    return null
+  }
+}
+
 /**
  * Checks whether a materialized package carries the expected executable bits.
  * Package ownership remains content-addressed for compatibility with existing
@@ -163,6 +186,7 @@ export {
   managedPackageFilesHash,
   managedPackageExecutableStateMatches,
   managedPackageHash,
+  markerOwnedPackageHash,
   legacyLinkedPackageHash,
   readManagedPackage,
 }

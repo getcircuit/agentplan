@@ -16,10 +16,12 @@
 // surfaces call this one helper so their drift verdicts cannot diverge.
 
 import fs from 'node:fs'
+import path from 'node:path'
 
 import { doctorOwnedArtifactsOnDisk } from '../artifacts/doctor.ts'
 import { isSafeRuntimeName, parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import { markerOwnedPackageHash } from '../managed-packages.ts'
 
 const SKILL_ID_PREFIX = 'skill:'
 
@@ -76,6 +78,39 @@ function staleLedgerRuntimeSkillNames({
 }
 
 /**
+ * Returns desired marker-owned runtime packages that the lock does not record.
+ *
+ * A marker proves Agentplan generated the copied package, while the unified
+ * ledger is the ownership record used by later generation and cleanup. Keeping
+ * one without the other leaves a partially migrated runtime.
+ */
+function missingLedgerRuntimeSkillNames({
+  expectedRuntimeNames,
+  lock,
+  rootDir,
+}: {
+  expectedRuntimeNames: Set<string>
+  lock: Record<string, unknown>
+  rootDir: string
+}): string[] {
+  const recordedNames = new Set(
+    parseOwnedArtifacts(lock.artifacts)
+      .filter((entry) => entry.id.startsWith(SKILL_ID_PREFIX))
+      .map((entry) => runtimeNameFromLedgerId(entry.id)),
+  )
+
+  return [...expectedRuntimeNames]
+    .filter(
+      (runtimeName) =>
+        !recordedNames.has(runtimeName) &&
+        markerOwnedPackageHash(
+          path.join(rootDir, '.agents/skills', runtimeName),
+        ) !== null,
+    )
+    .sort()
+}
+
+/**
  * Reads and parses a lock file for the drift check. Returns an empty object
  * when the file is absent or malformed: with no authoritative ledger there is
  * nothing to prove stale, and any real breakage is reported by the doctor's
@@ -93,4 +128,8 @@ function readLockForDrift(lockPath: string): Record<string, unknown> {
   }
 }
 
-export { readLockForDrift, staleLedgerRuntimeSkillNames }
+export {
+  missingLedgerRuntimeSkillNames,
+  readLockForDrift,
+  staleLedgerRuntimeSkillNames,
+}
