@@ -1,6 +1,6 @@
 {
   "name": "agentplan",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "private": true,
   "bin": "./dist/cli.mjs",
   "files": [

@@ -23,6 +23,12 @@
 
 
 
+
+## 0.10.3
+<sub>2026-08-13</sub>
+
+- *(patch)* Use the CI token that can push Agentplan release commits.
+
 ## 0.10.2
 <sub>2026-08-13</sub>
 
