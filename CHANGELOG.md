@@ -24,6 +24,12 @@
 
 
 
+
+## 0.10.4
+<sub>2026-08-13</sub>
+
+- *(patch)* Remove workspace-specific documentation and the legacy instruction-marker migration path.
+
 ## 0.10.3
 <sub>2026-08-13</sub>
 
