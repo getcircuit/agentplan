@@ -25,6 +25,13 @@
 
 
 
+
+## 0.11.0
+<sub>2026-08-21</sub>
+
+- *(minor)*
+  Add a settings surface for Pi: `sources.settings` entries can now target `.pi/settings.json`, which Pi merges over its global settings per project.
+
 ## 0.10.4
 <sub>2026-08-13</sub>
 
