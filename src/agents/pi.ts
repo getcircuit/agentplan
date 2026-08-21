@@ -14,7 +14,7 @@ export const agent = defineAgent({
   // `.agents/skills` directly (Pi research section 2), so no skills bridge.
   // Pi has no core MCP support: MCP reaches Pi only through extensions (the
   // `pi-subagents` `mcp:` tool prefix; Pi research section 3), so Pi declares
-  // no MCP surface and materializes no artifacts in v1.
+  // no MCP surface.
   id: 'pi',
   label: 'Pi',
   detection: {
@@ -22,6 +22,17 @@ export const agent = defineAgent({
   },
   surfaces: {
     instructions: [{ path: CANONICAL_AGENTS_FILENAME }],
+    configs: [
+      {
+        // Pi merges project `.pi/settings.json` over `~/.pi/agent/settings.json`
+        // (nested objects merged; pi-mono coding-agent docs/settings.md), which
+        // makes it a per-key settings target. The file hosts no MCP container,
+        // so no key is reserved.
+        path: '.pi/settings.json',
+        format: 'json',
+        settingsTarget: true,
+      },
+    ],
     customAgents: [
       {
         // Pi's native subagent file and portable-trait bindings are available

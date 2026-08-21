@@ -46,6 +46,16 @@ test('the VS Code settings file has no MCP reservation from its separate MCP fil
   })
 })
 
+test('the pi settings file attributes as JSON with nothing reserved', () => {
+  // Pi's `.pi/settings.json` hosts no MCP container (pi has no core MCP
+  // support), so nothing is reserved.
+  expect(attributeSettingsTarget('.pi/settings.json')).toEqual({
+    surfaceId: 'pi',
+    format: 'json',
+    reservedKeys: [],
+  })
+})
+
 test('a non-settings path is rejected as not-a-settings-file', () => {
   expect(attributeSettingsTarget('.claude/statusline.sh')).toEqual({
     rejected: 'not-a-settings-file',
@@ -75,7 +85,7 @@ test('a path alias cannot bypass a settings target', () => {
 // and the exact reservedKeys set the canonical by-path scan produces. These are
 // data, so the expected rows are hardcoded as the oracle. A drift in any field —
 // especially a reserved set — changes which top-level keys settings may claim.
-test('derived SETTINGS_TARGETS equals the five adapter declarations field-for-field', () => {
+test('derived SETTINGS_TARGETS equals the six adapter declarations field-for-field', () => {
   type ExpectedRow = {
     targetId: string
     artifactPath: string
@@ -83,7 +93,7 @@ test('derived SETTINGS_TARGETS equals the five adapter declarations field-for-fi
     reservedKeys: string[]
   }
 
-  // The five settings surfaces and the exact reserved sets derived from
+  // The six settings surfaces and the exact reserved sets derived from
   // co-hosted MCP containers.
   const expected: Record<string, ExpectedRow> = {
     claudeCode: {
@@ -121,9 +131,16 @@ test('derived SETTINGS_TARGETS equals the five adapter declarations field-for-fi
       // Its MCP servers live in `.vscode/mcp.json`, so nothing is reserved.
       reservedKeys: [],
     },
+    pi: {
+      targetId: 'pi',
+      artifactPath: '.pi/settings.json',
+      format: 'json',
+      // Pi has no core MCP support, so no container key exists to reserve.
+      reservedKeys: [],
+    },
   }
 
-  // Exactly the 5 surfaces, no more, no fewer.
+  // Exactly the 6 surfaces, no more, no fewer.
   expect(SETTINGS_TARGETS.map((surface) => surface.surfaceId).sort()).toEqual(
     Object.keys(expected).sort(),
   )
@@ -136,6 +153,7 @@ test('derived SETTINGS_TARGETS equals the five adapter declarations field-for-fi
     'copilot',
     'gemini',
     'opencode',
+    'pi',
   ])
 
   for (const [surfaceId, want] of Object.entries(expected)) {

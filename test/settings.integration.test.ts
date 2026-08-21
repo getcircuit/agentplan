@@ -867,6 +867,12 @@ const PARITY_SAMPLES: Record<
     ownedKey: 'files.autoSave',
     ownedValue: 'afterDelay',
   },
+  pi: {
+    userKey: 'defaultProvider',
+    userValue: 'anthropic',
+    ownedKey: 'shellCommandPrefix',
+    ownedValue: 'export CLOUDSDK_ACTIVE_CONFIG_NAME=ai-readonly;',
+  },
 }
 
 test('LIVE cross-harness parity: every registry settings surface owns a key gated by explicit targets, the user key survives, and the settings-entries:<owner> record proves the owning surface', () => {

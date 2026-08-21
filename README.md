@@ -291,7 +291,7 @@ always wins over detection.
 | `junie`      | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | —                       |
 | `gemini`     | `GEMINI.md`            | —                | `.gemini/settings.json` | `.gemini/settings.json` |
 | `copilot`    | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `.vscode/settings.json` |
-| `pi`         | native `AGENTS.md`     | —                | —                       | —                       |
+| `pi`         | native `AGENTS.md`     | —                | —                       | `.pi/settings.json`     |
 
 <!-- END GENERATED support-table -->
 
