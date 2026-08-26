@@ -26,6 +26,12 @@
 
 
 
+
+## 0.12.0
+<sub>2026-08-26</sub>
+
+- *(minor)* Expand a leading ~ in settings fragment string values to the generating user's home directory
+
 ## 0.11.0
 <sub>2026-08-21</sub>
 
