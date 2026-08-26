@@ -37,7 +37,11 @@ import type { SettingsEntry } from '../declared-config.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
 import { readNativeSource } from '../native-source.ts'
-import { canonicalizeRootRelativePath, resolveUserPath } from '../paths.ts'
+import {
+  canonicalizeRootRelativePath,
+  expandHome,
+  resolveUserPath,
+} from '../paths.ts'
 import { parse as parseToml } from '../vendor/smol-toml.mjs'
 import { isRecord, parseJsonc } from '../validation.ts'
 import {
@@ -73,6 +77,36 @@ type FragmentResult =
 const SETTINGS_TARGET_PATHS = SETTINGS_TARGETS.map(
   (target) => target.artifactPath,
 ).join(', ')
+
+/**
+ * Recursively expands a leading `~` in every string value of a fragment value
+ * (`~` alone or a `~/` prefix, via the shared `expandHome`), walking nested
+ * objects and arrays. Fragments are shared config, but several harness settings
+ * name per-machine paths (an env var pointing at a file under the user's home,
+ * a statusline script); harness env maps perform no shell expansion, so a
+ * literal `~` written there would reach the tool unexpanded and dangling. The
+ * expansion runs at bind time, so the per-key ownership hash records the
+ * expanded value and drift detection keeps comparing what is actually on disk.
+ * A string not starting with `~` passes through untouched; there is no escape
+ * for a literal leading `~/`, a ceiling this trades for zero config surface.
+ */
+function expandHomeInValue(value: unknown): unknown {
+  if (typeof value === 'string') return expandHome(value)
+  if (Array.isArray(value)) return value.map(expandHomeInValue)
+  // A parsed TOML datetime is a Date instance; rebuilding it as a plain record
+  // would flatten it into an empty table and hide it from the datetime-decline
+  // path downstream. Only plain records recurse.
+  if (value instanceof Date) return value
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, member]) => [
+        key,
+        expandHomeInValue(member),
+      ]),
+    )
+  }
+  return value
+}
 
 /**
  * Reads a `from` fragment and parses it into its top-level record, in the
@@ -169,6 +203,10 @@ function readFragment(
  *   (error); across DIFFERENT layers it is a legal override (no diagnostic);
  * - a tombstone `(to, key)` with no live binding → `settings-drop-no-match`
  *   (warning).
+ *
+ * Every bound value passes through `expandHomeInValue`, so a leading `~` in any
+ * of its strings becomes the generating user's home directory (per-machine
+ * output from a shared fragment).
  *
  * A value's SHAPE is no longer inspected here. An array-free value (a scalar or a
  * wholly-authored object) is owned whole by the planner's owned-entry path; a
@@ -519,7 +557,7 @@ function resolveSettings(
         continue
       }
 
-      const value = record[key]
+      const value = expandHomeInValue(record[key])
 
       bindings.set(pairKey(canonicalTo, key), {
         to: entry.to,

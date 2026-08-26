@@ -464,6 +464,7 @@ It lives under `sources` because `sources` is **external content pulled from a f
 ```
 
 - `from` is a source file resolved against the workspace config root, like every other source. It is read in the target's format: a JSON target parses it with the JSONC reader (comments and trailing commas allowed), a codex TOML target parses it as TOML. Its root must be a table or object of top-level keys; a bare array or scalar document is a config error.
+- A leading `~` in any string value of the fragment (`~` alone, or a `~/...` path) expands to the generating user's home directory, at any nesting depth. A shared fragment can therefore carry a per-machine path — an `env` entry pointing at a file under the user's home — and each machine materializes its own absolute value; harness env maps perform no shell expansion, so without this a literal `~` would reach the tool dangling. A `~` that is not a leading path prefix (`a~b`, `value/~`) passes through untouched, and there is no escape for a literal leading `~/`.
 - `to` is the co-authored target config file. Its harness, format, reserved keys, and gate are resolved from the registry, so there is no `target` field.
 - `keys` is OPTIONAL (see below). Omit it to own the whole fragment; list an array to narrow.
 

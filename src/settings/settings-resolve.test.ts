@@ -767,3 +767,43 @@ test('one fragment used by a TOML target and a JSON target is parsed in EACH for
   // The JSON target got its OWN (failing) JSON parse, not the TOML one.
   expect(codes(diagnostics)).toEqual(['settings-source-unreadable'])
 })
+
+test('a leading ~ in fragment string values expands to the home directory', () => {
+  writeFragment(
+    'base/claude.json',
+    JSON.stringify({
+      env: { KUBECONFIG: '~/.kube/ai-readonly-config', PLAIN: 'ai-readonly' },
+      statusLine: { type: 'command', command: '~/bin/statusline.sh' },
+      outputStyle: 'dark',
+    }),
+  )
+
+  const { effective, diagnostics } = resolve([
+    { to: '.claude/settings.json', from: 'base/claude.json', layer: 'self' },
+  ])
+
+  expect(diagnostics).toEqual([])
+  const byKey = Object.fromEntries(effective.map((s) => [s.key, s.value]))
+  expect(byKey.env).toEqual({
+    KUBECONFIG: path.join(os.homedir(), '.kube/ai-readonly-config'),
+    PLAIN: 'ai-readonly',
+  })
+  expect(byKey.statusLine).toEqual({
+    type: 'command',
+    command: path.join(os.homedir(), 'bin/statusline.sh'),
+  })
+  expect(byKey.outputStyle).toBe('dark')
+})
+
+test('a ~ that is not a leading path prefix passes through untouched', () => {
+  writeFragment(
+    'base/claude.json',
+    JSON.stringify({ env: { PATTERN: 'a~b', SUFFIX: 'value/~' } }),
+  )
+
+  const { effective } = resolve([
+    { to: '.claude/settings.json', from: 'base/claude.json', layer: 'self' },
+  ])
+
+  expect(effective[0]?.value).toEqual({ PATTERN: 'a~b', SUFFIX: 'value/~' })
+})
