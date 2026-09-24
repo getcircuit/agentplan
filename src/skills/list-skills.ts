@@ -66,6 +66,7 @@ type SkillProblemCode = 'external-staleness' | 'error'
 type SkillProblem = {
   code: SkillProblemCode
   message: string
+  nextStep?: string
 }
 
 /** Skill inventory with counts, sync status, and per-skill details. */
@@ -221,6 +222,10 @@ function runtimeEntryIsHealthy({
     typeof skill.sourcePath === 'string'
   ) {
     const sourcePath = path.join(repoRoot, skill.sourcePath)
+
+    if (sourcePath === entryPath) {
+      return fs.existsSync(path.join(entryPath, 'SKILL.md'))
+    }
 
     return (
       legacyMarkerIsHealthy(entryPath, sourcePath) ||
@@ -546,7 +551,28 @@ function listSkills({
   if (filter === 'enabled') skills = skills.filter((skill) => skill.enabled)
   if (filter === 'disabled') skills = skills.filter((skill) => !skill.enabled)
 
-  const problems = syncProblems(configPath, allSkills)
+  const preservedPaths = new Set(
+    computed.runtimeDiagnostics.map((diagnostic) => diagnostic.source),
+  )
+
+  const problems: SkillProblem[] = [
+    ...computed.runtimeDiagnostics.map((diagnostic): SkillProblem => {
+      let nextStep: string | undefined
+      if (diagnostic.fix?.kind === 'run') nextStep = diagnostic.fix.command
+      if (diagnostic.fix?.kind === 'note') nextStep = diagnostic.fix.text
+      return { code: 'error', message: diagnostic.summary, nextStep }
+    }),
+    ...syncProblems(configPath, allSkills).filter(
+      (problem) =>
+        ![...preservedPaths].some(
+          (runtimePath) =>
+            runtimePath &&
+            problem.message ===
+              `missing or stale runtime skill: ${runtimePath}`,
+        ),
+    ),
+  ]
+
   const enabled = skills.filter((skill) => skill.enabled).length
   const disabled = skills.filter((skill) => !skill.enabled).length
   const result: ListSkillsResult = {

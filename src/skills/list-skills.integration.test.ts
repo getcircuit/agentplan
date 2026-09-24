@@ -674,6 +674,7 @@ test('skills command reports out of sync when standalone source package changes'
     /Skills status: \u001B\[33mout of sync\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /Reason: missing or stale runtime skill: \.agents\/skills\/project-coding/,
+    /Reason: Cannot update \.agents\/skills\/project-coding/,
   )
+  expect(result.stdout).toContain('agentplan skills repair project-coding')
 })

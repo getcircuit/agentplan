@@ -431,6 +431,7 @@ describe('top-level commands', () => {
         'claude-overlay.md': '# Claude only\n',
       },
     })
+
     const configPath = path.join(tempRoot, 'agentplan.jsonc')
 
     const generated = runAgentplanCli(
@@ -741,4 +742,310 @@ describe('agentplan skills subcommands', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('Config not found')
   })
+})
+
+function makePreservedSkillWorkspace() {
+  const root = makeMinimalWorkspace({
+    agentplanConfig: {
+      sources: { instructions: [], skills: { global: ['skills'], scoped: [] } },
+      skills: { '*': 'enabled' },
+      targets: {},
+    },
+    sourceFiles: {
+      'skills/demo/SKILL.md':
+        '---\nname: demo\ndescription: Demo skill\n---\nOriginal body.\n',
+      'skills/sibling/SKILL.md':
+        '---\nname: sibling\ndescription: Sibling skill\n---\nSibling body.\n',
+    },
+  })
+
+  expect(runAgentplanCli(['generate'], root).status).toBe(0)
+  const runtime = path.join(root, '.agents/skills/demo')
+
+  fs.mkdirSync(path.join(runtime, 'scripts/node_modules/.bin'), {
+    recursive: true,
+  })
+  fs.writeFileSync(
+    path.join(runtime, 'scripts/node_modules/tool.js'),
+    'installed dependency',
+  )
+  fs.symlinkSync(
+    '../tool.js',
+    path.join(runtime, 'scripts/node_modules/.bin/tool'),
+  )
+  fs.writeFileSync(
+    path.join(root, 'skills/demo/SKILL.md'),
+    '---\nname: demo\ndescription: Demo skill\n---\nUpdated body.\n',
+  )
+
+  return { root, runtime }
+}
+
+test('generation and both doctors explain preserved skills even after their lock entry is dropped', () => {
+  const { root, runtime } = makePreservedSkillWorkspace()
+
+  for (const command of [
+    ['skills', 'generate', '--dry-run'],
+    ['skills', 'generate'],
+    ['generate'],
+  ]) {
+    const result = runAgentplanCli(command, root)
+
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain('Cannot update .agents/skills/demo')
+    expect(result.stderr).toContain('installed dependencies')
+    expect(result.stderr).toContain('agentplan skills repair demo')
+    expect(fs.readFileSync(path.join(runtime, 'SKILL.md'), 'utf8')).toContain(
+      'Original body.',
+    )
+  }
+
+  for (const command of [['doctor'], ['skills', 'doctor']]) {
+    const result = runAgentplanCli(command, root)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('Cannot update .agents/skills/demo')
+    expect(result.stderr).toContain('agentplan skills repair demo')
+    expect(result.stderr).not.toContain('All checks passed')
+  }
+
+  const listed = runAgentplanCli(['skills', 'list', '--text'], root)
+
+  expect(listed.stdout).toContain('Reason: Cannot update .agents/skills/demo')
+  expect(listed.stdout).toContain('NEXT: agentplan skills repair demo')
+})
+
+test('repair previews without writes and preserves the whole original package before regeneration', () => {
+  const { root, runtime } = makePreservedSkillWorkspace()
+  const sibling = fs.readFileSync(
+    path.join(root, '.agents/skills/sibling/SKILL.md'),
+    'utf8',
+  )
+
+  const preview = runAgentplanCli(
+    ['skills', 'repair', 'demo', '--dry-run'],
+    root,
+  )
+
+  expect(preview.status).toBe(0)
+  expect(preview.stdout).toContain('No files were changed')
+  expect(fs.existsSync(path.join(root, '.agentplan/skill-backups'))).toBe(false)
+  expect(fs.readFileSync(path.join(runtime, 'SKILL.md'), 'utf8')).toContain(
+    'Original body.',
+  )
+
+  const repaired = runAgentplanCli(['skills', 'repair', 'demo'], root)
+
+  expect(repaired.status, repaired.stderr).toBe(0)
+  const backup = repaired.stdout.match(/^Backup: (.+)$/m)?.[1]
+
+  expect(backup).toBeTruthy()
+  expect(fs.readFileSync(path.join(backup!, 'SKILL.md'), 'utf8')).toContain(
+    'Original body.',
+  )
+  expect(
+    fs.readlinkSync(path.join(backup!, 'scripts/node_modules/.bin/tool')),
+  ).toBe('../tool.js')
+  expect(
+    fs.readFileSync(path.join(backup!, 'scripts/node_modules/tool.js'), 'utf8'),
+  ).toBe('installed dependency')
+  expect(fs.readFileSync(path.join(runtime, 'SKILL.md'), 'utf8')).toContain(
+    'Updated body.',
+  )
+  expect(
+    fs.readFileSync(path.join(root, '.agents/skills/sibling/SKILL.md'), 'utf8'),
+  ).toBe(sibling)
+  expect(runAgentplanCli(['doctor'], root).status).toBe(0)
+  expect(runAgentplanCli(['skills', 'list', '--text'], root).stdout).toContain(
+    'Skills status: synced',
+  )
+  expect(runAgentplanCli(['skills', 'repair', 'demo'], root).stderr).toContain(
+    'does not need repair',
+  )
+})
+
+test('repair rejects path traversal, unknown skills, and symlinked backup directories without moving files', () => {
+  const { root, runtime } = makePreservedSkillWorkspace()
+
+  for (const name of ['../demo', 'unknown']) {
+    expect(runAgentplanCli(['skills', 'repair', name], root).status).toBe(1)
+  }
+
+  const outside = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'skill-backup-outside-'),
+  )
+
+  tempRoots.push(outside)
+  fs.mkdirSync(path.join(root, '.agentplan'), { recursive: true })
+  fs.symlinkSync(outside, path.join(root, '.agentplan/skill-backups'))
+  const result = runAgentplanCli(['skills', 'repair', 'demo'], root)
+
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('symlink')
+  expect(fs.readdirSync(outside)).toEqual([])
+  expect(fs.readFileSync(path.join(runtime, 'SKILL.md'), 'utf8')).toContain(
+    'Original body.',
+  )
+})
+
+test('invalid source packages produce actionable diagnostics without crashing read-only commands', () => {
+  const { root, runtime } = makePreservedSkillWorkspace()
+  fs.symlinkSync('/outside', path.join(root, 'skills/demo/unsupported'))
+  for (const command of [
+    ['doctor'],
+    ['skills', 'doctor'],
+    ['generate'],
+    ['skills', 'generate'],
+  ]) {
+    const result = runAgentplanCli(command, root)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('Cannot read skill source skills/demo')
+    expect(result.stderr).toContain('Fix the source package')
+    expect(result.stderr).not.toContain('at readManagedPackage')
+  }
+  const listed = runAgentplanCli(['skills', 'list', '--text'], root)
+  expect(listed.status).toBe(0)
+  expect(listed.stdout).toContain('NEXT: Fix the source package')
+  const repair = runAgentplanCli(['skills', 'repair', 'demo'], root)
+  expect(repair.status).toBe(1)
+  expect(fs.existsSync(path.join(root, '.agentplan/skill-backups'))).toBe(false)
+  expect(fs.readFileSync(path.join(runtime, 'SKILL.md'), 'utf8')).toContain(
+    'Original body.',
+  )
+})
+
+test('doctor gives a consistent repair instruction for extra files inside scoped runtime skills', () => {
+  const root = makeMinimalWorkspace({
+    agentplanConfig: {
+      sources: { skills: { global: [], scoped: ['frontend/.agents/skills'] } },
+      skills: { '*': 'enabled' },
+    },
+    sourceFiles: {
+      'frontend/.agents/skills/demo/SKILL.md':
+        '---\nname: demo\ndescription: Demo\n---\nBody\n',
+    },
+  })
+  expect(runAgentplanCli(['generate'], root).status).toBe(0)
+  fs.writeFileSync(
+    path.join(root, '.agents/skills/frontend-demo/local.txt'),
+    'keep',
+  )
+  const result = runAgentplanCli(['doctor'], root)
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('Fix: agentplan skills repair frontend-demo')
+  expect(result.stderr).not.toContain('Fix: agentplan skills generate')
+})
+
+test('doctor recommends generation for an owned package that can migrate to a scoped proxy', () => {
+  const root = makeMinimalWorkspace({
+    agentplanConfig: {
+      sources: { skills: { global: ['skills'], scoped: [] } },
+      skills: { '*': 'enabled' },
+    },
+    sourceFiles: {
+      'skills/frontend-demo/SKILL.md':
+        '---\nname: frontend-demo\ndescription: Demo\n---\nBody\n',
+    },
+  })
+  expect(runAgentplanCli(['generate'], root).status).toBe(0)
+  fs.mkdirSync(path.join(root, 'frontend/.agents/skills'), { recursive: true })
+  fs.renameSync(
+    path.join(root, 'skills/frontend-demo'),
+    path.join(root, 'frontend/.agents/skills/demo'),
+  )
+  fs.writeFileSync(
+    path.join(root, 'frontend/.agents/skills/demo/SKILL.md'),
+    '---\nname: demo\ndescription: Demo\n---\nBody\n',
+  )
+  fs.writeFileSync(
+    path.join(root, 'agentplan.jsonc'),
+    JSON.stringify({
+      sources: { skills: { global: [], scoped: ['frontend/.agents/skills'] } },
+      skills: { '*': 'enabled' },
+    }),
+  )
+
+  const result = runAgentplanCli(['doctor'], root)
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('skills-runtime-proxy-unexpected-entry')
+  expect(result.stderr).toContain('Fix: agentplan skills generate')
+  expect(result.stderr).not.toContain('agentplan skills repair')
+  expect(runAgentplanCli(['skills', 'generate'], root).status).toBe(0)
+  expect(runAgentplanCli(['doctor'], root).status).toBe(0)
+})
+
+test.for(['missing', 'invalid'])(
+  'repair requires a valid ownership lock before moving files (%s)',
+  (state) => {
+    const { root, runtime } = makePreservedSkillWorkspace()
+    const lockPath = path.join(root, 'agentplan.lock.json')
+    fs.renameSync(lockPath, path.join(root, 'saved.lock.json'))
+    if (state === 'invalid') fs.writeFileSync(lockPath, '{}')
+    const result = runAgentplanCli(['skills', 'repair', 'demo'], root)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(
+      'Run agentplan generate before repairing skills',
+    )
+    expect(result.stdout).not.toContain('Repaired')
+    expect(fs.existsSync(path.join(root, '.agentplan/skill-backups'))).toBe(
+      false,
+    )
+    expect(fs.readFileSync(path.join(runtime, 'SKILL.md'), 'utf8')).toContain(
+      'Original body.',
+    )
+  },
+)
+
+test('repair rejects a source nested in the runtime through a symlinked workspace root', () => {
+  const root = makeMinimalWorkspace({
+    agentplanConfig: {
+      sources: { skills: { global: [], scoped: [] } },
+      skills: { demo: 'file:.agents/skills/demo/inner' },
+    },
+    sourceFiles: {
+      '.agents/skills/demo/inner/SKILL.md':
+        '---\nname: demo\ndescription: Demo\n---\nBody\n',
+    },
+  })
+  expect(runAgentplanCli(['generate'], root).status).toBe(0)
+  const aliasParent = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-alias-'))
+  tempRoots.push(aliasParent)
+  const alias = path.join(aliasParent, 'workspace')
+  fs.symlinkSync(root, alias)
+  const doctor = runAgentplanCli(
+    ['doctor', '--config', path.join(alias, 'agentplan.jsonc')],
+    root,
+  )
+  expect(doctor.status).toBe(1)
+  expect(doctor.stderr).toContain(
+    'its configured source is inside the runtime entry',
+  )
+  expect(doctor.stderr).toContain('Move the source outside .agents/skills')
+  expect(doctor.stderr).not.toContain('Fix: agentplan skills repair')
+  const listed = runAgentplanCli(['skills', 'list', '--text'], root)
+  expect(listed.stdout).toContain(
+    'NEXT: Move the source outside .agents/skills',
+  )
+  const result = runAgentplanCli(
+    [
+      'skills',
+      'repair',
+      'demo',
+      '--config',
+      path.join(alias, 'agentplan.jsonc'),
+    ],
+    root,
+  )
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain(
+    'its configured source is inside the runtime entry',
+  )
+  expect(result.stderr).not.toContain('Repair failed')
+  expect(fs.existsSync(path.join(root, '.agentplan/skill-backups'))).toBe(false)
+  expect(
+    fs.readFileSync(
+      path.join(root, '.agents/skills/demo/inner/SKILL.md'),
+      'utf8',
+    ),
+  ).toContain('Body')
 })

@@ -1,3 +1,4 @@
+import { repairSkill } from '../../skills/repair-skill.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -173,8 +174,57 @@ function runDisable(ctx: CliContext): number {
   return setSkillState(ctx, 'disabled')
 }
 
+/** Repairs one preserved skill while keeping its original files in a backup. */
+function runRepair(ctx: CliContext): number {
+  if (ctx.positionals.length !== 1) {
+    console.error('Usage: agentplan skills repair <name> [--dry-run]')
+
+    return 1
+  }
+
+  const name = ctx.positionals[0]
+
+  try {
+    const result = repairSkill({
+      configPath: ctx.configPath,
+      name,
+      dryRun: Boolean(ctx.flags['dry-run']),
+    })
+
+    if (result.dryRun) {
+      console.log(
+        `Would back up .agents/skills/${name} under .agentplan/skill-backups and regenerate skills. No files were changed.`,
+      )
+    } else {
+      console.log(`Repaired ${name} from its configured source.
+Backup: ${result.backupPath}
+Local edits and installed dependencies remain in the backup; they are not copied into the managed runtime.`)
+    }
+
+    return 0
+  } catch (error) {
+    if (!(error instanceof SkillUserFacingError)) throw error
+    console.error(formatUserFacingError(error.message))
+
+    return 1
+  }
+}
+
 /** The skills subcommand specs, in the order the help renders them. */
 const SKILLS_SUBCOMMANDS: CommandSpec[] = [
+  {
+    name: 'repair',
+    group: 'skills-runtime',
+    summary: 'Back up a preserved runtime skill and regenerate from source',
+    usage: 'agentplan skills repair <name> [--dry-run]',
+    flags: {
+      'dry-run': {
+        type: 'boolean',
+        describe: 'Preview the repair without changing files',
+      },
+    },
+    run: runRepair,
+  },
   {
     name: 'generate',
     group: 'skills-runtime',

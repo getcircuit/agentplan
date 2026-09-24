@@ -225,6 +225,7 @@ test('a skills-runtime path colliding with a surface is rejected', () => {
   const skillOutputs = {
     schema: null,
     runtime: {
+      diagnostics: [],
       operations: {
         ...emptyOperations(),
         linkWrites: [

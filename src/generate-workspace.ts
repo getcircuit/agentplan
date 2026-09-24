@@ -667,6 +667,7 @@ type ComputeResolvedSkillsResult =
       kind: 'computed'
       skills: SkillLockEntry[]
       skillsProperty: Record<string, unknown>
+      runtimeDiagnostics: Diagnostic[]
     }
 
 function computeResolvedSkillsWorkspace({

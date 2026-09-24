@@ -5,7 +5,11 @@ import path from 'node:path'
 
 import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
-import { warning as diagWarning, notice as diagNotice } from '../diagnostics.ts'
+import {
+  hasErrors,
+  warning as diagWarning,
+  notice as diagNotice,
+} from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import {
   emptySkillRuntimePlan,
@@ -1249,6 +1253,7 @@ function skillsSchemaPropertyFromEntries(
 /** The read-only recompute both `list` and `doctor` consume: the resolved
  * inventory plus the canonical schema fragment. */
 type ResolvedSkillsAndSchema = {
+  runtimeDiagnostics: Diagnostic[]
   skills: SkillLockEntry[]
   skillsProperty: Record<string, unknown>
 }
@@ -1272,6 +1277,8 @@ function computeResolvedSkillsAndSchema(
   return {
     skills: resolvedEntries.map((entry) => skillLockEntry(ctx, entry)),
     skillsProperty: skillsSchemaPropertyFromEntries(entries),
+    runtimeDiagnostics: planResolvedRuntime(options, ctx, resolvedEntries)
+      .diagnostics,
   }
 }
 
@@ -1285,6 +1292,20 @@ function computeResolvedSkillsAndSchema(
 function generateSkills(options: GeneratorOptions): GenerateResult {
   const { ctx, diagnostics, entries, resolvedEntries } = resolveSkills(options)
 
+  const runtime = planResolvedRuntime(options, ctx, resolvedEntries)
+  diagnostics.push(...runtime.diagnostics)
+  if (hasErrors(diagnostics)) {
+    throw new UserFacingError(
+      diagnostics
+        .filter((diagnostic) => diagnostic.severity === 'error')
+        .map(
+          (diagnostic) =>
+            `${diagnostic.summary}${diagnostic.fix?.kind === 'note' ? `\n${diagnostic.fix.text}` : ''}`,
+        )
+        .join('\n'),
+    )
+  }
+
   if (options.dryRun) {
     return {
       dryRun: true,
@@ -1293,15 +1314,6 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
       runtime: emptySkillRuntimePlan(),
     }
   }
-
-  const runtime = planSkillRuntimeArtifacts({
-    rootDir: ctx.rootDir,
-    runtimeSkillsRoot: ctx.runtimeSkillsRoot,
-    desired: resolvedEntries
-      .filter((candidate) => candidate.enabled)
-      .map((candidate) => desiredRuntimeEntry(ctx, candidate)),
-    previousArtifacts: options.previousArtifacts ?? [],
-  })
 
   const schema: SkillSchemaData = {
     skillsProperty: skillsSchemaPropertyFromEntries(entries),
@@ -1313,6 +1325,22 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
     schema,
     runtime,
   }
+}
+
+/** Plans runtime ownership once for generation and read-only diagnostics. */
+function planResolvedRuntime(
+  options: GeneratorOptions,
+  ctx: GeneratorContext,
+  resolvedEntries: ResolvedSkillEntry[],
+): SkillRuntimePlan {
+  return planSkillRuntimeArtifacts({
+    rootDir: ctx.rootDir,
+    runtimeSkillsRoot: ctx.runtimeSkillsRoot,
+    desired: resolvedEntries
+      .filter((candidate) => candidate.enabled)
+      .map((candidate) => desiredRuntimeEntry(ctx, candidate)),
+    previousArtifacts: options.previousArtifacts ?? [],
+  })
 }
 
 export {

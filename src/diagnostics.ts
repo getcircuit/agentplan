@@ -173,6 +173,8 @@ type DiagnosticCode =
   | 'skills-runtime-proxy-unexpected-entry'
   | 'skills-runtime-missing-ledger'
   | 'skills-runtime-stale'
+  | 'skills-runtime-preserved'
+  | 'skills-source-package-unreadable'
   | 'skills-schema-draft-version'
   | 'skills-schema-missing-constraints'
   | 'skills-schema-missing-preference-autocomplete'

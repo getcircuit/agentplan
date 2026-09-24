@@ -6,6 +6,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { error as diagError, warning } from '../diagnostics.ts'
+import type { Diagnostic } from '../diagnostics.ts'
+
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { isSafeRuntimeName } from '../artifacts/ledger.ts'
 import {
@@ -45,6 +48,7 @@ type DesiredSkillRuntimeEntry =
     }
 
 type SkillRuntimePlan = {
+  diagnostics: Diagnostic[]
   operations: ArtifactOperations
   ledger: OwnedArtifact[]
   packageWrites: ManagedPackageWrite[]
@@ -137,8 +141,42 @@ function planSkillRuntimeArtifacts({
     })
   }
 
+  const diagnostics: Diagnostic[] = []
+
   for (const entry of desired) {
+    // A skill authored directly in the runtime is already at its configured source.
+    if (
+      entry.materialization === 'copied' &&
+      entry.sourceDir === entry.runtimeDir
+    ) {
+      continue
+    }
+
+    if (
+      entry.materialization === 'copied' &&
+      pathContainedUnder(entry.runtimeDir, entry.sourceDir)
+    ) {
+      diagnostics.push(
+        warning(
+          'skills-runtime-preserved',
+          `Cannot update .agents/skills/${entry.runtimeName}: its configured source is inside the runtime entry. Generation and repair must preserve that source.`,
+          {
+            source: `.agents/skills/${entry.runtimeName}`,
+            fix: {
+              kind: 'note',
+              text: 'Move the source outside .agents/skills, update its configured path, then run agentplan skills generate.',
+            },
+          },
+        ),
+      )
+      continue
+    }
+
+    const previousLength = ledger.length
+    const diagnosticCount = diagnostics.length
+
     planDesiredEntry({
+      diagnostics,
       entry,
       ledger,
       ledgerById,
@@ -147,12 +185,43 @@ function planSkillRuntimeArtifacts({
       operations,
       rootDir,
     })
+
+    if (
+      ledger.length === previousLength &&
+      diagnostics.length === diagnosticCount
+    ) {
+      const runtimePath = `.agents/skills/${entry.runtimeName}`
+
+      diagnostics.push(
+        warning(
+          'skills-runtime-preserved',
+          `Cannot update ${runtimePath}: Agentplan cannot safely replace its existing files or link. The package may contain local edits, added files (including installed dependencies), or an older runtime format; its contents are preserved. Re-running generate will leave it unchanged.`,
+          {
+            source: runtimePath,
+            fix: {
+              kind: 'run',
+              command: `agentplan skills repair ${entry.runtimeName}`,
+            },
+            detail:
+              'Repair backs up the entire runtime entry before replacing it from the configured source. Keep intentional edits in the source package.',
+          },
+        ),
+      )
+    }
   }
 
-  return { operations, ledger, legacyRemovals, packageWrites, packageRemovals }
+  return {
+    diagnostics,
+    operations,
+    ledger,
+    legacyRemovals,
+    packageWrites,
+    packageRemovals,
+  }
 }
 
 function planDesiredEntry({
+  diagnostics,
   entry,
   ledger,
   ledgerById,
@@ -161,6 +230,7 @@ function planDesiredEntry({
   operations,
   rootDir,
 }: {
+  diagnostics: Diagnostic[]
   entry: DesiredSkillRuntimeEntry
   ledger: OwnedArtifact[]
   ledgerById: Map<string, OwnedArtifact>
@@ -174,7 +244,26 @@ function planDesiredEntry({
   const packageRelative = path.relative(rootDir, entry.runtimeDir)
 
   if (entry.materialization === 'copied') {
-    const files = readManagedPackage(entry.sourceDir)
+    let files: ManagedPackageFile[]
+    try {
+      files = readManagedPackage(entry.sourceDir)
+    } catch (error) {
+      const sourcePath = path.relative(rootDir, entry.sourceDir)
+      diagnostics.push(
+        diagError(
+          'skills-source-package-unreadable',
+          `Cannot read skill source ${sourcePath}: ${error instanceof Error ? error.message : String(error)}`,
+          {
+            source: sourcePath,
+            fix: {
+              kind: 'note',
+              text: 'Fix the source package (remove unsupported symlinks or special files, or correct read permissions), then run agentplan skills generate.',
+            },
+          },
+        ),
+      )
+      return
+    }
     const packageSha256 = managedPackageFilesHash(files)
     const ownedEntry: OwnedArtifact = {
       id: `skill:${entry.runtimeName}`,
@@ -351,6 +440,16 @@ function planDesiredEntry({
   }
 
   if (state.type === 'legacy-dir') {
+    const currentSha256 = packageHashIfHealthy(entry.runtimeDir)
+
+    if (
+      currentSha256 === null ||
+      (ledgerEntry?.kind === 'package' &&
+        ledgerEntry.packageSha256 !== currentSha256)
+    ) {
+      return
+    }
+
     legacyRemovals.push(packageRelative)
     operations.writes.push({
       rootRelativePath: skillFilePath,
@@ -772,6 +871,7 @@ function materializeManagedPackages({
 
 function emptySkillRuntimePlan(): SkillRuntimePlan {
   return {
+    diagnostics: [],
     operations: emptyOperations(),
     ledger: [],
     legacyRemovals: [],

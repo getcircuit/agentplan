@@ -870,6 +870,12 @@ function validateRuntimeDrift({
   diagnostics: Diagnostic[]
   computed: ComputedSkills
 }): void {
+  diagnostics.push(
+    ...computed.runtimeDiagnostics.map((diagnostic) => ({
+      ...diagnostic,
+      severity: 'error' as const,
+    })),
+  )
   const configPath = ctx.paths.userSkills
 
   const expectedRuntimeNames = new Set(
@@ -949,6 +955,9 @@ function validateManagedRuntimeSkills({
 
     const runtimeName = runtimeDirectoryName(skill.name)
     const runtimeDir = path.join(ctx.rootDir, '.agents/skills', runtimeName)
+    const runtimeDiagnostic = computed.runtimeDiagnostics.find(
+      (diagnostic) => diagnostic.source === `.agents/skills/${runtimeName}`,
+    )
 
     let entries: string[]
 
@@ -971,7 +980,10 @@ function validateManagedRuntimeSkills({
           `${relativePath(ctx, path.join(runtimeDir, entry))} is not expected in a generated proxy skill package`,
           {
             source: relativePath(ctx, path.join(runtimeDir, entry)),
-            fix: { kind: 'run', command: 'agentplan skills generate' },
+            fix: runtimeDiagnostic?.fix ?? {
+              kind: 'run',
+              command: 'agentplan skills generate',
+            },
           },
         ),
       )

@@ -93,6 +93,33 @@ Warnings print to stderr in `Warning: <summary>` format. `UserFacingError` print
 
 Exit codes: `0` on success (including dry runs and no-ops), `1` on error.
 
+### skills repair
+
+When generation preserves a runtime skill because its ownership check fails,
+`generate`, `skills list`, and `doctor` explain why and point to repair. Added
+files, such as an installed `node_modules` directory, count as local changes.
+Generation leaves those files untouched; repeating it cannot resolve the conflict.
+
+```sh
+agentplan skills repair <runtime-name> --dry-run
+agentplan skills repair <runtime-name>
+```
+
+Use the name shown in `skills list`. Repair moves the entire selected runtime
+entry to a unique directory under `.agentplan/skill-backups/`, then runs skill
+generation. It prints the exact backup path. The backup retains local edits,
+dependencies, and symlinks; repair does not copy them into the new runtime.
+Review intentional edits and move them into the configured source package.
+Keep generated dependencies outside managed skill packages to avoid the same conflict.
+
+Repair requires a valid workspace ownership lock; run `agentplan generate` first
+if it is missing or invalid. It accepts only an enabled skill whose runtime generation preserves. It
+rejects path arguments, symlinked runtime or backup parent directories, and a
+source stored inside the selected runtime entry. Source validation runs before
+any files move. If generation fails, repair restores the original when the
+runtime path is empty; otherwise it reports the retained backup without
+overwriting partial output. Agentplan mutation commands must run serially.
+
 ### clean
 
 Removes everything `generate` produced, using `agentplan.lock.json` as the manifest. It is the inverse of `generate`: clean first rewrites or deletes manifest authority, then removes approved instruction bridges, skills bridge symlinks, copied skill runtime packages, and custom-agent files; splices managed MCP/settings content from user-owned config files; and removes a matching `AGENTS.md`.

@@ -121,7 +121,12 @@ export function formatSkillsListText(result: ListSkillsResult): string {
       lines.push(`Also: ${problems.length - 1} more issue(s)`)
     }
 
-    lines.push(stdoutColor('NEXT: agentplan skills generate', 'bold'))
+    lines.push(
+      stdoutColor(
+        `NEXT: ${problems[0].nextStep ?? 'agentplan skills generate'}`,
+        'bold',
+      ),
+    )
   }
 
   return lines.join('\n')

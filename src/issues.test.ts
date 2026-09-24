@@ -81,6 +81,29 @@ test('any other skills problem stays a hard error verbatim with no action', () =
   })
 })
 
+test('a preserved skill shows its repair command in the dashboard issue', () => {
+  const issues = projectIssues({
+    skillProblems: [
+      {
+        code: 'error',
+        message:
+          'The runtime is preserved. Re-running generate will leave it unchanged.',
+        nextStep: 'agentplan skills repair demo',
+      },
+    ],
+    mcp: null,
+    servers: [],
+    customAgents: [],
+  })
+
+  expect(issues[0]).toMatchObject({
+    severity: 'error',
+    message:
+      'The runtime is preserved. Re-running generate will leave it unchanged. Fix: agentplan skills repair demo',
+  })
+  expect(issues[0]).not.toHaveProperty('action')
+})
+
 test('a notice-severity mcp diagnostic is dropped; an error one is flattened with its fix', () => {
   const diagnostics: Diagnostic[] = [
     {

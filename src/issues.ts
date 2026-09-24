@@ -87,9 +87,12 @@ function skillIssues(problems: SkillProblem[]): ProjectedIssue[] {
     // (or a CLI) edited agentplan.jsonc outside the dashboard, so the lock is
     // behind. That is a one-click resync, not a failure, so it reads as an
     // actionable warning. Every other skills problem stays a hard error,
-    // showing its message verbatim. Keying off the code, not the prose, means
+    // showing its message and next step. Keying off the code, not the prose, means
     // rewording a message never silently reclassifies the issue.
     const isExternalStaleness = problem.code === 'external-staleness'
+    let message = problem.message
+
+    if (problem.nextStep) message += ` Fix: ${problem.nextStep}`
 
     return {
       id: `skill-problem-${index}`,
@@ -98,7 +101,7 @@ function skillIssues(problems: SkillProblem[]): ProjectedIssue[] {
       entity: 'Skills plan',
       message: isExternalStaleness
         ? 'Config was edited outside the dashboard. Regenerate to resync.'
-        : problem.message,
+        : message,
       anchorKey: null,
       ...(isExternalStaleness ? { action: 'regenerate' as const } : {}),
     }

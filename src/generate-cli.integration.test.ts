@@ -2651,7 +2651,10 @@ test('LIVE: MCP, skills bridge, instruction bridge, and custom agents generate i
   // doctor is clean with every surface present and in sync.
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
-  expect(doctorResult.status).toBe(0)
+  expect(doctorResult.status, doctorResult.stderr).toBe(0)
+  expect(
+    runAgentplan(workspaceRoot, ['skills', 'list', '--text']).stdout,
+  ).toContain('Skills status: synced')
 })
 
 test('LIVE: a secret in a custom agent never leaks into lock, list, or doctor', () => {
