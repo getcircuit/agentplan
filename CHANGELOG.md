@@ -27,6 +27,13 @@
 
 
 
+
+## 0.12.1
+<sub>2026-09-24</sub>
+
+- *(patch)*
+  Explain preserved runtime skills in generation, status, and doctor, and add a repair command that keeps the original package in a backup.
+
 ## 0.12.0
 <sub>2026-08-26</sub>
 
