@@ -13,6 +13,7 @@ import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
 type OpencodeLocalMcpEntry = {
   type: 'local'
   command?: string[]
+  cwd?: string
   environment?: Record<string, string>
   enabled: boolean
   timeout?: number
@@ -136,8 +137,12 @@ function hasOAuthDeclared(oauth: McpOAuthConfig | undefined): boolean {
   return false
 }
 
-// The canonical cwd field is dropped silently: opencode's config schema has no
-// working-directory key. See docs/output-families.md.
+// `cwd` passes through unchanged. opencode resolves a relative value against the
+// directory opencode was started in, which is not necessarily the Agentplan root
+// the canonical field is documented against, so a relative `cwd` lands where the
+// user expects only when opencode starts at that root. Rewriting it absolute would
+// make the generated file machine-specific, so it is passed through as Codex does.
+// See docs/output-families.md.
 function mapOpencodeServerEntry(
   server: McpConfig['servers'][string],
 ): OpencodeMcpEntry {
@@ -153,6 +158,10 @@ function mapOpencodeServerEntry(
 
     if (server.command) {
       entry.command = [server.command, ...server.args]
+    }
+
+    if (server.cwd !== undefined) {
+      entry.cwd = server.cwd
     }
 
     if (server.env) {

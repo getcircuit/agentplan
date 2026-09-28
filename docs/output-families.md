@@ -141,6 +141,7 @@ Canonical config input:
     "local-docs": {
       "command": "node",
       "args": ["scripts/mcp/local-docs.js"],
+      "cwd": "tools/mcp",
       "env": {
         "DOCS_TOKEN": "${DOCS_TOKEN}",
       },
@@ -160,6 +161,7 @@ Generated artifact:
     "local-docs": {
       "type": "local",
       "command": ["node", "scripts/mcp/local-docs.js"],
+      "cwd": "tools/mcp",
       "environment": {
         "DOCS_TOKEN": "${DOCS_TOKEN}"
       },
@@ -177,6 +179,11 @@ Key differences from `mcpServers`:
 - Environment variables use `environment`, not `env`.
 - `enabled` is written explicitly for every entry (both enabled and disabled).
 - `timeoutMs` maps to `timeout` (same millisecond value, no unit conversion).
+- `cwd` maps to `cwd` when present, passed through unchanged. opencode resolves a
+  relative value against the directory opencode was started in, so it agrees with
+  the canonical field's base (the Agentplan root) only when opencode starts there.
+  Rewriting it absolute would make the generated file machine-specific. This and
+  `codexToml` are the only families that carry it.
 - The `$schema` field is always `https://opencode.ai/config.json` (`OPENCODE_SCHEMA_URL`).
 
 ### Remote server

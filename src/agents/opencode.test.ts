@@ -42,6 +42,27 @@ test('maps local MCP servers to opencode command arrays', () => {
   })
 })
 
+test('carries a local server working directory into opencode', () => {
+  const config = mapMcpToOpencodeConfig({
+    servers: {
+      docs: {
+        type: 'local',
+        enabled: true,
+        command: 'node',
+        args: ['scripts/mcp/docs.js'],
+        cwd: 'tools/mcp',
+      },
+    },
+  })
+
+  expect(config.mcp.docs).toEqual({
+    type: 'local',
+    command: ['node', 'scripts/mcp/docs.js'],
+    cwd: 'tools/mcp',
+    enabled: true,
+  })
+})
+
 test('maps canonical env to opencode environment', () => {
   const config = mapMcpToOpencodeConfig({
     servers: {
@@ -218,6 +239,7 @@ test('collapses disabled local and remote servers to pure disabled stubs', () =>
         enabled: false,
         command: 'node',
         args: ['scripts/mcp/docs.js'],
+        cwd: 'tools/mcp',
         env: { API_TOKEN: '$API_TOKEN' },
         timeoutMs: 5000,
       },

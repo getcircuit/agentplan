@@ -1879,6 +1879,7 @@ test('generate materializes representative local MCP server shapes', () => {
       '@modelcontextprotocol/server-filesystem',
       '/tmp/path with spaces',
     ],
+    cwd: 'tools/mcp',
     environment: { FILESYSTEM_TOKEN: '${FILESYSTEM_TOKEN}' },
     timeout: 10000,
     enabled: true,
