@@ -28,6 +28,13 @@
 
 
 
+
+## 0.12.2
+<sub>2026-09-28</sub>
+
+- *(patch)*
+  Carry a local MCP server's cwd into opencode.json instead of dropping it. A relative value passes through unchanged; opencode resolves it against the directory opencode was started in.
+
 ## 0.12.1
 <sub>2026-09-24</sub>
 
