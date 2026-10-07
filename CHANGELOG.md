@@ -29,6 +29,12 @@
 
 
 
+
+## 0.12.3
+<sub>2026-10-07</sub>
+
+- *(patch)* Report incomplete generation when skills need repair, retain safe updates, and shorten the repair diagnostic.
+
 ## 0.12.2
 <sub>2026-09-28</sub>
 
