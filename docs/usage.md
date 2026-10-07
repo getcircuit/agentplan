@@ -91,7 +91,7 @@ Possible `state` values on an owned-entry row: `written`, `removed`, `unchanged`
 
 Warnings print to stderr in `Warning: <summary>` format. `UserFacingError` prints as `Error: <summary>` to stderr and exits 1. Any other thrown error also exits 1.
 
-Exit codes: `0` on success (including dry runs and no-ops), `1` on error.
+Exit codes: `0` on success (including dry runs and no-ops), `1` on error or when a skill needs repair. A blocked update prints `Generate incomplete.`; safe updates still apply. JSON reports include `incomplete`, and dry runs also return `1` when updates are blocked.
 
 ### skills repair
 

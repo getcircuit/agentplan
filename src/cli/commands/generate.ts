@@ -6,7 +6,6 @@ import {
   emitDiagnostics,
   formatUserFacingError,
 } from '../../format/diagnostics.ts'
-import { hasErrors } from '../../diagnostics.ts'
 import { generateWorkspace } from '../../generate-workspace.ts'
 import { emitGenerateReport } from '../format.ts'
 
@@ -51,15 +50,7 @@ function run(ctx: CliContext): number {
     )
   }
 
-  emitGenerateReport(ctx.configPath, generated.report, ctx.format)
-
-  // Pre-apply errors already forced `generated.ok` false (exit 1) above. But an
-  // ERROR-severity diagnostic raised POST-apply — `settings-write-declined`, and
-  // any future post-apply error — rides the report on the ok path, so the exit
-  // code must derive from `hasErrors` over the report diagnostics too, not only
-  // the pre-apply ones. Otherwise CI/scripts see exit 0 while owned settings were
-  // never applied. Warnings and notices keep the exit code 0.
-  return hasErrors(generated.report.diagnostics) ? 1 : 0
+  return emitGenerateReport(ctx.configPath, generated.report, ctx.format)
 }
 
 /** The `generate` command spec. */

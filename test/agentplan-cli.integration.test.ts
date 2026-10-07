@@ -791,7 +791,12 @@ test('generation and both doctors explain preserved skills even after their lock
   ]) {
     const result = runAgentplanCli(command, root)
 
-    expect(result.status).toBe(0)
+    expect(result.status).toBe(command[0] === 'generate' ? 1 : 0)
+
+    if (command[0] === 'generate') {
+      expect(result.stdout).toContain('Generate incomplete.')
+      expect(result.stdout).not.toContain('Generate complete.')
+    }
     expect(result.stderr).toContain('Cannot update .agents/skills/demo')
     expect(result.stderr).toContain('installed dependencies')
     expect(result.stderr).toContain('agentplan skills repair demo')
@@ -814,6 +819,36 @@ test('generation and both doctors explain preserved skills even after their lock
   expect(listed.stdout).toContain('Reason: Cannot update .agents/skills/demo')
   expect(listed.stdout).toContain('NEXT: agentplan skills repair demo')
 })
+
+test.each([false, true])(
+  'blocked generation reports failure in JSON and preserves files (dry run: %s)',
+  (dryRun) => {
+    const { root, runtime } = makePreservedSkillWorkspace()
+    const siblingSource = path.join(root, 'skills/sibling/SKILL.md')
+    const siblingRuntime = path.join(root, '.agents/skills/sibling/SKILL.md')
+    fs.appendFileSync(siblingSource, 'Sibling update.\n')
+
+    const result = runAgentplanCli(
+      ['generate', '--json', ...(dryRun ? ['--dry-run'] : [])],
+      root,
+    )
+
+    expect(result.status).toBe(1)
+    expect(JSON.parse(result.stdout).incomplete).toBe(true)
+    expect(fs.readFileSync(path.join(runtime, 'SKILL.md'), 'utf8')).toContain(
+      'Original body.',
+    )
+    expect(
+      fs.readFileSync(
+        path.join(runtime, 'scripts/node_modules/tool.js'),
+        'utf8',
+      ),
+    ).toBe('installed dependency')
+    expect(
+      fs.readFileSync(siblingRuntime, 'utf8').includes('Sibling update.'),
+    ).toBe(!dryRun)
+  },
+)
 
 test('repair previews without writes and preserves the whole original package before regeneration', () => {
   const { root, runtime } = makePreservedSkillWorkspace()
@@ -1007,7 +1042,7 @@ test('repair rejects a source nested in the runtime through a symlinked workspac
         '---\nname: demo\ndescription: Demo\n---\nBody\n',
     },
   })
-  expect(runAgentplanCli(['generate'], root).status).toBe(0)
+  expect(runAgentplanCli(['generate'], root).status).toBe(1)
   const aliasParent = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-alias-'))
   tempRoots.push(aliasParent)
   const alias = path.join(aliasParent, 'workspace')

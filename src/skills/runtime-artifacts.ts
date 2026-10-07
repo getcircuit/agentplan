@@ -195,7 +195,7 @@ function planSkillRuntimeArtifacts({
       diagnostics.push(
         warning(
           'skills-runtime-preserved',
-          `Cannot update ${runtimePath}: Agentplan cannot safely replace its existing files or link. The package may contain local edits, added files (including installed dependencies), or an older runtime format; its contents are preserved. Re-running generate will leave it unchanged.`,
+          `Cannot update ${runtimePath}: existing files or link do not match managed content. Left unchanged.`,
           {
             source: runtimePath,
             fix: {
@@ -203,7 +203,7 @@ function planSkillRuntimeArtifacts({
               command: `agentplan skills repair ${entry.runtimeName}`,
             },
             detail:
-              'Repair backs up the entire runtime entry before replacing it from the configured source. Keep intentional edits in the source package.',
+              'Repair backs up all files, including local edits and installed dependencies, then restores the configured skill.',
           },
         ),
       )

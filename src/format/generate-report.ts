@@ -1,5 +1,6 @@
 import path from 'node:path'
 
+import { hasErrors } from '../diagnostics.ts'
 import type {
   ArtifactOperations,
   ArtifactOutcome,
@@ -31,6 +32,8 @@ type GenerateSurfaceRow = {
 type GenerateReport = {
   configPath: string
   dryRun: boolean
+  /** True when generation reports errors or a skill needs manual repair. */
+  incomplete: boolean
   /** True when nothing changed on any surface this run. */
   noOp: boolean
   /**
@@ -180,6 +183,11 @@ export function buildGenerateReport(
   return {
     configPath: path.resolve(configPath),
     dryRun: result.dryRun,
+    incomplete:
+      hasErrors(data.diagnostics) ||
+      data.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'skills-runtime-preserved',
+      ),
     noOp,
     agents,
     ownedEntryArtifacts,
@@ -400,12 +408,17 @@ function planRowsFromOperations(
 
 /** Renders the generate report as the human-facing text block. */
 export function formatGenerateReportText(report: GenerateReport): string {
-  const lines = [
-    report.dryRun
-      ? 'Dry run complete. No files were written.'
-      : 'Generate complete.',
-    `Config: ${report.configPath}`,
-  ]
+  let heading = report.incomplete
+    ? 'Generate incomplete.'
+    : 'Generate complete.'
+
+  if (report.dryRun) {
+    heading = report.incomplete
+      ? 'Dry run found blocked updates. No files were written.'
+      : 'Dry run complete. No files were written.'
+  }
+
+  const lines = [heading, `Config: ${report.configPath}`]
 
   // Nothing touched any surface: a single line, no section headers.
   if (report.noOp) {

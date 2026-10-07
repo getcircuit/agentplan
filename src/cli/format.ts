@@ -94,21 +94,21 @@ export function emitSkillsList(
   return 0
 }
 
-/** Emits the generate report as JSON or text. Text is the default when no format is set. */
+/** Emits the generate report and returns failure when updates remain blocked. */
 export function emitGenerateReport(
   configPath: string,
   data: GenerateReportData,
   format: 'json' | 'text' | undefined,
-): void {
+): number {
   const report = buildGenerateReport(configPath, data)
 
   if (format === 'json') {
     console.log(JSON.stringify(report, null, 2))
-
-    return
+  } else {
+    console.log(formatGenerateReportText(report))
   }
 
-  console.log(formatGenerateReportText(report))
+  return report.incomplete ? 1 : 0
 }
 
 /**
