@@ -37,7 +37,7 @@ jobs:
       # yarn install --immutable, with the private @example-org/* registry token.
       - uses: example-org/monorepo/actions/setup-node@main
         with:
-          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN_READONLY }}
 
       # Manual repair/test: (re)build and attach assets to an already-created
       # release. release.ts --upload builds the CLI tarball/sidecar/manifest,

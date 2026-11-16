@@ -75,7 +75,7 @@ jobs:
       # yarn install --immutable, with the private @example-org/* registry token.
       - uses: example-org/monorepo/actions/setup-node@main
         with:
-          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN_READONLY }}
 
       - name: ShellCheck installer
         run: shellcheck install.sh
