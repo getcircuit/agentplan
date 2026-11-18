@@ -64,6 +64,10 @@
     <Badge role="quiet" title="Matches files already contributed by an earlier pattern">
       covered
     </Badge>
+  {:else if resolution === 'excluded'}
+    <Badge role="quiet" title="An instruction exclusion skips these files">
+      excluded
+    </Badge>
   {:else if resolution === 'matches-nothing'}
     <Badge role="warn" title="A glob that matches no files on disk">
       matches nothing

@@ -34,6 +34,12 @@ type InstructionSource = {
   layer: string
 }
 
+/** An instruction file to skip in the selected outputs. Null selects every output. */
+type InstructionExclusion = {
+  path: string
+  targets: AgentId[] | null
+}
+
 /** Canonicalizes an instruction target set into registry order. */
 function normalizeInstructionTargets(targets: AgentId[]): AgentId[] {
   const selected = new Set(targets)
@@ -44,6 +50,7 @@ function normalizeInstructionTargets(targets: AgentId[]): AgentId[] {
 /** The declared sections of one config layer, normalized to plain shapes. */
 type ConfigLayer = {
   instructions: InstructionSource[]
+  instructionExclusions: InstructionExclusion[]
   skillSources: SourceBucket
   customAgentSources: string[]
   /** Raw skill preference map (key -> "enabled"|"disabled"|"file:..."). */
@@ -105,36 +112,39 @@ function stringArray(value: unknown): string[] {
 }
 
 /** Normalizes valid instruction declarations; shape validation owns errors. */
-function instructionEntries(raw: unknown, layer: string): InstructionSource[] {
-  const instructions = recordAt(raw, 'sources').instructions
+function instructionEntries(
+  raw: unknown,
+  layer: string,
+): Pick<ConfigLayer, 'instructions' | 'instructionExclusions'> {
+  const entries = recordAt(raw, 'sources').instructions
+  const instructions: InstructionSource[] = []
+  const instructionExclusions: InstructionExclusion[] = []
 
-  if (!Array.isArray(instructions)) return []
+  if (!Array.isArray(entries)) return { instructions, instructionExclusions }
 
-  const normalized: InstructionSource[] = []
-
-  for (const entry of instructions) {
+  for (const entry of entries) {
     if (typeof entry === 'string') {
-      normalized.push({ from: entry, targets: null, layer })
+      instructions.push({ from: entry, targets: null, layer })
       continue
     }
 
-    if (
-      !isRecord(entry) ||
-      typeof entry.from !== 'string' ||
-      !Array.isArray(entry.targets) ||
-      !entry.targets.every(isAgentId)
-    ) {
-      continue
-    }
+    if (!isRecord(entry)) continue
 
-    normalized.push({
-      from: entry.from,
-      targets: normalizeInstructionTargets(entry.targets),
-      layer,
-    })
+    const targets =
+      Array.isArray(entry.targets) && entry.targets.every(isAgentId)
+        ? normalizeInstructionTargets(entry.targets)
+        : null
+
+    if (typeof entry.exclude === 'string') {
+      if (entry.targets === undefined || targets) {
+        instructionExclusions.push({ path: entry.exclude, targets })
+      }
+    } else if (typeof entry.from === 'string' && targets) {
+      instructions.push({ from: entry.from, targets, layer })
+    }
   }
 
-  return normalized
+  return { instructions, instructionExclusions }
 }
 
 function recordAt(value: unknown, key: string): Record<string, unknown> {
@@ -213,6 +223,7 @@ function settingsEntries(raw: unknown, layer: string): SettingsEntry[] {
 function emptyLayer(): ConfigLayer {
   return {
     instructions: [],
+    instructionExclusions: [],
     skillSources: { global: [], scoped: [] },
     customAgentSources: [],
     skills: {},
@@ -234,7 +245,7 @@ function configLayer(raw: unknown, layer = 'self'): ConfigLayer {
   const skillSources = recordAt(sources, 'skills')
 
   return {
-    instructions: instructionEntries(raw, layer),
+    ...instructionEntries(raw, layer),
     skillSources: {
       global: stringArray(skillSources.global),
       scoped: stringArray(skillSources.scoped),
@@ -252,6 +263,10 @@ function configLayer(raw: unknown, layer = 'self'): ConfigLayer {
 function mergeLayers(base: ConfigLayer, next: ConfigLayer): ConfigLayer {
   return {
     instructions: [...base.instructions, ...next.instructions],
+    instructionExclusions: [
+      ...base.instructionExclusions,
+      ...next.instructionExclusions,
+    ],
     skillSources: {
       global: [...base.skillSources.global, ...next.skillSources.global],
       scoped: [...base.skillSources.scoped, ...next.skillSources.scoped],
@@ -397,6 +412,7 @@ function loadInheritedConfig(
 
 export {
   type ConfigLayer,
+  type InstructionExclusion,
   type InstructionSource,
   type SettingsEntry,
   type SourceBucket,

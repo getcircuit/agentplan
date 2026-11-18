@@ -19,6 +19,7 @@ import {
 } from './custom-agents/sources.ts'
 import { resolveAgentGate } from './gate.ts'
 import type { TargetPreference } from './gate.ts'
+import { resolveInstructionExclusions } from './instruction-exclusions.ts'
 import { projectIssues } from './issues.ts'
 import type { ProjectedIssue } from './issues.ts'
 import { list } from './list.ts'
@@ -262,7 +263,7 @@ type ResolvedSource = {
   matched?: string[]
   /**
    * Instruction sources only. `files` are what this pattern contributes to
-   * AGENTS.md (empty when it contributes nothing). `matched` are all files it
+   * its instruction outputs. `matched` are all files it
    * matches on disk: for a glob it can exceed `files` (the extras were claimed
    * by an earlier source for the same audience), which `covered` flags. A
    * literal's `matched` still names the existing file when it was covered.
@@ -276,6 +277,7 @@ type ResolvedSource = {
     isGlob: boolean
     covered: boolean
     matched: string[]
+    excluded?: string[]
     resolution: InstructionResolution
     contents: Record<string, string>
   }
@@ -285,6 +287,7 @@ type ResolvedSource = {
 type InstructionResolution =
   | 'files'
   | 'covered'
+  | 'excluded'
   | 'matches-nothing'
   | 'not-found'
 
@@ -539,9 +542,11 @@ function instructionResolution(match: {
   files: string[]
   isGlob: boolean
   covered: boolean
+  excluded: string[]
 }): InstructionResolution {
   if (match.files.length > 0) return 'files'
   if (match.covered) return 'covered'
+  if (match.excluded.length > 0) return 'excluded'
   return match.isGlob ? 'matches-nothing' : 'not-found'
 }
 
@@ -563,15 +568,20 @@ function instructionMatch(
   targets: AgentId[] | null,
   resolved: ListResult['sources'],
   repoRoot: string,
+  isExcluded: ReturnType<typeof resolveInstructionExclusions>,
 ): {
   files: string[]
   isGlob: boolean
   covered: boolean
   matched: string[]
+  excluded?: string[]
   resolution: InstructionResolution
   contents: Record<string, string>
 } {
   const isGlob = pattern.includes('*')
+  const audience = targets ?? [null]
+  const excludedFromAudience = (file: string) =>
+    audience.every((target) => isExcluded(file, target))
   const files = resolved
     .filter(
       (source) =>
@@ -583,6 +593,7 @@ function instructionMatch(
           : !source.matchedBy && source.path === pattern),
     )
     .map((source) => source.path)
+    .filter((file) => !excludedFromAudience(file))
 
   const literalPath = resolveUserPath(repoRoot, pattern)
   const matched = isGlob
@@ -590,14 +601,16 @@ function instructionMatch(
     : isFile(literalPath)
       ? [pattern]
       : []
-  const covered = files.length === 0 && matched.length > 0
+  const excluded = matched.filter(excludedFromAudience)
+  const covered = files.length === 0 && matched.length > excluded.length
 
   return {
     files,
     isGlob,
     covered,
     matched,
-    resolution: instructionResolution({ files, isGlob, covered }),
+    ...(excluded.length > 0 ? { excluded } : {}),
+    resolution: instructionResolution({ files, isGlob, covered, excluded }),
     contents: instructionContents(repoRoot, matched),
   }
 }
@@ -658,6 +671,10 @@ function resolveSources(
   repoRoot: string,
 ): { skills: ResolvedSource[]; instructions: ResolvedSource[] } {
   const resolved = instruction?.sources ?? []
+  const isExcluded = resolveInstructionExclusions(repoRoot, [
+    ...inherited.instructionExclusions,
+    ...user.instructionExclusions,
+  ])
 
   const userInstructionSet = new Set(
     user.instructions.map(
@@ -679,7 +696,13 @@ function resolveSources(
       ...(source.targets ? { key } : {}),
       ...(source.targets ? { targets: source.targets } : {}),
       provenance: userInstructionSet.has(key) ? 'user' : 'inherited',
-      match: instructionMatch(source.from, source.targets, resolved, repoRoot),
+      match: instructionMatch(
+        source.from,
+        source.targets,
+        resolved,
+        repoRoot,
+        isExcluded,
+      ),
     }
   })
 

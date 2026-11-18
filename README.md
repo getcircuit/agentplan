@@ -82,9 +82,9 @@ server to change one field).
 
 ### Instructions
 
-`sources.instructions` is one ordered source list. Strings are universal:
-agentplan concatenates them (base first, then yours) into canonical `AGENTS.md`
-and every dedicated instruction bridge.
+`sources.instructions` lists source paths and exclusions. A string adds a source
+to canonical `AGENTS.md` and every dedicated instruction bridge. Agentplan reads
+base sources first, then local sources.
 
 ```jsonc
 "instructions": ["AGENTS.base.md", "AGENTS.*.md"]
@@ -108,6 +108,12 @@ harness-specific content, so Agentplan rejects them as targeted audiences.
 Convention: `AGENTS.base.md` is the shared core; `AGENTS.*.md` (e.g.
 `AGENTS.role.md`, `AGENTS.user.md`) are overlays. `*` globs expand and assemble
 in order.
+
+Add `{ "exclude": "AGENTS.startup.md" }` to skip a file in all generated
+instructions, including matches from inherited globs. Add
+`"targets": ["claudeCode"]` to restrict the exclusion to `CLAUDE.md`.
+See [instruction exclusions](docs/usage.md#exclude-a-file-from-generated-instructions)
+for the config and CLI example.
 
 ### Skills
 

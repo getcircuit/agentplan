@@ -17,7 +17,12 @@ import {
 } from './agents/index.ts'
 import type { AgentId } from './agents/contract.ts'
 import { configLayer, loadInheritedConfig } from './declared-config.ts'
-import type { ConfigLayer, InstructionSource } from './declared-config.ts'
+import type {
+  ConfigLayer,
+  InstructionExclusion,
+  InstructionSource,
+} from './declared-config.ts'
+import { resolveInstructionExclusions } from './instruction-exclusions.ts'
 import {
   hasErrors,
   notice as diagNotice,
@@ -84,6 +89,7 @@ type GeneratorContext = {
 
 type ResolvedConfig = {
   instructionSources: InstructionSource[]
+  instructionExclusions: InstructionExclusion[]
   /** The unified root gate, keyed by AgentId, validated and merged. */
   targets: Record<string, TargetPreference>
   mcp: McpConfig
@@ -164,7 +170,11 @@ type GenerateResult = {
 
 /** Sources section shape — shared between base and user configs. */
 type SourcesConfig = {
-  instructions?: Array<string | { from: string; targets: AgentId[] }>
+  instructions?: Array<
+    | string
+    | { from: string; targets: AgentId[] }
+    | { exclude: string; targets?: AgentId[] }
+  >
   skills?: {
     global?: string[]
     scoped?: string[]
@@ -276,7 +286,7 @@ function resolveConfig(
   userConfig: UserConfig,
   inherited: ConfigLayer,
 ): ResolvedConfig {
-  const userInstructions = configLayer(userConfig).instructions
+  const user = configLayer(userConfig)
 
   const targetsResult = resolveRootTargets(
     inherited.targets,
@@ -308,8 +318,12 @@ function resolveConfig(
   return {
     instructionSources: mergeInstructionSources(
       inherited.instructions,
-      userInstructions,
+      user.instructions,
     ),
+    instructionExclusions: [
+      ...inherited.instructionExclusions,
+      ...user.instructionExclusions,
+    ],
     targets: targetsResult.value,
     mcp: mcpResult.value,
   }
@@ -497,10 +511,11 @@ function resolveAllSources(
   return resolvedEntries
 }
 
-/** Selects one output's audience and deduplicates concrete files, first wins. */
+/** Selects the files for one output after checking exclusions. */
 function selectInstructionSources(
   entries: ResolvedInstructionEntry[],
   target: AgentId | null,
+  isExcluded: ReturnType<typeof resolveInstructionExclusions>,
 ): ResolvedInstructionEntry[] {
   const seen = new Set<string>()
   const selected: ResolvedInstructionEntry[] = []
@@ -510,7 +525,9 @@ function selectInstructionSources(
       entry.targets === null ||
       (target !== null && entry.targets.includes(target))
 
-    if (!included || seen.has(entry.path)) continue
+    if (!included || seen.has(entry.path) || isExcluded(entry.path, target)) {
+      continue
+    }
     seen.add(entry.path)
     selected.push(entry)
   }
@@ -546,6 +563,7 @@ function checkInstructionSourcesProduceContent(
   configuredPatterns: InstructionSource[],
   resolvedSources: Array<{ path: string; matchedBy?: string }>,
   sourceContents: SourceContentMap,
+  hadMatchesBeforeExclusions: boolean,
 ): Diagnostic | null {
   const sourcesWithContent = resolvedSources.filter((source) =>
     sourceHasContent(sourceContents, source.path),
@@ -559,9 +577,11 @@ function checkInstructionSourcesProduceContent(
     detail =
       'No instruction patterns are configured. Add files under sources.instructions in agentplan.jsonc, or set "extends" to a base config that does.'
   } else if (resolvedSources.length === 0) {
-    detail = `Configured patterns matched no files: ${displayListFormatter.format(
-      configuredPatterns.map((source) => source.from),
-    )}`
+    detail = hadMatchesBeforeExclusions
+      ? 'Instruction exclusions skipped every file matched for AGENTS.md.'
+      : `Configured patterns matched no files: ${displayListFormatter.format(
+          configuredPatterns.map((source) => source.from),
+        )}`
   } else {
     detail = `Configured patterns matched files but every match was empty or whitespace-only: ${displayListFormatter.format(
       resolvedSources.map((source) => source.path),
@@ -843,6 +863,17 @@ function collectAgentMcpDiagnostics(
 
 /** Generates the agentplan.schema.json contract including target and skill preference validation. */
 function buildUserSchema(): Record<string, unknown> {
+  const instructionTargets = {
+    type: 'array',
+    minItems: 1,
+    uniqueItems: true,
+    items: {
+      enum: AGENTS.filter(
+        (agent) => agentBridgeInstructionPaths(agent).length > 0,
+      ).map((agent) => agent.id),
+    },
+  }
+
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     title: 'Agentplan Configuration',
@@ -865,7 +896,7 @@ function buildUserSchema(): Record<string, unknown> {
           instructions: {
             type: 'array',
             description:
-              'Ordered Markdown sources. Strings are universal; targeted objects reach only the named agents’ dedicated instruction bridges.',
+              'Ordered Markdown sources and file exclusions. Omit targets on an exclusion to apply it to every output.',
             items: {
               oneOf: [
                 { type: 'string' },
@@ -875,17 +906,16 @@ function buildUserSchema(): Record<string, unknown> {
                   required: ['from', 'targets'],
                   properties: {
                     from: { type: 'string', minLength: 1 },
-                    targets: {
-                      type: 'array',
-                      minItems: 1,
-                      uniqueItems: true,
-                      items: {
-                        enum: AGENTS.filter(
-                          (agent) =>
-                            agentBridgeInstructionPaths(agent).length > 0,
-                        ).map((agent) => agent.id),
-                      },
-                    },
+                    targets: instructionTargets,
+                  },
+                },
+                {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['exclude'],
+                  properties: {
+                    exclude: { type: 'string', minLength: 1 },
+                    targets: instructionTargets,
                   },
                 },
               ],
@@ -1249,7 +1279,22 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolved.instructionSources,
     diagnostics,
   )
-  const resolvedSources = selectInstructionSources(allResolvedSources, null)
+  const isExcluded = resolveInstructionExclusions(
+    ctx.rootDir,
+    resolved.instructionExclusions,
+  )
+  const resolvedSources = selectInstructionSources(
+    allResolvedSources,
+    null,
+    isExcluded,
+  )
+  const sourcesByAgent = AGENT_IDS.map(
+    (agentId) =>
+      [
+        agentId,
+        selectInstructionSources(allResolvedSources, agentId, isExcluded),
+      ] as const,
+  )
 
   // One read per source feeds both the empty-content check and assembly.
   const sourceContents = loadSourceContents(ctx, allResolvedSources)
@@ -1257,6 +1302,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolved.instructionSources.filter((source) => source.targets === null),
     resolvedSources,
     sourceContents,
+    allResolvedSources.some((source) => source.targets === null),
   )
 
   if (emptyInstructionsDiagnostic) {
@@ -1265,8 +1311,8 @@ function generate(options: GeneratorOptions): GenerateResult {
 
   const contributingEntries = new Set<ResolvedInstructionEntry>(resolvedSources)
 
-  for (const agentId of AGENT_IDS) {
-    for (const entry of selectInstructionSources(allResolvedSources, agentId)) {
+  for (const [, sources] of sourcesByAgent) {
+    for (const entry of sources) {
       contributingEntries.add(entry)
     }
   }
@@ -1353,12 +1399,9 @@ function generate(options: GeneratorOptions): GenerateResult {
 
   const agentsContent = assembleContent(resolvedSources, sourceContents)
   const instructionContentByAgent = Object.fromEntries(
-    AGENT_IDS.map((agentId) => [
+    sourcesByAgent.map(([agentId, sources]) => [
       agentId,
-      assembleContent(
-        selectInstructionSources(allResolvedSources, agentId),
-        sourceContents,
-      ),
+      assembleContent(sources, sourceContents),
     ]),
   ) as Record<AgentId, string>
   const previousOwnedArtifacts = readPreviousOwnedArtifacts(previousLock)
@@ -1498,13 +1541,22 @@ function expectedInstructionContents(configPath: string): {
     resolved.instructionSources,
     diagnostics,
   )
-  const resolvedSources = selectInstructionSources(allResolvedSources, null)
+  const isExcluded = resolveInstructionExclusions(
+    ctx.rootDir,
+    resolved.instructionExclusions,
+  )
+  const resolvedSources = selectInstructionSources(
+    allResolvedSources,
+    null,
+    isExcluded,
+  )
 
   const sourceContents = loadSourceContents(ctx, allResolvedSources)
   const emptyInstructionsDiagnostic = checkInstructionSourcesProduceContent(
     resolved.instructionSources.filter((source) => source.targets === null),
     resolvedSources,
     sourceContents,
+    allResolvedSources.some((source) => source.targets === null),
   )
 
   if (emptyInstructionsDiagnostic) {
@@ -1517,7 +1569,7 @@ function expectedInstructionContents(configPath: string): {
       AGENT_IDS.map((agentId) => [
         agentId,
         assembleContent(
-          selectInstructionSources(allResolvedSources, agentId),
+          selectInstructionSources(allResolvedSources, agentId, isExcluded),
           sourceContents,
         ),
       ]),

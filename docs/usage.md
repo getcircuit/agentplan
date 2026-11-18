@@ -8,9 +8,9 @@ Agentplan resolves one config into instructions, skills, MCP, settings, custom-a
 
 ## Instruction sources
 
-`sources.instructions` is one ordered array. A string is universal and
-contributes to canonical `AGENTS.md` plus every dedicated instruction bridge. A
-targeted entry has exactly `from` and `targets`:
+`sources.instructions` is an array of Markdown sources and exclusions. A string
+adds a source to canonical `AGENTS.md` and every dedicated instruction bridge.
+An object with `from` and `targets` adds a source to the named bridges.
 
 ```jsonc
 {
@@ -32,8 +32,31 @@ The root `targets` gate controls output, not declaration validity: a targeted
 source remains valid while its harness is disabled, but no bridge is written
 until that harness is enabled.
 
-Strings remain the normal form for shared instructions. There are no content
-markers, destination paths, wildcard audiences, replacement modes, or aliases.
+### Exclude a file from generated instructions
+
+Add an object with `exclude` to skip a file after Agentplan resolves the source
+paths and globs. The exclusion applies to inherited and local sources regardless
+of where the exclusion sits in the array. Use the path of the file, relative to
+the root config or absolute.
+
+```jsonc
+{
+  "sources": {
+    "instructions": [
+      { "exclude": "AGENTS.local.md" },
+      { "exclude": "AGENTS.startup.md", "targets": ["claudeCode"] },
+    ],
+  },
+}
+```
+
+Omit `targets` to exclude the file from every generated instruction file,
+including `AGENTS.md`. With `targets`, Agentplan skips the file only in the
+named instruction bridges. Run `agentplan generate` to apply the exclusions.
+Edit exclusions in `agentplan.jsonc`.
+
+If you exclude every source for `AGENTS.md`, Agentplan writes only the generated
+header and warns that all matching sources were excluded.
 
 ## CLI reference
 

@@ -483,6 +483,55 @@ describe('top-level commands', () => {
     }
   })
 
+  test.each([
+    {
+      audience: 'every output',
+      exclusion: { exclude: './docs/startup.md' },
+      includedElsewhere: false,
+    },
+    {
+      audience: 'Claude only',
+      exclusion: { exclude: './docs/startup.md', targets: ['claudeCode'] },
+      includedElsewhere: true,
+    },
+  ])(
+    'excludes an inherited file from $audience even when a local glob includes it',
+    ({ exclusion, includedElsewhere }) => {
+      const tempRoot = makeMinimalWorkspace({
+        baseConfig: {
+          sources: { instructions: ['AGENTS.base.md', 'docs/startup.md'] },
+          skills: {},
+        },
+        agentplanConfig: {
+          extends: './agentplan.default.json',
+          sources: { instructions: [exclusion, 'docs/*.md'] },
+          targets: { claudeCode: 'enabled', gemini: 'enabled' },
+        },
+        sourceFiles: {
+          'docs/startup.md': '# Start a session\n',
+          'docs/shared.md': '# Shared rules\n',
+        },
+      })
+
+      const generated = runAgentplanCli(['generate'], tempRoot)
+      expect(generated.status, generated.stderr).toBe(0)
+
+      for (const [artifact, includesStartup] of [
+        ['AGENTS.md', includedElsewhere],
+        ['CLAUDE.md', false],
+        ['GEMINI.md', includedElsewhere],
+      ] as const) {
+        const content = fs.readFileSync(path.join(tempRoot, artifact), 'utf8')
+        expect(content).toContain('# Base')
+        expect(content).toContain('# Shared rules')
+        expect(content.includes('# Start a session')).toBe(includesStartup)
+      }
+
+      const healthy = runAgentplanCli(['doctor'], tempRoot)
+      expect(healthy.status, healthy.stderr).toBe(0)
+    },
+  )
+
   test('list fails when lock is missing', () => {
     const tempRoot = makeMinimalWorkspace()
 

@@ -353,6 +353,39 @@ test('treats a literal source that disappears during state resolution as absent'
   }
 })
 
+test('reports a file skipped by an exclusion as excluded', () => {
+  const configPath = tempConfig(`{
+    "sources": {
+      "instructions": [
+        "shared.md",
+        { "from": "startup.md", "targets": ["claudeCode"] },
+        { "exclude": "startup.md", "targets": ["claudeCode"] }
+      ]
+    },
+    "targets": { "claudeCode": "enabled" }
+  }`)
+  const root = path.dirname(configPath)
+  fs.writeFileSync(path.join(root, 'shared.md'), '# Shared')
+  fs.writeFileSync(path.join(root, 'startup.md'), '# Startup')
+
+  applyGenerateOutputs({
+    configPath,
+    result: generate({ configPath, detectedTargets: new Set<AgentId>() }),
+    skillOutputs: null,
+  })
+
+  const sources = resolveState({ configPath }).config.sources.instructions
+
+  expect(
+    sources.find((source) => source.path === 'startup.md')?.match,
+  ).toMatchObject({
+    files: [],
+    matched: ['startup.md'],
+    excluded: ['startup.md'],
+    resolution: 'excluded',
+  })
+})
+
 test('a glob that contributes nothing but matches a file on disk reads as covered', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
 

@@ -25,6 +25,7 @@ test('configLayer extracts the declared sections, ignoring noise', () => {
       { from: 'AGENTS.md', targets: null, layer: 'self' },
       { from: 'docs/*.md', targets: null, layer: 'self' },
     ],
+    instructionExclusions: [],
     skillSources: { global: ['g'], scoped: ['s'] },
     customAgentSources: [],
     skills: {},
@@ -83,6 +84,7 @@ test('configLayer extracts the skill preference map', () => {
 test('configLayer degrades to empty sections for a non-object', () => {
   expect(configLayer(null)).toEqual({
     instructions: [],
+    instructionExclusions: [],
     skillSources: { global: [], scoped: [] },
     customAgentSources: [],
     skills: {},

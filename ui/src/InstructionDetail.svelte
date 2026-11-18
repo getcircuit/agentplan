@@ -29,6 +29,7 @@
   const count = $derived(source.match?.files.length ?? 0)
   const files = $derived(source.match?.files ?? [])
   const matched = $derived(source.match?.matched ?? [])
+  const excluded = $derived(source.match?.excluded ?? [])
 </script>
 
 <DetailHeader title={abs(source.path)}>
@@ -40,6 +41,10 @@
     {:else if resolution === 'covered'}
       <Badge role="quiet" title="Matches files already contributed by an earlier pattern">
         covered
+      </Badge>
+    {:else if resolution === 'excluded'}
+      <Badge role="quiet" title="An instruction exclusion skips these files">
+        excluded
       </Badge>
     {:else if resolution === 'matches-nothing'}
       <Badge role="warn" title="A glob that matches no files on disk">
@@ -75,7 +80,7 @@
 
 <div class="body">
   {#if source.targets}
-    <p class="muted">Included only in {source.targets.join(', ')} instruction bridges.</p>
+    <p class="muted">Targets {source.targets.join(', ')} instruction bridges.</p>
   {/if}
   {#if matched.length === 0}
     <p class="muted">This pattern contributes no content right now.</p>
@@ -88,7 +93,11 @@
         <li class="file" class:covered={!contributes}>
           <div class="file-head">
             <span class="file-path">{abs(file)}</span>
-            {#if !contributes}
+            {#if excluded.includes(file)}
+              <span class="covered-tag" title="Skipped by an instruction exclusion">
+                excluded
+              </span>
+            {:else if !contributes}
               <span class="covered-tag" title="Already contributed by an earlier pattern">
                 covered
               </span>

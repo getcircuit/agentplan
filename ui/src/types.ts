@@ -130,7 +130,8 @@ export type Source = {
     isGlob: boolean
     covered: boolean
     matched: string[]
-    resolution: 'files' | 'covered' | 'matches-nothing' | 'not-found'
+    excluded?: string[]
+    resolution: 'files' | 'covered' | 'excluded' | 'matches-nothing' | 'not-found'
     contents: Record<string, string>
   }
 }

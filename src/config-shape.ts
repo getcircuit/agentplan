@@ -47,27 +47,31 @@ function validateInstructionEntry(
     diagnostics.push(
       diagError(
         'config-shape-sources-instructions',
-        `agentplan config ${source} must be a string or an object with from and targets`,
+        `agentplan config ${source} must be a string, an object with from and targets, or an exclusion`,
       ),
     )
     return
   }
 
+  const pathKey = 'exclude' in item ? 'exclude' : 'from'
   validateNoExtraKeys(
     item,
-    ['from', 'targets'],
+    [pathKey, 'targets'],
     `agentplan config ${source}`,
     diagnostics,
   )
 
-  if (typeof item.from !== 'string' || item.from.length === 0) {
+  const instructionPath = item[pathKey]
+  if (typeof instructionPath !== 'string' || instructionPath.length === 0) {
     diagnostics.push(
       diagError(
         'config-shape-sources-instructions',
-        `agentplan config ${source}.from must be a non-empty string`,
+        `agentplan config ${source}.${pathKey} must be a non-empty string`,
       ),
     )
   }
+
+  if (pathKey === 'exclude' && item.targets === undefined) return
 
   if (!Array.isArray(item.targets) || item.targets.length === 0) {
     diagnostics.push(
