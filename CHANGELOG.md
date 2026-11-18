@@ -30,6 +30,12 @@
 
 
 
+
+## 0.13.0
+<sub>2026-11-18</sub>
+
+- *(minor)* Allow instruction files to be excluded from all generated instructions or selected harness bridges.
+
 ## 0.12.3
 <sub>2026-10-07</sub>
 
