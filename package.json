@@ -4,7 +4,8 @@
   "private": true,
   "bin": "./dist/cli.mjs",
   "files": [
-    "dist"
+    "dist",
+    "docs"
   ],
   "type": "module",
   "imports": {

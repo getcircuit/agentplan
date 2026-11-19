@@ -49,6 +49,7 @@ import { parseArgs, styleText } from 'node:util'
 import { parseNpmPackReport } from './npm-pack-report.ts'
 import { deriveTag, versionFromTag } from './release-target.ts'
 import { remoteTagExists } from './remote-tags.ts'
+import { assertReleaseGuides } from './release-guides.ts'
 import { parseReleaseManifest } from '../../src/install/release-manifest.ts'
 import { assertSafeTarEntries } from '../../src/update/tar-safety.ts'
 
@@ -381,6 +382,9 @@ function validate({
   }
 
   logSuccess('tarball contains package/dist/ui/index.html')
+
+  assertReleaseGuides(entries)
+  logSuccess('tarball contains all CLI guides')
 }
 
 function printDryRunReport({

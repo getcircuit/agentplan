@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 
+import { instructionPatterns } from './instruction-config.ts'
 import { hasErrors, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { AgentId } from './agents/contract.ts'
@@ -28,15 +29,15 @@ type SourceBucket = { global: string[]; scoped: string[] }
  * model. `targets: null` means the source is universal.
  */
 type InstructionSource = {
-  from: string
+  pattern: string
   targets: AgentId[] | null
   /** Config layer that declared the source (`self` or an extends path). */
   layer: string
 }
 
-/** An instruction file to skip in the selected outputs. Null selects every output. */
+/** An instruction pattern to exclude in the selected outputs. Null selects every output. */
 type InstructionExclusion = {
-  path: string
+  pattern: string
   targets: AgentId[] | null
 }
 
@@ -124,7 +125,9 @@ function instructionEntries(
 
   for (const entry of entries) {
     if (typeof entry === 'string') {
-      instructions.push({ from: entry, targets: null, layer })
+      if (entry.length > 0) {
+        instructions.push({ pattern: entry, targets: null, layer })
+      }
       continue
     }
 
@@ -135,12 +138,16 @@ function instructionEntries(
         ? normalizeInstructionTargets(entry.targets)
         : null
 
-    if (typeof entry.exclude === 'string') {
-      if (entry.targets === undefined || targets) {
-        instructionExclusions.push({ path: entry.exclude, targets })
+    if (entry.targets !== undefined && targets === null) continue
+
+    if ('exclude' in entry) {
+      for (const pattern of instructionPatterns(entry.exclude) ?? []) {
+        instructionExclusions.push({ pattern, targets })
       }
-    } else if (typeof entry.from === 'string' && targets) {
-      instructions.push({ from: entry.from, targets, layer })
+    } else {
+      for (const pattern of instructionPatterns(entry.include) ?? []) {
+        instructions.push({ pattern, targets, layer })
+      }
     }
   }
 

@@ -6,61 +6,34 @@ description: CLI reference, config reference, worked recipes, decisions, and tes
 
 Agentplan resolves one config into instructions, skills, MCP, settings, custom-agent, and native-file surfaces for each harness. This document covers the CLI, config, worked recipes, design decisions, and testing approach.
 
+## Contents
+
+- [Instruction sources](#instruction-sources)
+- [CLI reference](#cli-reference)
+- [Config reference](#config-reference)
+- [Native files](#sourcesfiles)
+- [Settings](#sourcessettings)
+- [Worked recipes](#worked-recipes)
+- [Decisions and failure model](#decisions-and-failure-model)
+- [Testing approach](#testing-approach)
+- [Troubleshooting](#troubleshooting)
+
 ## Instruction sources
 
-`sources.instructions` is an array of Markdown sources and exclusions. A string
-adds a source to canonical `AGENTS.md` and every dedicated instruction bridge.
-An object with `from` and `targets` adds a source to the named bridges.
-
-```jsonc
-{
-  "sources": {
-    "instructions": [
-      "AGENTS.base.md",
-      { "from": "CLAUDE.extra.md", "targets": ["claudeCode"] },
-    ],
-  },
-}
-```
-
-Base entries precede user entries. Each output filters that one stream, expands
-globs, and keeps the first occurrence of a concrete file. `AGENTS.md` selects
-only strings; a dedicated bridge selects strings plus entries naming its agent.
-`targets` must be non-empty, duplicate-free supported agent ids. An agent that
-reads `AGENTS.md` directly cannot isolate targeted content and is rejected.
-The root `targets` gate controls output, not declaration validity: a targeted
-source remains valid while its harness is disabled, but no bridge is written
-until that harness is enabled.
-
-### Exclude a file from generated instructions
-
-Add an object with `exclude` to skip a file after Agentplan resolves the source
-paths and globs. The exclusion applies to inherited and local sources regardless
-of where the exclusion sits in the array. Use the path of the file, relative to
-the root config or absolute.
-
-```jsonc
-{
-  "sources": {
-    "instructions": [
-      { "exclude": "AGENTS.local.md" },
-      { "exclude": "AGENTS.startup.md", "targets": ["claudeCode"] },
-    ],
-  },
-}
-```
-
-Omit `targets` to exclude the file from every generated instruction file,
-including `AGENTS.md`. With `targets`, Agentplan skips the file only in the
-named instruction bridges. Run `agentplan generate` to apply the exclusions.
-Edit exclusions in `agentplan.jsonc`.
-
-If you exclude every source for `AGENTS.md`, Agentplan writes only the generated
-header and warns that all matching sources were excluded.
+See [Agentplan instruction sources](instructions.md) for the config shape,
+glob syntax, exclusion rules, and examples. Run `agentplan docs instructions`
+to read the guide from the installed CLI.
 
 ## CLI reference
 
 The binary is `agentplan`. Without `--config`, it walks upward from the current directory to find the nearest `agentplan.jsonc` (then `agentplan.json`), stopping at your home directory. Pass `--config <path>` to override.
+
+### docs
+
+Run `agentplan docs` to list the guides shipped with your version.
+Run `agentplan docs <topic>` to print one as Markdown. For example, use
+`agentplan docs instructions` to look up instruction patterns and exclusions.
+You can read the guides offline from any directory.
 
 ### generate
 

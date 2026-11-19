@@ -23,9 +23,10 @@ import {
 } from './declared-config.ts'
 import { customAgentSourceGuardTargets } from './custom-agents/sources.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import { resolveInstructionPath } from './instructions.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
 import { resolveUserPath } from './paths.ts'
-import { isGlobPattern, patternMatchesPath } from './source-glob.ts'
+import { compilePathMatcher, isGlobPattern } from './source-glob.ts'
 import { runtimeSkillsRoot } from './skills/index.ts'
 import { resolveSourcePath } from './skills/skill-helpers.ts'
 import { candidateDir, detectOverlaps } from './source-output-guard.ts'
@@ -88,29 +89,6 @@ function directorySourceCandidates(
 }
 
 /**
- * Resolves one FILE-shaped source pattern (an instruction file/glob, or a
- * custom-agent file/glob) into a labeled candidate, compared as a LITERAL path
- * (glob metacharacters included). File sources are not directories: the unsafe
- * cases are a source file equal to a managed output (e.g. sourcing the generated
- * AGENTS.md) or a source path nested inside a managed output dir (e.g.
- * `.claude/agents/*.md`), both of which the literal comparison catches. It
- * intentionally does NOT reduce a glob to its containing directory — a root-level
- * file glob like `AGENTS.*.md` (declared by the default base config) would
- * collapse to the repo root and be flagged as "containing" every output, a false
- * positive on a valid config.
- */
-function literalSourceCandidate(
-  rootDir: string,
-  family: SourceFamily,
-  pattern: string,
-): LabeledCandidate {
-  return {
-    label: `${family}: ${pattern}`,
-    dir: candidateDir(resolveUserPath(rootDir, pattern)),
-  }
-}
-
-/**
  * Keeps safe file globs precise while also guarding every managed output they
  * could read, including outputs that do not exist yet. Without those future
  * candidates, one generation can create a bridge that feeds itself on the next.
@@ -120,16 +98,17 @@ function instructionSourceCandidates(
   pattern: string,
   outputRelativePaths: string[],
 ): LabeledCandidate[] {
-  const candidates = [literalSourceCandidate(rootDir, 'instructions', pattern)]
+  const sourcePath = resolveInstructionPath(rootDir, pattern)
+  const candidates = [
+    { label: `instructions: ${pattern}`, dir: candidateDir(sourcePath) },
+  ]
 
   if (!isGlobPattern(pattern)) return candidates
 
-  const absolutePattern = resolveUserPath(rootDir, pattern)
+  const matchesOutput = compilePathMatcher(sourcePath)
 
   for (const outputPath of outputRelativePaths) {
-    if (
-      !patternMatchesPath(absolutePattern, resolveUserPath(rootDir, outputPath))
-    ) {
+    if (!matchesOutput(resolveUserPath(rootDir, outputPath))) {
       continue
     }
     candidates.push({
@@ -143,9 +122,8 @@ function instructionSourceCandidates(
 
 /**
  * Every declared source across all four families, resolved through the exact
- * path resolution each surface generator uses (glob-aware for skills/custom
- * agents, dir-portion-only for instructions), as labeled candidates ready for
- * the overlap engine. Base (`extends`, one level deep) and user config sources
+ * path resolution each surface generator uses, as candidates for the overlap
+ * check. Base (`extends`, one level deep) and user config sources
  * are both included, mirroring how each surface generator merges them.
  */
 function declaredSourceCandidates(
@@ -192,7 +170,7 @@ function declaredSourceCandidates(
       })),
     ),
     ...merged.instructions.flatMap((source) =>
-      instructionSourceCandidates(rootDir, source.from, outputRelativePaths),
+      instructionSourceCandidates(rootDir, source.pattern, outputRelativePaths),
     ),
   ]
 }

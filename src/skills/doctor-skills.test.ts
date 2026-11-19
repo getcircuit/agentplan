@@ -237,7 +237,9 @@ test('skills doctor leaves targeted instruction validation to its owning surface
   writeJson({
     data: {
       sources: {
-        instructions: [{ from: 'CLAUDE.overlay.md', targets: ['claudeCode'] }],
+        instructions: [
+          { include: 'CLAUDE.overlay.md', targets: ['claudeCode'] },
+        ],
         skills: { global: [], scoped: [] },
       },
       skills: { '*': 'enabled' },

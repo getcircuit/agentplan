@@ -86,6 +86,7 @@ Start from what you are trying to do:
 | I want to...                                         | Go to                                                  |
 | ---------------------------------------------------- | ------------------------------------------------------ |
 | Add an MCP server to my workspace                    | [usage.md](usage.md) (config reference + recipes)      |
+| Include or exclude files from generated instructions | [instructions.md](instructions.md)                     |
 | Enable a specific tool's config file                 | [usage.md](usage.md) (worked recipes)                  |
 | Understand why a file was preserved or not rewritten | [lifecycle.md](lifecycle.md) (ownership state machine) |
 | Add a new agent or change detection                  | [harnesses.md](harnesses.md) (adding a new agent)      |
@@ -99,6 +100,7 @@ Or by document:
 | Doc                                      | What it covers                                                                                                                                                       |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [usage.md](usage.md)                     | CLI commands and flags, config reference (`agentplan.jsonc` shape), base/user merge rules, testing approach                                                          |
+| [instructions.md](instructions.md)       | Instruction sources, exclusions, glob syntax, and harness targets                                                                                                    |
 | [lifecycle.md](lifecycle.md)             | The full MCP materialization pipeline, lock ownership, drift detection, and artifact cleanup                                                                         |
 | [harnesses.md](harnesses.md)             | The `Agent` type, every registered agent, detection logic, and how to add a new agent                                                                                |
 | [output-families.md](output-families.md) | The four output families (`opencode`, `mcpServers`, `codexToml`, `vscodeServers`), how per-agent adapters map `McpConfig` to artifact content, and output validation |

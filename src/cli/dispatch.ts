@@ -14,9 +14,9 @@ import {
 import type { CliContext } from './context.ts'
 
 /**
- * Commands the update notifier stays silent for: the install lifecycle (which
- * has its own version reporting), the hidden probe (no recursion), and the help
- * and version short-lived meta commands where a nag would be noise.
+ * Commands that skip update notifications: install commands report their own
+ * versions, the update probe must avoid recursion, and meta commands run
+ * independently of update checks.
  */
 const NO_NOTIFY_COMMANDS = new Set([
   'update',
@@ -24,6 +24,7 @@ const NO_NOTIFY_COMMANDS = new Set([
   'uninstall',
   '__update-check',
   'help',
+  'docs',
   'version',
 ])
 

@@ -1,11 +1,11 @@
 import { modify, applyEdits, parse } from './vendor/jsonc-parser.mjs'
 import type { JSONPath } from './vendor/jsonc-parser.mjs'
 import { skillPreferenceKeyPatternSource } from './user-config-contract.ts'
+import { AGENTS, isAgentId } from './agents/index.ts'
 import {
-  AGENTS,
-  agentBridgeInstructionPaths,
-  isAgentId,
-} from './agents/index.ts'
+  instructionPatterns,
+  instructionTargets,
+} from './instruction-config.ts'
 import type { AgentId } from './agents/contract.ts'
 import { normalizeInstructionTargets } from './declared-config.ts'
 import { isRecord } from './validation.ts'
@@ -79,12 +79,6 @@ const mcpNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 /** The top-level config keys that hold user overrides, cleared by config.reset. */
 const OVERRIDE_SECTIONS = ['skills', 'targets', 'mcp', 'sources'] as const
 const AGENT_IDS = new Set<string>(AGENTS.map((agent) => agent.id))
-const TARGETABLE_INSTRUCTION_AGENTS = new Set<AgentId>(
-  AGENTS.filter((agent) => agentBridgeInstructionPaths(agent).length > 0).map(
-    (agent) => agent.id,
-  ),
-)
-
 /** Reads the array currently at a config path, or an empty array if it is missing. */
 function arrayAt(configText: string, path: readonly string[]): unknown[] {
   let node: unknown = parse(configText)
@@ -106,7 +100,7 @@ function validInstructionTargets(targets: AgentId[]): boolean {
   return (
     targets.length > 0 &&
     new Set(targets).size === targets.length &&
-    targets.every((target) => TARGETABLE_INSTRUCTION_AGENTS.has(target))
+    targets.every((target) => instructionTargets.includes(target))
   )
 }
 
@@ -152,12 +146,15 @@ function instructionEntryMatches(
   pattern: string,
   targets: AgentId[] | undefined,
 ): boolean {
-  if (!targets) return value === pattern
+  if (typeof value === 'string') return !targets && value === pattern
+  if (!isRecord(value) || 'exclude' in value) return false
 
+  const sameAudience = targets
+    ? sameTargetSet(value.targets, targets)
+    : value.targets === undefined
   return (
-    isRecord(value) &&
-    value.from === pattern &&
-    sameTargetSet(value.targets, targets)
+    sameAudience &&
+    instructionPatterns(value.include)?.includes(pattern) === true
   )
 }
 
@@ -183,7 +180,7 @@ function planInstructionAdd(
   return one({
     path: [...arrayPath, items.length],
     value: normalizedTargets
-      ? { from: pattern, targets: normalizedTargets }
+      ? { include: pattern, targets: normalizedTargets }
       : pattern,
     isArrayInsertion: true,
   })
@@ -195,12 +192,33 @@ function planInstructionRemove(
   targets: AgentId[] | undefined,
 ): EditPlan {
   const arrayPath = ['sources', 'instructions']
-  const index = arrayAt(configText, arrayPath).findIndex((item) =>
-    instructionEntryMatches(item, pattern, targets),
-  )
+  const entries = arrayAt(configText, arrayPath)
+  const edits: SingleEdit[] = []
 
-  if (index === -1) return { error: `Not found: ${pattern}` }
-  return one({ path: [...arrayPath, index], value: undefined })
+  for (const [index, entry] of entries.entries()) {
+    if (!instructionEntryMatches(entry, pattern, targets)) continue
+
+    const entryPath = [...arrayPath, index]
+    const include = isRecord(entry) ? entry.include : undefined
+
+    if (Array.isArray(include) && include.some((item) => item !== pattern)) {
+      for (const [patternIndex, item] of include.entries()) {
+        if (item === pattern) {
+          edits.push({
+            path: [...entryPath, 'include', patternIndex],
+            value: undefined,
+          })
+        }
+      }
+    } else {
+      edits.push({ path: entryPath, value: undefined })
+    }
+  }
+
+  if (edits.length === 0) return { error: `Not found: ${pattern}` }
+
+  // Delete higher array indexes first so remaining edit paths stay valid.
+  return { edits: edits.reverse() }
 }
 
 /**

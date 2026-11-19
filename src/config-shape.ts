@@ -1,10 +1,11 @@
 import { error as diagError } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import { isAgentId } from './agents/index.ts'
 import {
-  agentBridgeInstructionPaths,
-  isAgentId,
-  getAgent,
-} from './agents/index.ts'
+  instructionPatternKeys,
+  instructionPatterns,
+  instructionTargets,
+} from './instruction-config.ts'
 import { userConfigAllowedKeys } from './user-config-contract.ts'
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -42,36 +43,52 @@ function validateInstructionEntry(
 ): void {
   const source = `sources.instructions[${index}]`
 
-  if (typeof item === 'string') return
+  if (typeof item === 'string' && instructionPatterns(item)) return
   if (!isPlainObject(item)) {
     diagnostics.push(
       diagError(
         'config-shape-sources-instructions',
-        `agentplan config ${source} must be a string, an object with from and targets, or an exclusion`,
+        `agentplan config ${source} must be a non-empty string or an object with exactly one of include or exclude`,
       ),
     )
+
     return
   }
 
-  const pathKey = 'exclude' in item ? 'exclude' : 'from'
   validateNoExtraKeys(
     item,
-    [pathKey, 'targets'],
+    [...instructionPatternKeys, 'targets'],
     `agentplan config ${source}`,
     diagnostics,
   )
 
-  const instructionPath = item[pathKey]
-  if (typeof instructionPath !== 'string' || instructionPath.length === 0) {
+  const [pathKey, secondPathKey] = instructionPatternKeys.filter(
+    (key) => key in item,
+  )
+
+  if (pathKey === undefined || secondPathKey !== undefined) {
     diagnostics.push(
       diagError(
         'config-shape-sources-instructions',
-        `agentplan config ${source}.${pathKey} must be a non-empty string`,
+        `agentplan config ${source} must contain exactly one of include or exclude`,
+      ),
+    )
+
+    return
+  }
+
+  const instructionPath = item[pathKey]
+
+  if (!instructionPatterns(instructionPath)) {
+    diagnostics.push(
+      diagError(
+        'config-shape-sources-instructions',
+        `agentplan config ${source}.${pathKey} must be a non-empty string or a non-empty array of non-empty strings`,
       ),
     )
   }
 
-  if (pathKey === 'exclude' && item.targets === undefined) return
+  if (item.targets === undefined) return
 
   if (!Array.isArray(item.targets) || item.targets.length === 0) {
     diagnostics.push(
@@ -109,7 +126,7 @@ function validateInstructionEntry(
     }
     seen.add(target)
 
-    if (agentBridgeInstructionPaths(getAgent(target)).length === 0) {
+    if (!instructionTargets.includes(target)) {
       diagnostics.push(
         diagError(
           'config-shape-sources-instructions',

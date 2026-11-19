@@ -1,4 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -24,7 +30,7 @@ afterEach(() => {
 })
 
 type Sources = {
-  instructions?: Array<string | { from: string; targets: string[] }>
+  instructions?: unknown[]
   skills?: { global?: string[]; scoped?: string[] }
   customAgents?: string[]
 }
@@ -109,7 +115,7 @@ test('targeting the generated AGENTS.md as an instruction is still rejected', ()
   expect(
     hasOverlap(
       guard({
-        instructions: [{ from: 'AGENTS.md', targets: ['claudeCode'] }],
+        instructions: [{ include: 'AGENTS.md', targets: ['claudeCode'] }],
       }),
     ),
   ).toBe(true)
@@ -119,7 +125,7 @@ test('targeting a dedicated instruction bridge as its own source is rejected', (
   expect(
     hasOverlap(
       guard({
-        instructions: [{ from: 'CLAUDE.md', targets: ['claudeCode'] }],
+        instructions: [{ include: 'CLAUDE.md', targets: ['claudeCode'] }],
       }),
     ),
   ).toBe(true)
@@ -129,9 +135,33 @@ test('a targeted instruction glob that would read managed bridges is rejected be
   expect(
     hasOverlap(
       guard({
-        instructions: [{ from: '*.md', targets: ['claudeCode'] }],
+        instructions: [{ include: '*.md', targets: ['claudeCode'] }],
       }),
     ),
+  ).toBe(true)
+})
+
+test('exclusions cannot permit reading a managed instruction as a source', () => {
+  expect(
+    hasOverlap(
+      guard({
+        instructions: [
+          { include: ['*.md'] },
+          { exclude: ['AGENTS.md', 'CLAUDE.md'] },
+        ],
+      }),
+    ),
+  ).toBe(true)
+})
+
+test('the overlap check uses the same normalized path as instruction resolution', () => {
+  const nested = path.join(root, 'other/nested')
+  mkdirSync(nested, { recursive: true })
+  symlinkSync(nested, path.join(root, 'linked'))
+  writeFileSync(path.join(root, 'other/AGENTS.md'), '# unrelated')
+
+  expect(
+    hasOverlap(guard({ instructions: [`${root}/linked/../AGENTS.md`] })),
   ).toBe(true)
 })
 
@@ -141,7 +171,7 @@ test('a targeted instruction glob that reads an existing managed bridge remains 
   expect(
     hasOverlap(
       guard({
-        instructions: [{ from: '*.md', targets: ['claudeCode'] }],
+        instructions: [{ include: '*.md', targets: ['claudeCode'] }],
       }),
     ),
   ).toBe(true)
@@ -152,7 +182,7 @@ test('an absolute targeted instruction glob that would read managed bridges is r
     hasOverlap(
       guard({
         instructions: [
-          { from: path.join(root, '*.md'), targets: ['claudeCode'] },
+          { include: path.join(root, '*.md'), targets: ['claudeCode'] },
         ],
       }),
     ),
@@ -162,7 +192,7 @@ test('an absolute targeted instruction glob that would read managed bridges is r
 test('a targeted instruction glob that would read a native-file output is rejected before it exists', () => {
   const diagnostics = guardMaterializableSources(root, {
     sources: {
-      instructions: [{ from: '.claude/*.md', targets: ['claudeCode'] }],
+      instructions: [{ include: '.claude/*.md', targets: ['claudeCode'] }],
       files: [
         {
           from: 'source.md',

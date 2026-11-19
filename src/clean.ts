@@ -56,7 +56,7 @@ import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
 import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
 import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
 import { canonicalizeRootRelativePath, siblingGeneratedPath } from './paths.ts'
-import { expectedContent } from './generate.ts'
+import { expectedInstructionContents } from './generate.ts'
 import { writeIfChanged } from './write-atomic.ts'
 import { MANAGED_MARKER, managedPackageHash } from './managed-packages.ts'
 
@@ -648,7 +648,7 @@ function artifactStateFromResult(
 
 /**
  * The AGENTS.md decision. AGENTS.md is reassembled deterministically from the
- * same sources `generate` uses (`expectedContent`), so byte-equality proves
+ * same sources `generate` uses (`expectedInstructionContents`), so byte-equality proves
  * Agentplan produced the on-disk file and may remove it. Any divergence, or any
  * failure to compute the oracle (a config that no longer resolves), preserves
  * it: clean never clobbers a file it cannot prove it owns.
@@ -673,7 +673,7 @@ function decideAgents(configPath: string, rootDir: string): CleanAgentsReport {
   let expected: string
 
   try {
-    expected = expectedContent(configPath).content
+    expected = expectedInstructionContents(configPath).canonical
   } catch {
     return { state: 'preserved', reason: 'unverifiable' }
   }

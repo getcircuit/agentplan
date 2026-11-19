@@ -102,12 +102,16 @@ test('GET /state resolves the merged config from the in-memory workspace', async
     provenance: 'inherited',
     kind: 'group',
   })
-  // The glob matches AGENTS.role.md on disk: covered, not dead.
+  // The dashboard reports the current selection before a lock exists.
   const glob = state.config.sources.instructions.find(
     (s: { path: string }) => s.path === 'AGENTS.*.md',
   )
 
-  expect(glob.match.covered).toBe(true)
+  expect(glob.match).toMatchObject({
+    files: ['AGENTS.role.md'],
+    covered: false,
+    resolution: 'files',
+  })
   // MCP non-secret fields are present; the secret value is not.
   const knip = state.config.mcp.find((m: { name: string }) => m.name === 'knip')
 

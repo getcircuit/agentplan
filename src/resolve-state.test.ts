@@ -287,7 +287,7 @@ test('lists targeted instruction audience and keeps same-path sources distinct',
     "sources": {
       "instructions": [
         "shared.md",
-        { "from": "shared.md", "targets": ["claudeCode"] }
+        { "include": "shared.md", "targets": ["claudeCode"] }
       ]
     },
     "targets": { "claudeCode": "enabled" }
@@ -358,8 +358,8 @@ test('reports a file skipped by an exclusion as excluded', () => {
     "sources": {
       "instructions": [
         "shared.md",
-        { "from": "startup.md", "targets": ["claudeCode"] },
-        { "exclude": "startup.md", "targets": ["claudeCode"] }
+        { "include": ["startup.md", "other.md"], "targets": ["claudeCode"] },
+        { "exclude": ["start*.md"], "targets": ["claudeCode"] }
       ]
     },
     "targets": { "claudeCode": "enabled" }
@@ -386,29 +386,21 @@ test('reports a file skipped by an exclusion as excluded', () => {
   })
 })
 
-test('a glob that contributes nothing but matches a file on disk reads as covered', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
-
-  fs.writeFileSync(path.join(dir, 'AGENTS.role.md'), '# role')
-  const configPath = path.join(dir, 'agentplan.jsonc')
-
+test('shows what a glob contributes before the first generation', () => {
+  const configPath = tempConfig('{"sources":{"instructions":["AGENTS.*.md"]}}')
   fs.writeFileSync(
-    configPath,
-    '{\n  "sources": {\n    "instructions": ["AGENTS.*.md"]\n  }\n}\n',
+    path.join(path.dirname(configPath), 'AGENTS.role.md'),
+    '# role',
   )
 
-  const glob = resolveState({ configPath }).config.sources.instructions.find(
-    (source) => source.path === 'AGENTS.*.md',
-  )
+  const [glob] = resolveState({ configPath }).config.sources.instructions
 
-  // Matches AGENTS.role.md on disk, so it is redundant/covered, not dead. The
-  // matched file is surfaced so the UI can show what the glob covers.
   expect(glob?.match).toEqual({
-    files: [],
+    files: ['AGENTS.role.md'],
     isGlob: true,
-    covered: true,
+    covered: false,
     matched: ['AGENTS.role.md'],
-    resolution: 'covered',
+    resolution: 'files',
     contents: { 'AGENTS.role.md': '# role' },
   })
 })

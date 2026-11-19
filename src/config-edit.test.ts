@@ -208,7 +208,7 @@ test('source.instruction add and remove preserve a targeted entry as one value',
 
   expect(added.ok).toBe(true)
   if (!added.ok) return
-  expect(added.text).toContain('"from": "CLAUDE.overlay.md"')
+  expect(added.text).toContain('"include": "CLAUDE.overlay.md"')
   expect(added.text).toContain('"targets"')
   expect(added.text).toContain('"claudeCode"')
 
@@ -227,7 +227,7 @@ test('source.instruction matches targeted entries semantically across property a
   const config = `{
     "sources": {
       "instructions": [
-        { "targets": ["gemini", "claudeCode"], "from": "overlay.md" }
+        { "targets": ["gemini", "claudeCode"], "include": "overlay.md" }
       ]
     }
   }`
@@ -247,6 +247,53 @@ test('source.instruction matches targeted entries semantically across property a
   expect(removed.ok).toBe(true)
   if (!removed.ok) return
   expect(removed.text).not.toContain('overlay.md')
+})
+
+test('removing one included pattern keeps the other patterns and exclusions', () => {
+  const config =
+    '{"sources":{"instructions":[{"include":["a.md","b.md"]},{"exclude":["a.md"]}]}}'
+
+  const duplicate = editConfig(config, {
+    kind: 'source.instruction.add',
+    pattern: 'b.md',
+  })
+  expect(duplicate).toEqual({ ok: true, text: config, changed: false })
+
+  const removed = editConfig(config, {
+    kind: 'source.instruction.remove',
+    pattern: 'a.md',
+  })
+  expect(removed.ok).toBe(true)
+  if (!removed.ok) return
+  expect(JSON.parse(removed.text).sources.instructions).toEqual([
+    { include: ['b.md'] },
+    { exclude: ['a.md'] },
+  ])
+})
+
+test('removing a repeated instruction pattern removes all includes for that audience', () => {
+  const config = JSON.stringify({
+    sources: {
+      instructions: [
+        { include: ['a.md', 'b.md', 'a.md'] },
+        { include: ['a.md', 'a.md'] },
+        'a.md',
+        { include: 'a.md', targets: ['claudeCode'] },
+      ],
+    },
+  })
+
+  const result = editConfig(config, {
+    kind: 'source.instruction.remove',
+    pattern: 'a.md',
+  })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(JSON.parse(result.text).sources.instructions).toEqual([
+    { include: ['b.md'] },
+    { include: 'a.md', targets: ['claudeCode'] },
+  ])
 })
 
 test('source.instruction.add rejects empty, duplicate, and non-bridge targets', () => {

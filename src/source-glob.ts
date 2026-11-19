@@ -1,20 +1,3 @@
-// Shared glob resolution for source patterns. Both the instruction-source
-// resolver (generate.ts) and the state resolver (resolve-state.ts) used to split
-// a pattern into `dirname` + `basename` and glob only the basename inside a
-// LITERAL directory, so a wildcard in the directory portion (a `*` before
-// `AGENTS.md`) never matched. This module resolves the whole pattern, with one
-// segment semantics shared by the on-disk resolver and the pure-string matcher.
-//
-// ponytail: this walks directories by hand instead of using node:fs globSync,
-// which cannot do two things the old resolvers did and this code must keep: a
-// single `*` matches names that begin with a dot (globSync always excludes
-// dotfiles), and a leading `~` expands to the home directory. Rolling the walk
-// also keeps resolveGlobFiles and patternMatchesPath in exact lockstep, since
-// both derive from the same segment rules. Ceiling: a naive recursive walk with
-// no ignore list; a `**` pattern rooted at a huge tree scans all of it. Sources
-// are small, scoped trees today, so this is fine; swap in a bounded/ignoring
-// walker if that stops being true.
-
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -26,61 +9,59 @@ function isGlobPattern(pattern: string): boolean {
   return pattern.includes('*')
 }
 
-/** Regex for ONE path segment: `*` matches within the segment (dots included). */
-function segmentRegExp(segment: string): RegExp {
-  const source = segment.split('*').map(escapeRegExp).join('[^/]*')
+type Segment = RegExp | '**'
 
-  return new RegExp(`^${source}$`)
+function compileSegments(segments: string[]): Segment[] {
+  return segments.map((segment) =>
+    segment === '**'
+      ? segment
+      : new RegExp(`^${segment.split('*').map(escapeRegExp).join('[^/]*')}$`),
+  )
 }
 
-/**
- * Full-match regex for a whole glob pattern: a double-star crosses path
- * separators (a leading double-star segment also matches zero directories), a
- * single `*` matches within one segment and never crosses a separator (dots
- * included), and every other character is literal. Kept in lockstep with
- * resolveGlobFiles so the string matcher and the on-disk resolver agree on what
- * a pattern matches.
- */
-function globToRegExp(pattern: string): RegExp {
-  let source = ''
+/** Advances every viable position by one path component. A globstar can
+ * consume that component or leave it for the following segment. */
+function advance(
+  segments: Segment[],
+  positions: number[],
+  name: string,
+): number[] {
+  const next = new Set<number>()
 
-  for (let i = 0; i < pattern.length; ) {
-    if (pattern.startsWith('**/', i)) {
-      // Zero or more leading directory segments, so a leading double-star also
-      // matches a root-level file.
-      source += '(?:[^/]+/)*'
-      i += 3
-      continue
+  for (let index of positions) {
+    while (segments[index] === '**') {
+      next.add(index)
+      if (index === segments.length - 1) next.add(index + 1)
+      index++
     }
 
-    if (pattern.startsWith('**', i)) {
-      source += '.*'
-      i += 2
-      continue
-    }
+    const segment = segments[index]
 
-    if (pattern[i] === '*') {
-      source += '[^/]*'
-      i += 1
-      continue
-    }
-
-    source += escapeRegExp(pattern[i])
-    i += 1
+    if (segment && segment !== '**' && segment.test(name)) next.add(index + 1)
   }
 
-  return new RegExp(`^${source}$`)
+  return [...next]
 }
 
-/**
- * Whether a glob pattern matches a concrete path, by string alone — no disk
- * access. This keeps the pure matching rules testable alongside the on-disk
- * resolver.
- */
-function patternMatchesPath(pattern: string, filePath: string): boolean {
-  if (!isGlobPattern(pattern)) return pattern === filePath
+/** Compiles a path pattern once for matching concrete or prospective paths. */
+function compilePathMatcher(pattern: string): (filePath: string) => boolean {
+  if (!isGlobPattern(pattern)) return (filePath) => pattern === filePath
 
-  return globToRegExp(pattern).test(filePath)
+  const absolute = path.isAbsolute(pattern)
+  const segments = compileSegments(pattern.split('/').filter(Boolean))
+
+  return (filePath) => {
+    if (path.isAbsolute(filePath) !== absolute) return false
+
+    let positions = [0]
+
+    for (const name of filePath.split('/').filter(Boolean)) {
+      positions = advance(segments, positions, name)
+      if (positions.length === 0) return false
+    }
+
+    return positions.includes(segments.length)
+  }
 }
 
 /** Entry names at a directory, or none when it is missing or unreadable. */
@@ -96,6 +77,7 @@ function readNames(dirAbsolute: string): string[] {
 function statIs(kind: 'file' | 'dir', absolutePath: string): boolean {
   try {
     const stats = fs.statSync(absolutePath)
+
     return kind === 'file' ? stats.isFile() : stats.isDirectory()
   } catch {
     return false
@@ -127,15 +109,12 @@ function resolveGlobFiles(
   pattern: string,
   opts?: { rejectSymlinkedDirs?: boolean },
 ): string[] {
-  const expanded = expandHome(pattern)
+  const expanded = path.normalize(expandHome(pattern))
   const absolute = path.isAbsolute(expanded)
-  // For an absolute pattern the split leaves a leading '' (from the root slash);
-  // drop it so the segments are just the path parts.
-  const allSegments = expanded.split('/').filter((segment, index) => {
-    return !(absolute && index === 0 && segment === '')
-  })
+  const allSegments = expanded.split('/').filter(Boolean)
 
   let literalCount = 0
+
   while (
     literalCount < allSegments.length &&
     !allSegments[literalCount].includes('*')
@@ -145,7 +124,7 @@ function resolveGlobFiles(
 
   const base = absolute ? path.parse(expanded).root : path.resolve(rootDir)
   const startDir = path.join(base, ...allSegments.slice(0, literalCount))
-  const globSegments = allSegments.slice(literalCount)
+  const globSegments = compileSegments(allSegments.slice(literalCount))
 
   const matches = new Set<string>()
 
@@ -156,6 +135,7 @@ function resolveGlobFiles(
   const guardDescent = (dirAbsolute: string): void => {
     if (!opts?.rejectSymlinkedDirs) return
     let isLink = false
+
     try {
       isLink = fs.lstatSync(dirAbsolute).isSymbolicLink()
     } catch {
@@ -164,6 +144,7 @@ function resolveGlobFiles(
       // symlink.
       return
     }
+
     if (isLink) {
       throw new Error(
         `Refusing to follow symlinked directory during native source traversal: ${dirAbsolute}`,
@@ -171,39 +152,31 @@ function resolveGlobFiles(
     }
   }
 
-  const walk = (dirAbsolute: string, remaining: string[]): void => {
-    const [segment, ...rest] = remaining
-    const isLast = rest.length === 0
-
-    if (segment === '**') {
-      // Consume zero directories, then one-or-more by recursing into each child
-      // directory with the double-star still in play.
-      walk(dirAbsolute, rest)
-      for (const name of readNames(dirAbsolute)) {
-        const childAbsolute = path.join(dirAbsolute, name)
-        if (statIs('dir', childAbsolute)) {
-          guardDescent(childAbsolute)
-          walk(childAbsolute, remaining)
-        }
-      }
-      return
-    }
-
-    const matcher = segmentRegExp(segment)
+  const walk = (dirAbsolute: string, positions: number[]): void => {
     for (const name of readNames(dirAbsolute)) {
-      if (!matcher.test(name)) continue
+      const next = advance(globSegments, positions, name)
+
+      if (next.length === 0) continue
+
       const childAbsolute = path.join(dirAbsolute, name)
 
-      if (isLast) {
-        if (statIs('file', childAbsolute)) matches.add(childAbsolute)
-      } else if (statIs('dir', childAbsolute)) {
+      if (next.includes(globSegments.length) && statIs('file', childAbsolute)) {
+        matches.add(childAbsolute)
+      } else if (
+        next.some((index) => index < globSegments.length) &&
+        statIs('dir', childAbsolute)
+      ) {
         guardDescent(childAbsolute)
-        walk(childAbsolute, rest)
+        walk(childAbsolute, next)
       }
     }
   }
 
-  walk(startDir, globSegments)
+  if (globSegments.length > 0) {
+    walk(startDir, [0])
+  } else if (statIs('file', startDir)) {
+    matches.add(startDir)
+  }
 
   const toReturned = (absolutePath: string): string =>
     absolute ? absolutePath : path.relative(rootDir, absolutePath)
@@ -211,4 +184,4 @@ function resolveGlobFiles(
   return [...matches].map(toReturned).sort((a, b) => a.localeCompare(b))
 }
 
-export { isGlobPattern, patternMatchesPath, resolveGlobFiles }
+export { compilePathMatcher, isGlobPattern, resolveGlobFiles }

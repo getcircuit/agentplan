@@ -123,7 +123,7 @@ test('doctor reports invalid inherited targeted instructions as config errors', 
   writeJson({
     data: {
       sources: {
-        instructions: [{ from: 'claude.md', targets: ['claudeCode'] }],
+        instructions: [{ include: 'claude.md', targets: ['claudeCode'] }],
       },
     },
     filePath: '/workspace/base.json',
@@ -140,7 +140,7 @@ test('doctor reports invalid inherited targeted instructions as config errors', 
   writeJson({
     data: {
       sources: {
-        instructions: [{ from: 'claude.md', targets: ['codex'] }],
+        instructions: [{ include: 'claude.md', targets: ['codex'] }],
       },
     },
     filePath: '/workspace/base.json',
@@ -172,7 +172,7 @@ test('doctor reports one diagnostic for one malformed targeted user entry', () =
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       sources: {
-        instructions: [{ from: 'codex.md', targets: ['codex'] }],
+        instructions: [{ include: 'codex.md', targets: ['codex'] }],
       },
     },
   })
@@ -1148,7 +1148,7 @@ test('doctor compares a targeted bridge against its own composition', () => {
       sources: {
         instructions: [
           'base.md',
-          { from: 'claude-overlay.md', targets: ['claudeCode'] },
+          { include: 'claude-overlay.md', targets: ['claudeCode'] },
         ],
       },
       targets: { claudeCode: 'enabled' },

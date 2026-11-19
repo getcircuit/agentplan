@@ -86,6 +86,7 @@ describe('top-level commands', () => {
     expect(result.stdout).toContain('doctor')
     expect(result.stdout).toContain('list')
     expect(result.stdout).toContain('skills')
+    expect(result.stdout).toContain('agentplan docs <topic>')
   })
 
   test('--help flag prints usage', () => {
@@ -93,6 +94,34 @@ describe('top-level commands', () => {
 
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('Usage: agentplan <command> [options]')
+  })
+
+  test('lists guides and prints the requested Markdown from outside the checkout', () => {
+    const workspace = makeMinimalWorkspace({ agentplanConfig: {} })
+    const index = runAgentplanCli(['docs'], workspace)
+
+    expect(index.status).toBe(0)
+    expect(index.stdout).toContain('agentplan docs <topic>')
+    expect(index.stdout).toContain('instructions')
+
+    const result = runAgentplanCli(['docs', 'instructions'], workspace)
+
+    expect(result.status).toBe(0)
+    expect(result.stderr).toBe('')
+    expect(result.stdout).toBe(
+      fs.readFileSync(
+        path.join(workspaceRoot, 'docs', 'instructions.md'),
+        'utf8',
+      ),
+    )
+  })
+
+  test('rejects paths as guide topics', () => {
+    const result = runAgentplanCli(['docs', '../README'])
+
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain("Unknown guide '../README'")
   })
 
   test('unknown command prints help and exits 1', () => {
@@ -419,7 +448,7 @@ describe('top-level commands', () => {
         sources: {
           instructions: [
             'shared.md',
-            { from: 'claude-overlay.md', targets: ['claudeCode'] },
+            { include: 'claude-overlay.md', targets: ['claudeCode'] },
           ],
           skills: { global: [], scoped: [] },
         },
@@ -488,28 +517,41 @@ describe('top-level commands', () => {
       audience: 'every output',
       exclusion: { exclude: './docs/startup.md' },
       includedElsewhere: false,
+      excludesTransient: false,
+    },
+    {
+      audience: 'every output with grouped patterns',
+      exclusion: { exclude: ['./docs/**/startup*.md', 'docs/transient.md'] },
+      includedElsewhere: false,
+      excludesTransient: true,
     },
     {
       audience: 'Claude only',
-      exclusion: { exclude: './docs/startup.md', targets: ['claudeCode'] },
+      exclusion: { exclude: './docs/**/startup*.md', targets: ['claudeCode'] },
       includedElsewhere: true,
+      excludesTransient: false,
     },
   ])(
     'excludes an inherited file from $audience even when a local glob includes it',
-    ({ exclusion, includedElsewhere }) => {
+    ({ exclusion, includedElsewhere, excludesTransient }) => {
       const tempRoot = makeMinimalWorkspace({
         baseConfig: {
-          sources: { instructions: ['AGENTS.base.md', 'docs/startup.md'] },
+          sources: {
+            instructions: [{ include: ['AGENTS.base.md', 'docs/**/*.md'] }],
+          },
           skills: {},
         },
         agentplanConfig: {
           extends: './agentplan.default.json',
-          sources: { instructions: [exclusion, 'docs/*.md'] },
+          sources: {
+            instructions: [exclusion, 'docs/startup.md', './docs/shared.md'],
+          },
           targets: { claudeCode: 'enabled', gemini: 'enabled' },
         },
         sourceFiles: {
           'docs/startup.md': '# Start a session\n',
           'docs/shared.md': '# Shared rules\n',
+          'docs/transient.md': '# Transient rules\n',
         },
       })
 
@@ -523,7 +565,11 @@ describe('top-level commands', () => {
       ] as const) {
         const content = fs.readFileSync(path.join(tempRoot, artifact), 'utf8')
         expect(content).toContain('# Base')
-        expect(content).toContain('# Shared rules')
+        expect(content.match(/# Shared rules/g)).toHaveLength(1)
+        expect(content.includes('# Transient rules')).toBe(!excludesTransient)
+        expect(content.indexOf('# Base')).toBeLessThan(
+          content.indexOf('# Shared rules'),
+        )
         expect(content.includes('# Start a session')).toBe(includesStartup)
       }
 

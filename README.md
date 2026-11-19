@@ -25,6 +25,10 @@ The shim downloads and verifies the release tarball, then hands off to
 
 Windows is not supported; run agentplan under WSL2 (which reports as Linux).
 
+Run `agentplan --help` for commands and flags. Run `agentplan docs` to list
+the guides shipped with your version, or `agentplan docs instructions` for
+instruction patterns and examples.
+
 ## Quickstart
 
 Create an `agentplan.jsonc` and a base instruction file, then generate:
@@ -82,38 +86,22 @@ server to change one field).
 
 ### Instructions
 
-`sources.instructions` lists source paths and exclusions. A string adds a source
-to canonical `AGENTS.md` and every dedicated instruction bridge. Agentplan reads
-base sources first, then local sources.
-
-```jsonc
-"instructions": ["AGENTS.base.md", "AGENTS.*.md"]
-```
-
-An object targets a source to selected harness bridges without including it in
-canonical `AGENTS.md`:
+`sources.instructions` takes paths and globs. Use `include` to add sources and
+`exclude` to skip matching files. Each accepts a string or an array. Bare
+strings include sources in every output.
 
 ```jsonc
 "instructions": [
   "AGENTS.base.md",
-  { "from": "CLAUDE.extra.md", "targets": ["claudeCode"] }
+  { "include": ["docs/**/*.md", "AGENTS.user.md"] },
+  { "exclude": "docs/**/startup-*.md" },
+  { "include": "CLAUDE.extra.md", "targets": ["claudeCode"] }
 ]
 ```
 
-`targets` must be non-empty and duplicate-free. A targeted source is valid only
-for a harness with a dedicated instruction file: currently `claudeCode`,
-`junie`, and `gemini`. Harnesses that read `AGENTS.md` directly cannot isolate
-harness-specific content, so Agentplan rejects them as targeted audiences.
-
-Convention: `AGENTS.base.md` is the shared core; `AGENTS.*.md` (e.g.
-`AGENTS.role.md`, `AGENTS.user.md`) are overlays. `*` globs expand and assemble
-in order.
-
-Add `{ "exclude": "AGENTS.startup.md" }` to skip a file in all generated
-instructions, including matches from inherited globs. Add
-`"targets": ["claudeCode"]` to restrict the exclusion to `CLAUDE.md`.
-See [instruction exclusions](docs/usage.md#exclude-a-file-from-generated-instructions)
-for the config and CLI example.
+Omit `targets` to apply the entry to every instruction file. See
+[instruction sources](docs/instructions.md) for inheritance, glob
+syntax, and migration from the old instruction key.
 
 ### Skills
 

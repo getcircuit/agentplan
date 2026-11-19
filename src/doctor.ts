@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { GENERATED_HEADER } from './instructions.ts'
+import type { InstructionContents } from './instructions.ts'
 import {
-  GENERATED_HEADER,
   resolveHarnesses,
   HARNESSES,
   detectStaleHarnessConfigPaths,
@@ -41,7 +42,6 @@ import type { Diagnostic, DiagnosticFix } from './diagnostics.ts'
 import {
   UserFacingError,
   detectInstalledTargets,
-  expectedContent,
   expectedInstructionContents,
   planMcpCapabilities,
 } from './generate.ts'
@@ -187,7 +187,7 @@ function validateOwnedArtifacts(
   ctx: DoctorContext,
   lock: Record<string, unknown>,
   diagnostics: Diagnostic[],
-  configPath: string,
+  instructions: InstructionContents | null,
   resolveOwnedEntryStrategy: OwnedEntryStrategyResolver,
   gitTracks: GitTrackedProbe,
 ): void {
@@ -286,21 +286,16 @@ function validateOwnedArtifacts(
   )
 
   if (instructionEntries.length > 0) {
-    let expectedHashes: Map<string, string> | null = null
-
-    try {
-      const expected = expectedInstructionContents(configPath)
-      expectedHashes = new Map(
-        Object.entries(HARNESSES).flatMap(([agentId, harness]) =>
-          harness.instructions.map((bridge) => [
-            bridge.ledgerId,
-            hashText(expected.byAgent[agentId as AgentId]),
-          ]),
-        ),
-      )
-    } catch {
-      // Config errors are reported by the config validation path.
-    }
+    const expectedHashes = instructions
+      ? new Map(
+          Object.entries(HARNESSES).flatMap(([agentId, harness]) =>
+            harness.instructions.map((bridge) => [
+              bridge.ledgerId,
+              hashText(instructions.byAgent[agentId as AgentId]),
+            ]),
+          ),
+        )
+      : null
 
     if (expectedHashes !== null) {
       for (const entry of instructionEntries) {
@@ -792,7 +787,7 @@ function validateMcpState(
 
   checkMcpOrphanedArtifacts(ctx, result.orphanedMcpArtifacts, diagnostics)
 
-  // Owned-entry lock diagnostics raised inside the dry-run generate above must
+  // Owned-entry lock diagnostics raised by MCP planning must
   // reach doctor's report, since those surfaces are outside the generic
   // owned-artifact checks: a deferred Case C migration (an unparseable
   // owned-entry config file whose whole-file record could not be split), and a
@@ -1066,13 +1061,22 @@ function doctor(options: ValidatorOptions): DoctorResult {
         )
       : options.preloadedLock
 
+  let expected: InstructionContents | null = null
+  if (userConfig || lock) {
+    try {
+      expected = expectedInstructionContents(options.configPath)
+    } catch {
+      // Config errors are reported by the config validation path above.
+    }
+  }
+
   if (lock) {
     validateLock(lock, diagnostics)
     validateOwnedArtifacts(
       ctx,
       lock,
       diagnostics,
-      options.configPath,
+      expected,
       resolveStrategy,
       gitTracks,
     )
@@ -1115,23 +1119,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   // Validate AGENTS.md.
   validateAgentsFile(ctx, diagnostics)
 
-  // Re-run source resolution so doctor sees the same diagnostics generate would
-  // emit (no-instruction-sources, missing source files, etc.). The drift
-  // comparison below is gated on the absence of prior errors; the diagnostics
-  // surfacing is not, because the operator benefits from knowing the config
-  // would produce an empty AGENTS.md even when other things are also wrong.
-  let expected: { content: string; diagnostics: Diagnostic[] } | null = null
-
-  if (userConfig) {
-    try {
-      expected = expectedContent(options.configPath)
-      for (const diagnostic of expected.diagnostics) {
-        diagnostics.push(diagnostic)
-      }
-    } catch {
-      // Config errors are reported by the config validation path above.
-    }
-  }
+  if (userConfig && expected) diagnostics.push(...expected.diagnostics)
 
   // Check for content drift (AGENTS.md matches expected output).
   // Skip for legacy-generated files since they were created by the old tool.
@@ -1142,7 +1130,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   ) {
     const actual = fs.readFileSync(ctx.agentsPath, 'utf8')
 
-    if (actual.startsWith(GENERATED_HEADER) && actual !== expected.content) {
+    if (actual.startsWith(GENERATED_HEADER) && actual !== expected.canonical) {
       diagnostics.push(
         diagError(
           'agents-drift',

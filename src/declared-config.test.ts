@@ -22,8 +22,8 @@ test('configLayer extracts the declared sections, ignoring noise', () => {
 
   expect(layer).toEqual({
     instructions: [
-      { from: 'AGENTS.md', targets: null, layer: 'self' },
-      { from: 'docs/*.md', targets: null, layer: 'self' },
+      { pattern: 'AGENTS.md', targets: null, layer: 'self' },
+      { pattern: 'docs/*.md', targets: null, layer: 'self' },
     ],
     instructionExclusions: [],
     skillSources: { global: ['g'], scoped: ['s'] },
@@ -56,7 +56,7 @@ test('configLayer normalizes universal and targeted instructions into one ordere
       sources: {
         instructions: [
           'AGENTS.base.md',
-          { from: 'CLAUDE.overlay.md', targets: ['claudeCode'] },
+          { include: 'CLAUDE.overlay.md', targets: ['claudeCode'] },
         ],
       },
     },
@@ -64,9 +64,9 @@ test('configLayer normalizes universal and targeted instructions into one ordere
   )
 
   expect(layer.instructions).toEqual([
-    { from: 'AGENTS.base.md', targets: null, layer: 'profile.jsonc' },
+    { pattern: 'AGENTS.base.md', targets: null, layer: 'profile.jsonc' },
     {
-      from: 'CLAUDE.overlay.md',
+      pattern: 'CLAUDE.overlay.md',
       targets: ['claudeCode'],
       layer: 'profile.jsonc',
     },
@@ -306,8 +306,8 @@ test('loadInheritedConfig reads and merges the extends chain', () => {
   const merged = loadInheritedConfig(dir, ['a.json', 'b.json'])
 
   expect(merged.instructions).toEqual([
-    { from: 'A.md', targets: null, layer: 'a.json' },
-    { from: 'B.md', targets: null, layer: 'b.json' },
+    { pattern: 'A.md', targets: null, layer: 'a.json' },
+    { pattern: 'B.md', targets: null, layer: 'b.json' },
   ])
   expect(merged.skillSources.global).toEqual(['ga'])
   expect(merged.mcp).toEqual({
@@ -330,7 +330,7 @@ test('loadInheritedConfig tolerates a missing or string extends', () => {
   )
   // A bare string extends resolves the single base.
   expect(loadInheritedConfig(dir, 'base.json').instructions).toEqual([
-    { from: 'Base.md', targets: null, layer: 'base.json' },
+    { pattern: 'Base.md', targets: null, layer: 'base.json' },
   ])
 })
 
@@ -370,7 +370,7 @@ test('loadInheritedConfig warns when a declared base itself declares extends', (
 
   // The base's own content is inherited; only its inner extends is dropped.
   expect(merged.instructions).toEqual([
-    { from: 'Mid.md', targets: null, layer: 'mid.json' },
+    { pattern: 'Mid.md', targets: null, layer: 'mid.json' },
   ])
   expect(diagnostics).toHaveLength(1)
   expect(diagnostics[0]).toMatchObject({

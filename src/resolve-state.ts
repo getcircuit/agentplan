@@ -19,7 +19,12 @@ import {
 } from './custom-agents/sources.ts'
 import { resolveAgentGate } from './gate.ts'
 import type { TargetPreference } from './gate.ts'
-import { resolveInstructionExclusions } from './instruction-exclusions.ts'
+import {
+  excludesOutput,
+  instructionSourceKey,
+  resolveInstructionPath,
+  resolveInstructions,
+} from './instructions.ts'
 import { projectIssues } from './issues.ts'
 import type { ProjectedIssue } from './issues.ts'
 import { list } from './list.ts'
@@ -37,7 +42,6 @@ import { resolveMcpConfig } from './mcp/config.ts'
 import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
 import type { McpServer } from './mcp/validator.ts'
 import { resolveUserPath } from './paths.ts'
-import { resolveGlobFiles } from './source-glob.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
 import { isRecord } from './validation.ts'
 
@@ -517,7 +521,10 @@ function instructionContents(
 
   for (const file of files) {
     try {
-      const text = fs.readFileSync(resolveUserPath(repoRoot, file), 'utf8')
+      const text = fs.readFileSync(
+        resolveInstructionPath(repoRoot, file),
+        'utf8',
+      )
 
       out[file] =
         text.length > MAX_INSTRUCTION_CHARS
@@ -533,7 +540,7 @@ function instructionContents(
 
 /**
  * How a declared instruction pattern resolves. `files` are what it contributes
- * to AGENTS.md (from the lock, post-dedup). `matched` are all files it matches
+ * to its outputs (from the same resolution as generate). `matched` are all files it matches
  * on disk: for a glob this can exceed `files` when an earlier pattern already
  * claimed some, which is what `covered` flags. A literal also reports its
  * existing file in `matched` when an earlier source covered it for that audience.
@@ -548,71 +555,6 @@ function instructionResolution(match: {
   if (match.covered) return 'covered'
   if (match.excluded.length > 0) return 'excluded'
   return match.isGlob ? 'matches-nothing' : 'not-found'
-}
-
-/**
- * State is a best-effort view: a source can disappear or become unreadable
- * between planning and inspection. Treat that as absent instead of failing the
- * whole projection.
- */
-function isFile(absolutePath: string): boolean {
-  try {
-    return fs.statSync(absolutePath).isFile()
-  } catch {
-    return false
-  }
-}
-
-function instructionMatch(
-  pattern: string,
-  targets: AgentId[] | null,
-  resolved: ListResult['sources'],
-  repoRoot: string,
-  isExcluded: ReturnType<typeof resolveInstructionExclusions>,
-): {
-  files: string[]
-  isGlob: boolean
-  covered: boolean
-  matched: string[]
-  excluded?: string[]
-  resolution: InstructionResolution
-  contents: Record<string, string>
-} {
-  const isGlob = pattern.includes('*')
-  const audience = targets ?? [null]
-  const excludedFromAudience = (file: string) =>
-    audience.every((target) => isExcluded(file, target))
-  const files = resolved
-    .filter(
-      (source) =>
-        (targets === null
-          ? source.targets === undefined
-          : JSON.stringify(source.targets) === JSON.stringify(targets)) &&
-        (isGlob
-          ? source.matchedBy === pattern
-          : !source.matchedBy && source.path === pattern),
-    )
-    .map((source) => source.path)
-    .filter((file) => !excludedFromAudience(file))
-
-  const literalPath = resolveUserPath(repoRoot, pattern)
-  const matched = isGlob
-    ? resolveGlobFiles(repoRoot, pattern)
-    : isFile(literalPath)
-      ? [pattern]
-      : []
-  const excluded = matched.filter(excludedFromAudience)
-  const covered = files.length === 0 && matched.length > excluded.length
-
-  return {
-    files,
-    isGlob,
-    covered,
-    matched,
-    ...(excluded.length > 0 ? { excluded } : {}),
-    resolution: instructionResolution({ files, isGlob, covered, excluded }),
-    contents: instructionContents(repoRoot, matched),
-  }
 }
 
 /**
@@ -665,46 +607,64 @@ function resolveSourceBucket({
  * first, then user, which is also the order they compose AGENTS.md.
  */
 function resolveSources(
-  instruction: ListResult | null,
   user: ConfigLayer,
   inherited: ConfigLayer,
   repoRoot: string,
 ): { skills: ResolvedSource[]; instructions: ResolvedSource[] } {
-  const resolved = instruction?.sources ?? []
-  const isExcluded = resolveInstructionExclusions(repoRoot, [
-    ...inherited.instructionExclusions,
-    ...user.instructionExclusions,
-  ])
-
-  const userInstructionSet = new Set(
-    user.instructions.map(
-      (source) => `${source.from}\0${source.targets?.join('\0') ?? ''}`,
-    ),
+  const plan = resolveInstructions(
+    repoRoot,
+    [...inherited.instructions, ...user.instructions],
+    [...inherited.instructionExclusions, ...user.instructionExclusions],
   )
-  const instructions: ResolvedSource[] = [
-    ...new Map(
-      [...inherited.instructions, ...user.instructions].map((source) => [
-        `${source.from}\0${source.targets?.join('\0') ?? ''}`,
-        source,
-      ]),
-    ).values(),
-  ].map((source) => {
-    const key = `${source.from}\0${source.targets?.join('\0') ?? ''}`
-
-    return {
-      path: source.from,
-      ...(source.targets ? { key } : {}),
-      ...(source.targets ? { targets: source.targets } : {}),
-      provenance: userInstructionSet.has(key) ? 'user' : 'inherited',
-      match: instructionMatch(
-        source.from,
-        source.targets,
-        resolved,
-        repoRoot,
-        isExcluded,
+  const userKeys = new Set(user.instructions.map(instructionSourceKey))
+  const contents = instructionContents(repoRoot, [
+    ...new Set(
+      plan.declarations.flatMap(({ matches }) =>
+        matches.map((match) => match.path),
       ),
-    }
-  })
+    ),
+  ])
+  const contributors = new Set(plan.contributors)
+  const instructions: ResolvedSource[] = plan.declarations.map(
+    ({ source, isGlob, matches }) => {
+      const key = instructionSourceKey(source)
+      const audience = source.targets ?? [null]
+      const files = matches
+        .filter((match) => contributors.has(match))
+        .map((match) => match.path)
+      const matched = matches.map((match) => match.path)
+      const excluded = matches
+        .filter((match) =>
+          audience.every((target) => excludesOutput(match, target)),
+        )
+        .map((match) => match.path)
+      const covered = files.length === 0 && matched.length > excluded.length
+
+      return {
+        path: source.pattern,
+        ...(source.targets ? { key, targets: source.targets } : {}),
+        provenance: userKeys.has(key) ? 'user' : 'inherited',
+        match: {
+          files,
+          isGlob,
+          covered,
+          matched,
+          ...(excluded.length > 0 ? { excluded } : {}),
+          resolution: instructionResolution({
+            files,
+            isGlob,
+            covered,
+            excluded,
+          }),
+          contents: Object.fromEntries(
+            matched
+              .filter((file) => Object.hasOwn(contents, file))
+              .map((file) => [file, contents[file]]),
+          ),
+        },
+      }
+    },
+  )
 
   const skills: ResolvedSource[] = []
 
@@ -983,7 +943,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const mergedMcp = resolveMcpConfig(inherited.mcp, userMcp)
   const mcpDefinitions = mergedMcp.ok ? mergedMcp.value.servers : null
 
-  const sources = resolveSources(instruction, user, inherited, repoRoot)
+  const sources = resolveSources(user, inherited, repoRoot)
 
   // The skill source root is joined here, where the resolved root dirs exist:
   // each skill is tagged with the declared root that claims its sourcePath.

@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
-import { patternMatchesPath, resolveGlobFiles } from './source-glob.ts'
+import { compilePathMatcher, resolveGlobFiles } from './source-glob.ts'
 
 let rootDir = ''
 
@@ -72,7 +72,7 @@ test('a wildcard matches dotfiles, like the resolver it replaced', () => {
     '.config/AGENTS.md',
   )
   // The pure-string matcher agrees — the two stay in lockstep on dotfiles.
-  expect(patternMatchesPath('*.md', '.hidden.md')).toBe(true)
+  expect(compilePathMatcher('*.md')('.hidden.md')).toBe(true)
 })
 
 // Regression (gpt-5.5 review): a leading `~` must expand to the home directory,
@@ -94,12 +94,36 @@ test('expands a leading ~ before resolving', () => {
   }
 })
 
-test('patternMatchesPath honors wildcard directory segments', () => {
-  expect(patternMatchesPath('*/AGENTS.md', 'frontend/AGENTS.md')).toBe(true)
-  expect(patternMatchesPath('*/AGENTS.md', 'nested/deep/AGENTS.md')).toBe(false)
-  expect(patternMatchesPath('**/AGENTS.md', 'nested/deep/AGENTS.md')).toBe(true)
-  expect(patternMatchesPath('**/AGENTS.md', 'AGENTS.md')).toBe(true)
-  expect(patternMatchesPath('AGENTS.*.md', 'AGENTS.role.md')).toBe(true)
-  expect(patternMatchesPath('AGENTS.md', 'AGENTS.md')).toBe(true)
-  expect(patternMatchesPath('AGENTS.md', 'other.md')).toBe(false)
+test('the path matcher honors wildcard directory segments', () => {
+  expect(compilePathMatcher('*/AGENTS.md')('frontend/AGENTS.md')).toBe(true)
+  expect(compilePathMatcher('*/AGENTS.md')('nested/deep/AGENTS.md')).toBe(false)
+  expect(compilePathMatcher('**/AGENTS.md')('nested/deep/AGENTS.md')).toBe(true)
+  expect(compilePathMatcher('**/AGENTS.md')('AGENTS.md')).toBe(true)
+  expect(compilePathMatcher('AGENTS.*.md')('AGENTS.role.md')).toBe(true)
+  expect(compilePathMatcher('AGENTS.md')('AGENTS.md')).toBe(true)
+  expect(compilePathMatcher('AGENTS.md')('other.md')).toBe(false)
 })
+
+test.each([
+  '**/AGENTS.md',
+  'nested/**',
+  'nested**AGENTS.md',
+  'nested**/AGENTS.md',
+  'AGENTS.md/**',
+])(
+  'the matcher and filesystem walk select the same files for %s',
+  (pattern) => {
+    const files = [
+      'AGENTS.md',
+      'AGENTS.role.md',
+      'frontend/AGENTS.md',
+      'backend/AGENTS.md',
+      'nested/deep/AGENTS.md',
+    ]
+    expect(resolveGlobFiles(rootDir, pattern)).toEqual(
+      files
+        .filter((file) => compilePathMatcher(pattern)(file))
+        .sort((left, right) => left.localeCompare(right)),
+    )
+  },
+)

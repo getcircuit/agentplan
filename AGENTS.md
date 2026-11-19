@@ -7,6 +7,7 @@ Guidance for agents working in the `agentplan` repository.
 - [README.md](README.md) for what agentplan is, how it installs, and the dev commands.
 - The [docs/](docs/) directory is the reference set. Route by task:
   - Changing the CLI, config shape, or recipes → [docs/usage.md](docs/usage.md)
+  - Changing instruction sources, exclusions, or globs → [docs/instructions.md](docs/instructions.md)
   - Understanding how a `generate` run resolves and writes files → [docs/lifecycle.md](docs/lifecycle.md)
   - Adding or changing harness (agent tool) support → [docs/harnesses.md](docs/harnesses.md)
   - MCP artifact shapes per harness → [docs/output-families.md](docs/output-families.md)

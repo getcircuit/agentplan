@@ -338,7 +338,7 @@ test('generates schema file', () => {
   expect(Object.keys(schema.properties.targets.properties)).toEqual(AGENT_IDS)
   const instructionItems =
     schema.properties.sources.properties.instructions.items
-  expect(instructionItems.oneOf[0]).toEqual({ type: 'string' })
+  expect(instructionItems.oneOf[0]).toEqual({ type: 'string', minLength: 1 })
   expect(instructionItems.oneOf[1].properties.targets).toMatchObject({
     minItems: 1,
     uniqueItems: true,
@@ -771,7 +771,7 @@ test('targeted instructions reach only matching dedicated bridges in declaration
       sources: {
         instructions: [
           'first.md',
-          { from: 'claude-overlay.md', targets: ['claudeCode'] },
+          { include: 'claude-overlay.md', targets: ['claudeCode'] },
           'last.md',
         ],
       },
@@ -809,7 +809,7 @@ test('one targeted instruction can feed several dedicated bridges', () => {
     userConfig: {
       sources: {
         instructions: [
-          { from: 'shared-overlay.md', targets: ['claudeCode', 'gemini'] },
+          { include: 'shared-overlay.md', targets: ['claudeCode', 'gemini'] },
         ],
       },
       targets: { claudeCode: 'enabled', gemini: 'enabled' },
@@ -836,7 +836,7 @@ test('targeted sources preserve base-to-user order and dedupe per output', () =>
       sources: {
         instructions: [
           'base.md',
-          { from: 'shared.md', targets: ['claudeCode'] },
+          { include: 'shared.md', targets: ['claudeCode'] },
         ],
       },
     },
@@ -845,7 +845,7 @@ test('targeted sources preserve base-to-user order and dedupe per output', () =>
       sources: {
         instructions: [
           'shared.md',
-          { from: 'user-overlay.md', targets: ['claudeCode'] },
+          { include: 'user-overlay.md', targets: ['claudeCode'] },
         ],
       },
       targets: { claudeCode: 'enabled' },
@@ -877,7 +877,7 @@ test('reversed target order is one declaration across base and user layers', () 
     baseConfig: {
       sources: {
         instructions: [
-          { from: 'overlay.md', targets: ['gemini', 'claudeCode'] },
+          { include: 'overlay.md', targets: ['gemini', 'claudeCode'] },
         ],
       },
     },
@@ -885,7 +885,7 @@ test('reversed target order is one declaration across base and user layers', () 
       extends: './agentplan.default.json',
       sources: {
         instructions: [
-          { from: 'overlay.md', targets: ['claudeCode', 'gemini'] },
+          { include: 'overlay.md', targets: ['claudeCode', 'gemini'] },
         ],
       },
       targets: { claudeCode: 'enabled', gemini: 'enabled' },
@@ -919,7 +919,7 @@ test('a disabled targeted bridge is omitted and materializes correctly when enab
       sources: {
         instructions: [
           'base.md',
-          { from: 'overlay.md', targets: ['claudeCode'] },
+          { include: 'overlay.md', targets: ['claudeCode'] },
         ],
       },
       targets: { claudeCode: 'disabled' },
@@ -939,7 +939,7 @@ test('a disabled targeted bridge is omitted and materializes correctly when enab
       sources: {
         instructions: [
           'base.md',
-          { from: 'overlay.md', targets: ['claudeCode'] },
+          { include: 'overlay.md', targets: ['claudeCode'] },
         ],
       },
       targets: { claudeCode: 'enabled' },
@@ -954,7 +954,7 @@ test('rejects targeted instructions for an agent without a dedicated bridge', ()
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       sources: {
-        instructions: [{ from: 'codex.md', targets: ['codex'] }],
+        instructions: [{ include: 'codex.md', targets: ['codex'] }],
       },
     },
     sourceFiles: { 'codex.md': '# Must not leak' },
@@ -969,7 +969,7 @@ test('rejects an invalid targeted instruction inherited from a base config', () 
   const { configPath } = createAgentplanWorkspace({
     baseConfig: {
       sources: {
-        instructions: [{ from: 'codex.md', targets: ['codex'] }],
+        instructions: [{ include: 'codex.md', targets: ['codex'] }],
       },
     },
     userConfig: { extends: './agentplan.default.json' },
@@ -984,7 +984,9 @@ test('a missing targeted source reports its audience', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       sources: {
-        instructions: [{ from: 'missing-overlay.md', targets: ['claudeCode'] }],
+        instructions: [
+          { include: 'missing-overlay.md', targets: ['claudeCode'] },
+        ],
       },
     },
   })
@@ -1000,14 +1002,15 @@ test('a missing targeted source reports its audience', () => {
 })
 
 test.each([
-  [{ from: 'x.md' }, /targets must be a non-empty array/i],
-  [{ from: 'x.md', targets: [] }, /targets must be a non-empty array/i],
+  [{ from: 'x.md', targets: ['claudeCode'] }, /unknown key: from/i],
+  [{ include: [] }, /include must be a non-empty string or a non-empty array/i],
+  [{ include: 'x.md', targets: [] }, /targets must be a non-empty array/i],
   [
-    { from: 'x.md', targets: ['claudeCode', 'claudeCode'] },
+    { include: 'x.md', targets: ['claudeCode', 'claudeCode'] },
     /duplicate target: claudeCode/i,
   ],
   [
-    { from: 'x.md', targets: ['claudeCode'], extra: true },
+    { include: 'x.md', targets: ['claudeCode'], extra: true },
     /unknown key: extra/i,
   ],
 ] as const)('rejects malformed targeted instruction %j', (entry, message) => {
@@ -1019,8 +1022,15 @@ test.each([
 })
 
 test.each([
+  [
+    { exclude: ['x.md', 1] },
+    /exclude must be a non-empty string or a non-empty array/i,
+  ],
   [{ exclude: '' }, /exclude must be a non-empty string/i],
-  [{ exclude: 'x.md', from: 'x.md' }, /unknown key: from/i],
+  [
+    { exclude: 'x.md', include: 'x.md' },
+    /must contain exactly one of include or exclude/i,
+  ],
   [{ exclude: 'x.md', targets: [] }, /targets must be a non-empty array/i],
   [
     { exclude: 'x.md', targets: ['codex'] },
@@ -2493,7 +2503,7 @@ test('generate rejects a numeric instruction entry', () => {
   })
 
   expect(() => generate({ configPath })).toThrow(
-    /sources\.instructions\[1\].*must be a string, an object with from and targets, or an exclusion/i,
+    /sources\.instructions\[1\].*must be a non-empty string or an object with exactly one of include or exclude/i,
   )
 
   expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
