@@ -32,6 +32,12 @@
 
 
 
+
+## 1.0.1
+<sub>2026-11-19</sub>
+
+- *(patch)* Keep the instruction guide focused on the current configuration syntax.
+
 ## 1.0.0
 <sub>2026-11-19</sub>
 
