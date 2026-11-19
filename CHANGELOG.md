@@ -31,6 +31,15 @@
 
 
 
+
+## 1.0.0
+<sub>2026-11-19</sub>
+
+- *(major)*
+  Use include and exclude for instruction paths, globs, and arrays. Replace from with include in sources.instructions when upgrading. Generation, doctor, and the dashboard share the same instruction resolution.
+- *(minor)*
+  Read the Agentplan guides offline with agentplan docs. Run agentplan docs instructions for instruction sources and exclusions.
+
 ## 0.13.0
 <sub>2026-11-18</sub>
 
