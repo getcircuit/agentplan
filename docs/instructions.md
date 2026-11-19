@@ -13,7 +13,6 @@ generated instruction files.
 - [Harness targets](#harness-targets)
 - [Path patterns](#path-patterns)
 - [Exclude inherited files](#exclude-inherited-files)
-- [Upgrade from 0.13.0](#upgrade-from-0130)
 
 ## Config shape
 
@@ -79,8 +78,3 @@ exclude inherited sources without repeating the include patterns.
 
 Run `agentplan generate` to apply the config. If exclusions skip every source
 for `AGENTS.md`, Agentplan writes the generated header and warns.
-
-## Upgrade from 0.13.0
-
-To migrate a targeted instruction from Agentplan 0.13.0, rename its `from` key
-to `include` in `sources.instructions`. Keep its path and `targets`.

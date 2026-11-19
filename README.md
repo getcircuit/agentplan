@@ -100,8 +100,7 @@ strings include sources in every output.
 ```
 
 Omit `targets` to apply the entry to every instruction file. See
-[instruction sources](docs/instructions.md) for inheritance, glob
-syntax, and migration from the old instruction key.
+[instruction sources](docs/instructions.md) for inheritance and glob syntax.
 
 ### Skills
 
