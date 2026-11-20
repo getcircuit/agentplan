@@ -1,16 +1,8 @@
-// Optimistic-mutation behavior: a toggle flips instantly from the optimistic
-// intent map before the round-trip resolves, and App's working column is never
-// dimmed while a mutation is in flight.
 import { render } from 'vitest-browser-svelte'
 import { page } from 'vitest/browser'
 import { expect, test, vi } from 'vitest'
-
-// Load the real global stylesheet so design-system tokens (--control-height),
-// the .field-row form layout, and the button roles are actually applied. Without
-// it the suite renders unstyled controls and any layout assertion is meaningless.
 import './app.css'
-
-import { applyConfigOp, importStore, setupStore } from './test-harness'
+import { applyConfigOp, deferMutationResponse, fetchState, importStore, regenerate, setupStore } from './test-harness'
 import { seedState } from './test-fixtures'
 
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
@@ -19,76 +11,162 @@ const store = await importStore()
 
 setupStore(store)
 
-// 1. Optimistic toggle: the visual on/off state flips before the mutation
-// resolves, and App's working column is never dimmed while busy.
-test('toggle flips instantly while the mutation is still pending', async () => {
-  // A mutation that never resolves during the test, so any flip we observe must
-  // come from the optimistic intent map, not the round-trip.
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
-
+function targetState(enabled = true) {
   const state = seedState()
 
-  state.config.targets = [
-    {
-      agentId: 'claudeCode',
-      label: 'Claude Code',
-      state: 'enabled',
-      active: true,
-      provenance: 'user',
-      effectiveEnabled: true,
-    },
-  ]
-  store.state = state
-  store.section = 'harnesses'
+  state.config.targets = [{
+    agentId: 'claudeCode', label: 'Claude Code', state: enabled ? 'enabled' : 'disabled',
+    active: enabled, provenance: 'user', effectiveEnabled: enabled,
+  }]
+  return state
+}
 
+async function renderHarnesses() {
+  store.state = targetState()
+  store.section = 'harnesses'
   const HarnessesPane = (await import('./HarnessesPane.svelte')).default
 
   render(HarnessesPane)
+  return page.getByRole('switch', { name: 'Toggle harness Claude Code' })
+}
 
-  const toggle = page.getByRole('switch', { name: 'Toggle harness Claude Code' })
+test('toggle flips before the response and reconciles after it', async () => {
+  const response = deferMutationResponse()
 
-  await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
+  applyConfigOp.mockReturnValueOnce(response.promise)
+  const toggle = await renderHarnesses()
 
   await toggle.click()
-
-  // The flip is immediate: the optimistic intent says off even though the
-  // mutation promise is still pending (it never resolves).
   await expect.element(toggle).toHaveAttribute('aria-checked', 'false')
   expect(store.busy).toBe(true)
+  response.resolve({ state: targetState(false), warnings: [] })
+  await expect.poll(() => store.busy).toBe(false)
+  await expect.element(toggle).toHaveAttribute('aria-checked', 'false')
 })
 
-test('App working column is not dimmed while a mutation is in flight', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+test('later edits to the same control stay visible until each request settles', async () => {
+  const first = deferMutationResponse()
+  const second = deferMutationResponse()
 
-  const state = seedState()
+  applyConfigOp.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  const toggle = await renderHarnesses()
 
-  state.config.targets = [
-    {
-      agentId: 'claudeCode',
-      label: 'Claude Code',
-      state: 'enabled',
-      active: true,
-      provenance: 'user',
-      effectiveEnabled: true,
-    },
-  ]
-  store.state = state
+  await toggle.click()
+  await toggle.click()
+  await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(applyConfigOp).toHaveBeenCalledTimes(1)
+  first.resolve({ state: targetState(false), warnings: [] })
+  await expect.poll(() => applyConfigOp.mock.calls.length).toBe(2)
+  expect(applyConfigOp.mock.calls.map(([op]) => op)).toEqual([
+    { kind: 'target.set', agentId: 'claudeCode', state: 'disabled' },
+    { kind: 'target.set', agentId: 'claudeCode', state: 'enabled' },
+  ])
+  await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
+  expect(store.busy).toBe(true)
+  second.resolve({ state: targetState(true), warnings: [] })
+  await expect.poll(() => store.busy).toBe(false)
+  await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
+})
+
+test('a failed edit rolls back only its intent and the next edit still completes', async () => {
+  const first = deferMutationResponse()
+  const second = deferMutationResponse()
+
+  applyConfigOp.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  store.state = targetState()
+  const failedEdit = store.setTarget('claudeCode', 'disabled')
+  const nextEdit = store.setMcpEnabled('knip', false)
+
+  expect(store.optimistic.get('mcp:knip')).toBe(false)
+  first.reject(new Error('Could not save target'))
+  await failedEdit
+  expect(store.targetOn(targetState().config.targets[0])).toBe(true)
+  expect(store.optimistic.get('mcp:knip')).toBe(false)
+  expect(store.error).toBe('Could not save target')
+  expect(store.busy).toBe(true)
+  expect(applyConfigOp).toHaveBeenLastCalledWith({ kind: 'mcp.enable', name: 'knip', enabled: false })
+  second.resolve({ state: targetState(), warnings: ['Saved with a warning'] })
+  await nextEdit
+  expect(store.error).toBe('Could not save target')
+  expect(store.notices).toEqual(['Saved with a warning'])
+  expect(store.busy).toBe(false)
+  expect(store.optimistic.size).toBe(0)
+  await store.setMcpEnabled('knip', true)
+  expect(store.error).toBeNull()
+})
+
+test('a later successful edit keeps the warnings from an earlier edit in the same batch', async () => {
+  const first = deferMutationResponse()
+  const second = deferMutationResponse()
+
+  applyConfigOp.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  store.state = targetState()
+  const firstEdit = store.setTarget('claudeCode', 'disabled')
+  const secondEdit = store.setMcpEnabled('knip', false)
+
+  first.resolve({ state: targetState(false), warnings: ['Skipped a custom agent'] })
+  await firstEdit
+  second.resolve({ state: targetState(false), warnings: [] })
+  await secondEdit
+  expect(store.notices).toEqual(['Skipped a custom agent'])
+
+  applyConfigOp.mockResolvedValueOnce({ state: targetState(false), warnings: [] })
+  await store.setMcpEnabled('knip', true)
+  expect(store.notices).toEqual([])
+})
+
+test('regenerate waits for earlier edits and later edits wait for regenerate', async () => {
+  const editResponse = deferMutationResponse()
+  const generateResponse = deferMutationResponse()
+
+  applyConfigOp.mockReturnValueOnce(editResponse.promise)
+  regenerate.mockReturnValueOnce(generateResponse.promise)
+  const first = store.setTarget('claudeCode', 'disabled')
+  const generation = store.regenerate()
+  const last = store.setTarget('claudeCode', 'enabled')
+
+  expect(regenerate).not.toHaveBeenCalled()
+  editResponse.resolve({ state: targetState(false), warnings: [] })
+  await first
+  expect(regenerate).toHaveBeenCalledTimes(1)
+  expect(applyConfigOp).toHaveBeenCalledTimes(1)
+  generateResponse.resolve({ state: targetState(false), warnings: [] })
+  await generation
+  await last
+  expect(applyConfigOp).toHaveBeenCalledTimes(2)
+  expect(store.busy).toBe(false)
+})
+
+test('initial loading cannot overwrite a later edit with an older snapshot', async () => {
+  const initial = deferMutationResponse()
+
+  fetchState.mockReturnValueOnce(initial.promise.then((response) => response.state))
+  applyConfigOp.mockResolvedValueOnce({ state: targetState(false), warnings: [] })
+  store.state = null
+  const loading = store.load()
+  const editing = store.setTarget('claudeCode', 'disabled')
+
+  expect(applyConfigOp).not.toHaveBeenCalled()
+  initial.resolve({ state: targetState(), warnings: [] })
+  await loading
+  await editing
+  expect(store.config?.targets[0].effectiveEnabled).toBe(false)
+  expect(store.busy).toBe(false)
+})
+
+test('App working column stays at full opacity while an edit is pending', async () => {
+  const response = deferMutationResponse()
+
+  applyConfigOp.mockReturnValueOnce(response.promise)
+  store.state = targetState()
   store.section = 'harnesses'
-
   const App = (await import('./App.svelte')).default
   const { container } = render(App)
 
-  const toggle = page.getByRole('switch', { name: 'Toggle harness Claude Code' })
-
-  await toggle.click()
+  await page.getByRole('switch', { name: 'Toggle harness Claude Code' }).click()
   expect(store.busy).toBe(true)
+  const body = container.querySelector('.body')
 
-  // The old `.app.busy .body { opacity }` dim is gone. The body region must
-  // render at full opacity even though the app is busy.
-  const body = container.querySelector('.body') as HTMLElement
-
-  expect(body).not.toBeNull()
-  const {opacity} = getComputedStyle(body)
-
-  expect(Number(opacity)).toBe(1)
+  if (!body) throw new Error('App body is missing')
+  expect(Number(getComputedStyle(body).opacity)).toBe(1)
 })

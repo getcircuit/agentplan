@@ -29,7 +29,7 @@ import { hashText } from './validation.ts'
 /**
  * A minimal non-dry-run GenerateResult for driving applyGenerateOutputs in
  * isolation. Everything is empty by default; a test overrides only the fields it
- * exercises (agentsContent and surfacePlans). The lock carries an
+ * exercises (usually surfacePlans). The lock carries an
  * empty artifacts ledger so apply writes a well-formed lock.
  */
 function minimalGenerateResult(
@@ -38,7 +38,7 @@ function minimalGenerateResult(
   return {
     dryRun: false,
     diagnostics: [],
-    agentsContent: null,
+    instructionOwnership: { prior: [], desired: [] },
     lock: {
       schemaVersion: 1,
       instructions: { sources: [] },
@@ -503,17 +503,24 @@ test('ownedSkillLedger keeps applied and unchanged entries', () => {
   ])
 })
 
-// The disjointness preflight was hoisted above the AGENTS.md write (design-05):
-// a native-file `to` colliding with a custom-agent output must abort with
-// NOTHING on disk. Before the hoist the assertion ran after AGENTS.md was
-// written, so a collision left a stale AGENTS.md behind — a latent ordering bug.
+// The disjointness preflight runs before every write (design-05): a native-file
+// `to` colliding with a custom-agent output must abort with nothing on disk,
+// including the AGENTS.md write that the harness surface plans first.
 test('a native-file collision aborts before AGENTS.md is written', () => {
   const configPath = path.join(rootDir, 'agentplan.jsonc')
   const collidingPath = '.cursor/shared.txt'
 
   const result = minimalGenerateResult({
-    agentsContent: '# AGENTS\n',
     surfacePlans: [
+      {
+        surfaceId: 'harness',
+        operations: {
+          ...emptyOperations(),
+          writes: [{ rootRelativePath: 'AGENTS.md', content: '# AGENTS\n' }],
+        },
+        ledger: [],
+        diagnostics: [],
+      },
       {
         surfaceId: 'customAgents',
         operations: {
@@ -686,8 +693,16 @@ test('applyGenerateOutputs aborts before any write on a case-variant native/cust
 
   const configPath = path.join(rootDir, 'agentplan.jsonc')
   const result = minimalGenerateResult({
-    agentsContent: '# AGENTS\n',
     surfacePlans: [
+      {
+        surfaceId: 'harness',
+        operations: {
+          ...emptyOperations(),
+          writes: [{ rootRelativePath: 'AGENTS.md', content: '# AGENTS\n' }],
+        },
+        ledger: [],
+        diagnostics: [],
+      },
       {
         surfaceId: 'customAgents',
         operations: {

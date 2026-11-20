@@ -485,6 +485,33 @@ test('POST /regenerate carries a custom-agent capability-skip warning to the das
   ).toBe(true)
 })
 
+test('POST /regenerate names an instruction file it could not update, as the CLI does', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-blocked-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  fs.writeFileSync(path.join(dir, 'base.md'), '# Source\n')
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      sources: { instructions: ['base.md'] },
+      targets: { claudeCode: 'enabled' },
+    }),
+  )
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+  expect((await postRegenerate(port)).status).toBe(200)
+  const claudePath = path.join(dir, 'CLAUDE.md')
+  fs.writeFileSync(
+    claudePath,
+    `${fs.readFileSync(claudePath, 'utf8')}\nUser notes\n`,
+  )
+  fs.writeFileSync(path.join(dir, 'base.md'), '# Updated source\n')
+
+  const res = await postRegenerate(port)
+
+  expect(res.status).toBe(200)
+  const { warnings } = (await res.json()) as { warnings: string[] }
+  expect(warnings.some((warning) => warning.includes('CLAUDE.md'))).toBe(true)
+})
+
 test('POST /regenerate is gated like a mutation: token and loopback origin required', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
   const configPath = path.join(dir, 'agentplan.jsonc')

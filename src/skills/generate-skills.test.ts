@@ -126,22 +126,22 @@ test('warns when a skill package ships a reserved AGENTS.md', () => {
 test('folder skills sources install as standalone skills before agent wrappers', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
-      sources: { global: ['knowledge/skills'] },
+      sources: { global: ['shared/skills'] },
       skills: { '*': 'enabled' },
     },
   })
 
-  fs.mkdirSync(path.posix.join(repoRoot, 'knowledge/.agents'), {
+  fs.mkdirSync(path.posix.join(repoRoot, 'shared/.agents'), {
     recursive: true,
   })
   writeSkill({
     name: 'project-coding',
-    relativePath: 'knowledge/skills/project-coding',
+    relativePath: 'shared/skills/project-coding',
     root: repoRoot,
   })
   fs.symlinkSync(
     '../skills',
-    path.posix.join(repoRoot, 'knowledge/.agents/skills'),
+    path.posix.join(repoRoot, 'shared/.agents/skills'),
   )
 
   const result = generateWithInventory(options)
@@ -152,7 +152,7 @@ test('folder skills sources install as standalone skills before agent wrappers',
   expect(result.lock).toEqual([
     expect.objectContaining({
       name: 'project-coding',
-      source: 'knowledge:skills/project-coding',
+      source: 'shared:skills/project-coding',
       materialization: 'copied',
     }),
   ])
@@ -160,9 +160,7 @@ test('folder skills sources install as standalone skills before agent wrappers',
     fs.existsSync('/workspace/.agents/skills/project-coding/SKILL.md'),
   ).toBe(true)
   expect(
-    fs.existsSync(
-      '/workspace/.agents/skills/knowledge-project-coding/SKILL.md',
-    ),
+    fs.existsSync('/workspace/.agents/skills/shared-project-coding/SKILL.md'),
   ).toBe(false)
 })
 
@@ -210,16 +208,16 @@ test('user wildcard preferences can disable skills across repos', () => {
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
       { name: 'frontend', github: 'example-org/frontend' },
-      { name: 'web-packages', github: 'example-org/web-packages' },
+      { name: 'libraries', github: 'example-org/libraries' },
     ],
     userSkills: {
       '*': 'enabled',
-      'web-*:internal-*': 'disabled',
+      '*:internal-*': 'disabled',
     },
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
-  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'libraries'), { recursive: true })
   writeSkill({
     name: 'internal-only',
     relativePath: 'frontend/.agents/skills/internal-only',
@@ -232,7 +230,7 @@ test('user wildcard preferences can disable skills across repos', () => {
   })
   writeSkill({
     name: 'internal-only',
-    relativePath: 'web-packages/.agents/skills/internal-only',
+    relativePath: 'libraries/.agents/skills/internal-only',
     root: repoRoot,
   })
 
@@ -305,41 +303,63 @@ test('runtime root is recreated when it was deleted before regeneration', () => 
   ).toBe(true)
 })
 
-test('worktree shadow skips surface as discovery notices', () => {
+test('discovers global skills from both matching dotted siblings without notices', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
-      sources: { scoped: ['*/.agents/skills'] },
+      sources: { global: ['*/skills'] },
       skills: { '*': 'enabled' },
     },
   })
 
-  // Canonical sibling.
   writeSkill({
-    name: 'real-skill',
-    relativePath: 'frontend/.agents/skills/real-skill',
+    name: 'app-skill',
+    relativePath: 'app/skills/app-skill',
     root: repoRoot,
   })
-  // Worktree shadow (dotted prefix matches the canonical sibling).
   writeSkill({
-    name: 'shadow-skill',
-    relativePath: 'frontend.worktrees-feature-x/.agents/skills/shadow-skill',
+    name: 'docs-skill',
+    relativePath: 'app.docs/skills/docs-skill',
     root: repoRoot,
   })
 
   const result = generateWithInventory(options)
 
-  expect(result.diagnostics.filter((d) => d.severity === 'notice')).toEqual([
-    {
-      severity: 'notice',
-      code: 'worktree-shadow-skipped',
-      summary: 'Skipped worktree shadow (canonical frontend)',
-      source: 'frontend.worktrees-feature-x',
-    },
+  expect(result.lock.map((entry) => entry.name).sort()).toEqual([
+    'app-skill',
+    'docs-skill',
   ])
-  // The shadow's skill never reaches the lock.
-  expect(result.lock.map((e: SkillLockEntry) => e.name)).not.toContain(
-    'frontend.worktrees-feature-x-shadow-skill',
-  )
+  expect(result.diagnostics).toEqual([])
+})
+
+test('reports an invalid scoped skill name from a matching dotted directory', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { scoped: ['*/skills'] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'app-skill',
+    relativePath: 'app/skills/app-skill',
+    root: repoRoot,
+  })
+  writeSkill({
+    name: 'invalid.name',
+    relativePath: 'app.docs/skills/invalid-skill',
+    root: repoRoot,
+  })
+
+  const result = generateWithInventory(options)
+
+  expect(result.lock.map((entry) => entry.name)).toEqual(['app-app-skill'])
+  expect(result.diagnostics).toEqual([
+    expect.objectContaining({
+      severity: 'warning',
+      source: 'app.docs:skills/invalid-skill',
+    }),
+  ])
+  expect(result.diagnostics[0].summary).toContain('invalid')
 })
 
 test('empty sources produce no source skills', () => {
@@ -413,7 +433,7 @@ test('duplicate public skill names keep the first source and skip later sources'
 test('disabled duplicate yields to enabled duplicate from later source', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
-      sources: { global: ['skills', 'knowledge/dist'] },
+      sources: { global: ['skills', 'shared/dist'] },
       skills: { '*': 'enabled', 'skills:my-knowledge': 'disabled' },
     },
   })
@@ -426,7 +446,7 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
   })
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
+    relativePath: 'shared/dist/my-knowledge',
     root: repoRoot,
   })
 
@@ -443,7 +463,7 @@ test('disabled duplicate yields to enabled duplicate from later source', () => {
   expect(entry).toEqual(
     expect.objectContaining({
       name: 'my-knowledge',
-      source: 'knowledge:dist/my-knowledge',
+      source: 'shared:dist/my-knowledge',
       enabled: true,
     }),
   )
@@ -456,7 +476,7 @@ test('file preference selects specific source for a duplicate skill', () => {
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+      'my-knowledge': 'file:./shared/dist/my-knowledge',
     },
   })
 
@@ -467,7 +487,7 @@ test('file preference selects specific source for a duplicate skill', () => {
   })
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
+    relativePath: 'shared/dist/my-knowledge',
     root: repoRoot,
   })
 
@@ -483,7 +503,7 @@ test('file preference selects specific source for a duplicate skill', () => {
   expect(entry).toEqual(
     expect.objectContaining({
       name: 'my-knowledge',
-      source: 'knowledge:dist/my-knowledge',
+      source: 'shared:dist/my-knowledge',
       enabled: true,
     }),
   )
@@ -521,18 +541,18 @@ test('broad file preference fails with exact path instructions', () => {
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'my-knowledge': 'file:./knowledge',
+      'my-knowledge': 'file:./shared',
     },
   })
 
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
+    relativePath: 'shared/dist/my-knowledge',
     root: repoRoot,
   })
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/src/my-knowledge',
+    relativePath: 'shared/src/my-knowledge',
     root: repoRoot,
   })
 
@@ -551,13 +571,13 @@ test('file preference auto-discovers without a separate sources entry', () => {
       skills: {},
     },
     userSkills: {
-      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+      'my-knowledge': 'file:./shared/dist/my-knowledge',
     },
   })
 
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
+    relativePath: 'shared/dist/my-knowledge',
     root: repoRoot,
   })
 
@@ -569,7 +589,7 @@ test('file preference auto-discovers without a separate sources entry', () => {
   expect(result.lock).toEqual([
     expect.objectContaining({
       name: 'my-knowledge',
-      source: 'knowledge:dist/my-knowledge',
+      source: 'shared:dist/my-knowledge',
       enabled: true,
     }),
   ])
@@ -582,7 +602,7 @@ test('file preference rejects selector keys', () => {
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'skills:my-skill': 'file:./knowledge/dist',
+      'skills:my-skill': 'file:./shared/dist',
     },
   })
 
@@ -604,7 +624,7 @@ test('file preference rejects wildcard keys', () => {
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'my-*': 'file:./knowledge/dist',
+      'my-*': 'file:./shared/dist',
     },
   })
 
@@ -626,7 +646,7 @@ test('file preference rejects file:// urls and explains the supported forms', ()
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'my-skill': 'file://knowledge/dist/my-skill',
+      'my-skill': 'file://shared/dist/my-skill',
     },
   })
 
@@ -649,7 +669,7 @@ test('object-valued skill preferences are rejected', () => {
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'my-skill': { path: 'knowledge/dist/my-skill' },
+      'my-skill': { path: 'shared/dist/my-skill' },
     },
   })
 
@@ -704,7 +724,7 @@ test('selector matching a file-pinned skill warns but keeps the exact reference'
 test('both duplicates enabled without from preference still warns', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
-      sources: { global: ['skills', 'knowledge/dist'] },
+      sources: { global: ['skills', 'shared/dist'] },
       skills: { '*': 'enabled' },
     },
   })
@@ -716,7 +736,7 @@ test('both duplicates enabled without from preference still warns', () => {
   })
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
+    relativePath: 'shared/dist/my-knowledge',
     root: repoRoot,
   })
 
@@ -780,7 +800,7 @@ test('source glob resolves matching directories', () => {
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
       { name: 'frontend', github: 'example-org/frontend' },
-      { name: 'backend', github: 'example-org/backend' },
+      { name: 'services', github: 'example-org/services' },
     ],
     policy: {
       sources: { global: ['*/skills'] },
@@ -791,12 +811,9 @@ test('source glob resolves matching directories', () => {
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend/skills/web-only'), {
     recursive: true,
   })
-  fs.mkdirSync(
-    path.posix.join(repoRoot, 'backend/skills/backend-only'),
-    {
-      recursive: true,
-    },
-  )
+  fs.mkdirSync(path.posix.join(repoRoot, 'services/skills/backend-only'), {
+    recursive: true,
+  })
   writeSkill({
     name: 'web-only',
     relativePath: 'frontend/skills/web-only',
@@ -804,7 +821,7 @@ test('source glob resolves matching directories', () => {
   })
   writeSkill({
     name: 'backend-only',
-    relativePath: 'backend/skills/backend-only',
+    relativePath: 'services/skills/backend-only',
     root: repoRoot,
   })
 
@@ -847,14 +864,14 @@ test('source roots discover nested skill packages recursively', () => {
 
   expect(result.lock).toEqual([
     expect.objectContaining({
-      materialization: 'copied',
-      name: 'project-ai-instruction-writing',
-      source: 'skills:project/ai/instruction-writing',
-    }),
-    expect.objectContaining({
       materialization: 'proxied',
       name: 'frontend-vercel-react-best-practices',
       source: 'frontend:.agents/skills/vercel/react-best-practices',
+    }),
+    expect.objectContaining({
+      materialization: 'copied',
+      name: 'project-ai-instruction-writing',
+      source: 'skills:project/ai/instruction-writing',
     }),
   ])
 })

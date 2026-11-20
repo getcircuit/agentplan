@@ -149,7 +149,7 @@ function generateResultWith(
   return {
     dryRun: false,
     diagnostics: [],
-    agentsContent: null,
+    instructionOwnership: { prior: [], desired: [] },
     lock,
     schema: null,
     harnesses: {},

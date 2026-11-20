@@ -15,9 +15,9 @@ type ArtifactWrite = {
   previousContentHash?: string
   /**
    * Desired executable state for the written file. Only the exec bits matter:
-   * `true` lands mode `0o755`, `false` lands `0o644`. When absent the file keeps
-   * the process default (umask-masked), which is every existing caller's
-   * behaviour. Present only for native-file writes, whose exec bit is a property
+   * `true` lands mode `0o755`, `false` lands `0o644`. When absent, an existing
+   * file keeps its mode, owner and group, and a new file gets the process
+   * default (umask-masked). Present only for native-file writes, whose exec bit is a property
    * of the source file on disk (see design-05). When the content is unchanged
    * but the on-disk exec bits disagree with this state, the mode is reconciled
    * and the outcome reported as `applied` rather than `unchanged`.

@@ -32,16 +32,19 @@ type GenerateSurfaceRow = {
 type GenerateReport = {
   configPath: string
   dryRun: boolean
-  /** True when generation reports errors or a skill needs manual repair. */
+  /**
+   * True when generation reports errors, a skill needs manual repair, or an
+   * instruction file Agentplan owns could not be updated. generate exits 1.
+   */
   incomplete: boolean
   /** True when nothing changed on any surface this run. */
   noOp: boolean
   /**
-   * What happened to AGENTS.md: 'updated' when written or rewritten,
-   * 'unchanged' when already current, null when this run produced no
-   * AGENTS.md content (e.g. a dry run, or a workspace with no sources).
+   * Canonical instruction status: a dry-run write is 'planned'; real runs
+   * report 'updated', 'unchanged', or 'preserved'. Null means no canonical
+   * operation was planned or executed.
    */
-  agents: 'updated' | 'unchanged' | null
+  agents: 'planned' | 'updated' | 'unchanged' | 'preserved' | null
   /**
    * Owned MCP entry rows (opencode, Gemini): one row per managed server entry,
    * in `file :: entry` form, verbed per entry ('written' | 'removed' |
@@ -90,7 +93,9 @@ export function buildGenerateReport(
   // outcomes, so both sections are derived from the planned operations.
   const harnessArtifacts = result.dryRun
     ? planRowsFromOperations(harnessSurfaceOperations(result))
-    : outcomeRows(applied?.harnessOutcomes ?? [])
+    : outcomeRows(applied?.harnessOutcomes ?? []).filter(
+        (row) => row.state !== 'unchanged',
+      )
 
   const skillArtifacts = result.dryRun
     ? planRowsFromOperations(
@@ -136,7 +141,15 @@ export function buildGenerateReport(
   // design-08 declined elements come only from a real run's merge execution.
   const settingsArrayMergeDeclined = applied?.settingsArrayMergeDeclined ?? []
 
-  const agents = applied?.agentsOutcome ?? null
+  const canonicalWritePlanned = result.surfacePlans.some((surface) =>
+    surface.operations.writes.some(
+      (write) => write.rootRelativePath === 'AGENTS.md',
+    ),
+  )
+  const agents =
+    result.dryRun && canonicalWritePlanned
+      ? 'planned'
+      : (applied?.agentsOutcome ?? null)
 
   const harnessChanged = harnessArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
@@ -173,6 +186,8 @@ export function buildGenerateReport(
 
   const noOp =
     agents !== 'updated' &&
+    agents !== 'planned' &&
+    agents !== 'preserved' &&
     !ownedEntriesChanged &&
     !settingsEntriesChanged &&
     !harnessChanged &&
@@ -183,11 +198,7 @@ export function buildGenerateReport(
   return {
     configPath: path.resolve(configPath),
     dryRun: result.dryRun,
-    incomplete:
-      hasErrors(data.diagnostics) ||
-      data.diagnostics.some(
-        (diagnostic) => diagnostic.code === 'skills-runtime-preserved',
-      ),
+    incomplete: hasErrors(data.diagnostics) || data.blockedUpdates.length > 0,
     noOp,
     agents,
     ownedEntryArtifacts,
@@ -316,7 +327,13 @@ function harnessSurfaceOperations(result: GenerateResult): ArtifactOperations {
     (surface) => surface.surfaceId === 'harness',
   )
 
-  return harness?.operations ?? emptyArtifactOperations()
+  const operations = harness?.operations ?? emptyArtifactOperations()
+  return {
+    ...operations,
+    writes: operations.writes.filter(
+      (write) => write.rootRelativePath !== 'AGENTS.md',
+    ),
+  }
 }
 
 /** An empty operations record, used when no skill plan reached the report. */
@@ -338,16 +355,13 @@ function surfaceStateFromOutcome(outcome: ArtifactOutcome): string {
   // The path already matched the plan, so nothing was written. The text report
   // hides these; JSON keeps them so machines see the full picture.
   if (outcome.result === 'unchanged') return 'unchanged'
-  switch (outcome.operation) {
-    case 'write':
-      return 'written'
-    case 'remove':
-      return 'removed'
-    case 'link':
-      return 'linked'
-    case 'unlink':
-      return 'unlinked'
+  const labels: Record<ArtifactOutcome['operation'], string> = {
+    write: 'written',
+    remove: 'removed',
+    link: 'linked',
+    unlink: 'unlinked',
   }
+  return labels[outcome.operation]
 }
 
 /**
@@ -429,6 +443,10 @@ export function formatGenerateReportText(report: GenerateReport): string {
 
   if (report.agents === 'updated') {
     lines.push('', 'AGENTS.md updated')
+  } else if (report.agents === 'planned') {
+    lines.push('', 'AGENTS.md update planned')
+  } else if (report.agents === 'preserved') {
+    lines.push('', 'AGENTS.md preserved (ownership could not be verified)')
   }
 
   appendSurfaceSection(lines, 'Harness surfaces:', report.harnessArtifacts)

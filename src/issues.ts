@@ -174,17 +174,47 @@ function projectIssues({
   mcp,
   servers,
   customAgents,
+  configDiagnostics,
 }: {
   skillProblems: SkillProblem[]
   mcp: McpIssueFacts | null
   servers: Array<{ name: string; materializedTargets: string[] }>
   customAgents: CustomAgentRow[]
+  /** Warnings for missing or malformed extends bases, shown with or without a lock. */
+  configDiagnostics: Diagnostic[]
 }): ProjectedIssue[] {
+  const configCodes = new Set(
+    configDiagnostics.map((diagnostic) => diagnostic.code),
+  )
+
   return [
+    ...configIssues(configDiagnostics),
     ...skillIssues(skillProblems),
-    ...(mcp ? mcpIssues(mcp, servers) : []),
+    // The MCP plan repeats the base warnings; they are listed once, above.
+    ...(mcp
+      ? mcpIssues(
+          {
+            diagnostics: mcp.diagnostics.filter(
+              (diagnostic) => !configCodes.has(diagnostic.code),
+            ),
+          },
+          servers,
+        )
+      : []),
     ...customAgentIssues(customAgents),
   ]
+}
+
+/** Extends-base issues, listed under Instructions because they block every surface's generation. */
+function configIssues(diagnostics: Diagnostic[]): ProjectedIssue[] {
+  return diagnostics.map((diagnostic, index) => ({
+    id: `config-diag-${index}`,
+    section: 'instructions',
+    severity: diagnostic.severity === 'error' ? 'error' : 'warning',
+    entity: diagnostic.source ?? 'extends',
+    message: diagnosticMessage(diagnostic),
+    anchorKey: null,
+  }))
 }
 
 export { projectIssues }

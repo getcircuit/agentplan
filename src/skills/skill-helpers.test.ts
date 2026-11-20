@@ -279,10 +279,10 @@ describe('isMoreSpecific', () => {
   })
 
   test('a cross-cutting name policy beats a namespace default (the pr case)', () => {
-    // `*:.agents/skills/pr` (disable pr everywhere) must win over `web-packages:*`
+    // `*:.agents/skills/pr` (disable pr everywhere) must win over `libraries:*`
     // by layer, not by accident of string length.
-    expect(isMoreSpecific('*:.agents/skills/pr', 'web-packages:*')).toBe(true)
-    expect(isMoreSpecific('web-packages:*', '*:.agents/skills/pr')).toBe(false)
+    expect(isMoreSpecific('*:.agents/skills/pr', 'libraries:*')).toBe(true)
+    expect(isMoreSpecific('libraries:*', '*:.agents/skills/pr')).toBe(false)
   })
 })
 
@@ -422,27 +422,33 @@ describe('resolveSourcePath', () => {
   test('resolves single-segment glob', () => {
     const root = makeTempDir()
 
-    fs.mkdirSync(path.join(root, 'frontend', 'skills'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'frontend-client', 'skills'), {
+      recursive: true,
+    })
     fs.mkdirSync(path.join(root, 'ios-client', 'skills'), { recursive: true })
     fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
 
-    const result = resolveSourcePath({ rootDir: root }, '*-apps/skills')
+    const result = resolveSourcePath({ rootDir: root }, '*-client/skills')
 
     expect(result).toEqual([
+      path.join(root, 'frontend-client', 'skills'),
       path.join(root, 'ios-client', 'skills'),
-      path.join(root, 'frontend', 'skills'),
     ])
   })
 
   test('skips dot-prefixed directories in glob', () => {
     const root = makeTempDir()
 
-    fs.mkdirSync(path.join(root, '.hidden-apps', 'skills'), { recursive: true })
-    fs.mkdirSync(path.join(root, 'frontend', 'skills'), { recursive: true })
+    fs.mkdirSync(path.join(root, '.hidden-client', 'skills'), {
+      recursive: true,
+    })
+    fs.mkdirSync(path.join(root, 'frontend-client', 'skills'), {
+      recursive: true,
+    })
 
-    const result = resolveSourcePath({ rootDir: root }, '*-apps/skills')
+    const result = resolveSourcePath({ rootDir: root }, '*-client/skills')
 
-    expect(result).toEqual([path.join(root, 'frontend', 'skills')])
+    expect(result).toEqual([path.join(root, 'frontend-client', 'skills')])
   })
 
   test('skips symlinks', () => {
@@ -457,30 +463,26 @@ describe('resolveSourcePath', () => {
     expect(result).toEqual([])
   })
 
-  test('skips worktree shadows of canonical siblings', () => {
+  test('includes dotted siblings and unrelated directories in sorted glob matches', () => {
     const root = makeTempDir()
 
-    fs.mkdirSync(path.join(root, 'frontend', 'skills'), { recursive: true })
-    fs.mkdirSync(path.join(root, 'backend', 'skills'), {
-      recursive: true,
-    })
-    fs.mkdirSync(path.join(root, 'frontend.worktrees-feature-x', 'skills'), {
-      recursive: true,
-    })
-    fs.mkdirSync(
-      path.join(root, 'backend.docs-public-api', 'skills'),
-      { recursive: true },
-    )
+    for (const name of ['app', 'app.docs', 'service', '.hidden']) {
+      fs.mkdirSync(path.join(root, name, 'skills'), { recursive: true })
+    }
 
     const result = resolveSourcePath({ rootDir: root }, '*/skills')
 
     expect(result).toEqual([
-      path.join(root, 'backend', 'skills'),
-      path.join(root, 'frontend', 'skills'),
+      path.join(root, 'app.docs', 'skills'),
+      path.join(root, 'app', 'skills'),
+      path.join(root, 'service', 'skills'),
+    ])
+    expect(resolveSourcePath({ rootDir: root }, 'app.docs/skills')).toEqual([
+      path.join(root, 'app.docs', 'skills'),
     ])
   })
 
-  test('keeps dotted dir names that have no canonical twin', () => {
+  test('includes a dotted directory when it has no matching sibling', () => {
     const root = makeTempDir()
 
     fs.mkdirSync(path.join(root, 'some.lib', 'skills'), { recursive: true })

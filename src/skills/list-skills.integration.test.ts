@@ -43,7 +43,7 @@ function makeTempWorkspace(): string {
       {
         sources: {
           skills: {
-            global: ['knowledge/skills'],
+            global: ['shared/skills'],
             scoped: ['frontend/.agents/skills'],
           },
         },
@@ -65,7 +65,7 @@ function makeTempWorkspace(): string {
   )
   writeStandaloneSourceSkill(
     workspaceRoot,
-    'knowledge/skills/project-coding',
+    'shared/skills/project-coding',
     skillPackageFile('project-coding'),
   )
   writeStandaloneSourceSkill(
@@ -76,7 +76,7 @@ function makeTempWorkspace(): string {
   writeManagedStandaloneRuntimeSkill(
     workspaceRoot,
     'project-coding',
-    'knowledge/skills/project-coding',
+    'shared/skills/project-coding',
   )
   const syncedTime = new Date('2026-01-01T00:00:00Z')
 
@@ -281,9 +281,9 @@ test('recomputes the full inventory from sources with no lock.skills present', (
 
   expect(byName.get('project-coding')).toMatchObject({
     name: 'project-coding',
-    namespace: 'knowledge',
-    source: 'knowledge:skills/project-coding',
-    sourcePath: 'knowledge/skills/project-coding',
+    namespace: 'shared',
+    source: 'shared:skills/project-coding',
+    sourcePath: 'shared/skills/project-coding',
     materialization: 'copied',
     enabled: true,
     matchedBy: 'manifest:*',
@@ -493,8 +493,8 @@ test('skills command can render JSON for scripts', () => {
     unmanagedRuntimeSkills: ['blanc'],
   })
   expect(parsed.skills.map((skill: { name: string }) => skill.name)).toEqual([
-    'project-coding',
     'frontend-vercel-react-best-practices',
+    'project-coding',
   ])
 })
 
@@ -582,7 +582,7 @@ test('skills command reports out of sync when user config is newer than the lock
       {
         sources: {
           skills: {
-            global: ['knowledge/skills'],
+            global: ['shared/skills'],
             scoped: ['frontend/.agents/skills'],
           },
         },
@@ -628,7 +628,7 @@ test('skills command reports out of sync when extended base config is newer than
         extends: './agentplan.default.json',
         sources: {
           skills: {
-            global: ['knowledge/skills'],
+            global: ['shared/skills'],
             scoped: ['frontend/.agents/skills'],
           },
         },
@@ -660,10 +660,7 @@ test('skills command reports out of sync when standalone source package changes'
   const workspaceRoot = makeTempWorkspace()
 
   realFs.writeFileSync(
-    realPath.join(
-      workspaceRoot,
-      'knowledge/skills/project-coding/reference.md',
-    ),
+    realPath.join(workspaceRoot, 'shared/skills/project-coding/reference.md'),
     'New source file.\n',
   )
 

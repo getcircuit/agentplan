@@ -10,6 +10,7 @@ import path from 'node:path'
 
 import {
   materializeArtifacts,
+  emptyOperations,
   parentRealpathWithinRoot,
   planLinkRemovalResult,
   planRemovalResult,
@@ -42,7 +43,7 @@ import type {
   OwnedEntryOperation,
   OwnedEntryResult,
 } from './artifacts/owned-entry.ts'
-import { isRecord } from './validation.ts'
+import { hashText, isRecord } from './validation.ts'
 import {
   computeSettingsMergeEdit,
   declinedSettingsMergeEdit,
@@ -56,6 +57,7 @@ import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
 import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
 import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
 import { canonicalizeRootRelativePath, siblingGeneratedPath } from './paths.ts'
+import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
 import { expectedInstructionContents } from './generate.ts'
 import { writeIfChanged } from './write-atomic.ts'
 import { MANAGED_MARKER, managedPackageHash } from './managed-packages.ts'
@@ -95,9 +97,8 @@ type CleanOwnedEntryReport = {
 /**
  * Resolves the format strategy for one owned-entry record so clean can splice
  * its managed entries out. Returns undefined when no strategy is known for the
- * record's file. Production has no resolver yet (the JSONC/TOML strategies are
- * later beads), so clean's default resolves nothing and every owned-entry record
- * fails closed to lock retention; tests inject a resolver to exercise removal.
+ * record's file. An unknown strategy fails closed to lock retention; tests can
+ * inject a resolver to exercise removal against a chosen file shape.
  */
 type OwnedEntryStrategyResolver = (
   record: OwnedEntryArtifact,
@@ -146,9 +147,9 @@ type ArrayCleanOperationResolver = (
   record: OwnedArrayArtifact,
 ) => SettingsMergeOperation | undefined
 
-/** What happened (or would happen) to AGENTS.md, which is not ledger-owned. */
+/** What happened (or would happen) to canonical instructions. */
 type CleanAgentsReport =
-  /** On-disk bytes matched the deterministic re-assembly: safe to remove. */
+  /** On-disk bytes matched the historical ownership hash: safe to remove. */
   | { state: 'removed' }
   /** On-disk bytes diverged (user edited it) or could not be proven: kept. */
   | { state: 'preserved'; reason: 'drifted' | 'unverifiable' }
@@ -245,6 +246,7 @@ type OwnershipPathIdentity = {
 
 function nodeFingerprint(stats: fs.BigIntStats, includeCtime = false): string {
   let kind = 'other'
+
   if (stats.isFile()) kind = 'file'
   else if (stats.isDirectory()) kind = 'directory'
   else if (stats.isSymbolicLink()) kind = 'symlink'
@@ -254,6 +256,7 @@ function nodeFingerprint(stats: fs.BigIntStats, includeCtime = false): string {
   // remain excluded: clean can remove a managed sibling in the same directory
   // before it strips this file.
   const ctime = includeCtime ? `:${stats.ctimeNs}` : ''
+
   return `${stats.dev}:${stats.ino}${ctime}:${kind}`
 }
 
@@ -274,6 +277,7 @@ function ownershipPathIdentity(
   rootRelativePath: string,
 ): OwnershipPathIdentity {
   const canonical = canonicalizeRootRelativePath(rootRelativePath)
+
   if (!staysWithinRoot(rootDir, canonical)) {
     return { key: canonical, fingerprint: '', safe: false }
   }
@@ -293,12 +297,14 @@ function ownershipPathIdentity(
       if (isRecord(error) && error.code === 'ENOENT') {
         physicalParts.push(...parts.slice(index))
         fingerprints.push(`missing:${parts.slice(index).join('/')}`)
+
         return {
           key: physicalParts.join('/'),
           fingerprint: fingerprints.join('/'),
           safe: true,
         }
       }
+
       return { key: canonical, fingerprint: '', safe: false }
     }
 
@@ -312,6 +318,7 @@ function ownershipPathIdentity(
           const entryStats = fs.lstatSync(path.join(currentDir, entry), {
             bigint: true,
           })
+
           return entryStats.dev === stats.dev && entryStats.ino === stats.ino
         } catch {
           return false
@@ -322,6 +329,7 @@ function ownershipPathIdentity(
     if (actualPart === undefined) {
       return { key: canonical, fingerprint: '', safe: false }
     }
+
     physicalParts.push(actualPart)
     fingerprints.push(nodeFingerprint(stats, index === parts.length - 1))
 
@@ -332,6 +340,7 @@ function ownershipPathIdentity(
         safe: false,
       }
     }
+
     currentDir = path.join(currentDir, actualPart)
   }
 
@@ -345,6 +354,7 @@ function ownershipPathIdentity(
 function parseClaimedArrayPath(key: string): string[] | undefined {
   try {
     const parsed: unknown = JSON.parse(key)
+
     return Array.isArray(parsed) &&
       parsed.every((part) => typeof part === 'string')
       ? parsed
@@ -356,9 +366,11 @@ function parseClaimedArrayPath(key: string): string[] | undefined {
 
 function pathsOverlap(left: string[], right: string[]): boolean {
   const sharedLength = Math.min(left.length, right.length)
+
   for (let index = 0; index < sharedLength; index += 1) {
     if (left[index] !== right[index]) return false
   }
+
   return true
 }
 
@@ -373,14 +385,17 @@ function conflictingOwnershipCount(
 
   for (const record of owned) {
     const identity = ownershipPathIdentity(rootDir, record.path)
+
     if (!identity.safe) {
       conflicts += 1
       continue
     }
+
     const grains = byPath.get(identity.key) ?? {
       wholePath: false,
       logicalPaths: [],
     }
+
     byPath.set(identity.key, grains)
 
     if (
@@ -395,22 +410,27 @@ function conflictingOwnershipCount(
     }
 
     const claimedPaths: string[][] = []
+
     if (record.kind === 'owned-entries') {
       const strategy = resolveStrategy(record)
+
       if (!strategy) {
         if (!cleanPathIsMissing(rootDir, record.path)) conflicts += 1
         continue
       }
+
       for (const name of Object.keys(record.entries)) {
         claimedPaths.push([...strategy.containerPath, name])
       }
     } else {
       for (const key of Object.keys(record.paths)) {
         const claimedPath = parseClaimedArrayPath(key)
+
         if (!claimedPath || claimedPath.length === 0) {
           conflicts += 1
           continue
         }
+
         claimedPaths.push(claimedPath)
       }
     }
@@ -424,6 +444,7 @@ function conflictingOwnershipCount(
       ) {
         conflicts += 1
       }
+
       grains.logicalPaths.push(claimedPath)
     }
   }
@@ -499,6 +520,7 @@ function readLockForClean(
   const migratedArtifacts = Array.isArray(migratedLock.artifacts)
     ? migratedLock.artifacts
     : []
+
   // Merge only carry-forward records not already present in the artifacts list.
   // A unified Case C record stays in `migrated.lock.artifacts` AND is carried
   // forward (a normalized copy), so a naive concat would double-count it; a
@@ -510,9 +532,11 @@ function readLockForClean(
       .filter(isRecord)
       .map((entry) => `${String(entry.id)}\0${String(entry.path)}`),
   )
+
   const uniqueCarryForward = migrated.carryForward.filter(
     (record) => !presentKeys.has(`${record.id}\0${record.path}`),
   )
+
   const artifacts = [...migratedArtifacts, ...uniqueCarryForward]
 
   const rawCount = artifacts.length
@@ -578,6 +602,7 @@ function isOwnedEntrySurfaceWholePathRecord(
   rootDir: string,
 ): boolean {
   const identity = ownershipPathIdentity(rootDir, record.path)
+
   return (
     identity.safe &&
     record.kind !== 'owned-entries' &&
@@ -616,12 +641,14 @@ function planPackageRemoval(
   rootDir: string,
 ): ArtifactOutcome['result'] {
   const packageDir = path.join(rootDir, artifact.path)
+
   if (!parentRealpathWithinRoot(rootDir, packageDir)) return 'declined'
   try {
     if (!fs.lstatSync(packageDir).isDirectory()) return 'declined'
     const marker = JSON.parse(
       fs.readFileSync(path.join(packageDir, MANAGED_MARKER), 'utf8'),
     ) as { schemaVersion?: unknown; packageSha256?: unknown }
+
     return marker.schemaVersion === 1 &&
       marker.packageSha256 === artifact.packageSha256 &&
       managedPackageHash(packageDir) === artifact.packageSha256
@@ -647,16 +674,53 @@ function artifactStateFromResult(
 }
 
 /**
- * The AGENTS.md decision. AGENTS.md is reassembled deterministically from the
- * same sources `generate` uses (`expectedInstructionContents`), so byte-equality proves
- * Agentplan produced the on-disk file and may remove it. Any divergence, or any
- * failure to compute the oracle (a config that no longer resolves), preserves
- * it: clean never clobbers a file it cannot prove it owns.
+ * Returns a removal proof for an AGENTS.md the lock does not record, when its
+ * bytes exactly match what generate would write now. Locks from earlier
+ * versions have no AGENTS.md record, so this lets clean remove their file.
+ * Returns undefined when the bytes differ or the config no longer resolves.
  */
-function decideAgents(configPath: string, rootDir: string): CleanAgentsReport {
+function canonicalRemovalProof(
+  configPath: string,
+  rootDir: string,
+): Extract<OwnedArtifact, { kind: 'file' }> | undefined {
+  let expected: string
+
+  try {
+    expected = expectedInstructionContents(configPath).canonical
+  } catch {
+    return undefined
+  }
+
+  const agentsPath = path.join(rootDir, 'AGENTS.md')
+
+  try {
+    // Check the type first: reading a FIFO or device at AGENTS.md would block.
+    if (!fs.lstatSync(agentsPath).isFile()) return undefined
+    if (fs.readFileSync(agentsPath, 'utf8') !== expected) return undefined
+  } catch {
+    return undefined
+  }
+
+  return {
+    id: CANONICAL_INSTRUCTIONS_ID,
+    path: 'AGENTS.md',
+    kind: 'file',
+    contentHash: hashText(expected),
+  }
+}
+
+/**
+ * Canonical cleanup uses the last successful write's hash. Current source
+ * contents cannot prove historical ownership; an unclaimed file is preserved
+ * unless `canonicalRemovalProof` found an exact match.
+ */
+function decideAgents(
+  record: Extract<OwnedArtifact, { kind: 'file' }> | undefined,
+  rootDir: string,
+): CleanAgentsReport {
   const agentsPath = path.join(rootDir, 'AGENTS.md')
   // lstat, never exists/read: if the user replaced AGENTS.md with a symlink
-  // (even one whose target bytes match the re-assembly), the proof must not
+  // (even one whose target bytes match the recorded hash), the proof must not
   // follow it and delete their link. Only a regular file is provable.
   let stats: fs.Stats
 
@@ -670,17 +734,11 @@ function decideAgents(configPath: string, rootDir: string): CleanAgentsReport {
     return { state: 'preserved', reason: 'unverifiable' }
   }
 
-  let expected: string
-
-  try {
-    expected = expectedInstructionContents(configPath).canonical
-  } catch {
+  if (!record) {
     return { state: 'preserved', reason: 'unverifiable' }
   }
 
-  const onDisk = fs.readFileSync(agentsPath, 'utf8')
-
-  if (onDisk === expected) {
+  if (planRemovalResult(fileRemoval(record), rootDir) === 'applied') {
     return { state: 'removed' }
   }
 
@@ -849,9 +907,11 @@ function serializeKeptArtifact(record: OwnedArtifact): OwnedArtifact {
   if (record.kind === 'owned-entries') {
     return serializeOwnedEntryRecord(record)
   }
+
   if (record.kind === 'owned-array-entries') {
     return serializeOwnedArrayEntryRecord(record)
   }
+
   return record
 }
 
@@ -878,6 +938,7 @@ function cleanPathIsMissing(
   rootRelativePath: string,
 ): boolean {
   const absolutePath = path.join(rootDir, rootRelativePath)
+
   if (
     !staysWithinRoot(rootDir, rootRelativePath) ||
     !parentRealpathWithinRoot(rootDir, absolutePath)
@@ -887,6 +948,7 @@ function cleanPathIsMissing(
 
   try {
     fs.lstatSync(absolutePath)
+
     return false
   } catch (error) {
     return isRecord(error) && error.code === 'ENOENT'
@@ -902,6 +964,7 @@ function planOwnedEntryClean(
 
   if (!strategy) {
     const missing = cleanPathIsMissing(rootDir, record.path)
+
     return {
       record,
       strategy: undefined,
@@ -954,6 +1017,7 @@ function ownedEntryNewClaim(
   for (const change of entries) {
     if (change.result !== 'declined') continue
     const hash = record.entries[change.name]
+
     if (hash !== undefined) kept[change.name] = hash
   }
 
@@ -1016,7 +1080,7 @@ function planArrayCleanEdit(
   operation: SettingsMergeOperation,
   rootDir: string,
 ): PlannedArrayCleanEdit {
-  const rootRelativePath = operation.rootRelativePath
+  const { rootRelativePath } = operation
   const absolutePath = path.join(rootDir, rootRelativePath)
 
   if (
@@ -1051,6 +1115,7 @@ function planArrayCleanEdit(
   }
 
   const content = fs.readFileSync(absolutePath, 'utf8')
+
   return {
     edit: computeSettingsMergeEdit(operation, content, false),
     snapshot: { state: 'file', content },
@@ -1099,6 +1164,7 @@ function planArrayClean(
 
   if (!operation) {
     const missing = cleanPathIsMissing(rootDir, record.path)
+
     return {
       record,
       operation: undefined,
@@ -1171,6 +1237,7 @@ function executeCoauthoredCleanPlans(
       state: plan.state,
     }),
   )
+
   const grouped = new Map<string, CoauthoredCleanPlan[]>()
 
   for (const [index, plan] of ownedEntryPlans.entries()) {
@@ -1180,8 +1247,10 @@ function executeCoauthoredCleanPlans(
     ) {
       continue
     }
+
     const key = canonicalizeRootRelativePath(plan.record.path)
     const group = grouped.get(key) ?? []
+
     group.push({ kind: 'owned-entry', index, plan, strategy: plan.strategy })
     grouped.set(key, group)
   }
@@ -1190,6 +1259,7 @@ function executeCoauthoredCleanPlans(
     if (!plan.operation || !plan.willStrip) continue
     const key = canonicalizeRootRelativePath(plan.record.path)
     const group = grouped.get(key) ?? []
+
     group.push({ kind: 'array', index, plan, operation: plan.operation })
     grouped.set(key, group)
   }
@@ -1218,6 +1288,7 @@ function executeCoauthoredCleanPlans(
             rootDir,
             item.plan.record.path,
           )
+
           if (
             !sameOwnershipPath(item.plan.pathIdentity, currentIdentity) ||
             !snapshotMatches(item.plan.snapshot, initialContent)
@@ -1235,6 +1306,7 @@ function executeCoauthoredCleanPlans(
                       state: 'relinquished',
                     },
                   }
+
             return { payload, nextContent: content }
           }
 
@@ -1244,6 +1316,7 @@ function executeCoauthoredCleanPlans(
               content,
               canBirth,
             )
+
             return {
               payload: {
                 kind: 'owned-entry' as const,
@@ -1261,6 +1334,7 @@ function executeCoauthoredCleanPlans(
             content,
             canBirth,
           )
+
           return {
             payload: {
               kind: 'array' as const,
@@ -1278,6 +1352,7 @@ function executeCoauthoredCleanPlans(
 
     for (const [index, item] of group.entries()) {
       const report = reports[index]
+
       if (item.kind === 'owned-entry' && report.kind === 'owned-entry') {
         ownedEntries[item.index] = report.report
       } else if (item.kind === 'array' && report.kind === 'array') {
@@ -1329,8 +1404,7 @@ type CleanWorkspaceOptions = {
   /**
    * Resolves the format strategy for an owned-entry record so its managed
    * entries can be spliced out. Defaults to the production resolver, which maps
-   * opencode/Gemini owned-entry records to their JSONC strategy from the lock
-   * alone (Codex/TOML resolves to nothing until its bead, failing closed).
+   * supported owned-entry records to their JSONC or TOML strategy from the lock.
    * Tests inject a strategy to exercise removal against a chosen shape.
    */
   resolveOwnedEntryStrategy?: OwnedEntryStrategyResolver
@@ -1389,22 +1463,40 @@ function cleanWorkspace({
   const preservedWholeFileRecords = allOwned.filter((artifact) =>
     isOwnedEntrySurfaceWholePathRecord(artifact, rootDir),
   )
+
   const owned = allOwned.filter(
     (artifact) => !isOwnedEntrySurfaceWholePathRecord(artifact, rootDir),
   )
 
-  const fileRecords = owned.filter(
-    (artifact) => artifact.kind === 'file' || artifact.kind === 'native-file',
+  const canonicalRecord = owned.find(
+    (artifact): artifact is Extract<OwnedArtifact, { kind: 'file' }> =>
+      artifact.kind === 'file' &&
+      artifact.id === CANONICAL_INSTRUCTIONS_ID &&
+      artifact.path === 'AGENTS.md',
   )
+
+  const canonicalProof =
+    canonicalRecord ?? canonicalRemovalProof(configPath, rootDir)
+
+  const fileRecords = owned.filter(
+    (
+      artifact,
+    ): artifact is Extract<OwnedArtifact, { kind: 'file' | 'native-file' }> =>
+      artifact !== canonicalRecord &&
+      (artifact.kind === 'file' || artifact.kind === 'native-file'),
+  )
+
   const linkRecords = owned.filter((artifact) => artifact.kind === 'symlink')
   const packageRecords = owned.filter(
     (artifact): artifact is Extract<OwnedArtifact, { kind: 'package' }> =>
       artifact.kind === 'package',
   )
+
   const ownedEntryRecords = owned.filter(
     (artifact): artifact is OwnedEntryArtifact =>
       artifact.kind === 'owned-entries',
   )
+
   const arrayRecords = owned.filter(
     (artifact): artifact is OwnedArrayArtifact =>
       artifact.kind === 'owned-array-entries',
@@ -1428,9 +1520,11 @@ function cleanWorkspace({
   const filePathIdentities = fileRecords.map((record) =>
     ownershipPathIdentity(rootDir, record.path),
   )
+
   const linkPathIdentities = linkRecords.map((record) =>
     ownershipPathIdentity(rootDir, record.path),
   )
+
   const packagePathIdentities = packageRecords.map((record) =>
     ownershipPathIdentity(rootDir, record.path),
   )
@@ -1442,9 +1536,11 @@ function cleanWorkspace({
   const filePredicted = fileRemovals.map((removal) =>
     planRemovalResult(removal, rootDir),
   )
+
   const linkPredicted = linkRemovals.map((removal) =>
     planLinkRemovalResult(removal, rootDir),
   )
+
   const packagePredicted = packageRecords.map((record) =>
     planPackageRemoval(record, rootDir),
   )
@@ -1452,14 +1548,14 @@ function cleanWorkspace({
   const ownedEntryPlans = ownedEntryRecords.map((record) =>
     planOwnedEntryClean(record, resolveStrategy, rootDir),
   )
+
   const arrayPlans = arrayRecords.map((record) =>
     planArrayClean(record, resolveArrayCleanOperation, rootDir),
   )
 
-  // AGENTS.md (not ledger-owned): byte-compared against the deterministic
-  // re-assembly. A preserved (drifted) AGENTS.md keeps the lock alive even though it
-  // holds no lock record, so a future run still owns it.
-  const agents = decideAgents(configPath, rootDir)
+  // Canonical instructions have their own report row and share the ordinary
+  // file-removal proof. Unclaimed canonical files are preserved too.
+  const agents = decideAgents(canonicalProof, rootDir)
   const agentsPathIdentity = ownershipPathIdentity(rootDir, 'AGENTS.md')
   const agentsPreserved = agents.state === 'preserved'
 
@@ -1479,7 +1575,7 @@ function cleanWorkspace({
       agents,
       kindByPath,
       unaccountedCount,
-      knownRecordCount: allOwned.length,
+      knownRecordCount: allOwned.length - (canonicalRecord ? 1 : 0),
     })
   }
 
@@ -1490,20 +1586,25 @@ function cleanWorkspace({
   const keptFileClaims = fileRecords
     .filter((_, index) => filePredicted[index] === 'declined')
     .map(serializeKeptArtifact)
+
   const keptLinkClaims = linkRecords
     .filter((_, index) => linkPredicted[index] === 'declined')
     .map(serializeKeptArtifact)
+
   const keptPackageClaims = packageRecords
     .filter((_, index) => packagePredicted[index] === 'declined')
     .map(serializeKeptArtifact)
+
   const keptEntryClaims = ownedEntryPlans
     .map((plan) => plan.newClaim)
     .filter((claim): claim is OwnedArtifact => claim !== undefined)
+
   const keptArrayClaims = arrayPlans
     .map((plan) => plan.newClaim)
     .filter((claim): claim is OwnedArtifact => claim !== undefined)
 
   const newArtifacts: OwnedArtifact[] = [
+    ...(agentsPreserved && canonicalRecord ? [canonicalRecord] : []),
     ...keptSurfaceClaims,
     ...keptFileClaims,
     ...keptLinkClaims,
@@ -1512,9 +1613,7 @@ function cleanWorkspace({
     ...keptArrayClaims,
   ]
 
-  // Delete the lock only when nothing survives it: no surviving claim AND no
-  // preserved AGENTS.md (which holds no lock record but must still keep the manifest
-  // so a future run owns it). Otherwise the lock is rewritten with the survivors.
+  // Preserve the manifest while any claim or unclaimed canonical file survives.
   let deleteLock = newArtifacts.length === 0 && !agentsPreserved
 
   // ── PHASE C: COMMIT (revoke authority BEFORE stripping content) ────────────────
@@ -1562,11 +1661,13 @@ function cleanWorkspace({
     // edited lock invalidates the Phase-A plan, so fail closed before any write.
     const currentLockIdentity = ownershipPathIdentity(rootDir, lockRelativePath)
     let currentLockBytes: string | undefined
+
     try {
       currentLockBytes = fs.readFileSync(lockPath, 'utf8')
     } catch {
       currentLockBytes = undefined
     }
+
     if (
       !sameOwnershipPath(lockPathIdentity, currentLockIdentity) ||
       currentLockBytes !== lockBytes
@@ -1582,23 +1683,28 @@ function cleanWorkspace({
         agents,
         kindByPath,
         unaccountedCount: Math.max(1, unaccountedCount),
-        knownRecordCount: allOwned.length,
+        knownRecordCount: allOwned.length - (canonicalRecord ? 1 : 0),
       })
     }
 
-    // AGENTS.md has no ledger row, so refresh both content and directory-entry
-    // identity before the manifest decision.
+    // Refresh canonical content and directory-entry identity before revoking
+    // its claim, so a replacement retains both the file and its prior proof.
     if (agents.state === 'removed') {
-      const touchTimeAgents = decideAgents(configPath, rootDir)
+      const touchTimeAgents = decideAgents(canonicalProof, rootDir)
       const sameAgentsPath = sameOwnershipPath(
         agentsPathIdentity,
         ownershipPathIdentity(rootDir, 'AGENTS.md'),
       )
+
       agentsReport =
         touchTimeAgents.state === 'removed' && !sameAgentsPath
           ? { state: 'preserved', reason: 'unverifiable' }
           : touchTimeAgents
+      if (agentsReport.state === 'preserved' && canonicalRecord) {
+        newArtifacts.push(canonicalRecord)
+      }
     }
+
     deleteLock = newArtifacts.length === 0 && agentsReport.state !== 'preserved'
 
     // 1. Persist the new authority FIRST. Deleting or rewriting the lock revokes the
@@ -1616,10 +1722,22 @@ function cleanWorkspace({
       )
     }
 
-    // AGENTS.md was re-proved immediately above. Unlink it directly after the
-    // revoke-first manifest write, before the other content strips extend the gap.
-    if (agentsReport.state === 'removed') {
-      fs.rmSync(path.join(rootDir, 'AGENTS.md'), { force: true })
+    // Execute canonical removal immediately after revocation, using the same
+    // historical hash and touch-time safeguards as other managed files.
+    if (agentsReport.state === 'removed' && canonicalProof) {
+      const [outcome] = materializeArtifacts({
+        rootDir,
+        operations: {
+          ...emptyOperations(),
+          removals: [fileRemoval(canonicalProof)],
+        },
+      })
+
+      if (outcome?.result === 'declined') {
+        agentsReport = { state: 'preserved', reason: 'drifted' }
+      } else if (outcome?.result === 'missing') {
+        agentsReport = { state: 'missing' }
+      }
     }
 
     // 2. Execute only the removals Phase A approved and whose claims Phase B
@@ -1633,6 +1751,7 @@ function cleanWorkspace({
           ownershipPathIdentity(rootDir, record.path),
         ),
     )
+
     const linkApprovedAtCommit = linkRecords.map(
       (record, index) =>
         linkPredicted[index] === 'applied' &&
@@ -1641,6 +1760,7 @@ function cleanWorkspace({
           ownershipPathIdentity(rootDir, record.path),
         ),
     )
+
     const packageApprovedAtCommit = packageRecords.map(
       (record, index) =>
         packagePredicted[index] === 'applied' &&
@@ -1650,12 +1770,15 @@ function cleanWorkspace({
         ) &&
         planPackageRemoval(record, rootDir) === 'applied',
     )
+
     const approvedFileRemovals = fileRemovals.filter(
       (_, index) => fileApprovedAtCommit[index],
     )
+
     const approvedLinkRemovals = linkRemovals.filter(
       (_, index) => linkApprovedAtCommit[index],
     )
+
     const removalOutcomes = materializeArtifacts({
       operations: {
         ensureDirs: [],
@@ -1666,6 +1789,7 @@ function cleanWorkspace({
       },
       rootDir,
     })
+
     const fileOutcomes = removalOutcomes.slice(0, approvedFileRemovals.length)
     const linkOutcomes = removalOutcomes.slice(approvedFileRemovals.length)
     let fileOutcomeIndex = 0
@@ -1678,6 +1802,7 @@ function cleanWorkspace({
           recursive: true,
           force: true,
         })
+
         return 'applied' as const
       } catch {
         return 'declined' as const
@@ -1688,6 +1813,7 @@ function cleanWorkspace({
       ...fileRecords.map((record, index): CleanArtifactReport => {
         const predicted = filePredicted[index]
         let result = predicted
+
         if (predicted === 'applied') {
           result = fileApprovedAtCommit[index]
             ? (fileOutcomes[fileOutcomeIndex++]?.result ?? 'declined')
@@ -1703,6 +1829,7 @@ function cleanWorkspace({
       ...linkRecords.map((record, index): CleanArtifactReport => {
         const predicted = linkPredicted[index]
         let result = predicted
+
         if (predicted === 'applied') {
           result = linkApprovedAtCommit[index]
             ? (linkOutcomes[linkOutcomeIndex++]?.result ?? 'declined')
@@ -1728,6 +1855,7 @@ function cleanWorkspace({
       arrayPlans,
       rootDir,
     )
+
     ownedEntries = coauthored.ownedEntries
     arrayEntries = coauthored.arrayEntries
   }
@@ -1749,7 +1877,7 @@ function cleanWorkspace({
         preservedCount:
           newArtifacts.length -
           unresolvedCount +
-          (agentsReport.state === 'preserved' ? 1 : 0),
+          (agentsReport.state === 'preserved' && !canonicalRecord ? 1 : 0),
         unaccountedCount: unresolvedCount,
       }
 
@@ -1775,9 +1903,9 @@ function cleanWorkspace({
 function retainedByteForByteResult(input: {
   dryRun: boolean
   fileRecords: OwnedArtifact[]
-  filePredicted: ArtifactOutcome['result'][]
+  filePredicted: Array<ArtifactOutcome['result']>
   linkRecords: OwnedArtifact[]
-  linkPredicted: ArtifactOutcome['result'][]
+  linkPredicted: Array<ArtifactOutcome['result']>
   ownedEntryReports: CleanOwnedEntryReport[]
   arrayRecords: OwnedArrayArtifact[]
   agents: CleanAgentsReport

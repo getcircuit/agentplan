@@ -1,7 +1,11 @@
 import fs from 'node:fs'
 
 import { instructionPatterns } from './instruction-config.ts'
-import { hasErrors, warning as diagWarning } from './diagnostics.ts'
+import {
+  error as diagError,
+  hasErrors,
+  warning as diagWarning,
+} from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { AgentId } from './agents/contract.ts'
 import { AGENT_IDS, isAgentId } from './agents/index.ts'
@@ -71,8 +75,8 @@ type ConfigLayer = {
   nativeFiles: NativeFileEntry[]
   /**
    * Declared `sources.settings` entries, each tagged with this layer's id. Like
-   * `nativeFiles` these carry layer identity for the settings extends-fold (a
-   * later bead) to distinguish a same-layer duplicate from a cross-layer
+   * `nativeFiles` these carry layer identity for the settings extends-fold
+   * to distinguish a same-layer duplicate from a cross-layer
    * override at `(to, key)` granularity. `mergeLayers` concatenates them,
    * preserving base…self order and the per-entry `layer` tag.
    */
@@ -310,10 +314,9 @@ function normalizeExtends(value: unknown): string[] {
  * unreadable". A base the user explicitly listed must never be dropped in
  * silence: when it is absent, emit `config-base-not-found`; when it exists but
  * fails to parse, emit `config-base-malformed-json` (carrying the path and the
- * parse error). Either way the returned layer is empty, so the caller reports
- * the inherited content as dropped instead of shipping a config that silently
- * lost it. `diagnostics` is an optional sink; tolerant readers (UI/state) omit
- * it and keep the old best-effort behavior.
+ * parse error). Both are errors: mutation callers must reject incomplete
+ * inheritance before planning removals. `diagnostics` is an optional sink;
+ * tolerant readers (UI/state) omit it and receive the available content.
  */
 function readConfigFile(
   absolute: string,
@@ -322,13 +325,13 @@ function readConfigFile(
 ): unknown {
   if (!fs.existsSync(absolute)) {
     diagnostics?.push(
-      diagWarning(
+      diagError(
         'config-base-not-found',
         `extends base not found: ${displayPath}`,
         {
           source: displayPath,
           detail:
-            'The base is declared in extends but does not exist on disk; its inherited instructions, MCP servers, and skills were dropped.',
+            'Restore the declared base or remove it from extends before generating files.',
         },
       ),
     )
@@ -374,12 +377,12 @@ function readConfigFile(
       parseError instanceof Error ? parseError.message : String(parseError)
 
     diagnostics?.push(
-      diagWarning(
+      diagError(
         'config-base-malformed-json',
         `extends base failed to parse: ${displayPath}`,
         {
           source: displayPath,
-          detail: `${parseMessage}. Its inherited instructions, MCP servers, and skills were dropped.`,
+          detail: `${parseMessage}. Repair the declared base before generating files.`,
         },
       ),
     )
@@ -429,4 +432,5 @@ export {
   mergeLayers,
   normalizeExtends,
   normalizeInstructionTargets,
+  readConfigFile,
 }

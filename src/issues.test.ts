@@ -19,6 +19,7 @@ function agent(
 
 test('an external-staleness skills problem reads as an actionable regenerate warning', () => {
   const issues = projectIssues({
+    configDiagnostics: [],
     skillProblems: [
       {
         code: 'external-staleness',
@@ -48,6 +49,7 @@ test('classification keys off the code, not the message wording', () => {
   // the old prose match would have misfiled this as a hard error. Keying off the
   // code keeps it an actionable regenerate warning.
   const issues = projectIssues({
+    configDiagnostics: [],
     skillProblems: [
       { code: 'external-staleness', message: 'lock is behind the user config' },
     ],
@@ -65,6 +67,7 @@ test('classification keys off the code, not the message wording', () => {
 
 test('any other skills problem stays a hard error verbatim with no action', () => {
   const issues = projectIssues({
+    configDiagnostics: [],
     skillProblems: [{ code: 'error', message: 'lock is corrupt' }],
     mcp: null,
     servers: [],
@@ -83,6 +86,7 @@ test('any other skills problem stays a hard error verbatim with no action', () =
 
 test('a preserved skill shows its repair command in the dashboard issue', () => {
   const issues = projectIssues({
+    configDiagnostics: [],
     skillProblems: [
       {
         code: 'error',
@@ -121,6 +125,7 @@ test('a notice-severity mcp diagnostic is dropped; an error one is flattened wit
   ]
 
   const issues = projectIssues({
+    configDiagnostics: [],
     skillProblems: [],
     mcp: { diagnostics },
     servers: [{ name: 'knip', materializedTargets: ['claudeCode'] }],
@@ -143,6 +148,7 @@ test('a notice-severity mcp diagnostic is dropped; an error one is flattened wit
 
 test('a reader-conflict is a custom-agents error, a capability skip a warning, others normal', () => {
   const issues = projectIssues({
+    configDiagnostics: [],
     skillProblems: [],
     mcp: null,
     servers: [],
@@ -190,4 +196,29 @@ test('a reader-conflict is a custom-agents error, a capability skip a warning, o
     entity: 'scout',
     anchorKey: 'scout',
   })
+})
+
+test('a missing extends base becomes one Instructions issue, not a repeated MCP one', () => {
+  const base = {
+    severity: 'warning' as const,
+    code: 'config-base-not-found' as const,
+    summary: 'extends base not found: ./base.json',
+    source: './base.json',
+  }
+
+  const issues = projectIssues({
+    configDiagnostics: [base],
+    skillProblems: [],
+    mcp: { diagnostics: [base] },
+    servers: [],
+    customAgents: [],
+  })
+
+  expect(issues).toEqual([
+    expect.objectContaining({
+      section: 'instructions',
+      severity: 'warning',
+      entity: './base.json',
+    }),
+  ])
 })

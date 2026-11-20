@@ -839,6 +839,85 @@ describe('agentplan skills subcommands', () => {
   })
 })
 
+/**
+ * Creates a workspace with Claude Code enabled and generates it once, so
+ * AGENTS.md and CLAUDE.md are recorded in the lock.
+ */
+function makeGeneratedInstructionWorkspace() {
+  const root = makeMinimalWorkspace({
+    agentplanConfig: {
+      sources: { instructions: ['AGENTS.base.md'] },
+      targets: { claudeCode: 'enabled' },
+    },
+  })
+  expect(runAgentplanCli(['generate'], root).status).toBe(0)
+
+  return root
+}
+
+test('an edited instruction file makes generate incomplete until it is resolved', () => {
+  const root = makeGeneratedInstructionWorkspace()
+  const claudePath = path.join(root, 'CLAUDE.md')
+  const edited = `${fs.readFileSync(claudePath, 'utf8')}\nMy notes\n`
+  fs.writeFileSync(claudePath, edited)
+  fs.writeFileSync(path.join(root, 'AGENTS.base.md'), '# Updated base\n')
+
+  const preview = runAgentplanCli(['generate', '--dry-run'], root)
+  expect(preview.status).toBe(1)
+  expect(preview.stdout).toContain('Dry run found blocked updates.')
+  expect(preview.stdout).not.toMatch(/CLAUDE\.md/)
+
+  const blocked = runAgentplanCli(['generate'], root)
+  expect(blocked.status).toBe(1)
+  expect(blocked.stdout).toContain('Generate incomplete.')
+  expect(blocked.stderr).toContain('Preserving existing CLAUDE.md')
+  expect(fs.readFileSync(claudePath, 'utf8')).toBe(edited)
+  expect(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toContain(
+    '# Updated base',
+  )
+
+  fs.rmSync(claudePath)
+  const resolved = runAgentplanCli(['generate'], root)
+  expect(resolved.status).toBe(0)
+  expect(resolved.stdout).toContain('Generate complete.')
+  expect(fs.readFileSync(claudePath, 'utf8')).toContain('# Updated base')
+})
+
+test('replacing a recorded CLAUDE.md with a symlink hands it to the user', () => {
+  const root = makeGeneratedInstructionWorkspace()
+  const claudePath = path.join(root, 'CLAUDE.md')
+  fs.rmSync(claudePath)
+  fs.symlinkSync('AGENTS.md', claudePath)
+
+  const takeover = runAgentplanCli(['generate'], root)
+  expect(takeover.status).toBe(0)
+  expect(takeover.stderr).toContain('stopped managing it')
+
+  const settled = runAgentplanCli(['generate'], root)
+  expect(settled.status).toBe(0)
+  expect(settled.stdout).toContain('No changes.')
+  expect(settled.stderr).not.toContain('CLAUDE.md')
+  expect(fs.lstatSync(claudePath).isSymbolicLink()).toBe(true)
+})
+
+test('a user-owned CLAUDE.md symlink leaves generate complete and settled', () => {
+  const root = makeMinimalWorkspace({
+    agentplanConfig: {
+      sources: { instructions: ['AGENTS.base.md'] },
+      targets: { claudeCode: 'enabled' },
+    },
+  })
+  fs.symlinkSync('AGENTS.md', path.join(root, 'CLAUDE.md'))
+
+  expect(runAgentplanCli(['generate'], root).status).toBe(0)
+  const second = runAgentplanCli(['generate'], root)
+
+  expect(second.status).toBe(0)
+  expect(second.stdout).toContain('No changes.')
+  expect(second.stderr).not.toContain('CLAUDE.md')
+  expect(fs.lstatSync(path.join(root, 'CLAUDE.md')).isSymbolicLink()).toBe(true)
+})
+
 function makePreservedSkillWorkspace() {
   const root = makeMinimalWorkspace({
     agentplanConfig: {

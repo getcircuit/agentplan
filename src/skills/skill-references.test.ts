@@ -44,13 +44,13 @@ test('reference patterns support wildcard repo and skill sides', () => {
   expect(
     skillReferenceMatchesPattern(
       'frontend:project-router',
-      'web*:project-router',
+      'front*:project-router',
     ),
   ).toBe(true)
   expect(
     skillReferenceMatchesPattern(
-      'internal-tools:project-router',
-      'web*:project-router',
+      'admin-console:project-router',
+      'front*:project-router',
     ),
   ).toBe(false)
 })

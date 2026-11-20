@@ -287,9 +287,8 @@ test('LIVE: a user edit to an owned settings key drift-preserves that key', () =
 })
 
 test('LIVE: doctor names a drifted settings key as a settings key, not an MCP server', () => {
-  // Minor 7 (tracked task): the owned-entry drift diagnostic is shared by
-  // the MCP and settings surfaces, but its wording was hardcoded to "managed MCP
-  // entry / server entry". A drifted SETTINGS key must read as a settings key.
+  // The owned-entry drift diagnostic is shared by MCP and settings surfaces.
+  // A drifted settings key must be described as a settings key.
   const root = makeTempWorkspace()
 
   writeFile(root, 'opencode.json', '{\n  "username": "kai"\n}\n')
@@ -796,7 +795,7 @@ test('LIVE: a warning-only settings run still exits 0', () => {
 })
 
 test('LIVE: a non-string keys member fails the build and writes nothing', () => {
-  // Minor #9 follow-up (terra review of tracked task): `keys` is the
+  // `keys` is the
   // ownership identity, so a non-string member is a hard structural error, not a
   // silent drop. Proven end-to-end through the CLI (not just the resolver unit):
   // generate exits nonzero with `settings-keys-invalid` and the target file is

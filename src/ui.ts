@@ -413,7 +413,7 @@ function regenerate({
     // Non-error custom-agent diagnostics (a capability skip drops an agent for
     // one harness without aborting). The CLI prints these; surfacing them here
     // keeps the dashboard at parity instead of silently dropping the agent.
-    warnings.push(...generated.notices)
+    warnings.push(...generated.notices, ...generated.report.blockedUpdates)
   }
 
   return { ok: true, state: resolveState({ configPath }), warnings }

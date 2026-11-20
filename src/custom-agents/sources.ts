@@ -84,7 +84,7 @@ function leafRegExp(leaf: string): RegExp {
  * prefix and that leaf, or null when the pattern is not a glob or the wildcard
  * is confined to the prefix (a directory source, no file half). The prefix is
  * resolved by the caller through resolveSourcePath, so a file glob inherits the
- * SAME single-segment, dotdir-skipping, worktree-shadow-aware fan-out a directory
+ * same single-segment, dotdir-skipping fan-out a directory
  * source gets — which is what keeps a wildcard directory segment from descending
  * into a managed output under a dot-dir.
  */

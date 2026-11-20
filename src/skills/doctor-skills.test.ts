@@ -444,16 +444,16 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
       { name: 'frontend', github: 'example-org/frontend' },
-      { name: 'web-packages', github: 'example-org/web-packages' },
+      { name: 'libraries', github: 'example-org/libraries' },
     ],
     userSkills: {
-      'web-packages:*': 'disabled',
-      'web-packages:workspace-helper': 'enabled',
+      'libraries:*': 'disabled',
+      'libraries:workspace-helper': 'enabled',
     },
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
-  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'libraries'), { recursive: true })
   writeSkill({
     name: 'project-coding',
     relativePath: 'skills/project-coding',
@@ -468,13 +468,13 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
   })
   writeSkill({
     name: 'workspace-helper',
-    relativePath: 'web-packages/source-skills/workspace-helper',
+    relativePath: 'libraries/source-skills/workspace-helper',
     root: repoRoot,
     options: { skillsets: ['product-web'] },
   })
   writeSkill({
     name: 'package-audit',
-    relativePath: 'web-packages/.agents/skills/package-audit',
+    relativePath: 'libraries/.agents/skills/package-audit',
     root: repoRoot,
   })
 
@@ -489,22 +489,22 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
       skill.enabled,
     ]),
   ).toEqual([
-    ['project-coding', 'skills:project-coding', true],
     [
       'frontend-checkout-review',
       'frontend:.agents/skills/checkout-review',
       true,
     ],
     [
-      'web-packages-package-audit',
-      'web-packages:.agents/skills/package-audit',
+      'libraries-package-audit',
+      'libraries:.agents/skills/package-audit',
       false,
     ],
     [
-      'web-packages-workspace-helper',
-      'web-packages:source-skills/workspace-helper',
+      'libraries-workspace-helper',
+      'libraries:source-skills/workspace-helper',
       true,
     ],
+    ['project-coding', 'skills:project-coding', true],
   ])
 
   const result = captureValidation({ configPath })
@@ -551,7 +551,7 @@ test('validator accepts file: preference values without errors', () => {
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+      'my-knowledge': 'file:./shared/dist/my-knowledge',
     },
   })
 
@@ -562,7 +562,7 @@ test('validator accepts file: preference values without errors', () => {
   })
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
+    relativePath: 'shared/dist/my-knowledge',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)
@@ -570,7 +570,7 @@ test('validator accepts file: preference values without errors', () => {
   const result = captureValidation({ configPath })
 
   expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).not.toMatch(/my-knowledge/)
+  expect(result.messages.join('\n')).not.toMatch(/my-shared/)
 })
 
 test('validator passes when user * wildcard overrides base disabled patterns', () => {
@@ -645,7 +645,7 @@ test('validator rejects file: preference on selector keys', () => {
 
   config.skills = {
     ...config.skills,
-    'frontend:pr': 'file:./knowledge/dist/pr',
+    'frontend:pr': 'file:./shared/dist/pr',
   }
   writeJson({ data: config, filePath: configPath })
 
@@ -734,7 +734,7 @@ test('generation and doctor accept JSONC syntax in an extended skill policy', ()
   )
 })
 
-test('generation and doctor still reject malformed extended skill policies', () => {
+test('generation rejects malformed extended skill policies and doctor reports the error', () => {
   const repoRoot = '/workspace'
   const basePath = path.posix.join(repoRoot, 'agentplan.default.jsonc')
   const configPath = path.posix.join(repoRoot, 'agentplan.jsonc')
@@ -751,9 +751,18 @@ test('generation and doctor still reject malformed extended skill policies', () 
       skills: {},
       extends: './agentplan.default.jsonc',
     }),
-  ).toThrow(/Invalid JSONC/)
+  ).toThrow(/extends base failed to parse/)
 
-  expect(() => doctorSkills({ configPath })).toThrow(/Invalid JSONC/)
+  const before = vol.toJSON()
+  const result = doctorSkills({ configPath })
+
+  expect(result.diagnostics).toContainEqual(
+    expect.objectContaining({
+      severity: 'error',
+      code: 'skills-config-malformed-jsonc',
+    }),
+  )
+  expect(vol.toJSON()).toEqual(before)
 })
 
 test('doctor accepts a file: pin in an extends base policy', () => {
@@ -766,7 +775,7 @@ test('doctor accepts a file: pin in an extends base policy', () => {
   writeJson({
     data: {
       sources: { global: ['skills'] },
-      skills: { pinned: 'file:knowledge/skills/pinned' },
+      skills: { pinned: 'file:shared/skills/pinned' },
     },
     filePath: path.posix.join(repoRoot, 'agentplan.default.json'),
   })
@@ -1532,7 +1541,7 @@ test('a file:-pinned skill with correct autocomplete draws no preference-autocom
       skills: { '*': 'enabled' },
     },
     userSkills: {
-      'my-knowledge': 'file:./knowledge/dist/my-knowledge',
+      'my-knowledge': 'file:./shared/dist/my-knowledge',
     },
   })
 
@@ -1543,7 +1552,7 @@ test('a file:-pinned skill with correct autocomplete draws no preference-autocom
   })
   writeSkill({
     name: 'my-knowledge',
-    relativePath: 'knowledge/dist/my-knowledge',
+    relativePath: 'shared/dist/my-knowledge',
     root: repoRoot,
   })
   const configPath = generateWorkspace(options)

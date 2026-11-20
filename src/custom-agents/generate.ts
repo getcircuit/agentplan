@@ -47,15 +47,19 @@ type CustomAgentsGeneratorOptions = {
  * deduped, so configuring it explicitly does not double it. Because it flows
  * through the merged source set, the overlap guard and the flat scanner cover it
  * automatically. The result is therefore always a non-empty list.
+ * Generation supplies a diagnostics sink to reject unavailable bases; read-only
+ * callers may omit it to inspect the sources that remain available.
  */
 function mergeCustomAgentSources(
   rootDir: string,
   extendsValue: string | string[] | undefined,
   userSources: CustomAgentSources | undefined,
+  diagnostics?: Diagnostic[],
 ): CustomAgentSources {
   const inherited = loadInheritedConfig(
     rootDir,
     extendsValue,
+    diagnostics,
   ).customAgentSources
 
   const configured = [...inherited, ...(userSources ?? [])]
@@ -81,10 +85,12 @@ type CustomAgentsResult = CustomAgentsPlan & {
 function generateCustomAgents(
   options: CustomAgentsGeneratorOptions,
 ): CustomAgentsResult {
+  const diagnostics: Diagnostic[] = []
   const mergedSources = mergeCustomAgentSources(
     options.rootDir,
     options.extends,
     options.sources,
+    diagnostics,
   )
 
   // Safety gate (runs before any scan or plan): a configured SOURCE dir must
@@ -93,16 +99,18 @@ function generateCustomAgents(
   // return a fully empty plan WITHOUT scanning sources or planning removals, so
   // a (possibly deleted) source file is never mistaken for a stale owned output
   // and removed.
-  const overlapDiagnostics = detectSourceOutputOverlaps({
-    rootDir: options.rootDir,
-    sources: mergedSources,
-  })
+  diagnostics.push(
+    ...detectSourceOutputOverlaps({
+      rootDir: options.rootDir,
+      sources: mergedSources,
+    }),
+  )
 
-  if (hasErrors(overlapDiagnostics)) {
+  if (hasErrors(diagnostics)) {
     return {
       operations: emptyOperations(),
       ledger: [],
-      diagnostics: overlapDiagnostics,
+      diagnostics,
       activeSurfaceIds: [],
       targetStatuses: [],
       agentCount: 0,
@@ -126,7 +134,7 @@ function generateCustomAgents(
 
   return {
     ...plan,
-    diagnostics: [...resolved.diagnostics, ...plan.diagnostics],
+    diagnostics: [...diagnostics, ...resolved.diagnostics, ...plan.diagnostics],
     agentCount: resolved.agents.length,
   }
 }

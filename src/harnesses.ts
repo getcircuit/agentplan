@@ -13,6 +13,8 @@ import type { Agent, AgentDetection, AgentId } from './agents/contract.ts'
 import { emptyOperations } from './artifacts/materialize.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
+import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
+import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import { warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveAgentGate } from './gate.ts'
@@ -236,6 +238,19 @@ function resolveHarnesses(
 }
 
 /**
+ * Reports whether something other than a regular file occupies a path, such as
+ * a symlink or a directory, without following a link. Agentplan cannot prove
+ * ownership of these, so it never writes over or removes them.
+ */
+function isNonRegularEntry(absolutePath: string): boolean {
+  try {
+    return !fs.lstatSync(absolutePath).isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
  * Plans the harness surface artifacts (instruction bridges and skills bridge
  * symlinks) as engine operations plus the ledger entries proving ownership of
  * what this run will create. All disk reads happen here at plan time; the
@@ -244,34 +259,82 @@ function resolveHarnesses(
  * Ownership rules, mirroring the MCP planner:
  * - A ledger entry is the authority. Content matching it may be rewritten;
  *   content that drifted from it is preserved with a warning.
- * - With no ledger entry, the generated header (or the predecessor script's
- *   header) is a one-time adoption marker: such files are taken over exactly
- *   as earlier versions did. Files without any marker are the user's.
+ * - Exact desired bytes are adopted with or without a ledger entry, so a run
+ *   that stopped before its lock write recovers on the next one. The executor
+ *   verifies that match.
+ * - Without a ledger entry, an instruction file that starts with the generated
+ *   header is Agentplan's. Earlier versions did not record AGENTS.md, so this
+ *   is how their files keep updating; the write records the hash, and later
+ *   runs need it. The rule applies only when there is no lock or the lock was
+ *   read: an unreadable lock may still hold claims for edited files. Claims
+ *   are matched by path as well as ledger id.
+ * - Without a ledger entry or the header, a bridge file is the user's and is
+ *   left alone silently. AGENTS.md is the main output, so an unprovable
+ *   AGENTS.md is reported as blocked instead.
  * - A symlink already pointing at the desired target is adopted; one pointing
  *   at a recorded or legacy managed target is retargeted; anything else is
  *   the user's.
  */
 function planHarnessArtifacts({
   rootDir,
+  canonicalContent,
+  dryRun,
   instructionContentByAgent,
   harnesses,
   previousArtifacts,
+  trustsGeneratedHeader,
 }: {
   rootDir: string
+  canonicalContent: string
+  dryRun: boolean
   instructionContentByAgent: Record<AgentId, string>
   harnesses: Record<string, HarnessResolution>
   previousArtifacts: OwnedArtifact[]
+  /**
+   * Whether an unrecorded instruction file with the generated header may be
+   * adopted. False when a lock exists but could not be read, because its
+   * claims may still describe edited files.
+   */
+  trustsGeneratedHeader: boolean
 }): {
   operations: ArtifactOperations
   ledger: OwnedArtifact[]
   diagnostics: Diagnostic[]
+  instructionOwnership: InstructionOwnership
 } {
   const operations = emptyOperations()
   const ledger: OwnedArtifact[] = []
   const diagnostics: Diagnostic[] = []
+  const instructionOwnership: InstructionOwnership = { prior: [], desired: [] }
   const previousById = new Map(
     previousArtifacts.map((entry) => [entry.id, entry]),
   )
+  // Instruction claims are also found by path, so a claim recorded under an
+  // earlier ledger id still protects its file.
+  const instructionClaimByPath = new Map(
+    previousArtifacts
+      .filter(
+        (entry) =>
+          entry.kind === 'file' && entry.id.startsWith('instructions:'),
+      )
+      .map((entry) => [entry.path, entry]),
+  )
+
+  planInstructionCopy({
+    active: true,
+    dryRun,
+    agentsContent: canonicalContent,
+    ownership: instructionOwnership,
+    ledgerId: CANONICAL_INSTRUCTIONS_ID,
+    operations,
+    previous:
+      previousById.get(CANONICAL_INSTRUCTIONS_ID) ??
+      instructionClaimByPath.get('AGENTS.md'),
+    trustsGeneratedHeader,
+    relativePath: 'AGENTS.md',
+    rootDir,
+    diagnostics,
+  })
 
   for (const [name, resolution] of Object.entries(harnesses)) {
     const surface = HARNESSES[name]
@@ -281,11 +344,15 @@ function planHarnessArtifacts({
     for (const bridge of surface.instructions) {
       planInstructionCopy({
         active: resolution.active,
+        dryRun,
         agentsContent: instructionContentByAgent[name as AgentId],
-        ledger,
+        ownership: instructionOwnership,
         ledgerId: bridge.ledgerId,
         operations,
-        previous: previousById.get(bridge.ledgerId),
+        previous:
+          previousById.get(bridge.ledgerId) ??
+          instructionClaimByPath.get(bridge.path),
+        trustsGeneratedHeader,
         relativePath: bridge.path,
         rootDir,
         diagnostics,
@@ -306,26 +373,30 @@ function planHarnessArtifacts({
     }
   }
 
-  return { operations, ledger, diagnostics }
+  return { operations, ledger, diagnostics, instructionOwnership }
 }
 
 function planInstructionCopy({
   active,
+  dryRun,
   agentsContent,
-  ledger,
+  ownership,
   ledgerId,
   operations,
   previous,
+  trustsGeneratedHeader,
   relativePath,
   rootDir,
   diagnostics,
 }: {
   active: boolean
+  dryRun: boolean
   agentsContent: string
-  ledger: OwnedArtifact[]
+  ownership: InstructionOwnership
   ledgerId: string
   operations: ArtifactOperations
   previous: OwnedArtifact | undefined
+  trustsGeneratedHeader: boolean
   relativePath: string
   rootDir: string
   diagnostics: Diagnostic[]
@@ -333,9 +404,40 @@ function planInstructionCopy({
   const absolutePath = path.join(rootDir, relativePath)
   const existing = readFileIfPresent(absolutePath)
   const previousHash =
-    previous?.kind === 'file' ? previous.contentHash : undefined
+    previous?.kind === 'file' && previous.path === relativePath
+      ? previous.contentHash
+      : undefined
+  const isCanonical = ledgerId === CANONICAL_INSTRUCTIONS_ID
+  const isNonRegular = isNonRegularEntry(absolutePath)
 
-  const ownedEntry: OwnedArtifact = {
+  // A symlink or directory at a bridge path is the user's: Agentplan cannot
+  // own one, so it leaves the path alone and, by not carrying the claim
+  // forward, stops managing a bridge the user replaced. AGENTS.md is the main
+  // output, so a non-file there is reported as blocked further down instead.
+  if (!isCanonical && isNonRegular) {
+    if (previousHash !== undefined) {
+      diagnostics.push(
+        diagWarning(
+          'bridge-user-replaced',
+          `${relativePath} is no longer a regular file, so Agentplan stopped managing it`,
+          {
+            source: relativePath,
+            fix: {
+              kind: 'note',
+              text: 'Remove it and run generate if Agentplan should write it again.',
+            },
+          },
+        ),
+      )
+    }
+    return
+  }
+
+  if (previous?.kind === 'file' && previous.path === relativePath) {
+    ownership.prior.push(previous)
+  }
+
+  const ownedEntry: Extract<OwnedArtifact, { kind: 'file' }> = {
     id: ledgerId,
     path: relativePath,
     kind: 'file',
@@ -343,40 +445,47 @@ function planInstructionCopy({
   }
 
   if (active) {
-    if (existing === null) {
+    // Desired bytes already on disk are settled whatever hash the ledger holds.
+    // Claiming them changes nothing the user wrote, and it is how a run that
+    // stopped between its file writes and its lock write recovers.
+    const isSettled = existing === agentsContent
+
+    // A read-only preview omits settled writes. Real runs still send these
+    // through the executor so adopting unchanged bytes requires a live proof.
+    if (dryRun && isSettled) return
+
+    const headerHash =
+      trustsGeneratedHeader && existing?.startsWith(GENERATED_HEADER)
+        ? hashText(existing)
+        : undefined
+    const recordHash = previousHash ?? headerHash
+
+    // A bridge file Agentplan never recorded is the user's, unless it already
+    // holds the desired bytes.
+    const isUnownedBridge =
+      !isCanonical && recordHash === undefined && existing !== null
+    if (isUnownedBridge && !isSettled) return
+
+    const proofHash = isSettled
+      ? ownedEntry.contentHash
+      : (recordHash ?? ownedEntry.contentHash)
+    const isBlocked =
+      isNonRegular || (existing !== null && hashText(existing) !== proofHash)
+
+    // A preview lists only writes the real run can make.
+    if (!(dryRun && isBlocked)) {
       operations.writes.push({
         rootRelativePath: relativePath,
         content: agentsContent,
+        previousContentHash: proofHash,
       })
-      ledger.push(ownedEntry)
-
-      return
+      ownership.desired.push(ownedEntry)
     }
-
-    // Byte-identical content is adopted regardless of what the ledger
-    // remembers; claiming it re-records ownership and self-heals the ledger.
-    if (existing === agentsContent) {
-      ledger.push(ownedEntry)
-
-      return
-    }
-
-    if (previousHash !== undefined) {
-      if (hashText(existing) === previousHash) {
-        operations.writes.push({
-          rootRelativePath: relativePath,
-          content: agentsContent,
-          previousContentHash: previousHash,
-        })
-        ledger.push(ownedEntry)
-
-        return
-      }
-
+    if (isBlocked) {
       diagnostics.push(
         diagWarning(
           'bridge-preserve-drifted',
-          `Preserving existing ${relativePath} because it changed since Agentplan last wrote it`,
+          `Preserving existing ${relativePath} because ownership could not be verified`,
           {
             source: relativePath,
             fix: {
@@ -386,44 +495,23 @@ function planInstructionCopy({
           },
         ),
       )
-
-      return
     }
-
-    if (isAdoptableInstructionFile(existing)) {
-      operations.writes.push({
-        rootRelativePath: relativePath,
-        content: agentsContent,
-        previousContentHash: hashText(existing),
-      })
-      ledger.push(ownedEntry)
-
-      return
-    }
-
-    // A file without any marker and without a ledger record is the user's;
-    // earlier versions also left these alone, silently.
     return
   }
 
-  if (existing === null) return
-  if (previousHash !== undefined && hashText(existing) === previousHash) {
-    operations.removals.push({
-      rootRelativePath: relativePath,
-      previousContentHash: previousHash,
-      prune: false,
-    })
+  // A disabled bridge is removed only while it still holds the recorded bytes,
+  // or is already gone so the claim can be dropped. An edited bridge stays the
+  // user's and keeps its claim.
+  if (previousHash === undefined) return
+  if (existing !== null && hashText(existing) !== previousHash) return
+  // An already-deleted bridge needs no removal; only a real run drops its claim.
+  if (existing === null && dryRun) return
 
-    return
-  }
-
-  if (isAdoptableInstructionFile(existing)) {
-    operations.removals.push({
-      rootRelativePath: relativePath,
-      previousContentHash: hashText(existing),
-      prune: false,
-    })
-  }
+  operations.removals.push({
+    rootRelativePath: relativePath,
+    previousContentHash: previousHash,
+    prune: false,
+  })
 }
 
 function planSkillsBridge({
@@ -505,7 +593,7 @@ function planSkillsBridge({
 
 function readFileIfPresent(absolutePath: string): string | null {
   try {
-    if (!fs.statSync(absolutePath).isFile()) return null
+    if (!fs.lstatSync(absolutePath).isFile()) return null
     return fs.readFileSync(absolutePath, 'utf8')
   } catch {
     return null
@@ -518,15 +606,6 @@ function readLinkTargetIfPresent(absolutePath: string): string | null {
   } catch {
     return null
   }
-}
-
-/**
- * Whether a file with no ledger record may be adopted. The header stays in
- * every written bridge as a human courtesy, but once a ledger entry exists the
- * hash is the authority, not the header.
- */
-function isAdoptableInstructionFile(content: string): boolean {
-  return content.startsWith(GENERATED_HEADER)
 }
 
 export {

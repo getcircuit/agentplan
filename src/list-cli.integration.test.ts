@@ -243,6 +243,58 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   expect(doctorFailure.stderr).not.toContain('claudeCode')
 })
 
+test('a removed extends base leaves list readable with a warning while generate refuses', () => {
+  const workspaceRoot = makeTempWorkspace()
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+  const basePath = realPath.join(workspaceRoot, 'base.json')
+  realFs.writeFileSync(basePath, '{}\n')
+  const skillDir = realPath.join(workspaceRoot, 'skills', 'demo')
+  realFs.mkdirSync(skillDir, { recursive: true })
+  realFs.writeFileSync(
+    realPath.join(skillDir, 'SKILL.md'),
+    '---\nname: demo\ndescription: Demo skill\n---\nBody.\n',
+  )
+  const config = JSON.parse(realFs.readFileSync(configPath, 'utf8'))
+  realFs.writeFileSync(
+    configPath,
+    JSON.stringify(
+      {
+        ...config,
+        extends: './base.json',
+        sources: {
+          ...config.sources,
+          skills: { global: ['skills'], scoped: [] },
+        },
+        skills: { '*': 'enabled' },
+      },
+      null,
+      2,
+    ),
+  )
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+  realFs.rmSync(basePath)
+
+  const listed = runAgentplan(workspaceRoot, ['list', '--json'])
+
+  expect(listed.status).toBe(0)
+  expect(JSON.parse(listed.stdout).skills).toMatchObject({ total: 1 })
+  expect(JSON.parse(listed.stdout).mcp.diagnostics).toContainEqual(
+    expect.objectContaining({
+      severity: 'warning',
+      code: 'config-base-not-found',
+    }),
+  )
+  const text = runAgentplan(workspaceRoot, ['list', '--text'])
+  expect(text.stdout).toContain('extends base not found: ./base.json')
+  expect(text.stdout).not.toContain('Healthy.')
+
+  realFs.rmSync(realPath.join(workspaceRoot, 'agentplan.lock.json'))
+  const fresh = runAgentplan(workspaceRoot, ['list', '--text'])
+  expect(fresh.stderr).toContain('extends base not found: ./base.json')
+
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(1)
+})
+
 test('list JSON exposes MCP artifact status collections', () => {
   const workspaceRoot = makeTempWorkspace()
 

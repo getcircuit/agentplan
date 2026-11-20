@@ -27,6 +27,7 @@ import {
 } from './instructions.ts'
 import { projectIssues } from './issues.ts'
 import type { ProjectedIssue } from './issues.ts'
+import { inheritedConfigWarnings } from './generate.ts'
 import { list } from './list.ts'
 import type { ListResult } from './list.ts'
 import { listSkills } from './skills/index.ts'
@@ -1014,6 +1015,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
     mcp: instruction ? { diagnostics: instruction.mcp.diagnostics } : null,
     servers: mcpServers,
     customAgents: customAgents.resolvedAgents,
+    configDiagnostics: inheritedConfigWarnings(configPath),
   })
 
   return {

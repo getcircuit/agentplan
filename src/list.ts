@@ -5,7 +5,11 @@ import { AGENTS, agentNeedsBridge } from './agents/index.ts'
 import type { AgentId } from './agents/contract.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import { detectInstalledTargets, planMcpCapabilities } from './generate.ts'
+import {
+  detectInstalledTargets,
+  inheritedConfigWarnings,
+  planMcpCapabilities,
+} from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
 import { siblingGeneratedPath } from './paths.ts'
@@ -106,6 +110,8 @@ type ListResult = {
    */
   nativeFiles: NativeFileListEntry[]
   skills: ListSkillsSummary
+  /** Warnings for extends bases that are missing or malformed. */
+  configDiagnostics: Diagnostic[]
 }
 
 /**
@@ -305,6 +311,7 @@ function list({
     managedEntries: buildManagedEntries(lock),
     nativeFiles: buildNativeFiles(lock),
     skills: buildSkillsSummary(configPath),
+    configDiagnostics: inheritedConfigWarnings(configPath),
   }
 }
 

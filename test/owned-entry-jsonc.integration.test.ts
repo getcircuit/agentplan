@@ -100,7 +100,7 @@ function generateResultWith(operation: OwnedEntryOperation): GenerateResult {
   return {
     dryRun: false,
     diagnostics: [],
-    agentsContent: null,
+    instructionOwnership: { prior: [], desired: [] },
     lock,
     schema: null,
     harnesses: {},

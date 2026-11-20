@@ -14,13 +14,11 @@ import { hashText } from '../src/validation.ts'
 
 /**
  * Integration coverage for the owned-entry executor's cross-module contract: the
- * per-entry outcomes it returns are what the next bead's outcome-aware lock is
- * built from. This test drives the real executor against real files on disk and
- * then constructs the ledger record the way the lock will — claiming ONLY the
+ * per-entry outcomes determine which entries the lock can claim. This test
+ * drives the real executor against real files on disk and then constructs the
+ * ledger record — claiming ONLY the
  * entries whose outcome permits it (applied or unchanged) — proving a
- * touch-time-declined entry never reaches the lock. Nothing wires the executor
- * into generate/apply yet, so this stands in for the CLI-level test that lands
- * with the wiring bead.
+ * touch-time-declined entry never reaches the lock.
  */
 
 function sortDeep(value: unknown): unknown {

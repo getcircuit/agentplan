@@ -284,32 +284,36 @@ test('user preference wildcards can match either repo or skill name', () => {
   const { options, repoRoot } = createSkillWorkspace({
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
-      { name: 'frontend', github: 'example-org/frontend' },
-      { name: 'web-packages', github: 'example-org/web-packages' },
+      { name: 'client-frontend', github: 'example-org/client-frontend' },
+      { name: 'client-libraries', github: 'example-org/client-libraries' },
     ],
     userSkills: {
       '*:*': 'enabled',
       '*:shared': 'disabled',
-      'web*:shared': 'enabled',
-      'web-packages:*-potato': 'disabled',
+      'client*:shared': 'enabled',
+      'client-libraries:*-potato': 'disabled',
     },
   })
 
-  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
-  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'client-frontend'), {
+    recursive: true,
+  })
+  fs.mkdirSync(path.posix.join(repoRoot, 'client-libraries'), {
+    recursive: true,
+  })
   writeSkill({
     name: 'shared',
-    relativePath: 'frontend/.agents/skills/shared',
+    relativePath: 'client-frontend/.agents/skills/shared',
     root: repoRoot,
   })
   writeSkill({
     name: 'shared',
-    relativePath: 'web-packages/.agents/skills/shared',
+    relativePath: 'client-libraries/.agents/skills/shared',
     root: repoRoot,
   })
   writeSkill({
     name: 'sweet-potato',
-    relativePath: 'web-packages/.agents/skills/sweet-potato',
+    relativePath: 'client-libraries/.agents/skills/sweet-potato',
     root: repoRoot,
   })
 
@@ -319,9 +323,9 @@ test('user preference wildcards can match either repo or skill name', () => {
   expect(
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
-    ['frontend-shared', true],
-    ['web-packages-shared', true],
-    ['web-packages-sweet-potato', false],
+    ['client-frontend-shared', true],
+    ['client-libraries-shared', true],
+    ['client-libraries-sweet-potato', false],
   ])
 })
 
@@ -330,17 +334,17 @@ test('user preferences can match source paths with or without leading dot slash'
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
       { name: 'frontend', github: 'example-org/frontend' },
-      { name: 'web-packages', github: 'example-org/web-packages' },
+      { name: 'libraries', github: 'example-org/libraries' },
     ],
     userSkills: {
       '*:*': 'enabled',
       'frontend:./.agents/skills/internal-*': 'disabled',
-      'web-packages:.agents/skills/internal-*': 'disabled',
+      'libraries:.agents/skills/internal-*': 'disabled',
     },
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
-  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'libraries'), { recursive: true })
   writeSkill({
     name: 'customer-facing',
     relativePath: 'frontend/.agents/skills/customer-facing',
@@ -353,7 +357,7 @@ test('user preferences can match source paths with or without leading dot slash'
   })
   writeSkill({
     name: 'internal-audit',
-    relativePath: 'web-packages/.agents/skills/internal-audit',
+    relativePath: 'libraries/.agents/skills/internal-audit',
     root: repoRoot,
   })
 
@@ -365,7 +369,7 @@ test('user preferences can match source paths with or without leading dot slash'
   ).toEqual([
     ['frontend-customer-facing', true],
     ['frontend-internal-audit', false],
-    ['web-packages-internal-audit', false],
+    ['libraries-internal-audit', false],
   ])
 })
 
@@ -599,11 +603,11 @@ test('source preference can disable scoped sources while keeping global sources 
     },
   })
 
-  fs.mkdirSync(path.posix.join(repoRoot, 'knowledge'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'shared'), { recursive: true })
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
   writeSkill({
     name: 'project-coding',
-    relativePath: 'knowledge/skills/project-coding',
+    relativePath: 'shared/skills/project-coding',
     root: repoRoot,
   })
   writeSkill({
@@ -622,8 +626,8 @@ test('source preference can disable scoped sources while keeping global sources 
       skill.matchedBy,
     ]),
   ).toEqual([
-    ['project-coding', true, 'manifest:*:skills'],
     ['frontend-web-helper', false, 'manifest:*:.agents/skills/**'],
+    ['project-coding', true, 'manifest:*:skills'],
   ])
 })
 
@@ -639,7 +643,7 @@ test('namespace path preference can target one folder source', () => {
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
-  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'libraries'), { recursive: true })
   writeSkill({
     name: 'web-helper',
     relativePath: 'frontend/.agents/skills/web-helper',
@@ -647,7 +651,7 @@ test('namespace path preference can target one folder source', () => {
   })
   writeSkill({
     name: 'package-helper',
-    relativePath: 'web-packages/.agents/skills/package-helper',
+    relativePath: 'libraries/.agents/skills/package-helper',
     root: repoRoot,
   })
 
@@ -662,7 +666,7 @@ test('namespace path preference can target one folder source', () => {
     ]),
   ).toEqual([
     ['frontend-web-helper', false, 'manifest:frontend:.agents/skills/**'],
-    ['web-packages-package-helper', true, 'manifest:*:.agents/skills/**'],
+    ['libraries-package-helper', true, 'manifest:*:.agents/skills/**'],
   ])
 })
 

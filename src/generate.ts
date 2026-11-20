@@ -41,6 +41,7 @@ import { readUnifiedMcpOwnership } from './mcp/targets.ts'
 import { isContainedRelativePath } from './artifacts/ledger.ts'
 import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
+import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import type { McpConfig } from './mcp/validator.ts'
 import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
 import type { Lock, ResolvedInstructionSource } from './lock.ts'
@@ -125,8 +126,8 @@ type GenerateResult = {
    * shape stays full-fidelity for downstream consumers.
    */
   diagnostics: Diagnostic[]
-  /** AGENTS.md content. Null on dry run. */
-  agentsContent: string | null
+  /** Instruction ownership is committed only after file execution succeeds. */
+  instructionOwnership: InstructionOwnership
   /** Lock data. Null on dry run. */
   lock: Lock | null
   /** Schema data. Null on dry run. */
@@ -298,6 +299,55 @@ function resolveConfig(
   }
 }
 
+/**
+ * Loads the inherited config for a read-only command such as `list` or the
+ * dashboard. A missing or malformed base becomes a warning and its content is
+ * skipped, so the command still shows the rest. Writing commands use
+ * `loadValidatedInheritedConfig`, which rejects the same config.
+ */
+function loadInheritedConfigForReading(
+  ctx: GeneratorContext,
+  extendsValue: unknown,
+  diagnostics: Diagnostic[],
+): ConfigLayer {
+  const baseDiagnostics: Diagnostic[] = []
+  const inherited = loadInheritedConfig(
+    ctx.rootDir,
+    extendsValue,
+    baseDiagnostics,
+  )
+
+  for (const diagnostic of baseDiagnostics) {
+    diagnostics.push({ ...diagnostic, severity: 'warning' })
+  }
+
+  return inherited
+}
+
+/**
+ * Returns a warning for each extends base the config declares that is missing
+ * or malformed. Read-only commands use it to name a broken base even when no
+ * lock exists yet. Returns nothing when the config itself cannot be read.
+ */
+function inheritedConfigWarnings(configPath: string): Diagnostic[] {
+  const ctx: GeneratorContext = {
+    rootDir: path.dirname(path.resolve(configPath)),
+    userConfigPath: path.resolve(configPath),
+  }
+  let userConfig: UserConfig
+
+  try {
+    userConfig = loadUserConfig(ctx)
+  } catch {
+    return []
+  }
+
+  const diagnostics: Diagnostic[] = []
+  loadInheritedConfigForReading(ctx, userConfig.extends, diagnostics)
+
+  return diagnostics
+}
+
 function loadValidatedInheritedConfig(
   ctx: GeneratorContext,
   extendsValue: unknown,
@@ -387,9 +437,9 @@ function detectInstalledTargets(): Set<AgentId> {
  * Assembles the unified instruction lock from resolved sources and harness
  * state. The unified `artifacts[]` ledger carries every surface's ownership: any
  * carried-forward MCP records lead (a deferred owned-entry migration whose file
- * did not parse this run), then the harness entries (instruction bridges, skills bridge
- * symlinks). Apply appends the owned-entry MCP, skills, and custom-agent entries
- * after these.
+ * did not parse this run), then the harness skill bridge symlinks. Apply derives
+ * instruction file claims from execution outcomes and appends them alongside
+ * owned-entry MCP, skills, and custom-agent entries.
  */
 function buildLock(
   resolvedSources: InstructionMatch[],
@@ -1022,13 +1072,17 @@ function generate(options: GeneratorOptions): GenerateResult {
     lock: previousLock,
   })
 
-  const agentsContent = instructions.canonical
   const previousOwnedArtifacts = readPreviousOwnedArtifacts(previousLock)
   const harnessPlan = planHarnessArtifacts({
     rootDir: ctx.rootDir,
+    canonicalContent: instructions.canonical,
+    dryRun: options.dryRun ?? false,
     instructionContentByAgent: instructions.byAgent,
     harnesses,
     previousArtifacts: previousOwnedArtifacts,
+    trustsGeneratedHeader:
+      previousLock !== null ||
+      !fs.existsSync(siblingGeneratedPath(ctx.userConfigPath, 'lock.json')),
   })
 
   diagnostics.push(...harnessPlan.diagnostics)
@@ -1089,7 +1143,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     return {
       dryRun: true,
       diagnostics,
-      agentsContent: null,
+      instructionOwnership: harnessPlan.instructionOwnership,
       lock: null,
       schema: null,
       harnesses,
@@ -1107,7 +1161,7 @@ function generate(options: GeneratorOptions): GenerateResult {
   return {
     dryRun: false,
     diagnostics,
-    agentsContent,
+    instructionOwnership: harnessPlan.instructionOwnership,
     lock,
     schema,
     harnesses,
@@ -1159,7 +1213,7 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
   }
   const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
-  const inherited = loadValidatedInheritedConfig(
+  const inherited = loadInheritedConfigForReading(
     ctx,
     userConfig.extends,
     diagnostics,
@@ -1188,10 +1242,12 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
 }
 
 export {
+  buildUserSchema,
   UserFacingError,
   detectInstalledTargets,
   expectedInstructionContents,
   generate,
+  inheritedConfigWarnings,
   planMcpCapabilities,
   type GenerateResult,
   type McpCapabilityPlan,

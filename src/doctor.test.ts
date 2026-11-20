@@ -346,7 +346,7 @@ test('doctor warns when lock is missing', () => {
   expect(messages.join('\n')).toContain('lock')
 })
 
-test('doctor fails when AGENTS.md has wrong header', () => {
+test('doctor fails when a recorded AGENTS.md was replaced by hand', () => {
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
@@ -355,7 +355,7 @@ test('doctor fails when AGENTS.md has wrong header', () => {
   const { status, messages } = runVerify(configPath)
 
   expect(status).toBe(1)
-  expect(messages.join('\n')).toContain('not a generated file')
+  expect(messages.join('\n')).toContain('diverged managed artifact AGENTS.md')
 })
 
 test('doctor reports invalid MCP config with path-aware errors', () => {

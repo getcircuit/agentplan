@@ -14,19 +14,30 @@
 //
 // The inner `import('./test-harness')` runs lazily when `./api` is first
 // imported, well after this module has loaded, so `buildApiMock` resolves fine.
-import { vi, beforeEach } from 'vitest'
+import { vi, beforeEach, afterEach, expect } from 'vitest'
 import { seedState } from './test-fixtures'
-import type { ConfigOp } from './types'
+import type { ConfigOp, MutationResponse, ResolvedState } from './types'
 
 // One in-flight mutation captor, shared across tests. Each test inspects the
 // last op it received. `applyConfigOp` resolves with the current seed so the
 // store re-renders from authoritative state, mirroring the real server.
-export const applyConfigOp = vi.fn<(op: ConfigOp) => Promise<unknown>>()
+export const applyConfigOp = vi.fn<(op: ConfigOp) => Promise<MutationResponse>>()
 // Captor for the no-body regenerate resync, mirroring applyConfigOp so tests can
 // assert the Regenerate action fired and stub its returned state.
-export const regenerate = vi.fn<() => Promise<unknown>>()
+export const regenerate = vi.fn<() => Promise<MutationResponse>>()
+export const fetchState = vi.fn<() => Promise<ResolvedState>>()
 // Captor for the native folder/file picker so Browse tests can stub the chosen path.
 export const pickPath = vi.fn<(kind: 'folder' | 'file') => Promise<string | null>>()
+
+const pendingResponses: Array<ReturnType<typeof Promise.withResolvers<MutationResponse>>> = []
+
+/** A controllable HTTP response that is settled during cleanup even if an assertion fails. */
+export function deferMutationResponse() {
+  const response = Promise.withResolvers<MutationResponse>()
+
+  pendingResponses.push(response)
+  return response
+}
 
 // The mock surface for `./api`, wired to the shared captors. Each test file
 // registers it via the inline self-importing factory described above.
@@ -34,7 +45,7 @@ export function buildApiMock() {
   return {
     applyConfigOp: (op: ConfigOp) => applyConfigOp(op),
     regenerate: () => regenerate(),
-    fetchState: vi.fn(),
+    fetchState: () => fetchState(),
     pickPath: (kind: 'folder' | 'file') => pickPath(kind),
     ApiError: class extends Error {},
   }
@@ -52,9 +63,17 @@ export async function importStore() {
 // Register the standard per-test reset against the singleton store. Resets the
 // captors and every piece of store state the tests touch, so order never matters.
 export function setupStore(store: Awaited<ReturnType<typeof importStore>>) {
+  afterEach(async () => {
+    for (const response of pendingResponses.splice(0)) {
+      response.resolve({ state: store.state ?? seedState(), warnings: [] })
+    }
+    await expect.poll(() => store.busy).toBe(false)
+  })
   beforeEach(() => {
     applyConfigOp.mockReset()
     regenerate.mockReset()
+    fetchState.mockReset()
+    fetchState.mockImplementation(async () => store.state ?? seedState())
     pickPath.mockReset()
     pickPath.mockResolvedValue(null)
     // Default: resolve immediately with the current authoritative state so the
@@ -70,13 +89,11 @@ export function setupStore(store: Awaited<ReturnType<typeof importStore>>) {
     // Reset every piece of store state tests touch, so order never matters.
     store.state = seedState()
     store.section = 'skills'
-    store.busy = false
     store.error = null
     store.notices = []
     store.expandedRows = new Set()
     store.collapsedGroups = new Set()
     store.selected = {}
-    store.optimistic = new Map()
     store.skillFilter = ''
   })
 }

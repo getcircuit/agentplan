@@ -9,6 +9,10 @@ import {
 } from './generate-workspace.ts'
 import { skillPreferenceConflicts } from './skills/skill-preference-conflicts.ts'
 import { writeAtomic } from './write-atomic.ts'
+import { loadInheritedConfig } from './declared-config.ts'
+import { hasErrors } from './diagnostics.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import { isRecord, parseJsonc } from './validation.ts'
 
 /**
  * Pre-edit conflict warnings for the ops that set a skill preference; empty for
@@ -79,7 +83,8 @@ type ConfigEditOutcome =
       runtimeStale: boolean
       runtimeError?: string
       /**
-       * Pre-edit skill-preference conflict warnings (empty for non-skill ops).
+       * Pre-edit skill-preference conflict warnings (empty for non-skill ops),
+       * then any update the regeneration could not make.
        * Owned here so frontends consume one computation instead of each
        * recomputing it. Does not include the runtime-stale notice; a frontend
        * appends that from `runtimeStale`/`runtimeError` as it always has.
@@ -121,6 +126,11 @@ function applyConfigEdit({
     }
   }
 
+  // A missing or malformed extends base would block the regeneration below, so
+  // refuse the edit before writing it instead of leaving a stale runtime.
+  const baseError = inheritedConfigError(path.dirname(resolved), edited.text)
+  if (baseError) return { ok: false, status: 400, error: baseError }
+
   // Conflict warnings read the pre-edit config text (`configText`), so they
   // describe the overrides the new rule collides with, not the post-write state.
   const warnings = skillEditConflicts(op, configText)
@@ -147,13 +157,45 @@ function applyConfigEdit({
     }
   }
 
+  const blockedUpdates =
+    'report' in generated
+      ? generated.report.blockedUpdates
+      : generated.blockedUpdates
+
   return {
     ok: true,
     dryRun: false,
     changed: edited.changed,
     runtimeStale: false,
-    warnings,
+    warnings: [...warnings, ...blockedUpdates],
   }
+}
+
+/**
+ * Returns the error that a missing or malformed extends base in the edited
+ * config would cause, or null when every declared base loads.
+ */
+function inheritedConfigError(
+  rootDir: string,
+  configText: string,
+): string | null {
+  let parsed: unknown
+
+  try {
+    parsed = parseJsonc(configText)
+  } catch {
+    return null
+  }
+  if (!isRecord(parsed)) return null
+
+  const diagnostics: Diagnostic[] = []
+  loadInheritedConfig(rootDir, parsed.extends, diagnostics)
+  if (!hasErrors(diagnostics)) return null
+
+  return diagnostics
+    .filter((diagnostic) => diagnostic.severity === 'error')
+    .map((diagnostic) => diagnostic.summary)
+    .join('\n')
 }
 
 export { applyConfigEdit, type ConfigEditOutcome }

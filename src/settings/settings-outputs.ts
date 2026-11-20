@@ -20,6 +20,7 @@ import type { OwnedEntryOperation } from '../artifacts/owned-entry.ts'
 import type { SettingsMergeOperation } from './settings-merge.ts'
 import type { AgentId } from '../agents/contract.ts'
 import type { Diagnostic } from '../diagnostics.ts'
+import { hasErrors } from '../diagnostics.ts'
 import type { UserConfig } from '../generate.ts'
 import { buildSettingsPlan } from './settings-plan.ts'
 import type { SettingsEntriesRetention } from './settings-plan.ts'
@@ -92,20 +93,31 @@ function buildSettingsOutputs({
   enabledTargets: Set<AgentId>
   previousArtifacts: OwnedArtifact[]
 }): SettingsOutputs | null {
+  const diagnostics: Diagnostic[] = []
   const merged = mergeLayers(
-    loadInheritedConfig(rootDir, userConfig.extends),
+    loadInheritedConfig(rootDir, userConfig.extends, diagnostics),
     configLayer(userConfig),
   )
   const { effective, diagnostics: foldDiagnostics } = resolveSettings(
     merged.settings,
     rootDir,
   )
+  diagnostics.push(...foldDiagnostics)
+
+  if (hasErrors(diagnostics)) {
+    return {
+      operations: [],
+      mergeOperations: [],
+      datetimeRetentions: [],
+      diagnostics,
+    }
+  }
 
   // Nothing declared, nothing previously owned, and no fold error: skip planning
   // entirely so a no-settings run never threads an empty surface into apply.
   if (
     effective.length === 0 &&
-    foldDiagnostics.length === 0 &&
+    diagnostics.length === 0 &&
     !hasPriorSettingsRecords(previousArtifacts)
   ) {
     return null
@@ -121,7 +133,7 @@ function buildSettingsOutputs({
     operations: plan.operations,
     mergeOperations: plan.mergeOperations,
     datetimeRetentions: plan.datetimeRetentions,
-    diagnostics: [...foldDiagnostics, ...plan.diagnostics],
+    diagnostics: [...diagnostics, ...plan.diagnostics],
   }
 }
 

@@ -12,8 +12,8 @@ import { expect, test, vi } from 'vitest'
 // it the suite renders unstyled controls and any layout assertion is meaningless.
 import './app.css'
 
-import type { ConfigOp, Skill } from './types'
-import { applyConfigOp, importStore, setupStore } from './test-harness'
+import type { ConfigOp, Skill, SkillReason } from './types'
+import { applyConfigOp, deferMutationResponse, importStore, setupStore } from './test-harness'
 import { seedState, seedSkill } from './test-fixtures'
 
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
@@ -27,7 +27,7 @@ setupStore(store)
 // `* enabled` ambient makes the children genuinely on, so disabling the group is
 // a real override that writes `<ns>:* disabled`, not a redundant restatement.
 test('namespace master toggle writes skill.set with the <ns>:* key', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+  applyConfigOp.mockReturnValueOnce(deferMutationResponse().promise)
 
   const state = seedState()
 
@@ -176,7 +176,7 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
 // on mixed and the click a silent no-op. The fix commits AWAY from the ambient, so
 // clicking writes `<ns>:* disabled` and the group actually turns off.
 test('a mixed master with an enabling ambient commits to disabled, never a no-op', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+  applyConfigOp.mockReturnValueOnce(deferMutationResponse().promise)
 
   const state = seedState()
 
@@ -221,7 +221,7 @@ test('a mixed master with an enabling ambient commits to disabled, never a no-op
 // `frontend:* disabled` over an enabling ambient reads "off"; clicking targets
 // "enabled", which equals the ambient, so the minimal op is an unset.
 test('toggling a group back to its ambient default unsets the rule', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+  applyConfigOp.mockReturnValueOnce(deferMutationResponse().promise)
 
   const state = seedState()
 
@@ -260,7 +260,7 @@ test('toggling a group back to its ambient default unsets the rule', async () =>
 // write the rule. The inherited rule makes the master read "off", so the click
 // targets `enabled` (Switch: off -> enabled).
 test('master toggle writes a rule that overrides an inherited base default', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+  applyConfigOp.mockReturnValueOnce(deferMutationResponse().promise)
 
   const state = seedState()
 
@@ -307,7 +307,7 @@ test('master toggle writes a rule that overrides an inherited base default', asy
 // must write `<ns>:* disabled`. Children all on with no rule make the master read
 // "on", so the click targets `disabled` (Switch: on -> disabled).
 test('master toggle writes a disable rule when the ambient default is enabled', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+  applyConfigOp.mockReturnValueOnce(deferMutationResponse().promise)
 
   const state = seedState()
 

@@ -75,6 +75,21 @@ test('a skill op regenerates skills only, leaving AGENTS.md untouched', () => {
   expect(fs.existsSync(agentsPath)).toBe(false)
 })
 
+test('an edit is refused before writing when an extends base is missing', () => {
+  const contents =
+    '{\n  "extends": "./missing.json",\n  "skills": {\n    "*": "enabled"\n  }\n}\n'
+  const configPath = tempConfig(contents)
+
+  const result = applyConfigEdit({
+    configPath,
+    op: { kind: 'skill.set', key: 'frontend:demo', state: 'disabled' },
+  })
+
+  expect(result).toMatchObject({ ok: false, status: 400 })
+  if (!result.ok) expect(result.error).toContain('./missing.json')
+  expect(fs.readFileSync(configPath, 'utf8')).toBe(contents)
+})
+
 test('a missing config is reported, not thrown', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-pipe-'))
   const result = applyConfigEdit({

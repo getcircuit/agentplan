@@ -334,7 +334,17 @@ export function appendStatusFooter(lines: string[], result: ListResult): void {
   const skillsOutOfSync = result.skills?.status === 'out-of-sync'
 
   lines.push('')
-  if (skillsOutOfSync) {
+  if (result.configDiagnostics.length > 0) {
+    for (const diagnostic of result.configDiagnostics) {
+      lines.push(stdoutColor(diagnostic.summary, 'yellow'))
+    }
+    lines.push(
+      stdoutColor('Next: restore the extends base, then agentplan generate', [
+        'bold',
+        'yellow',
+      ]),
+    )
+  } else if (skillsOutOfSync) {
     lines.push(stdoutColor('Next: agentplan generate', ['bold', 'yellow']))
   } else {
     lines.push(stdoutColor('Healthy.', 'green'))

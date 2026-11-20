@@ -25,16 +25,23 @@ export const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'harnesses', label: 'Harnesses' },
 ]
 
+type PendingRequest = {
+  request: () => Promise<{ state: ResolvedState; warnings?: string[] }>
+  intent?: [string, boolean]
+  settle: () => void
+}
+
 // The store is state and intent: the canonical fields, the mutation methods that
 // post and re-render, and thin `$derived` wiring over the pure selectors in
 // store-selectors.ts. Heavy computation lives there, not here.
 class Store {
   public state = $state<ResolvedState | null>(null)
-  public busy = $state(false)
+  private pending = $state<PendingRequest[]>([])
+  public busy = $derived(this.pending.length > 0)
   /** A hard error from the last request. Surfaced as a transient toast. */
   public error = $state<string | null>(null)
   /**
-   * Non-error notices from the last mutation or regenerate (a custom-agent
+   * Non-error notices from the requests in the current batch (a custom-agent
    * capability skip, a stale-runtime warning). The server returns these in the
    * response `warnings` channel; surfaced as a transient toast the same way as
    * `error`, so the dashboard tells the user what the CLI would have printed.
@@ -77,11 +84,15 @@ class Store {
   // above. Unused by panes today; this is the API the pane migrations will adopt.
   public selected = $state<Record<string, string | null>>({})
 
-  // Pending toggle intents, keyed by `skill:<key>` / `skillset:<name>` /
-  // `target:<id>` / `mcp:<name>`. A toggle writes its intended value here for an
-  // instant optimistic flip, and the whole map clears once the authoritative
-  // returned state lands. Reading helpers prefer this value over the real one.
-  public optimistic = $state<select.Optimistic>(new Map())
+  /** Latest pending intent per control; completed requests cannot clear later edits. */
+  public optimistic = $derived.by(() => {
+    const intents: select.Optimistic = new Map()
+
+    for (const entry of this.pending) {
+      if (entry.intent) intents.set(...entry.intent)
+    }
+    return intents
+  })
 
   public config = $derived(this.state?.config ?? null)
   public plan = $derived(this.state?.plan.skills ?? null)
@@ -131,12 +142,9 @@ class Store {
   /** Whether the user has ANY override across every surface; gates Reset changes. */
   public hasOverrides = $derived.by(() => select.hasOverrides(this.state))
 
-  public async load() {
-    try {
-      this.state = await fetchState()
-    } catch (err) {
-      this.error = messageOf(err)
-    }
+  /** Initial reads share the queue so an older snapshot cannot overwrite a mutation. */
+  public load() {
+    return this.run(async () => ({ state: await fetchState() }))
   }
 
   public select(section: SectionId) {
@@ -385,12 +393,12 @@ class Store {
     this.notices = []
   }
 
-  // Mutations. Every one posts immediately and re-renders from the response.
+  // Mutations keep request order and re-render from each response.
 
   public setSkill(key: string, state: 'enabled' | 'disabled') {
-    this.setOptimistic(skillIntentKey(key), state === 'enabled')
-
-    return this.mutate({ kind: 'skill.set', key, state })
+    return this.mutate({ kind: 'skill.set', key, state }, [
+      skillIntentKey(key), state === 'enabled',
+    ])
   }
 
   public unsetSkill(key: string) {
@@ -398,15 +406,15 @@ class Store {
   }
 
   public setSkillset(name: string, state: 'enabled' | 'disabled') {
-    this.setOptimistic(skillsetIntentKey(name), state === 'enabled')
-
-    return this.mutate({ kind: 'skillset.set', name, state })
+    return this.mutate({ kind: 'skillset.set', name, state }, [
+      skillsetIntentKey(name), state === 'enabled',
+    ])
   }
 
   public setTarget(agentId: string, state: 'enabled' | 'disabled') {
-    this.setOptimistic(targetIntentKey(agentId), state === 'enabled')
-
-    return this.mutate({ kind: 'target.set', agentId, state })
+    return this.mutate({ kind: 'target.set', agentId, state }, [
+      targetIntentKey(agentId), state === 'enabled',
+    ])
   }
 
   /** Removes the user gate for a harness, reverting it to the inherited default. */
@@ -453,9 +461,7 @@ class Store {
   }
 
   public setMcpEnabled(name: string, enabled: boolean) {
-    this.setOptimistic(mcpIntentKey(name), enabled)
-
-    return this.mutate({ kind: 'mcp.enable', name, enabled })
+    return this.mutate({ kind: 'mcp.enable', name, enabled }, [mcpIntentKey(name), enabled])
   }
 
   /** Strips every user override, reverting all surfaces to the inherited base. */
@@ -468,54 +474,51 @@ class Store {
    * from the returned state. The config is not edited, so there is no optimistic
    * entry to clear; this is a full resync after an out-of-band config edit.
    */
-  public async regenerate() {
-    await this.run(async () => {
-      const result = await regenerate()
+  public regenerate() {
+    return this.run(regenerate)
+  }
 
-      return { state: result.state, warnings: result.warnings }
+  private mutate(op: ConfigOp, intent?: [string, boolean]) {
+    return this.run(() => applyConfigOp(op), intent)
+  }
+
+  /** Every accepted request settles in order, including requests queued during failures. */
+  private run(request: PendingRequest['request'], intent?: [string, boolean]) {
+    const idle = this.pending.length === 0
+    const completion = new Promise<void>((settle) => {
+      this.pending.push({ request, intent, settle })
     })
+
+    if (idle) {
+      this.error = null
+      this.notices = []
+      void this.drain()
+    }
+    return completion
   }
 
-  private setOptimistic(key: string, value: boolean) {
-    const next = new Map(this.optimistic)
+  private async drain() {
+    while (this.pending.length) {
+      const entry = this.pending[0]
 
-    next.set(key, value)
-    this.optimistic = next
-  }
+      try {
+        // Requests write one config file; each response must precede the next write.
+        // oxlint-disable-next-line no-await-in-loop
+        const result = await entry.request()
 
-  private async mutate(op: ConfigOp) {
-    await this.run(async () => {
-      const result = await applyConfigOp(op)
-
-      return { state: result.state, warnings: result.warnings }
-    })
-  }
-
-  /** One in-flight request at a time; re-render from the returned state. */
-  private async run(
-    request: () => Promise<{ state: ResolvedState; warnings?: string[] }>,
-  ) {
-    if (this.busy) return
-    this.busy = true
-    this.error = null
-    this.notices = []
-    try {
-      const result = await request()
-
-      this.state = result.state
-      this.notices = result.warnings ?? []
-      // The returned state is authoritative, so every pending intent is now
-      // resolved. Clearing the whole map is the simplest correct reconciliation.
-      if (this.optimistic.size) this.optimistic = new Map()
-    } catch (err) {
-      this.error = messageOf(err)
-      // The request failed, so the optimistic flip never landed. Drop it to snap
-      // every control back to the last authoritative state.
-      if (this.optimistic.size) this.optimistic = new Map()
-    } finally {
-      this.busy = false
+        this.state = result.state
+        // A later success in this batch must not hide an earlier edit's warning.
+        this.notices = [...new Set([...this.notices, ...(result.warnings ?? [])])]
+      } catch (err) {
+        // A later success in this batch must not hide a failed edit.
+        this.error = messageOf(err)
+      } finally {
+        this.pending.shift()
+        entry.settle()
+      }
     }
   }
+
 }
 
 function toggleIn(set: Set<string>, key: string): Set<string> {

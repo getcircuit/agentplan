@@ -775,8 +775,7 @@ test('generate manages Codex .codex/config.toml as owned entries through its lif
   // Codex is an owned-entry surface (design-04): agentplan owns only the
   // `[mcp_servers.<name>]` tables it wrote, the user owns the file. This drives
   // the birth -> cohabitation -> drift-preserve -> servers-to-zero lifecycle
-  // through the real CLI, asserting the observable file and lock state. (Per-entry
-  // generate REPORT lines are the sibling bead's owned-entry report format.)
+  // through the real CLI, asserting the observable file and lock state.
   const workspaceRoot = makeTempWorkspace()
 
   // This test isolates the codex target, so cursor's detection marker is
@@ -1172,10 +1171,14 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
   expect(dryRunResult.status).toBe(0)
   const dryRunOutput = JSON.parse(dryRunResult.stdout)
 
-  expect(dryRunOutput).toMatchObject({ dryRun: true, noOp: true })
-  // With no MCP config there is nothing to plan on any surface: the whole-file
-  // report is permanently empty (design-04) and no owned-entry operation
-  // exists either.
+  expect(dryRunOutput).toMatchObject({
+    dryRun: true,
+    noOp: false,
+    agents: 'planned',
+    harnessArtifacts: [],
+  })
+  // Canonical instructions are planned independently of MCP. No MCP operation
+  // exists and the preview writes no output or ownership files.
   expect(dryRunOutput.ownedEntryArtifacts).toEqual([])
   expect(realFs.existsSync(realPath.join(workspaceRoot, 'AGENTS.md'))).toBe(
     false,
@@ -1312,8 +1315,8 @@ test('generate lists harness surface and skill bridge changes under their sectio
   expect(settledResult.stdout).not.toContain('Harness surfaces:')
 
   // The JSON report carries the unified no-op signal and the per-surface
-  // outcomes. The harness planner adopts byte-identical content at plan time,
-  // so a settled run emits no harness operations at all.
+  // outcomes. Executor verification of unchanged instruction bytes emits no
+  // changed harness rows.
   const settledJson = JSON.parse(runGenerate(workspaceRoot, ['--json']).stdout)
 
   expect(settledJson.noOp).toBe(true)

@@ -188,10 +188,7 @@ test('a wildcard directory segment does not descend into a dot-dir output', () =
   expect(result.agents).toEqual([])
 })
 
-// Regression: a fanning file glob must inherit the worktree-shadow skipping that
-// directory sources get, or a `<repo>.worktrees-*` shadow copy leaks in and (when
-// names collide) aborts generation with a spurious duplicate-name error.
-test('a fanning file glob skips worktree-shadow copies', () => {
+test('a fanning file glob includes matching dotted siblings', () => {
   const root = tempRoot()
 
   writeAgent(
@@ -201,8 +198,8 @@ test('a fanning file glob skips worktree-shadow copies', () => {
   )
   writeAgent(
     root,
-    'frontend.worktrees-foo/.agentplan/agents/reviewer.md',
-    'name: reviewer\ndescription: d',
+    'frontend.docs/.agentplan/agents/planner.md',
+    'name: planner\ndescription: d',
   )
 
   const result = resolveCustomAgents({
@@ -211,5 +208,30 @@ test('a fanning file glob skips worktree-shadow copies', () => {
   })
 
   expect(result.diagnostics).toEqual([])
-  expect(result.agents.map((a) => a.name)).toEqual(['reviewer'])
+  expect(result.agents.map((agent) => agent.name)).toEqual([
+    'planner',
+    'reviewer',
+  ])
+})
+
+test('duplicate agent names in matching dotted siblings remain errors', () => {
+  const root = tempRoot()
+
+  for (const directory of ['frontend', 'frontend.docs']) {
+    writeAgent(
+      root,
+      `${directory}/.agentplan/agents/reviewer.md`,
+      'name: reviewer\ndescription: d',
+    )
+  }
+
+  const result = resolveCustomAgents({
+    rootDir: root,
+    sources: ['*/.agentplan/agents/*.md'],
+  })
+
+  expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+    'custom-agent-duplicate-name',
+  ])
+  expect(result.agents.map((agent) => agent.name)).toEqual(['reviewer'])
 })

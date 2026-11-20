@@ -4,10 +4,9 @@ import path from 'node:path'
 
 import type { CommandSpec } from '../registry.ts'
 import type { CliContext } from '../context.ts'
-import { applySkillOutputs } from '../../apply.ts'
+import { generateSkillsWorkspace } from '../../generate-workspace.ts'
 import {
   UserFacingError as SkillUserFacingError,
-  generateSkills,
   resolvedSourcesFromConfig,
   doctorSkills,
 } from '../../skills/index.ts'
@@ -24,40 +23,23 @@ import { buildSkillGeneratorOptions, readDoctorInputs } from '../inputs.ts'
 /** Regenerates skill schema, lock, and runtime surfaces, or plans the work on a dry run. */
 function runGenerate(ctx: CliContext): number {
   const { configPath } = ctx
+  const dryRun = Boolean(ctx.flags['dry-run'])
+  const result = generateSkillsWorkspace({ configPath, dryRun })
 
-  try {
-    const skillOptions = buildSkillGeneratorOptions(configPath, {
-      dryRun: Boolean(ctx.flags['dry-run']),
-    })
+  emitDiagnostics(result.diagnostics)
 
-    if (!skillOptions) {
-      console.error(`Config not found: ${configPath}`)
-
-      return 1
+  if (!result.ok) {
+    // Error diagnostics were printed above; the error text repeats them.
+    if (!hasErrors(result.diagnostics)) {
+      console.error(formatUserFacingError(result.error))
     }
 
-    const result = generateSkills(skillOptions)
-
-    emitDiagnostics(result.diagnostics)
-
-    if (!result.dryRun) {
-      applySkillOutputs(configPath, result)
-    }
-
-    if (result.dryRun) {
-      console.log('Dry run complete. No files were written.')
-    }
-
-    return 0
-  } catch (error) {
-    if (error instanceof SkillUserFacingError) {
-      console.error(formatUserFacingError(error.message))
-
-      return 1
-    }
-
-    throw error
+    return 1
   }
+
+  if (dryRun) console.log('Dry run complete. No files were written.')
+
+  return 0
 }
 
 /** Verifies skill config, lock, and runtime surfaces. */

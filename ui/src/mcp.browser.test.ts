@@ -38,6 +38,36 @@ test('joinCommand round-trips a token with spaces back through splitCommand', ()
   expect(splitCommand(joined)).toEqual(['cmd', '--path', 'a b'])
 })
 
+test.for([
+  ['', ''],
+  ['node', '\\d+ files', ''],
+  ['path with spaces', 'trailing \\', 'a"b', "it's literal"],
+  ['node', 'line\nbreak', 'tab\tvalue', '\\plain', '"\\'],
+])('command tokens preserve exact bytes: %j', (tokens) => {
+  expect(splitCommand(joinCommand(tokens[0], tokens.slice(1)))).toEqual(tokens)
+})
+
+test('editing the executable preserves quoted and empty arguments in the payload', async () => {
+  const state = seedState()
+  const args = ['--pattern', '\\d+ files', '', 'trailing \\', 'a"b']
+
+  state.config.mcp = [{ ...localMcpServer(), command: 'node', args }]
+  store.state = state
+  store.section = 'mcp'
+  const McpPane = (await import('./McpPane.svelte')).default
+
+  render(McpPane)
+  await page.getByRole('button', { name: 'Select server knip' }).click()
+  const command = page.getByRole('textbox', { name: 'Command' })
+
+  await expect.element(command).toHaveValue(joinCommand('node', args))
+  await command.fill(joinCommand('bun', args))
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  expect(applyConfigOp).toHaveBeenCalledWith({
+    kind: 'mcp.edit', name: 'knip', changes: { command: 'bun', args },
+  })
+})
+
 // 2. The most important test: editing a server's command must never carry the
 // untouched secret value. The op's `changes` has the new command and NO env.
 test('mcp edit sends the changed command and never an unseen secret', async () => {

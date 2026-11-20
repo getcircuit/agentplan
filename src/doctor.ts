@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
 import { GENERATED_HEADER } from './instructions.ts'
 import type { InstructionContents } from './instructions.ts'
 import {
@@ -287,14 +288,15 @@ function validateOwnedArtifacts(
 
   if (instructionEntries.length > 0) {
     const expectedHashes = instructions
-      ? new Map(
-          Object.entries(HARNESSES).flatMap(([agentId, harness]) =>
-            harness.instructions.map((bridge) => [
+      ? new Map([
+          ...Object.entries(HARNESSES).flatMap(([agentId, harness]) =>
+            harness.instructions.map((bridge): [string, string] => [
               bridge.ledgerId,
               hashText(instructions.byAgent[agentId as AgentId]),
             ]),
           ),
-        )
+          [CANONICAL_INSTRUCTIONS_ID, hashText(instructions.canonical)],
+        ])
       : null
 
     if (expectedHashes !== null) {
@@ -692,16 +694,45 @@ function validateSchema(schema: unknown, diagnostics: Diagnostic[]): void {
   }
 }
 
-/** Checks that AGENTS.md exists and has a recognized generation header (current or legacy). */
+/** Reports whether a path is a regular file, without following a symlink. */
+function isRegularFile(absolutePath: string): boolean {
+  try {
+    return fs.lstatSync(absolutePath).isFile()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Checks that AGENTS.md exists as a regular file with the generation header.
+ * A lock that records AGENTS.md has it checked with the other managed files
+ * instead, so its missing or edited file is reported once.
+ */
 function validateAgentsFile(
   ctx: DoctorContext,
+  lock: Record<string, unknown> | null,
   diagnostics: Diagnostic[],
 ): void {
+  const isRecorded = parseOwnedArtifacts(lock?.artifacts).some(
+    (record) => record.id === CANONICAL_INSTRUCTIONS_ID,
+  )
+  if (isRecorded) return
+
   if (!fs.existsSync(ctx.agentsPath)) {
     diagnostics.push(
       diagError('agents-missing', 'missing AGENTS.md', {
         source: 'AGENTS.md',
         fix: RUN_GENERATE,
+      }),
+    )
+
+    return
+  }
+
+  if (!isRegularFile(ctx.agentsPath)) {
+    diagnostics.push(
+      diagError('agents-not-managed', 'AGENTS.md is not a regular file', {
+        source: 'AGENTS.md',
       }),
     )
 
@@ -1117,7 +1148,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   }
 
   // Validate AGENTS.md.
-  validateAgentsFile(ctx, diagnostics)
+  validateAgentsFile(ctx, lock ?? null, diagnostics)
 
   if (userConfig && expected) diagnostics.push(...expected.diagnostics)
 
@@ -1125,7 +1156,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   // Skip for legacy-generated files since they were created by the old tool.
   if (
     expected &&
-    fs.existsSync(ctx.agentsPath) &&
+    isRegularFile(ctx.agentsPath) &&
     !diagnostics.some((d) => d.severity === 'error')
   ) {
     const actual = fs.readFileSync(ctx.agentsPath, 'utf8')

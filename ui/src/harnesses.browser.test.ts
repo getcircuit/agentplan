@@ -13,7 +13,7 @@ import { expect, test, vi } from 'vitest'
 import './app.css'
 
 import type { ConfigOp, Target } from './types'
-import { applyConfigOp, importStore, setupStore } from './test-harness'
+import { applyConfigOp, deferMutationResponse, importStore, setupStore } from './test-harness'
 import { seedState } from './test-fixtures'
 
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
@@ -125,7 +125,7 @@ test('selecting a harness opens its detail and the empty placeholder shows when 
 // the user gate to the inherited default via target.unset. The action lives in the
 // detail action bar, never on the inline row.
 test('reset-to-default on an overridden harness calls target.unset', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+  applyConfigOp.mockReturnValueOnce(deferMutationResponse().promise)
 
   const state = seedState()
 

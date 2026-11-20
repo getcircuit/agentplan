@@ -334,7 +334,7 @@ test('loadInheritedConfig tolerates a missing or string extends', () => {
   ])
 })
 
-test('loadInheritedConfig warns and drops content when a declared base is missing', () => {
+test('loadInheritedConfig reports an error when a declared base is missing', () => {
   const dir = tempDir()
   const diagnostics: Diagnostic[] = []
 
@@ -345,7 +345,7 @@ test('loadInheritedConfig warns and drops content when a declared base is missin
   expect(merged.instructions).toEqual([])
   expect(diagnostics).toHaveLength(1)
   expect(diagnostics[0]).toMatchObject({
-    severity: 'warning',
+    severity: 'error',
     code: 'config-base-not-found',
     source: 'missing.json',
   })
@@ -380,7 +380,7 @@ test('loadInheritedConfig warns when a declared base itself declares extends', (
   })
 })
 
-test('loadInheritedConfig warns and drops content when a declared base is malformed', () => {
+test('loadInheritedConfig reports an error when a declared base is malformed', () => {
   const dir = tempDir()
   const diagnostics: Diagnostic[] = []
 
@@ -397,7 +397,7 @@ test('loadInheritedConfig warns and drops content when a declared base is malfor
   expect(merged.instructions).toEqual([])
   expect(diagnostics).toHaveLength(1)
   expect(diagnostics[0]).toMatchObject({
-    severity: 'warning',
+    severity: 'error',
     code: 'config-base-malformed-json',
     source: 'broken.json',
   })

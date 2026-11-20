@@ -345,13 +345,19 @@ status lines instead.
 
 ## Generated files
 
-Never hand-edit these — agentplan owns them: `AGENTS.md`, `agentplan.lock.json`,
-`agentplan.schema.json`, every harness bridge, subagent file, and MCP artifact.
-An edited managed file becomes **drifted**: `doctor` errors, `generate` refuses
-to overwrite it, and `clean` preserves it. To re-take ownership, delete or
-rename the file and re-run `generate` (it adopts an existing file only when it
-is byte-identical to what it would write). Edit `agentplan.jsonc` and your
-source files instead.
+Agentplan owns the lock, editor schema, and generated instruction, bridge,
+skill, and subagent outputs. Edit their sources to change them. An edited
+managed instruction becomes **drifted**: `doctor` reports it, `generate`
+preserves it across repeated runs, and `clean` leaves it in place. To generate
+it again, move your edited file aside and re-run `generate`. An unclaimed
+instruction file is adopted when its bytes match the desired output or when it
+starts with the generated header; a bridge file with neither is left alone.
+When an instruction file Agentplan owns cannot be updated, `generate` exits 1.
+
+MCP and settings files can contain both generated entries and your own
+configuration. Agentplan tracks the entries it writes and preserves unrelated
+entries. Keep `agentplan.lock.json`: generation and cleanup use its ownership
+records to decide which existing content they may change.
 
 ## Development
 

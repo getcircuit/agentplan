@@ -25,6 +25,8 @@ import { planNativeFiles } from './native-files-plan.ts'
 import type { NativeFileArtifact } from './artifacts/native-file-ledger.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
+import { emptyOperations } from './artifacts/materialize.ts'
+import { hasErrors } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 
 /**
@@ -54,6 +56,7 @@ function resolveEffectiveNativeFiles(
   rootDir: string,
   userConfig: unknown,
 ): { effective: ResolvedNativeFile[]; diagnostics: Diagnostic[] } {
+  const diagnostics: Diagnostic[] = []
   const extendsValue =
     typeof userConfig === 'object' && userConfig !== null
       ? (userConfig as { extends?: unknown }).extends
@@ -64,11 +67,16 @@ function resolveEffectiveNativeFiles(
   // layer each came from, which is what lets the fold tell a same-layer
   // duplicate (a mistake) from a cross-layer override (legal).
   const merged = mergeLayers(
-    loadInheritedConfig(rootDir, extendsValue),
+    loadInheritedConfig(rootDir, extendsValue, diagnostics),
     configLayer(userConfig ?? {}),
   )
 
-  return resolveNativeFiles(merged.nativeFiles)
+  const resolved = resolveNativeFiles(merged.nativeFiles)
+
+  return {
+    effective: resolved.effective,
+    diagnostics: [...diagnostics, ...resolved.diagnostics],
+  }
 }
 
 /**
@@ -130,6 +138,15 @@ function buildNativeFilesOutputs({
   const { effective, diagnostics: foldDiagnostics } =
     resolveEffectiveNativeFiles(rootDir, userConfig)
   const prior = nativeFilePriorRecords(previousArtifacts)
+
+  if (hasErrors(foldDiagnostics)) {
+    return {
+      operations: emptyOperations(),
+      desired: [],
+      prior,
+      diagnostics: foldDiagnostics,
+    }
+  }
 
   // Nothing declared and nothing previously owned: skip planning entirely so a
   // no-native run never probes the filesystem or materializes an empty surface.

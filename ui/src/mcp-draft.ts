@@ -82,12 +82,14 @@ export function splitCommand(line: string): string[] {
 }
 
 // Joins a command and its args back into a single command line that round-trips
-// through `splitCommand`. A token containing whitespace or a quote is wrapped in
-// double quotes, with inner double quotes escaped.
+// through `splitCommand`. Empty tokens and tokens with whitespace or quotes use
+// double quotes, escaping both backslashes and double quotes inside them.
 export function joinCommand(command: string, args: string[]): string {
   return [command, ...args]
     .map((token) => {
-      if (/[\s"']/.test(token)) return `"${token.replace(/"/g, '\\"')}"`
+      if (token === '' || /[\s"']/.test(token)) {
+        return `"${token.replace(/[\\"]/g, (char) => `\\${char}`)}"`
+      }
       return token
     })
     .join(' ')

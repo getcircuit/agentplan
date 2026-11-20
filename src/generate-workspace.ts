@@ -8,6 +8,7 @@ import type {
   UserConfigSnapshot,
 } from './generate.ts'
 import { validateUserConfigShape } from './config-shape.ts'
+import { loadInheritedConfig } from './declared-config.ts'
 import {
   computeResolvedSkillsAndSchema,
   generateSkills,
@@ -178,6 +179,21 @@ function buildSurfaceInputs(
   }
 }
 
+/** Rejects incomplete inheritance and unsafe sources before any mutation plan. */
+function validateGenerationInputs(
+  rootDir: string,
+  config: UserConfig,
+): Diagnostic[] {
+  const diagnostics: Diagnostic[] = []
+
+  loadInheritedConfig(rootDir, config.extends, diagnostics)
+  if (hasErrors(diagnostics)) return diagnostics
+
+  diagnostics.push(...guardMaterializableSources(rootDir, config))
+
+  return diagnostics
+}
+
 /**
  * Builds the skill surface result from surface inputs, or null when there is no
  * config. The full generate path passes inputs it already built (one shared
@@ -299,6 +315,13 @@ type GenerateReportData = {
   changes: GenerateChange[]
   /** Non-error custom-agent diagnostics (capability skips), one line each. */
   notices: string[]
+  /**
+   * Updates Agentplan planned and could not make, one line each: an
+   * instruction file or skill it owns changed or could not be proven. A
+   * non-empty list makes the run incomplete, so the CLI exits 1 and the
+   * dashboard shows each line as a warning.
+   */
+  blockedUpdates: string[]
 }
 
 /**
@@ -374,8 +397,8 @@ function generateWorkspace({
   // merged config (user + one-level extends) the surface generators do, so it
   // can reject a dangerous config before generate(), the skill generator, or
   // the custom-agents generator ever scan a source or plan a write.
-  if (surfaceInputs) {
-    const overlapDiagnostics = guardMaterializableSources(
+  if (surfaceInputs && userConfig) {
+    const overlapDiagnostics = validateGenerationInputs(
       surfaceInputs.rootDir,
       userConfig,
     )
@@ -524,6 +547,7 @@ function generateWorkspace({
       },
       changes: [],
       notices,
+      blockedUpdates: blockedUpdates(diagnostics, result, null),
     }
 
     return { ok: true, report, changes: [], notices }
@@ -586,9 +610,60 @@ function generateWorkspace({
     dryRunPlans: null,
     changes,
     notices,
+    blockedUpdates: blockedUpdates(appliedDiagnostics, result, applied),
   }
 
   return { ok: true, report, changes, notices }
+}
+
+/**
+ * Diagnostic codes for an update that Agentplan planned and could not make,
+ * because a file it owned changed or could not be proven.
+ */
+const BLOCKED_UPDATE_CODES = new Set([
+  'skills-runtime-preserved',
+  'bridge-preserve-drifted',
+])
+
+/**
+ * Lists the updates this run could not make. Planning reports most of them
+ * as diagnostics; an instruction write the executor declined during the run,
+ * for example because the file changed after planning, is added by path.
+ */
+function blockedUpdates(
+  diagnostics: Diagnostic[],
+  result: GenerateResult | null,
+  applied: ApplyResult | null,
+): string[] {
+  const blocked = diagnostics.filter((diagnostic) =>
+    BLOCKED_UPDATE_CODES.has(diagnostic.code),
+  )
+  const lines = blocked.map((diagnostic) => diagnostic.summary)
+  if (!result || !applied) return lines
+
+  const reportedPaths = new Set(blocked.map((diagnostic) => diagnostic.source))
+  const instructionPaths = new Set(
+    result.instructionOwnership.desired.map((entry) => entry.path),
+  )
+  const canonicalOutcome =
+    applied.agentsOutcome === 'preserved' ? ['AGENTS.md'] : []
+  const declinedPaths = applied.harnessOutcomes
+    .filter(
+      (outcome) =>
+        outcome.operation === 'write' &&
+        outcome.result === 'declined' &&
+        instructionPaths.has(outcome.rootRelativePath),
+    )
+    .map((outcome) => outcome.rootRelativePath)
+
+  for (const declinedPath of [...canonicalOutcome, ...declinedPaths]) {
+    if (reportedPaths.has(declinedPath)) continue
+    lines.push(
+      `Preserving existing ${declinedPath} because it changed during generation`,
+    )
+  }
+
+  return lines
 }
 
 /**
@@ -600,19 +675,52 @@ function generateWorkspace({
  */
 function generateSkillsWorkspace({
   configPath,
+  dryRun = false,
 }: {
   configPath: string
-}): { ok: true } | { ok: false; error: string } {
+  dryRun?: boolean
+}):
+  | { ok: true; diagnostics: Diagnostic[]; blockedUpdates: string[] }
+  | { ok: false; error: string; diagnostics: Diagnostic[] } {
   const resolved = path.resolve(configPath)
+  const diagnostics: Diagnostic[] = []
 
   try {
-    const skillOutputs = buildSkillOutputs(resolved)
+    const config = readUserConfigForSurfaces(resolved)
 
+    if (!config) {
+      return {
+        ok: false,
+        error: `Config not found: ${configPath}`,
+        diagnostics,
+      }
+    }
+
+    diagnostics.push(
+      ...validateGenerationInputs(path.dirname(resolved), config),
+    )
+
+    if (hasErrors(diagnostics)) {
+      return {
+        ok: false,
+        error: diagnostics.map((diagnostic) => diagnostic.summary).join('\n'),
+        diagnostics,
+      }
+    }
+
+    const inputs = buildSurfaceInputs(resolved, { config, dryRun })
+    const skillOutputs = inputs ? buildSkillOutputs(inputs) : null
+
+    diagnostics.push(...(skillOutputs?.diagnostics ?? []))
     if (skillOutputs) applySkillOutputs(resolved, skillOutputs)
     // applySkillOutputs writes in place without reporting per-file outcomes;
     // config-edit mutations do not surface a change summary. The skills-only
     // path touches no custom agents, so there are never custom-agent notices.
-    return { ok: true }
+    return {
+      ok: true,
+      diagnostics,
+      blockedUpdates: blockedUpdates(diagnostics, null, null),
+    }
   } catch (error) {
     // buildSurfaceInputs can throw the generic config UserFacingError, and
     // generateSkills throws the skills one; the fast path must report both as
@@ -621,7 +729,7 @@ function generateSkillsWorkspace({
       error instanceof UserFacingError ||
       error instanceof SkillUserFacingError
     ) {
-      return { ok: false, error: error.message }
+      return { ok: false, error: error.message, diagnostics }
     }
 
     throw error

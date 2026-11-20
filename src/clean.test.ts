@@ -284,7 +284,7 @@ test('clean --dry-run writes nothing but reports the would-remove plan', () => {
     (report) => report.state === 'removed',
   )
 
-  expect(removable.length).toBe(ownedBefore.length)
+  expect(removable.length + 1).toBe(ownedBefore.length)
   expect(result.agents.state).toBe('removed')
   expect(result.meta.state).toBe('deleted')
 })

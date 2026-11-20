@@ -11,6 +11,8 @@ import {
   formatGenerateReportText,
 } from '../format/generate-report.ts'
 import { formatCleanReportText } from '../format/clean-report.ts'
+import { emitDiagnostics } from '../format/diagnostics.ts'
+import { inheritedConfigWarnings } from '../generate.ts'
 import type { GenerateReportData } from '../generate-workspace.ts'
 import type { CleanResult } from '../clean.ts'
 
@@ -33,6 +35,7 @@ export function emitInstructionList(
   if (!result) {
     const lockFile = siblingGeneratedPath(configPath, 'lock.json')
 
+    emitDiagnostics(inheritedConfigWarnings(configPath))
     console.error(
       `No ${path.basename(lockFile)} found. Run 'agentplan generate' first.`,
     )

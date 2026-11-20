@@ -36,6 +36,7 @@ import type {
 import { retainDatetimeDeclinedEntryHashes } from './settings/settings-plan.ts'
 import type { SettingsEntriesRetention } from './settings/settings-plan.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
+import { deriveInstructionLedger } from './artifacts/instruction-ledger.ts'
 import {
   materializeManagedPackages,
   removeLegacySkillPackages,
@@ -47,7 +48,9 @@ import {
   siblingGeneratedPath,
 } from './paths.ts'
 import type { GenerateResult } from './generate.ts'
-import { error, warning } from './diagnostics.ts'
+import { buildUserSchema, UserFacingError } from './generate.ts'
+import type { Lock } from './lock.ts'
+import { error } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
@@ -157,10 +160,9 @@ type ApplyResult = {
   /**
    * What happened to AGENTS.md: 'updated' when written or rewritten,
    * 'unchanged' when the desired content was already on disk, null when this
-   * run produced no AGENTS.md content. AGENTS.md is not ledger-owned, so this
-   * is a plain discriminated value rather than an ArtifactOutcome.
+   * run produced no AGENTS.md content. 'preserved' means ownership was declined.
    */
-  agentsOutcome: 'updated' | 'unchanged' | null
+  agentsOutcome: 'updated' | 'unchanged' | 'preserved' | null
   /**
    * One error per settings target whose owned-entry operation was DECLINED at the
    * file level (fileResult 'declined'): the file could not be parsed, a
@@ -198,8 +200,8 @@ type ApplyResult = {
 /**
  * Applies a successful generate run to disk, in this order: the user config
  * (only when it was just created), the cross-surface disjointness preflight,
- * AGENTS.md, the MCP artifacts, the harness surfaces (instruction bridges, skills bridge
- * symlinks), the custom-agent files, the native files, the skills runtime, the
+ * the MCP artifacts, the harness surfaces (canonical instructions, instruction
+ * bridges, skills bridge symlinks), the custom-agent files, the native files, the skills runtime, the
  * unified lock, and the schema. The preflight runs BEFORE any output is written,
  * so a cross-surface path collision (e.g. a native `to` colliding with a
  * custom-agent output) aborts with nothing on disk. The lock write follows every artifact write,
@@ -324,24 +326,6 @@ function applyGenerateOutputs({
     caseInsensitive,
   )
 
-  let agentsOutcome: 'updated' | 'unchanged' | null = null
-
-  if (result.agentsContent !== null) {
-    const agentsPath = path.join(rootDir, 'AGENTS.md')
-    const previousContent = fs.existsSync(agentsPath)
-      ? fs.readFileSync(agentsPath, 'utf8')
-      : null
-
-    // Write only when the content actually changed so the reported outcome and
-    // the file's mtime both stay truthful.
-    if (previousContent === result.agentsContent) {
-      agentsOutcome = 'unchanged'
-    } else {
-      writeAtomic(agentsPath, result.agentsContent)
-      agentsOutcome = 'updated'
-    }
-  }
-
   // Owned-entry operations are grouped by their target file and executed in ONE
   // containing-file write per file (design-04 "one containing-file write per
   // apply"), BEFORE the surface loop below. A co-hosted file — an MCP block AND
@@ -359,8 +343,8 @@ function applyGenerateOutputs({
   // whole-file outcomes directly from its own executor call, then reading back
   // each owned-entry operation's already-computed outcome (the grouped write
   // above). The owned-entry ledger records are built here, AFTER execution, from
-  // the per-entry outcomes (only applied/unchanged entries are claimed), never
-  // plan-derived like the whole-file ledger.
+  // the per-entry outcomes (only applied/unchanged entries are claimed).
+  // Instruction file claims are likewise derived after execution below.
   const outcomesBySurface = new Map<string, ArtifactOutcome[]>()
   const ownedEntryOutcomes: SurfacedOwnedEntryOutcome[] = []
   const ownedEntryLedger: OwnedArtifact[] = []
@@ -472,7 +456,23 @@ function applyGenerateOutputs({
   }
 
   const mcpOutcomes = outcomesBySurface.get('mcp') ?? []
-  const harnessOutcomes = outcomesBySurface.get('harness') ?? []
+  const instructionAndHarnessOutcomes = outcomesBySurface.get('harness') ?? []
+  const canonicalOutcome = instructionAndHarnessOutcomes.find(
+    (outcome) => outcome.rootRelativePath === 'AGENTS.md',
+  )
+  let agentsOutcome: ApplyResult['agentsOutcome'] = null
+  if (canonicalOutcome) {
+    agentsOutcome = 'preserved'
+    if (canonicalOutcome.result === 'applied') agentsOutcome = 'updated'
+    if (canonicalOutcome.result === 'unchanged') agentsOutcome = 'unchanged'
+  }
+  const harnessOutcomes = instructionAndHarnessOutcomes.filter(
+    (outcome) => outcome.rootRelativePath !== 'AGENTS.md',
+  )
+  const instructionLedger = deriveInstructionLedger(
+    result.instructionOwnership,
+    instructionAndHarnessOutcomes,
+  )
   const customAgentOutcomes = outcomesBySurface.get('customAgents') ?? []
   const nativeFileOutcomes = outcomesBySurface.get('native-files') ?? []
 
@@ -503,6 +503,7 @@ function applyGenerateOutputs({
   const ledgerArtifacts = result.lock
     ? [
         ...result.lock.artifacts,
+        ...instructionLedger,
         ...(skillOutputs
           ? ownedSkillLedger(skillOutputs.runtime.ledger, skillOutcomes)
           : []),
@@ -957,82 +958,125 @@ function wholeFilePaths(surface: SurfacePlan): string[] {
 
 /**
  * The skills-only transaction, used by `agentplan skills generate`: execute
- * the runtime plans, refresh the skill-owned ledger entries in the
- * already-written lock, and merge the skill schema property, without disturbing
- * the rest of the generated files.
+ * the runtime plans after validating the lock and schema, refresh only the
+ * skill-owned ledger entries, and merge the skill schema property. A fresh
+ * workspace receives the same canonical lock and schema shapes as full generate.
+ *
+ * A lock that is not the schemaVersion 1 shape stops the run before any write.
+ * Full generate can re-establish every surface from such a lock; this
+ * skills-only run would have to drop the other surfaces' ownership records.
  */
 function applySkillOutputs(
   configPath: string,
   skillOutputs: SkillOutputs,
 ): void {
+  if (skillOutputs.dryRun) return
+
   const rootDir = path.dirname(path.resolve(configPath))
-
-  const skillOutcomes = skillOutputs.dryRun
-    ? []
-    : applySkillRuntime(rootDir, skillOutputs.runtime)
-
   const lockPath = siblingGeneratedPath(configPath, 'lock.json')
+  const freshLock = {
+    schemaVersion: 1,
+    instructions: { sources: [] },
+    harnesses: {},
+    artifacts: [],
+  } satisfies Lock
+  let parsedLock: unknown = freshLock
 
   if (fs.existsSync(lockPath)) {
-    let lock: unknown
     try {
-      lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+      parsedLock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
     } catch {
-      lock = null
-    }
-
-    if (isRecord(lock)) {
-      // Replace only the skill-owned ledger entries; harness entries written
-      // by the full generate stay untouched.
-      const keptArtifacts = (
-        Array.isArray(lock.artifacts) ? lock.artifacts : []
-      ).filter(
-        (entry) =>
-          !isRecord(entry) ||
-          typeof entry.id !== 'string' ||
-          !entry.id.startsWith('skill:'),
-      )
-
-      // Skip the rewrite when the merged lock is byte-identical, so a skills
-      // generate that changes nothing leaves the lock's mtime untouched.
-      writeIfChanged(
-        lockPath,
-        `${JSON.stringify(
-          {
-            ...lock,
-            artifacts: [
-              ...keptArtifacts,
-              ...ownedSkillLedger(skillOutputs.runtime.ledger, skillOutcomes),
-            ],
-          },
-          null,
-          2,
-        )}\n`,
+      throw new UserFacingError(
+        `Cannot read ${lockPath}. Restore a valid lock before generating skills.`,
       )
     }
+  }
+
+  if (!isSupportedLock(parsedLock)) {
+    throw new UserFacingError(
+      `${lockPath} has an unrecognized schemaVersion or shape. Run agentplan generate to re-establish ownership, then generate skills again.`,
+    )
+  }
+  const lock = parsedLock
+
+  const previousSkills = lock.artifacts.filter(
+    (entry) =>
+      isRecord(entry) &&
+      typeof entry.id === 'string' &&
+      entry.id.startsWith('skill:'),
+  )
+  if (parseOwnedArtifacts(previousSkills).length !== previousSkills.length) {
+    throw new UserFacingError(
+      `Invalid skill ownership records at ${lockPath}. Restore a valid lock before generating skills.`,
+    )
   }
 
   const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
+  let schema: unknown = buildUserSchema()
 
   if (skillOutputs.schema && fs.existsSync(schemaPath)) {
-    let schema: unknown
     try {
       schema = JSON.parse(fs.readFileSync(schemaPath, 'utf8'))
     } catch {
-      schema = null
-    }
-
-    if (isRecord(schema)) {
-      writeIfChanged(
-        schemaPath,
-        `${JSON.stringify(
-          withSkillsSchemaProperty(schema, { schema: skillOutputs.schema }),
-          null,
-          2,
-        )}\n`,
+      throw new UserFacingError(
+        `Cannot read ${schemaPath}. Restore a valid schema before generating skills.`,
       )
     }
   }
+
+  if (!isRecord(schema) || !isRecord(schema.properties)) {
+    throw new UserFacingError(
+      `Invalid schema at ${schemaPath}. Restore a schema with a properties object before generating skills.`,
+    )
+  }
+
+  const keptArtifacts = lock.artifacts.filter(
+    (entry) =>
+      !isRecord(entry) ||
+      typeof entry.id !== 'string' ||
+      !entry.id.startsWith('skill:'),
+  )
+  const skillOutcomes = applySkillRuntime(rootDir, skillOutputs.runtime)
+
+  writeIfChanged(
+    lockPath,
+    `${JSON.stringify(
+      {
+        ...lock,
+        artifacts: [
+          ...keptArtifacts,
+          ...ownedSkillLedger(skillOutputs.runtime.ledger, skillOutcomes),
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+
+  if (skillOutputs.schema) {
+    writeIfChanged(
+      schemaPath,
+      `${JSON.stringify(
+        withSkillsSchemaProperty(schema, { schema: skillOutputs.schema }),
+        null,
+        2,
+      )}\n`,
+    )
+  }
+}
+
+/** Reports whether a parsed lock has the schemaVersion 1 shape this version writes. */
+function isSupportedLock(
+  lock: unknown,
+): lock is Record<string, unknown> & { artifacts: unknown[] } {
+  return (
+    isRecord(lock) &&
+    lock.schemaVersion === 1 &&
+    isRecord(lock.instructions) &&
+    Array.isArray(lock.instructions.sources) &&
+    isRecord(lock.harnesses) &&
+    Array.isArray(lock.artifacts)
+  )
 }
 
 /** Returns the schema with the skills property merged in, when there is one. */
@@ -1089,11 +1133,13 @@ function applySkillRuntime(
     runtime.legacyRemovals,
   )
 
-  const legacyOutcomes: ArtifactOutcome[] = legacyRemoved.map((path) => ({
-    rootRelativePath: path,
-    operation: 'remove',
-    result: 'applied',
-  }))
+  const legacyOutcomes: ArtifactOutcome[] = legacyRemoved.map(
+    (relativePath) => ({
+      rootRelativePath: relativePath,
+      operation: 'remove',
+      result: 'applied',
+    }),
+  )
 
   const packageOutcomes = materializeManagedPackages({
     rootDir,

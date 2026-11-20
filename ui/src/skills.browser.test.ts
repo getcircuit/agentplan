@@ -11,7 +11,7 @@ import { expect, test, vi } from 'vitest'
 import './app.css'
 
 import type { ConfigOp } from './types'
-import { applyConfigOp, importStore, setupStore } from './test-harness'
+import { applyConfigOp, deferMutationResponse, importStore, setupStore } from './test-harness'
 import { seedState, seedSkill } from './test-fixtures'
 
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
@@ -97,7 +97,7 @@ test('pressing Escape closes the issues tray', async () => {
 // the detail panel, so the skill is selected first; selecting opens its detail
 // where the Reset to default action sits.
 test('reset-to-default on a skill calls skill.unset with the exact key', async () => {
-  applyConfigOp.mockImplementation(() => new Promise<never>(() => {}))
+  applyConfigOp.mockReturnValueOnce(deferMutationResponse().promise)
 
   const state = seedState()
 

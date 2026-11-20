@@ -5,11 +5,8 @@ import path from 'node:path'
 
 import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
-import {
-  hasErrors,
-  warning as diagWarning,
-  notice as diagNotice,
-} from '../diagnostics.ts'
+import { hasErrors, warning as diagWarning } from '../diagnostics.ts'
+import { readConfigFile } from '../declared-config.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import {
   emptySkillRuntimePlan,
@@ -33,7 +30,6 @@ import {
 } from './skill-helpers.ts'
 import type {
   ResolvedSources,
-  ShadowSkip,
   SkillContext,
   SkillFrontmatter,
   SkillSources,
@@ -47,7 +43,7 @@ import {
   skillPreferenceKeyPatternSource,
   skillPreferenceValues,
 } from '../user-config-contract.ts'
-import { parseJsonc } from '../validation.ts'
+import { isRecord } from '../validation.ts'
 import { generatedProxySkillFile } from './runtime-skill-state.ts'
 import {
   reservedInstructionFileDiagnostics,
@@ -97,7 +93,7 @@ type UserSkillPreferenceValue = 'disabled' | 'enabled' | FilePreference
  * Agentplan discovers the skill from that path automatically — no separate
  * `sources` entry is needed. The path must resolve to exactly one package.
  *
- * Example: `"file:knowledge/skills/project-knowledge/dist/project-knowledge"`
+ * Example: `"file:shared/skills/project-reference/dist/project-reference"`
  */
 
 type SkillState = UserSkillPreferenceValue
@@ -172,9 +168,8 @@ type GenerateResult = {
   dryRun: boolean
   /**
    * Every signal this run produces, in one channel. Severity, code, summary,
-   * source, and fix all live on the item. Notices (worktree shadow skipped)
-   * and warnings (invalid frontmatter, duplicate name) flow through the same
-   * shape; the CLI renders via `emitDiagnostics`.
+   * source, and fix all live on the item. Warnings about invalid frontmatter
+   * and duplicate names use the same shape; the CLI renders via `emitDiagnostics`.
    */
   diagnostics: Diagnostic[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
@@ -186,15 +181,11 @@ type GenerateResult = {
 const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
 const emptySources: ResolvedSources = { global: [], scoped: [] }
 
-function isFilePreference(
-  value: UserSkillPreferenceValue,
-): value is FilePreference {
+function isFilePreference(value: unknown): value is FilePreference {
   return typeof value === 'string' && value.startsWith('file:')
 }
 
-function isStringPreference(
-  value: UserSkillPreferenceValue,
-): value is 'enabled' | 'disabled' {
+function isStringPreference(value: unknown): value is 'enabled' | 'disabled' {
   return value === 'enabled' || value === 'disabled'
 }
 
@@ -252,14 +243,6 @@ function appendFilePreferenceSelectorWarnings(
 
 /** Error type for invalid skill config, ambiguous file: pins, or preference conflicts. */
 class UserFacingError extends Error {}
-
-function readJsonc<T>(filePath: string, fallback: T | null = null): T | null {
-  if (!fs.existsSync(filePath)) {
-    return fallback
-  }
-
-  return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
-}
 
 function entrySourceKey(entry: {
   relativePath: string
@@ -333,11 +316,9 @@ function sourcePriority(entry: DiscoveredSkill): number {
 function discoverSourceSkills({
   ctx,
   policy,
-  diagnostics,
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
-  diagnostics: Diagnostic[]
 }): DiscoveredSkill[] {
   const discovered: DiscoveredSkill[] = []
   const discoveredSources = new Set<string>()
@@ -350,28 +331,9 @@ function discoverSourceSkills({
     { exposure: 'scoped', sourcePaths: configuredSources.scoped },
   ]
 
-  // resolveSourcePath drops worktree shadows of canonical siblings; collect
-  // them per-call and dedupe across glob expansions so the report shows each
-  // shadow once.
-  const shadowSink: ShadowSkip[] = []
-  const seenShadowPaths = new Set<string>()
-
   for (const { exposure, sourcePaths } of sourceGroups) {
     for (const sourceRootPath of sourcePaths) {
-      shadowSink.length = 0
-      const resolvedDirs = resolveSourcePath(ctx, sourceRootPath, shadowSink)
-
-      for (const shadow of shadowSink) {
-        if (seenShadowPaths.has(shadow.path)) continue
-        seenShadowPaths.add(shadow.path)
-        diagnostics.push(
-          diagNotice(
-            'worktree-shadow-skipped',
-            `Skipped worktree shadow (canonical ${shadow.canonical})`,
-            { source: shadow.path },
-          ),
-        )
-      }
+      const resolvedDirs = resolveSourcePath(ctx, sourceRootPath)
 
       if (resolvedDirs.length === 0) {
         continue
@@ -414,13 +376,11 @@ function discoverSourceSkills({
 function discoverSkills({
   ctx,
   policy,
-  diagnostics,
 }: {
   ctx: GeneratorContext
   policy: WorkspacePolicy
-  diagnostics: Diagnostic[]
 }): DiscoveredSkill[] {
-  return discoverSourceSkills({ ctx, policy, diagnostics })
+  return discoverSourceSkills({ ctx, policy })
 }
 
 /**
@@ -826,8 +786,8 @@ function effectiveEntry({
  * UserFacingError for invalid preference values.
  */
 function validateSkillPreferences(
-  skills: Record<string, UserSkillPreferenceValue>,
-): void {
+  skills: Record<string, unknown>,
+): asserts skills is Record<string, UserSkillPreferenceValue> {
   for (const [key, value] of Object.entries(skills)) {
     if (isStringPreference(value)) {
       continue
@@ -859,7 +819,7 @@ function validateSkillPreferences(
     }
 
     throw new UserFacingError(
-      `Invalid skill preference value for ${key}: expected "enabled", "disabled", or "file:<path>"\nNext: use a plain string value like \`"file:./knowledge/skills/example"\` when pinning one exact skill package.`,
+      `Invalid skill preference value for ${key}: expected "enabled", "disabled", or "file:<path>"\nNext: use a plain string value like \`"file:./shared/skills/example"\` when pinning one exact skill package.`,
     )
   }
 }
@@ -1068,23 +1028,10 @@ function userSchemaWildcardProperties(
  * both the standalone shape (`{ sources: { global, scoped } }`) and the merged
  * agentplan shape (`{ sources: { skills: { global, scoped } } }`).
  */
-function extractBaseSkillSources(
-  base: WorkspacePolicy,
-): SkillSources | undefined {
-  if (!base.sources) return undefined
+function extractBaseSkillSources(base: Record<string, unknown>): unknown {
+  if (!isRecord(base.sources)) return undefined
+  if (isRecord(base.sources.skills)) return base.sources.skills
 
-  // Merged shape: sources.skills.{ global, scoped }
-  const sourcesAsRecord = base.sources as Record<string, unknown>
-
-  if (
-    'skills' in sourcesAsRecord &&
-    sourcesAsRecord.skills &&
-    typeof sourcesAsRecord.skills === 'object'
-  ) {
-    return sourcesAsRecord.skills as SkillSources
-  }
-
-  // Standalone shape: sources.{ global, scoped }
   return base.sources
 }
 
@@ -1100,6 +1047,7 @@ function extractBaseSkillSources(
 function resolvePolicy(
   ctx: GeneratorContext,
   options: GeneratorOptions,
+  diagnostics: Diagnostic[],
 ): ResolvedPolicy {
   const extendsPaths = options.extends
     ? Array.isArray(options.extends)
@@ -1107,20 +1055,22 @@ function resolvePolicy(
       : [options.extends]
     : []
 
-  const merged: WorkspacePolicy = {}
+  let baseSkills: Record<string, unknown> = {}
   let mergedSources: ResolvedSources = { ...emptySources }
 
   for (const extendsPath of extendsPaths) {
     const absolutePath = resolveUserPath(ctx.rootDir, extendsPath)
-    const base = readJsonc<WorkspacePolicy>(absolutePath, null)
+    const base = readConfigFile(absolutePath, extendsPath, diagnostics)
 
-    if (!base) continue
+    // A missing or malformed base is an error diagnostic. Generation stops on
+    // it; read-only inventory callers show the skills that remain.
+    if (!isRecord(base)) continue
 
     mergedSources = mergeSources(mergedSources, extractBaseSkillSources(base))
 
     // Defaults: later wins per key
-    if (base.skills) {
-      merged.skills = { ...merged.skills, ...base.skills }
+    if (isRecord(base.skills)) {
+      baseSkills = { ...baseSkills, ...base.skills }
     }
   }
 
@@ -1132,7 +1082,9 @@ function resolvePolicy(
   const userDeclaresUniversalDefault = options.skills && '*' in options.skills
   const mergedSkills = userDeclaresUniversalDefault
     ? { ...options.skills }
-    : { ...merged.skills, ...options.skills }
+    : { ...baseSkills, ...options.skills }
+
+  validateSkillPreferences(mergedSkills)
 
   // Inject package paths from file preferences as implicit
   // global sources so the skill is discovered without a separate sources entry.
@@ -1155,7 +1107,7 @@ function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
     runtimeSkillsRoot: runtimeSkillsRoot(options.rootDir),
   }
 
-  return allSourcePaths(resolvePolicy(ctx, options).sources)
+  return allSourcePaths(resolvePolicy(ctx, options, []).sources)
 }
 
 /** Maps one resolved entry to its lock/inventory shape. Pure. */
@@ -1206,9 +1158,9 @@ function resolveSkills(options: GeneratorOptions): ResolvedSkills {
 
   validateSkillPreferences(options.skills)
   appendFilePreferenceSelectorWarnings(options.skills, diagnostics)
-  const policy = resolvePolicy(ctx, options)
+  const policy = resolvePolicy(ctx, options, diagnostics)
 
-  const discovered = discoverSkills({ ctx, policy, diagnostics })
+  const discovered = discoverSkills({ ctx, policy })
   const sourceEntries = resolveSkillEntries({ ctx, discovered, diagnostics })
 
   validatePathPreferences(ctx, sourceEntries, policy)

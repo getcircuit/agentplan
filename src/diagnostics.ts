@@ -20,8 +20,7 @@ type DiagnosticFix =
  * Severity drives both color and label at render time. `error` is a problem
  * the run did not finish. `warning` is a problem the run worked around but
  * the user should fix. `notice` is intentional behavior surfaced once for
- * transparency (e.g. a worktree shadow was skipped); it is informational and
- * never indicates failure.
+ * transparency; it is informational and never indicates failure.
  */
 type DiagnosticSeverity = 'error' | 'warning' | 'notice'
 
@@ -101,6 +100,7 @@ type DiagnosticCode =
   // Harness bridges (verify.ts, harnesses.ts, generate.ts)
   | 'bridge-instruction-missing'
   | 'bridge-preserve-drifted'
+  | 'bridge-user-replaced'
   | 'bridge-skills-missing'
   // Harness detection drift (verify.ts, harnesses.ts)
   | 'harness-config-path-stale'
@@ -120,7 +120,6 @@ type DiagnosticCode =
   | 'skill-invalid-frontmatter'
   | 'skill-reserved-instruction-file'
   | 'skill-selector-overrides-file-pin'
-  | 'worktree-shadow-skipped'
   // Skill verify: config + lock + schema + frontmatter + runtime
   // (verify-skills.ts)
   | 'skills-config-malformed-json'
