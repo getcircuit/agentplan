@@ -33,6 +33,13 @@
 
 
 
+
+## 1.0.2
+<sub>2026-11-20</sub>
+
+- *(patch)*
+  Preserve user-edited instructions and configuration file permissions during generation and cleanup. Validate inherited inputs before writing outputs, and retain ownership records during skills-only generation. Include every matching source directory regardless of dotted sibling names. Queue dashboard changes in order and preserve MCP command arguments when editing.
+
 ## 1.0.1
 <sub>2026-11-19</sub>
 
