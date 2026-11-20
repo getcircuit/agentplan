@@ -1156,7 +1156,7 @@ function spliceLines(
     }
   }
 
-  // ponytail: known cosmetic (tracked task #10). Inserting or removing a
+  // ponytail: Inserting or removing a
   // ROOT scalar can leave a whitespace wrinkle at the join — a bare `key = value`
   // spliced in before the first table gets no blank separator from it, a removed
   // scalar can leave a leading blank, and a comment directly above a removed scalar

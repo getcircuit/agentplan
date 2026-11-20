@@ -26,9 +26,8 @@ type OwnedArtifactIssue = {
 /**
  * Resolves the format strategy for an owned-entry record so doctor can read and
  * canonicalize its managed entries on disk. Returns undefined when no strategy
- * is known. Production has no resolver yet (JSONC/TOML strategies are later
- * beads), so doctor's default resolves nothing and per-entry disk state cannot
- * be judged; tests inject a resolver to exercise the per-entry report.
+ * is known, so the caller cannot judge that record's per-entry disk state.
+ * Tests can inject a resolver to exercise the per-entry report.
  */
 type OwnedEntryStrategyResolver = (
   record: OwnedEntryArtifact,

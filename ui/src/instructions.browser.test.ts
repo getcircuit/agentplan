@@ -154,7 +154,7 @@ test('selecting a pattern opens its content detail; empty placeholder otherwise'
   expect(page.getByText('Product web engineer.').elements().length).toBe(0)
 
   // Selecting the pattern opens its detail and reads the content it contributes.
-  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md$/ }).click()
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md for universal$/ }).click()
   await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
 })
 
@@ -211,7 +211,7 @@ test('same-path audiences select independently and targeted removal keeps its au
     expect(rows[0].getAttribute('aria-current')).toBe('true')
     expect(rows[1].getAttribute('aria-current')).toBeNull()
   })
-  expect(page.getByText(/Included only in/).elements()).toHaveLength(0)
+  expect(page.getByText(/Targets .* instruction bridges/).elements()).toHaveLength(0)
 
   rows[1].click()
   await vi.waitFor(() => {
@@ -219,7 +219,7 @@ test('same-path audiences select independently and targeted removal keeps its au
     expect(rows[1].getAttribute('aria-current')).toBe('true')
   })
   await expect
-    .element(page.getByText('Included only in claudeCode instruction bridges.'))
+    .element(page.getByText('Targets claudeCode instruction bridges.'))
     .toBeInTheDocument()
 
   await page.getByRole('button', { name: 'Remove' }).click()
@@ -294,7 +294,7 @@ test('selecting a literal pattern reads its content', async () => {
   // The row shows the pattern and its file count; selecting it opens the detail.
   await expect.element(page.getByText('AGENTS.role.md')).toBeInTheDocument()
   await expect.element(page.getByText('1 file', { exact: true })).toBeInTheDocument()
-  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md$/ }).click()
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md for universal$/ }).click()
 
   // The file's content is rendered read-only below its path header.
   await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
@@ -330,7 +330,7 @@ test('a literal does not repeat its Copy button in the detail', async () => {
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md$/ }).click()
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.role\.md for universal$/ }).click()
   await expect.element(page.getByText('# Role')).toBeInTheDocument()
 
   // Exactly one Copy (the header's pattern Copy). The file row adds none, because
@@ -367,7 +367,7 @@ test('a glob keeps a Copy on each matched file in the detail', async () => {
   const InstructionsPane = (await import('./InstructionsPane.svelte')).default
   const { container } = render(InstructionsPane)
 
-  await page.getByRole('button', { name: /^Select pattern .*docs\/\*\.md$/ }).click()
+  await page.getByRole('button', { name: /^Select pattern .*docs\/\*\.md for universal$/ }).click()
   await expect.element(page.getByText(/docs\/a\.md$/)).toBeInTheDocument()
 
   // The header's pattern Copy (the glob) plus one Copy per matched file: three
@@ -405,7 +405,7 @@ test('a covered glob detail shows its matched files as covered', async () => {
   const { container } = render(InstructionsPane)
 
   // Selecting the glob opens its detail, listing the matched files.
-  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.\*\.md$/ }).click()
+  await page.getByRole('button', { name: /^Select pattern .*AGENTS\.\*\.md for universal$/ }).click()
 
   // Both matched files are revealed, and both are tagged covered because the
   // glob contributes none of them (every match was claimed earlier).

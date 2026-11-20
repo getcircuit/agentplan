@@ -2,6 +2,7 @@ state/
 node_modules/
 dist/
 /artifacts/
+ui/.vitest-attachments/
 
 # yarn berry: keep releases/plugins/patches/sdks/versions in git; cache and
 # install-state are local-only since enableGlobalCache puts deps under $HOME.

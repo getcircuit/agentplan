@@ -109,9 +109,9 @@ function unsupported(): CustomAgentUnsupportedBinding {
 /** Whether a harness can preserve a portable field's declared semantics. */
 function traitsCanExpressField(
   traits: CustomAgentTraitBindings,
-  field: CustomAgentField,
+  fieldName: CustomAgentField,
 ): boolean {
-  const binding: CustomAgentTraitBinding = traits[field]
+  const binding: CustomAgentTraitBinding = traits[fieldName]
 
   return binding.kind !== 'unsupported' && binding.kind !== 'invocation'
 }

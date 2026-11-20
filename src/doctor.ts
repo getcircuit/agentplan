@@ -48,7 +48,7 @@ import {
 } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
-import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
+import { resolveOwnedEntryStrategy as defaultOwnedEntryStrategy } from './owned-entry-resolver.ts'
 import { scanManagedEntryForSecrets } from './mcp/owned-entry-secrets.ts'
 import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
@@ -1031,7 +1031,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   // The production resolver maps every registered owned-entry record to its
   // declared format strategy. Tests may inject a resolver at this I/O seam.
   const resolveStrategy =
-    options.resolveOwnedEntryStrategy ?? resolveOwnedEntryStrategy
+    options.resolveOwnedEntryStrategy ?? defaultOwnedEntryStrategy
   const gitTracks = options.gitTracks ?? gitTracksPath
 
   const diagnostics: Diagnostic[] = []
@@ -1351,7 +1351,7 @@ function lockHarnesses(
 function buildDoctorReport(
   configPath: string,
   diagnostics: Diagnostic[],
-  resolveStrategy: OwnedEntryStrategyResolver = resolveOwnedEntryStrategy,
+  resolveStrategy: OwnedEntryStrategyResolver = defaultOwnedEntryStrategy,
 ): DoctorReport {
   const resolved = path.resolve(configPath)
   const rootDir = path.dirname(resolved)

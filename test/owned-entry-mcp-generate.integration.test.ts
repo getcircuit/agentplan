@@ -31,7 +31,7 @@ import type { Lock } from '../src/lock.ts'
  * entry points. No injected strategy or hand-built operation anywhere: this proves
  * the shipped behavior change, planner included.
  *
- * The bead's owed matrix rows, each a test below:
+ * Each scenario has a test below:
  * - fresh repo birth ($schema for opencode, none for Gemini);
  * - existing user file with settings + comments kept through generate;
  * - cohabitation round-trip (user server survives; managed survives a harness

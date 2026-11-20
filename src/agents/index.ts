@@ -237,6 +237,7 @@ function isRepoContainedWritePath(value: string): boolean {
  * not a location agentplan writes to.
  */
 function surfaceWritePaths(surface: Surface): string[] {
+  // eslint-disable-next-line default-case -- The return type requires every surface kind to be handled.
   switch (surface.kind) {
     case 'instruction':
       return [surface.path]

@@ -66,6 +66,7 @@ function translateBinding(
   binding: CustomAgentTraitBinding,
   escapeCanonical: boolean,
 ): BindingTranslation {
+  // eslint-disable-next-line default-case -- The return type requires every binding kind to be handled.
   switch (binding.kind) {
     case 'field':
       if (value === undefined) return { kind: 'drop' }

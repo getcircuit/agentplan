@@ -312,10 +312,11 @@ function ownershipPathIdentity(
     let actualPart = directoryEntries.find((entry) => entry === part)
 
     if (actualPart === undefined) {
+      const parentDirectory = currentDir
       actualPart = directoryEntries.find((entry) => {
         if (entry.toLowerCase() !== part.toLowerCase()) return false
         try {
-          const entryStats = fs.lstatSync(path.join(currentDir, entry), {
+          const entryStats = fs.lstatSync(path.join(parentDirectory, entry), {
             bigint: true,
           })
 

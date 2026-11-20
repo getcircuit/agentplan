@@ -26,7 +26,6 @@ import {
   runtimeDirectoryName,
   sourceKey,
   sourceOwner,
-  wildcardMatches,
 } from './skill-helpers.ts'
 import type {
   ResolvedSources,

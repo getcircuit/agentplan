@@ -19,20 +19,8 @@
     // trace); the npm dep is kept solely so re-vendoring is reproducible.
     "jsonc-parser",
     "smol-toml",
-    // Pulled by @vitest/browser for browser-mode tests.
-    "playwright",
-    // Pre-commit runner referenced via the husky hook script.
-    "nano-staged",
-    "oxlint-plugin-eslint",
-    "eslint-plugin-import-x",
-    "eslint-plugin-react",
-    "@typescript-eslint/eslint-plugin",
-    "eslint-plugin-jsdoc",
-    "eslint-plugin-n",
-    "eslint-plugin-depend",
-    "@example-org/eslint-plugin",
   ],
-  "ignoreBinaries": ["osascript", "gh"],
+  "ignoreBinaries": ["osascript"],
   "rules": {
     "exports": "off",
     "types": "off",

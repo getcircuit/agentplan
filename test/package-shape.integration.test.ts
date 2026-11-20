@@ -68,6 +68,13 @@ test('packlist includes dist/cli.mjs', () => {
   expect(paths).toContain('dist/cli.mjs')
 })
 
+test('release package includes the project license and third-party notices', () => {
+  const paths = packDryRun().map((file) => file.path)
+
+  expect(paths).toContain('LICENSE')
+  expect(paths).toContain('THIRD_PARTY_NOTICES.md')
+})
+
 test('package.json bin points to dist/cli.mjs', () => {
   const pkgPath = path.join(repoRoot, 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {

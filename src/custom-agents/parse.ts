@@ -22,8 +22,7 @@ import type { Diagnostic } from '../diagnostics.ts'
  * models differently; tool names and MCP server ids differ per harness too), so
  * raw-copying them verbatim across harnesses materializes invalid config.
  * Re-adding any of them requires a real per-harness mapping (a `modelTier`
- * abstraction and tool/server namespace maps), tracked as a separate future
- * bead, not a verbatim copy.
+ * abstraction and tool/server namespace maps), not a verbatim copy.
  */
 type CanonicalAgent = {
   /** Identity. Required everywhere; duplicate across files is a hard error. */
@@ -68,7 +67,7 @@ type ParseAgentResult =
  * them across harnesses would materialize invalid config. They now yield
  * `custom-agent-unknown-field` like any other unsupported key (the intended clean
  * break). Re-adding them needs a real per-harness mapping (a `modelTier`
- * abstraction plus tool/server namespace maps), a separate future bead.
+ * abstraction plus tool/server namespace maps).
  *
  * `readonly` stays: it is a plain bool, not a namespaced token, so it is portable
  * and is the one capability-restricting member in the canonical trait table.

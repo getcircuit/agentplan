@@ -1,6 +1,6 @@
 // The exact shapes resolveState returns and config-edit accepts on the server.
 // The UI renders straight from this; it never reads config of its own. These
-// mirror features/agentplan/src/resolve-state.ts byte for byte.
+// mirror src/resolve-state.ts byte for byte.
 
 export type Provenance = 'inherited' | 'user'
 

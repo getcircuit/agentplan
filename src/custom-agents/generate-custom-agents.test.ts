@@ -259,10 +259,13 @@ test('the implicit .agentplan/agents source is read even when no config declares
   // With NO customAgents config (sources undefined, no extends), an agent
   // authored there must still resolve and materialize per enabled harness.
   const root = tempRoot()
-  const full = path.join(root, '.agentplan/agents/reviewbot.md')
+  const full = path.join(root, '.agentplan/agents/code-reviewer.md')
 
   fs.mkdirSync(path.dirname(full), { recursive: true })
-  fs.writeFileSync(full, '---\nname: reviewbot\ndescription: review\n---\nBody.\n')
+  fs.writeFileSync(
+    full,
+    '---\nname: code-reviewer\ndescription: review\n---\nBody.\n',
+  )
 
   const result = generateCustomAgents({
     rootDir: root,
@@ -273,21 +276,26 @@ test('the implicit .agentplan/agents source is read even when no config declares
 
   expect(result.agentCount).toBe(1)
   expect(result.ledger.map((e) => e.id).sort()).toEqual([
-    'custom-agent:claudeCode:reviewbot',
-    'custom-agent:gemini:reviewbot',
+    'custom-agent:claudeCode:code-reviewer',
+    'custom-agent:gemini:code-reviewer',
   ])
   materializeArtifacts({ operations: result.operations, rootDir: root })
-  expect(fs.existsSync(path.join(root, '.claude/agents/reviewbot.md'))).toBe(true)
+  expect(
+    fs.existsSync(path.join(root, '.claude/agents/code-reviewer.md')),
+  ).toBe(true)
 })
 
 test('the implicit source is deduped when also declared in config', () => {
   // Declaring `.agentplan/agents` explicitly must not double-scan it: the agent
   // resolves exactly once (no duplicate-name error from a second read).
   const root = tempRoot()
-  const full = path.join(root, '.agentplan/agents/reviewbot.md')
+  const full = path.join(root, '.agentplan/agents/code-reviewer.md')
 
   fs.mkdirSync(path.dirname(full), { recursive: true })
-  fs.writeFileSync(full, '---\nname: reviewbot\ndescription: review\n---\nBody.\n')
+  fs.writeFileSync(
+    full,
+    '---\nname: code-reviewer\ndescription: review\n---\nBody.\n',
+  )
 
   const result = generateCustomAgents({
     rootDir: root,
@@ -307,10 +315,13 @@ test('the implicit source is covered by the overlap guard', () => {
   // errors, and the implicit source rides through the same merged set (a clean
   // generate with only the implicit source produces no overlap diagnostic).
   const root = tempRoot()
-  const full = path.join(root, '.agentplan/agents/reviewbot.md')
+  const full = path.join(root, '.agentplan/agents/code-reviewer.md')
 
   fs.mkdirSync(path.dirname(full), { recursive: true })
-  fs.writeFileSync(full, '---\nname: reviewbot\ndescription: review\n---\nBody.\n')
+  fs.writeFileSync(
+    full,
+    '---\nname: code-reviewer\ndescription: review\n---\nBody.\n',
+  )
 
   const clean = generateCustomAgents({
     rootDir: root,

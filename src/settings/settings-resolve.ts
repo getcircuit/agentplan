@@ -27,9 +27,9 @@
 // value's shape.
 //
 // Scope is config-layer only: this resolves the effective, validated desired
-// set. Building owned-entry operations, hashing, planning, and apply are bead
-// .5's job, not this file's. The `format` each `(to, key)` carries (from
-// attribution) is what lets .5 pick the JSON or TOML splice strategy.
+// set. The settings planner and owned-entry executor own operations, hashing,
+// and application. The `format` each `(to, key)` carries (from attribution)
+// selects the JSON or TOML splice strategy.
 
 import fs from 'node:fs'
 
@@ -54,11 +54,10 @@ import type { SettingsFormat } from './settings-targets.ts'
  * One owned `(to, key)` binding that survived the fold: the declared target
  * config file `to`, the top-level `key` it owns there, the `value` read from the
  * `from` fragment, the fragment path the value came from, and the target's
- * `format`. Bead .5 consumes this list — `format` tells it whether to splice the
- * value with the JSON or the TOML owned-entry strategy, and `from`/`value` are
- * the source of the per-key hash it records. `to` is the EXACT declared string
- * (a canonical-path collision between two spellings of one file is .5's concern,
- * mirroring the nativeFiles fold).
+ * `format`. The settings planner consumes this list: `format` selects the JSON
+ * or TOML owned-entry strategy, and `from`/`value` supply each key's value and
+ * provenance. `to` retains the declared target string; the fold compares its
+ * canonical path when deciding which bindings have the same identity.
  */
 type ResolvedSetting = {
   to: string

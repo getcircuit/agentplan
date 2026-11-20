@@ -33,8 +33,8 @@ type ParsedDocument = unknown
  * ownership discipline (touch-time re-proof, the post-edit invariant, atomic
  * writes, containment) and calls only these operations.
  *
- * Real strategies (JSONC via jsonc-parser, TOML via smol-toml) are later beads.
- * Tests inject a plain-JSON strategy. Every operation must be pure and
+ * Production strategies use JSONC via jsonc-parser and TOML via smol-toml.
+ * Tests also inject a plain-JSON strategy. Every operation must be pure and
  * fail-closed: `parse` returns `undefined` on unparseable input rather than
  * throwing or returning a partial result, and `applyEntries`/`birthDocument`
  * never touch the filesystem.
@@ -114,7 +114,7 @@ type OwnedEntryFormatStrategy = {
   /**
    * The canonical hash of a value. Used for the touch-time proof (does the
    * on-disk entry still hash to the ledger's previous hash?), the residue
-   * comparison above, and the ledger records the next bead builds from the
+   * comparison above, and the ledger records built from the
    * returned outcomes. Two values that are semantically equal for this format
    * must hash identically, so a harness re-serialization (reordered keys,
    * dropped comments) does not spuriously divorce.
@@ -210,7 +210,7 @@ type OwnedEntryOperation = {
  * - `missing`: a removal for an entry that was never in the file, the desired
  *   end state reached another way.
  *
- * The next bead builds the outcome-aware lock from these: only `applied` and
+ * The outcome-aware lock is built from these: only `applied` and
  * `unchanged` entries may be claimed in the per-entry ledger record.
  */
 type OwnedEntryResult = 'applied' | 'unchanged' | 'declined' | 'missing'
@@ -549,7 +549,7 @@ function computeEdit(
   // 2. Every scheduled edit must have LANDED: each upsert extracts to its
   //    desired canonical hash, each removal extracts to absent. Without this a
   //    no-op splicer would return 'applied' outcomes for entries that never
-  //    reached disk, and the next bead's lock would claim them.
+  //    reached disk, and the lock would claim them.
   // 3. The residue minus the EDITED names must be untouched (the post-edit
   //    invariant). Declined and unchanged entries are part of that protected
   //    residue, not subtracted from it.

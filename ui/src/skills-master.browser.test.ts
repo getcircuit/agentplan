@@ -107,28 +107,28 @@ test('the namespace master reflects the group rule and annotates exceptions', as
 // held off surfaces as an exception.
 test('the namespace master is clickable when a cross-cutting rule holds a member off', async () => {
   // The cross-cutting rule that holds `pr` disabled in every namespace, more
-  // specific than `web-packages:*` and so winning over it.
-  const crossCutting = { pattern: '*:.agents/skills/pr', via: 'wildcard' }
+  // specific than `libraries:*` and so winning over it.
+  const crossCutting: SkillReason = { pattern: '*:.agents/skills/pr', via: 'wildcard', kind: 'cross-cutting', label: 'pr' }
   const members: Skill[] = [
-    seedSkill({ name: 'changeset', source: 'web-packages:changeset', enabled: true }),
-    seedSkill({ name: 'coding', source: 'web-packages:coding', enabled: true }),
+    seedSkill({ name: 'changeset', source: 'libraries:changeset', enabled: true }),
+    seedSkill({ name: 'coding', source: 'libraries:coding', enabled: true }),
     seedSkill({
       name: 'pr',
-      source: 'web-packages:pr',
+      source: 'libraries:pr',
       enabled: false,
       reason: crossCutting,
       provenance: 'inherited',
     }),
   ]
 
-  // The server response after the click: the new `web-packages:*` enabled rule is
+  // The server response after the click: the new `libraries:*` enabled rule is
   // set, `pr` is still held off by its more-specific cross-cutting rule.
   applyConfigOp.mockImplementation(async () => {
     const next = seedState()
 
     next.config.preferences = [
       {
-        key: 'web-packages:*',
+        key: 'libraries:*',
         state: 'enabled',
         provenance: 'user',
         kind: 'group',
@@ -141,7 +141,7 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
 
   const state = seedState()
 
-  // No `web-packages:*` rule is set yet: the group has no rule of its own.
+  // No `libraries:*` rule is set yet: the group has no rule of its own.
   state.config.preferences = []
   state.config.skills = members
   store.state = state
@@ -153,7 +153,7 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
 
   // The master is clickable and writes a single enable rule against `<ns>:*`,
   // proving it is not stuck: clicking from the no-rule state enables the group.
-  const master = page.getByRole('checkbox', { name: 'Toggle namespace web-packages' })
+  const master = page.getByRole('checkbox', { name: 'Toggle namespace libraries' })
 
   await master.click()
 
@@ -161,7 +161,7 @@ test('the namespace master is clickable when a cross-cutting rule holds a member
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.set' }>
 
   expect(op.kind).toBe('skill.set')
-  expect(op.key).toBe('web-packages:*')
+  expect(op.key).toBe('libraries:*')
   expect(op.state).toBe('enabled')
 
   // After the rule lands, the master reflects it (enabled -> on) and the `pr`

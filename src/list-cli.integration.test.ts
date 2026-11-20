@@ -400,15 +400,15 @@ test('list skills summary truncates standalone names and scoped repos', () => {
   }
 
   for (const name of ['alpha', 'bravo', 'charlie', 'delta', 'echo']) {
-    writeSourceSkill(`knowledge/skills/${name}`, name)
+    writeSourceSkill(`shared/skills/${name}`, name)
   }
-  writeSourceSkill('knowledge/skills/secret-disabled-skill', 'secret-disabled')
+  writeSourceSkill('shared/skills/secret-disabled-skill', 'secret-disabled')
 
   const scopedRepos: Array<[string, number]> = [
     ['android-client', 4],
     ['ios-client', 3],
     ['frontend', 2],
-    ['web-packages', 1],
+    ['libraries', 1],
     ['domain', 1],
   ]
 
@@ -429,7 +429,7 @@ test('list skills summary truncates standalone names and scoped repos', () => {
         sources: {
           instructions: [],
           skills: {
-            global: ['knowledge/skills'],
+            global: ['shared/skills'],
             scoped: scopedRepos.map(([repo]) => `${repo}/.agents/skills`),
           },
         },

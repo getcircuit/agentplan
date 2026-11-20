@@ -9,7 +9,6 @@ import { cleanWorkspace } from '../src/clean.ts'
 import { doctor } from '../src/doctor.ts'
 import { generate } from '../src/generate.ts'
 import { createTomlOwnedEntryStrategy } from '../src/artifacts/toml-strategy.ts'
-import { hashCanonicalValue } from '../src/artifacts/canonical-value.ts'
 import { hashText } from '../src/validation.ts'
 import type { Lock } from '../src/lock.ts'
 

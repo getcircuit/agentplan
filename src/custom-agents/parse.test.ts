@@ -200,7 +200,7 @@ test('rejects an unknown frontmatter field rather than dropping it', () => {
 // names, MCP server ids) that cannot be raw-copied across harnesses, so they are
 // no longer accepted canonically. Declaring any of them is the same hard error as
 // any other unsupported key (clean break): re-adding them needs a real
-// per-harness mapping, a separate future bead.
+// per-harness mapping.
 for (const field of [
   'model: sonnet',
   'tools: [Read]',

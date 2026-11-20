@@ -230,7 +230,7 @@ test('a fully disjoint config produces no overlap diagnostics', () => {
   ).toEqual([])
 })
 
-// Major 5 (tracked task): a settings fragment that IS its own target
+// A settings fragment that IS its own target
 // (`from == to`) is rejected pre-read. Otherwise the executor's semantic
 // self-heal would re-adopt a user's drifted owned key as an agentplan claim.
 test('a settings entry whose from equals its to is rejected as an overlap', () => {

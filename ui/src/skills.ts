@@ -47,6 +47,8 @@ export function whyText(
 ): string {
   const state = on ? 'On' : 'Off'
 
+  // The explicit return type makes additions to the union a type error here.
+  // oxlint-disable-next-line default-case
   switch (reason?.kind) {
     case undefined:
     case 'default':

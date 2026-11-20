@@ -1,6 +1,6 @@
 # Vendored libraries
 
-Committed, reviewed bundles of pinned dependencies. agentplan's policy is **zero npm install**: a fresh clone runs `node cli.ts` with no install and no build. These bundles are what ship; the source libraries are `devDependencies` used only to regenerate them.
+Committed, reviewed bundles of pinned dependencies. agentplan's policy is **no runtime package installation**: a fresh clone runs `node cli.ts` with no install and no build. These bundles are what ship; the source libraries are `devDependencies` used only to regenerate them.
 
 This is safer than installed dependencies (frozen surface, reviewed once, no auto-update, no install scripts, no transitive runtime fetch) and is the careful form of using a dependency. The bar is high and deliberately so: load-bearing, maximally trusted source, zero transitive deps, permissive license, battle-tested.
 
@@ -19,4 +19,4 @@ Import the bundle: `import { modify } from '../vendor/jsonc-parser.mjs'`.
 
 ## Regenerate or add a library
 
-`npm install` then `npm run vendor`. To add one: pin it in `devDependencies`, add an `_entries/<name>.ts` shim, add its name to `LIBS` in `scripts/vendor.mjs`, run, review the diff, commit. Full guide: [docs/agentplan/vendoring.md](../../../../docs/agentplan/vendoring.md).
+`yarn install` then `yarn vendor`. To add one: pin it in `devDependencies`, add an `_entries/<name>.ts` shim, add its name to `LIBS` in `scripts/vendor.mjs`, run, review the diff, commit. Full guide: [docs/vendoring.md](../../docs/vendoring.md).

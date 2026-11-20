@@ -247,16 +247,16 @@ The root `targets` map keyed by `AgentId` gates every surface an agent owns. Bri
 
 An earlier revision kept MCP targets explicit-only (plus an opencode-only default), on the theory that writing server-launching config on mere detection would be surprising. That rule guarded the wrong variable: the opencode exception wrote server config even on machines without opencode installed, while users of every other detected tool got nothing without manual opt-in. The current rule keeps the zero-intent case off entirely and stops writing config for absent tools.
 
-#### Zero npm install
+#### Zero runtime dependencies
 
-The policy is zero npm install, not zero dependencies, for two reasons:
+The CLI needs no package installation at runtime, for two reasons:
 
-- Security. Agentplan is a workspace bootstrap tool: `session-start` runs it every session, and it writes files that other tools then execute (MCP servers launch processes). Pulling third-party code into that position through a package manager would make every transitive dependency, and every future published version, a supply-chain vector for the whole workspace.
-- Ease of installation. The runtime is bare `node cli.ts`. It works on a fresh clone before any package manager has run; `devDependencies` exist only for tests and formatting. A bootstrap tool must not depend on the thing it bootstraps.
+- Security. Agentplan writes configuration that other tools use to launch MCP server processes. Vendoring selected libraries keeps the CLI's runtime code pinned and reviewable instead of resolving packages when users run it.
+- Ease of installation. The release ships a self-contained CLI. Contributors can also run `node cli.ts` on Node 24 before installing packages; development dependencies support the build, checks, and dashboard.
 
-A pinned, reviewed, vendored snapshot satisfies both. It keeps `node cli.ts` working on a fresh clone, and it is safer than an npm dependency because the surface is frozen, reviewed once, never auto-updates, runs no install scripts, and pulls nothing transitively. The bar is deliberately high (load-bearing, maximally trusted source, zero transitive deps, permissive license, battle-tested), and almost nothing clears it. The one current case is `src/vendor/jsonc-parser` (Microsoft, MIT, no deps), the comment-preserving JSONC editor that reads and edits `agentplan.jsonc` in place. Vendored libraries are pinned `devDependencies` bundled into a single committed file by `npm run vendor`; the full policy and how-to is in [vendoring.md](vendoring.md).
+A pinned, reviewed, vendored snapshot satisfies both. It keeps `node cli.ts` working on a fresh clone, runs no install scripts at runtime, and pulls nothing transitively. The current libraries are `jsonc-parser` for comment-preserving JSONC edits and `smol-toml` for TOML parsing and serialization. Vendored libraries are pinned development dependencies bundled into committed files by `yarn vendor`; the full policy and how-to is in [vendoring.md](vendoring.md).
 
-Everything below that bar costs owning serialization edge cases: `mcp/validator.ts` hand-rolls validation on `validation.ts` primitives, and the Codex adapter (`agents/codex/toml.ts`) carries a small deterministic TOML writer and subset parser instead of a TOML library. The TOML round-trip self-check and the output validators make that cost visible at generate time rather than in a tool's parser.
+Validation remains in `mcp/validator.ts` and `validation.ts`. The Codex adapter (`agents/codex/toml.ts`) uses the vendored TOML parser. Its round-trip checks and output validators report unsupported values during generation.
 
 ### The write pipeline
 

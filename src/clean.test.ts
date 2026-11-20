@@ -445,7 +445,7 @@ test('clean preserves a managed file replaced by a symlink, even at matching byt
 })
 
 test('clean never whole-file-removes a settings surface path, for file OR native-file records', () => {
-  // Major 3 (tracked task): the never-whole-file-delete guard is the
+  // The never-whole-file-delete guard is the
   // SHARED union of MCP surface paths AND settings surface paths, and it covers
   // BOTH whole-file kinds. A stale/malformed lock record — kind `file` OR
   // `native-file` — whose hash matches a settings-only target must NOT unlink the
@@ -518,7 +518,7 @@ test('clean never whole-file-removes a settings surface path, for file OR native
 })
 
 test('clean guards a settings surface path even when the lock record spells it with a path alias', () => {
-  // Major 3 follow-up (sol review of tracked task): the guard decides
+  // The guard decides
   // membership on CANONICAL identity, so an aliased lock record — a leading `./`
   // or an embedded `.` segment — must still be caught. The ledger parser
   // preserves whatever spelling a record carries (it only checks containment),

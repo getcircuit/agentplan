@@ -15,9 +15,8 @@ import { type SettingsMergeOperation } from '../settings/settings-merge.ts'
  * config files (opencode.json, .gemini/settings.json, .codex/config.toml). They
  * are executed alongside `operations` but through a different executor
  * (`executeOwnedEntryOperation`) because they splice managed entries in place
- * and never own the containing file. Absent for every whole-file surface; no
- * production surface emits them yet (the format strategies are later beads),
- * so today this is always undefined outside tests. Unlike `ledger`, which is
+ * and never own the containing file. Absent for every whole-file surface.
+ * Unlike `ledger`, which is
  * plan-derived and pre-computed, an owned-entry surface's ledger records are
  * built AFTER execution from the returned outcomes (only applied/unchanged
  * entries may be claimed), so no ledger is carried for these here.

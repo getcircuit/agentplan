@@ -27,12 +27,6 @@ import {
   writeSkill,
 } from '#test/utils/skill-fixtures.ts'
 
-type SkillLockEntry = {
-  enabled: boolean
-  name: string
-  source: string
-}
-
 /**
  * Runs generate and pairs it with the resolved skill inventory recomputed from
  * the SAME options — the read path `list`/`doctor` use now that the persisted
@@ -461,12 +455,12 @@ test('generated schema suggests cross-repo skill wildcard only when useful', () 
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
       { name: 'frontend', github: 'example-org/frontend' },
-      { name: 'web-packages', github: 'example-org/web-packages' },
+      { name: 'libraries', github: 'example-org/libraries' },
     ],
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
-  fs.mkdirSync(path.posix.join(repoRoot, 'web-packages'), { recursive: true })
+  fs.mkdirSync(path.posix.join(repoRoot, 'libraries'), { recursive: true })
   writeSkill({
     name: 'shared',
     relativePath: 'frontend/.agents/skills/shared',
@@ -474,7 +468,7 @@ test('generated schema suggests cross-repo skill wildcard only when useful', () 
   })
   writeSkill({
     name: 'shared',
-    relativePath: 'web-packages/.agents/skills/shared',
+    relativePath: 'libraries/.agents/skills/shared',
     root: repoRoot,
   })
   writeSkill({

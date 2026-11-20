@@ -703,7 +703,7 @@ test('missing non-overlay literal source covered by a glob still warns', () => {
   ).toContain('doc.md')
 })
 
-test('generate does not refresh AGENTS.role.md from workspace knowledge sources', () => {
+test('generate does not refresh AGENTS.role.md from workspace shared sources', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -722,7 +722,7 @@ test('generate does not refresh AGENTS.role.md from workspace knowledge sources'
         'Old briefing content.',
       ].join('\n'),
       'AGENTS.user.md': '# User\n',
-      'knowledge/docs/agent-role-snippets.md': [
+      'shared/docs/agent-role-snippets.md': [
         '# Agent Role Snippets',
         '',
         '### Backend engineer',
@@ -731,10 +731,10 @@ test('generate does not refresh AGENTS.role.md from workspace knowledge sources'
         'The user is a backend engineer.',
         'Expect work around distributed services, APIs, data models, and rollout safety.',
         'Prioritize reliability, data correctness, observability, and safe changes.',
-        'You must read `knowledge/briefings/engineer.md` before proceeding.',
+        'You must read `shared/briefings/engineer.md` before proceeding.',
         '```',
       ].join('\n'),
-      'knowledge/briefings/engineer.md':
+      'shared/briefings/engineer.md':
         '# Engineer Briefing\n\nUpdated briefing content.\n',
     },
   })

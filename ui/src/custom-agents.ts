@@ -15,6 +15,8 @@ export function statusBadge(status: CustomAgentStatus): {
   label: string
   title: string
 } {
+  // The explicit return type makes additions to the union a type error here.
+  // oxlint-disable-next-line default-case
   switch (status) {
     case 'written':
       return {

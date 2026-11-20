@@ -9,9 +9,8 @@ import { defineConfig } from 'tsdown'
  *
  * The build bundles the whole `cli.ts` import graph into a single self-contained
  * `dist/cli.mjs` so the CLI runs with no `node_modules` present. The only runtime
- * dependency is the vendored jsonc-parser, which `validation.ts` imports as the
- * LOCAL `./vendor/jsonc-parser.mjs` (never the `jsonc-parser` npm specifier), so
- * it is inlined by the bundler like any other local source. Node built-ins
+ * libraries are vendored jsonc-parser and smol-toml, imported from local
+ * `src/vendor/` files and inlined like other local source. Node built-ins
  * (`node:fs` and friends) stay external by design: they are runtime builtins, not
  * installed packages.
  *
@@ -33,8 +32,7 @@ export default defineConfig({
   target: 'node24',
   // tsdown's shebang plugin preserves the `#!/usr/bin/env node` shebang on the
   // entry output and marks it executable. `bin: false` keeps that behavior while
-  // refusing to rewrite the `bin` field in package.json (the dev entry stays
-  // `./bin/agentplan`).
+  // leaving the declared `bin` field in package.json unchanged.
   bin: false,
   // A runnable CLI ships no public types.
   dts: false,

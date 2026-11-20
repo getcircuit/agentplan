@@ -34,11 +34,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Shared monorepo setup: Node (from package.json volta.node) + corepack.
-      # No project install needed — this job only shells out to `npx bumpy`.
-      - uses: example-org/monorepo/actions/setup-node@main
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          install-project: false
+          node-version-file: package.json
+
+      - name: Enable Corepack
+        run: corepack enable
 
       # Read the pinned bumpy version from package.json so a future version
       # bump only requires editing that one field, not this workflow too.
@@ -51,17 +52,21 @@ jobs:
       # Require a bump file only for PRs into the default branch — that's where
       # a merge cuts a release, so a real or empty bump file must declare intent
       # there. PRs onto any other base (stacked / intermediate work) are
-      # advisory: --no-fail still posts the release-plan comment but never blocks.
+      # advisory. Fork PRs check the bump without trying to post a comment.
       - env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
-          if [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
-            npx "@varlock/bumpy@$BUMPY_VERSION" ci check
-          else
-            npx "@varlock/bumpy@$BUMPY_VERSION" ci check --no-fail
+          set -- ci check
+          if [ "$IS_FORK" = "true" ]; then
+            set -- "$@" --comment false
           fi
+          if [ "$BASE_REF" != "$DEFAULT_BRANCH" ]; then
+            set -- "$@" --no-fail
+          fi
+          npx "@varlock/bumpy@$BUMPY_VERSION" "$@"
 
   validate:
     name: Validate
@@ -71,11 +76,17 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      # Shared monorepo setup: Node (from package.json volta.node) + corepack +
-      # yarn install --immutable, with the private @example-org/* registry token.
-      - uses: example-org/monorepo/actions/setup-node@main
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN_READONLY }}
+          node-version-file: package.json
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+        env:
+          HUSKY: '0'
 
       - name: ShellCheck installer
         run: shellcheck install.sh
@@ -99,6 +110,12 @@ jobs:
 
       - name: Tests
         run: yarn test
+
+      - name: Install browser test runtime
+        run: yarn playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: yarn test:ui
 
       - name: CLI smoke test
         run: node cli.ts --help

@@ -21,7 +21,6 @@ import {
   MANAGED_MARKER,
   managedPackageExecutableStateMatches,
   managedPackageFilesHash,
-  managedPackageHash,
   markerOwnedPackageHash,
   readManagedPackage,
 } from '../managed-packages.ts'

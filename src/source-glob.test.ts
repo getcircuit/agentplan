@@ -50,8 +50,8 @@ test('a double-star segment crosses directories and matches the root', () => {
   expect(resolveGlobFiles(rootDir, '**/AGENTS.md')).toEqual([
     'AGENTS.md',
     'backend/AGENTS.md',
-    'nested/deep/AGENTS.md',
     'frontend/AGENTS.md',
+    'nested/deep/AGENTS.md',
   ])
 })
 

@@ -1,3 +1,4 @@
+/* eslint-disable no-control-regex -- These tests verify terminal ANSI escape sequences. */
 import childProcess from 'node:child_process'
 import crypto from 'node:crypto'
 import realFs from 'node:fs'

@@ -978,18 +978,18 @@ A lock entry exists only for artifacts the last run owned (written, updated, or 
 
 ## Testing approach
 
-Tests are organized around two postures. Behavior tests cover user-observable outcomes that cross config resolution, generation, artifact ownership, lock state, CLI output, `list`, or `doctor`. Each scenario is expressed as a "given / when / then" case against a real temporary workspace with real files. Contract tests cover narrow public contracts that should stay stable across refactors: canonical config validation (`mcp/validator.test.ts`), opencode output validation (`agents/opencode.test.ts`), common `mcpServers` output validation (`agents/mcp-servers.test.ts`), Codex TOML output validation (`agents/output-families.test.ts`), stable target planning states (`mcp/targets.test.ts`), and materializer race guards (`mcp/materialize.test.ts`).
+Tests are organized around two postures. Behavior tests cover user-observable outcomes that cross config resolution, generation, artifact ownership, lock state, CLI output, `list`, or `doctor`. Each scenario is expressed as a "given / when / then" case against a real temporary workspace with real files. Contract tests cover narrow public contracts that should stay stable across refactors: canonical config validation (`mcp/validator.test.ts`), opencode output validation (`agents/opencode.test.ts`), common `mcpServers` output validation (`agents/mcp-servers.test.ts`), Codex TOML output validation (`src/agents/codex/owned-entry.test.ts`), stable target planning states (`mcp/targets.test.ts`), and materializer race guards (`mcp/materialize.test.ts`).
 
 Key test areas:
 
-- Lifecycle tests, in `generate.test.ts` and `generate-cli.test.ts`, cover fresh create, dry-run, repeat no-op, user-owned preservation, lock-owned update, drift preservation, stale cleanup, and recovery. These run the full generate pipeline in a temp workspace.
+- Lifecycle tests, in `src/generate.test.ts` and `src/generate-cli.integration.test.ts`, cover fresh create, dry-run, repeat no-op, user-owned preservation, lock-owned update, drift preservation, stale cleanup, and recovery. These run the full generate pipeline in a temp workspace.
 - Per-family parametrized tests: Cursor and Junie share the `mcpServers` output family. Their lifecycle tests are parametrized over the two targets to keep them in sync rather than duplicated.
 - Materialize-layer tests (`mcp/materialize.test.ts`) run a last-moment hash check that refuses to overwrite or delete an artifact that changed after planning but before the write.
 - The agent registry invariant sweep (`agent-registry-invariants.test.ts`) is a single test suite that iterates over every Agent in the AGENTS registry and asserts schema fields, validation behavior, and plan metadata are consistent. This automatically covers new targets (including Junie) without per-target boilerplate.
 - Secret sentinels: behavior and contract tests assert that `env`, `headers`, OAuth values, and generated artifact contents do not appear in lock metadata, `list` output, or `doctor` output. Tests use recognizable sentinel strings (for example `sk-secret-value`) so accidental leakage causes an obvious assertion failure.
 - Test server factories: each test file that needs a workspace uses a shared factory that constructs a minimal `agentplan.jsonc` plus lock in a temp directory. This keeps fixture creation consistent and avoids partial-workspace bugs in tests.
 
-To add coverage for a new scenario: check the behavior matrix in [Agentplan MCP Test Matrix](../agentplan-mcp-test-matrix.md) for the relevant coverage bead, then add a behavior test in `generate-cli.test.ts` (for end-to-end CLI behavior) or a contract test in the appropriate file for narrow adapter rules.
+To add coverage for a new scenario, add a behavior test in [`src/generate-cli.integration.test.ts`](../src/generate-cli.integration.test.ts) for end-to-end CLI behavior, or a contract test beside the relevant adapter for its output rules.
 
 ## Troubleshooting
 

@@ -13,7 +13,7 @@ import { list } from '../src/list.ts'
 import { hashText } from '../src/validation.ts'
 
 // End-to-end coverage for the nativeFiles surface wired into generate/apply
-// (design-05, tracked task). These shell out to the real CLI in a
+// (design-05). These shell out to the real CLI in a
 // temp workspace, mirroring the existing LIVE generate tests, so the whole hot
 // path (config read, source↔output guard, plan, apply, lock, doctor) runs.
 

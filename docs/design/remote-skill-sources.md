@@ -54,7 +54,7 @@ The `SourceBucket` type in `src/declared-config.ts:19` does not change — a `gi
   "sources": {
     "skills": {
       "global": [
-        "knowledge/skills", // local, unchanged
+        "shared/skills", // local, unchanged
         "github:example-org/vercel-skills@v3", // remote, tag ref
       ],
       "scoped": [
@@ -197,7 +197,7 @@ The lock already carries an opaque `skills?: unknown` section (`src/lock.ts:35`)
        {
          "source": "github:example-org/vercel-skills@v3",  // the verbatim config string
          "host": "github.com",
-         "owner": "getcircuit",
+         "owner": "example-org",
          "repo": "vercel-skills",
          "subpath": "",
          "ref": "v3",                                      // the requested ref (or null)
@@ -225,7 +225,7 @@ The unified `artifacts` ledger (`src/lock.ts:30`, `OwnedArtifact` in `src/artifa
 
 ## 5. Network discipline
 
-**Hard rule: `generate` never touches the network.** Whether invoked as `agentplan generate`, `agentplan skills generate`, or via `session-start`, generate reads only the filesystem — config, lock, and the warm skill-cache. It computes cache dirs from the lock's pinned SHAs ([§3](#3-cache)) and, on a cache miss, emits a diagnostic and skips — it does **not** fetch. This preserves the property that `session-start` auto-running agentplan is a pure, offline, deterministic local operation.
+**Hard rule: `generate` never touches the network.** Both `agentplan generate` and `agentplan skills generate` read only the filesystem — config, lock, and the warm skill-cache. They compute cache dirs from the lock's pinned SHAs ([§3](#3-cache)) and, on a cache miss, emit a diagnostic and skip — they do **not** fetch. This keeps generation offline when users run it directly or from their own automation.
 
 Fetching and re-pinning are **explicit commands** the user runs deliberately:
 
@@ -281,7 +281,7 @@ Teams can move a shared vendored skill set to a GitHub repository without changi
    ```
    Preference keys (`vercel-react-best-practices`, etc.) are unchanged because the public skill names are unchanged — the cascade ([§6](#6-integration)) keys on the same names, so no `skills` preference edits are needed.
 3. **`agentplan skills resolve`** pins `@v1` to its SHA and warms the cache; **`agentplan skills generate`** re-materializes `.agents/skills/` from the cache. The runtime artifacts are byte-identical to the vendored ones (same `SKILL.md`), so no harness sees a change.
-4. **Delete the vendored copy** and its per-repo commit. The non-clobber invariant from `turt5.62` now lives in agentplan's runtime-artifacts ownership model, which already governs remote and local skills identically.
+4. **Delete the vendored copy** once the remote source has been verified. The runtime-artifacts ownership model must preserve files installed outside Agentplan for both remote and local sources.
 5. **Update** across repos becomes one action: bump the tag in each `agentplan.jsonc` (or run `agentplan skills update`), instead of N manual vendor syncs.
 
 Do this repo-by-repo; a repo mid-migration has both a local and a remote source and the duplicate-name resolution in `filterUniqueSkillNames` (`src/skills/generate-skills.ts:671`) keeps the first-seen source, so ordering the `github:` source before the vendored one lets it win during the cutover.
@@ -290,37 +290,37 @@ Do this repo-by-repo; a repo mid-migration has both a local and a remote source 
 
 ## 9. Increment plan
 
-Maps to the epic's children (`tracked task`..`.6`). Each increment is independently shippable and leaves a runnable check.
+Each increment is independently shippable and leaves a runnable check.
 
-### Increment 1 — gh-based fetcher + package validation (`zqfvx.2`)
+### Increment 1 — gh-based fetcher + package validation
 
 - **New:** `src/skills/remote/source-spec.ts` — parse/validate the `github:owner/repo[/subpath][@ref]` grammar ([§1](#1-source-syntax)); pure, no I/O.
 - **New:** `src/skills/remote/fetch.ts` — `resolveRefToSha` (`gh api .../commits/<ref>`) and `fetchPackageTarball` (stream `gh api .../tarball/<sha>`, reuse `assertSafeTarEntries` from `src/update/tar-safety.ts`, strip the top-level dir). Reuse the streaming shape of `src/update/gh-release.ts:21` and the `runGh` seam of `src/update/release.ts:45`.
 - **Reuse:** `generationSkillIssues` (`src/skills/generate-skills.ts:504`) and `listSkillDirectories` for validation — no parallel validator.
 - **Test:** `source-spec.test.ts` (grammar table incl. `..`-rejection, missing owner/repo, SHA vs tag) and `fetch.test.ts` with an injected `runGh` returning a fixture tarball + the error taxonomy from [§2](#error-taxonomy). No network.
 
-### Increment 2 — cache + lock-tracked SHA, offline warm generate (`zqfvx.3`)
+### Increment 2 — cache + lock-tracked SHA, offline warm generate
 
 - **New:** `src/skills/remote/cache.ts` — `resolveAgentplanSkillCacheRoot()` (sibling of `src/install/app-paths.ts:44`), `cacheDirForSha({host,owner,repo,sha})`, `isCached`, `writeToCache`.
 - **Edit:** `src/lock.ts` skills section consumers — extend the skills lock blob with `remoteSources` ([§4](#4-lock)); no top-level `Lock` change, no `schemaVersion` bump.
 - **Edit:** `src/skills/generate-skills.ts` `discoverSourceSkills` — for a `github:` source, resolve its cache dir from `remoteSources` (offline) and feed it into the existing loop; on cache miss emit `remote-skill-cache-miss` and skip.
 - **Test:** `cache.test.ts` (layout, `AGENTPLAN_DATA_HOME` honored, win32 guard) and a generate test proving a warm cache + pinned SHA produces the same skills with **zero `runGh` calls**, and a cold cache emits the miss diagnostic and skips.
 
-### Increment 3 — cascade, proxy rendering, ownership integration (`zqfvx.4`)
+### Increment 3 — cascade, proxy rendering, ownership integration
 
 - **Edit:** `src/skills/generate-skills.ts` — carry the `remote` provenance marker onto `SkillLockEntry`; apply the [§6](#6-integration) exposure decision (proxy remote skills, option (a)).
 - **Reuse:** `bestPolicyMatch`, `desiredRuntimeEntry`, `planSkillRuntimeArtifacts` unchanged — this increment proves they already work for a resolved remote dir.
 - **Test:** `generate-skills-materialization.test.ts` cases — a remote skill enables/disables through `*`, `namespace:*`, exact, and `source:` keys identically to a local skill; a user dir at the same runtime name is preserved (non-clobber).
 
-### Increment 4 — staleness + explicit update (`zqfvx.5`)
+### Increment 4 — staleness + explicit update
 
 - **New:** `agentplan skills resolve` and `agentplan skills update [<pattern>]` in `SKILLS_SUBCOMMANDS` (`src/cli/commands/skills.ts:177`), wired to the fetcher + cache + lock writer, with the `runGh` seam.
 - **Edit:** `src/skills/doctor-skills.ts` / `src/skills/list-skills.ts` — offline `remote-skill-possibly-stale` note for moving refs past a threshold ([§7](#7-staleness--update)); optional `update --check` online freshness.
 - **Test:** `resolve` is idempotent on an already-pinned+warm source (no `runGh`); `update` advances a branch pin and rewrites `remoteSources`; an exact-SHA source is reported immutable; doctor stays offline.
 
-### Increment 5 — migrate off vendored vercel-skills (`zqfvx.6`)
+### Increment 5 — migrate off vendored vercel-skills
 
-- **Docs/process:** the [§8](#8-migration-off-vercel-skills) path; rehome the `turt5.62` non-clobber invariant test into `src/skills/runtime-artifacts.test.ts` (remote + local skill each own only their dir).
+- **Docs/process:** document the [§8](#8-migration-off-vercel-skills) path and test in `src/skills/runtime-artifacts.test.ts` that remote and local skills each own only their directory.
 - **Test:** a fixture repo with both a vendored and a `github:` source resolving the same public name keeps the first-seen source (`filterUniqueSkillNames`, `src/skills/generate-skills.ts:671`) — the cutover-ordering guarantee.
 
 ---

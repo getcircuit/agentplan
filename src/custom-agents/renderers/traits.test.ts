@@ -304,7 +304,7 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
   // The common slug case is unchanged: the name is emitted bare, with no quotes.
   for (const { surfaceId, command } of INVOCATION_HARNESSES) {
     const resolved = resolveFrontmatter(
-      { ...baseAgent, name: 'reviewbot', surface: 'primary' },
+      { ...baseAgent, name: 'code-reviewer', surface: 'primary' },
       surface(surfaceId),
     )
 
@@ -315,10 +315,10 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
     )
 
     expect(notices, surfaceId).toHaveLength(1)
-    const bareCommand = command.replace('route-reviewer', 'reviewbot')
+    const bareCommand = command.replace('route-reviewer', 'code-reviewer')
 
     expect(notices[0].summary, surfaceId).toContain(bareCommand)
-    expect(notices[0].summary, surfaceId).not.toContain("'reviewbot'")
+    expect(notices[0].summary, surfaceId).not.toContain("'code-reviewer'")
   }
 })
 

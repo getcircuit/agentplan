@@ -101,12 +101,12 @@ The canonical core stays minimal on purpose. Agentplan rejects the following at 
 
 This is the opposite of a passthrough generator. Tools like [Ruler](https://github.com/intellectronica/ruler) accept `tools`, `model`, and `is_background` and copy them per target. Agentplan refuses raw harness tokens in the canonical file: the point of the portable core is that one file means the same thing everywhere. Capability and tuning return as portable abstractions instead of raw passthrough. These are on the roadmap:
 
-| Planned trait           | Shape                                                              | Replaces                           | Status                                               |
-| ----------------------- | ------------------------------------------------------------------ | ---------------------------------- | ---------------------------------------------------- |
-| `permissions`           | action-class allow / ask / deny over `edit`, `shell`, `web`, `mcp` | the `readonly` bit and raw `tools` | deferred (design-03 lane 1, bead `tracked task`) |
-| `maxTurns`              | portable integer                                                   | n/a (new bound)                    | deferred (bead `tracked task`)                   |
-| `reasoning`             | `standard` \| `extended` \| `deep`                                 | raw effort / reasoning tokens      | deferred (bead `tracked task`)                   |
-| per-harness `model` pin | explicit, per-harness, shape-validated, no portability claim       | raw `model`                        | deferred (bead `tracked task`)                   |
+| Planned trait           | Shape                                                              | Replaces                           | Status                      |
+| ----------------------- | ------------------------------------------------------------------ | ---------------------------------- | --------------------------- |
+| `permissions`           | action-class allow / ask / deny over `edit`, `shell`, `web`, `mcp` | the `readonly` bit and raw `tools` | deferred (design-03 lane 1) |
+| `maxTurns`              | portable integer                                                   | n/a (new bound)                    | deferred                    |
+| `reasoning`             | `standard` \| `extended` \| `deep`                                 | raw effort / reasoning tokens      | deferred                    |
+| per-harness `model` pin | explicit, per-harness, shape-validated, no portability claim       | raw `model`                        | deferred                    |
 
 The design rationale for the gate and its outcomes is in [design-03-agent-trait-translation.md](design/design-03-agent-trait-translation.md).
 

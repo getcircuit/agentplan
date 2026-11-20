@@ -61,9 +61,9 @@ This writes `AGENTS.md`, a `CLAUDE.md` bridge, a `.claude/skills/` bridge,
 `.mcp.json` (Claude Code) and `opencode.json` (OpenCode), plus the lock
 (`agentplan.lock.json`) and editor schema (`agentplan.schema.json`).
 
-You hand-edit only `agentplan.jsonc` and your `AGENTS.*.md` / skill / subagent
-sources. Everything else is generated — never edit it directly (see
-[Generated files](#generated-files)).
+Edit `agentplan.jsonc` and your instruction, skill, and subagent sources to
+change generated content. Harness configuration files can also contain your
+own settings (see [Generated files](#generated-files)).
 
 ## Configuration
 
@@ -111,7 +111,7 @@ they're on).
 "sources": {
   "skills": {
     "global": [".agents/skills"],   // copied into Agentplan's runtime
-    "scoped": ["packages/*/skills"]  // namespaced per directory, rendered as proxies
+    "scoped": ["*/skills"]          // namespaced by top-level directory, rendered as proxies
   }
 },
 "skills": {
@@ -333,8 +333,9 @@ The binary walks up from the current directory to the nearest `agentplan.jsonc`
 | `uninstall`    | Remove the self-hosted install (keeps your workspaces); `--dry-run` to preview, `-y` to skip the prompt. |
 
 Common flags: `--config <path>`, `--dry-run` (preview `generate`, `clean`, and
-`uninstall` without writing or removing), `--json` / `--text` (default: text on
-a TTY, JSON in a pipe). `uninstall` also takes `-y` / `--yes` to skip its
+`uninstall` without writing or removing), and `--json` / `--text`. List commands
+default to JSON in a pipe; `generate`, `clean`, and `doctor` default to text.
+Pass `--json` explicitly in scripts. `uninstall` also takes `-y` / `--yes` to skip its
 confirmation. See [docs/usage.md](docs/usage.md) for the full reference.
 
 Status output (spinners, step lines, the `update` download bar, and the
@@ -363,8 +364,9 @@ records to decide which existing content they may change.
 
 ```sh
 yarn install
+yarn playwright install chromium  # browser test runtime (once per machine/version)
 node cli.ts --help        # run the CLI from source
-yarn check                # format:check + lint + knip + typecheck + test
+yarn check                # formatting, lint, unused code, CLI/UI types, and all tests
 yarn build                # tsdown (→ dist/cli.mjs) + vite (→ dist/ui)
 yarn dev:ui               # rebuild dist/ui on save (run `agentplan ui` alongside)
 ```
@@ -377,9 +379,9 @@ save and the server serves the fresh files on the next refresh.
 
 ## Contributing
 
-1. Branch, make your change, and keep `yarn check` green (it runs
-   format:check + lint + knip + typecheck + test).
-2. Add a bump file describing the change: `npx @varlock/bumpy add`. It writes a
+1. Branch, make your change, and keep `yarn check` green. It checks formatting,
+   lint, unused code, CLI and Svelte types, and unit, integration, and browser tests.
+2. Add a bump file describing the change: `yarn bumpy add`. It writes a
    file under `.bumpy/` — commit it with your PR. CI requires one on every PR
    into `main`; it is what drives the version bump and changelog on merge.
 3. Open the PR. Merging to `main` releases automatically (see below).

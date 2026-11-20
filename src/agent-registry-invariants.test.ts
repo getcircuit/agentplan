@@ -327,7 +327,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
     },
   })
 
-  const result = generateToFs(configPath)
+  generateToFs(configPath)
   const lock = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )

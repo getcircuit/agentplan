@@ -33,11 +33,17 @@ jobs:
           # main is now. On push, the empty ref falls back to the default (main).
           ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || '' }}
 
-      # Shared monorepo setup: Node (from package.json volta.node) + corepack +
-      # yarn install --immutable, with the private @example-org/* registry token.
-      - uses: example-org/monorepo/actions/setup-node@main
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          NPM_TOKEN: ${{ secrets.CI_NPM_TOKEN_READONLY }}
+          node-version-file: package.json
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+        env:
+          HUSKY: '0'
 
       # Manual repair/test: (re)build and attach assets to an already-created
       # release. release.ts --upload builds the CLI tarball/sidecar/manifest,
@@ -54,8 +60,7 @@ jobs:
       # version, writes the changelog, commits + pushes, and creates the git tag
       # + GitHub release (no npm publish — agentplan is private with a no-op
       # publishCommand, see .bumpy/_config.json). The CLI assets are attached in
-      # this same job because releases created with GITHUB_TOKEN do not trigger a
-      # follow-up `release: published` workflow.
+      # this same job after the version and tag have been created.
       - name: Resolve Bumpy version
         id: bumpy-version
         if: github.event_name == 'push'

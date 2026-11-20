@@ -17,8 +17,8 @@ import {
 } from './owned-entry.ts'
 
 /**
- * A plain-JSON test strategy standing in for the real JSONC/TOML strategies
- * (later beads). Managed entries live under the top-level `servers` object; any
+ * A plain-JSON test strategy standing in for the real JSONC/TOML strategies.
+ * Managed entries live under the top-level `servers` object; any
  * other top-level key is non-managed residue the executor must preserve. The
  * canonical value of an entry is its deeply key-sorted JSON, so a reordered
  * re-serialization hashes identically and never spuriously divorces.

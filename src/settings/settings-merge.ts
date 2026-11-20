@@ -135,10 +135,10 @@ function priorTopLevelKeys(previousArrays: OwnedArrayEntryPaths): string[] {
  * so this normally succeeds; the guarded parse means a malformed key that ever
  * reached here can never throw.
  */
-function parsePathKey(pathKey: string): string[] | undefined {
+function parsePathKey(encodedPath: string): string[] | undefined {
   let parsed: unknown
   try {
-    parsed = JSON.parse(pathKey)
+    parsed = JSON.parse(encodedPath)
   } catch {
     return undefined
   }
@@ -1105,6 +1105,7 @@ function applySpliceEdit(
   text: string,
   edit: SpliceEdit,
 ): string {
+  // eslint-disable-next-line default-case -- The return type requires every edit operation to be handled.
   switch (edit.op) {
     case 'setValue':
       return splice.setValueAtPath(text, edit.path, edit.value)

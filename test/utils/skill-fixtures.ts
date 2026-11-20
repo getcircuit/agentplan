@@ -137,7 +137,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
     rootDir: repoRoot,
     sources: options.userSources,
     skills: {
-      ...((options.userSkills as Record<string, SkillPreferenceValue>) || {}),
+      ...(options.userSkills as Record<string, SkillPreferenceValue>),
     },
     extends: './agentplan.default.json',
   }

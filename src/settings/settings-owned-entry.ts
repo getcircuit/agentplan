@@ -1,5 +1,5 @@
-// The shared owned-entry primitives for the settings surface (design-06, bead
-// .5): the ledger-id namespace, and the ROOT-container strategy factory. Both the
+// The shared owned-entry primitives for the settings surface (design-06):
+// the ledger-id namespace and the ROOT-container strategy factory. Both the
 // planner (`settings-plan.ts`, which writes the operations and their lock records)
 // and the resolver (`settings-resolver.ts`, which clean/doctor use to splice a
 // `settings-entries:*` record from the lock alone) read from here, so the strategy

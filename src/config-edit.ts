@@ -252,6 +252,7 @@ function planMcpEdit(name: string, changes: McpServerEdit): EditPlan {
 
 /** Maps an op to the JSON path and value to write, or an error if the op is invalid. */
 function planEdit(op: ConfigOp, configText: string): EditPlan {
+  // eslint-disable-next-line default-case -- The return type requires every configuration operation to be handled.
   switch (op.kind) {
     case 'skill.set':
       if (!skillKeyPattern.test(op.key)) {

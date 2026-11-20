@@ -451,7 +451,7 @@ test('a per-key tombstone drops one inherited key and keeps its sibling', () => 
 })
 
 test('a tombstone spelled differently cancels an inherited binding (canonical fold identity)', () => {
-  // Major 6 (tracked task): the (to, key) fold identity is canonical, so
+  // The (to, key) fold identity is canonical, so
   // `./opencode.json` and `opencode.json` are ONE identity. A tombstone spelled
   // one way must cancel a binding declared the other way — before the fix it
   // missed and warned `settings-drop-no-match` while the binding survived.
@@ -772,7 +772,7 @@ test('a leading ~ in fragment string values expands to the home directory', () =
   writeFragment(
     'base/claude.json',
     JSON.stringify({
-      env: { KUBECONFIG: '~/.kube/ai-readonly-config', PLAIN: 'ai-readonly' },
+      env: { KUBECONFIG: '~/.kube/readonly-config', PLAIN: 'readonly' },
       statusLine: { type: 'command', command: '~/bin/statusline.sh' },
       outputStyle: 'dark',
     }),
@@ -785,8 +785,8 @@ test('a leading ~ in fragment string values expands to the home directory', () =
   expect(diagnostics).toEqual([])
   const byKey = Object.fromEntries(effective.map((s) => [s.key, s.value]))
   expect(byKey.env).toEqual({
-    KUBECONFIG: path.join(os.homedir(), '.kube/ai-readonly-config'),
-    PLAIN: 'ai-readonly',
+    KUBECONFIG: path.join(os.homedir(), '.kube/readonly-config'),
+    PLAIN: 'readonly',
   })
   expect(byKey.statusLine).toEqual({
     type: 'command',

@@ -14,7 +14,7 @@ import { parseJsonc } from '../src/validation.ts'
 import { parse as parseToml } from '../src/vendor/smol-toml.mjs'
 
 // End-to-end coverage for the settings surface wired into generate/apply
-// (design-06, tracked task). These shell out to the real CLI in a temp
+// (design-06). These shell out to the real CLI in a temp
 // workspace, mirroring the nativeFiles LIVE tests, so the whole hot path (config
 // read, extends fold, settings plan, owned-entry apply, lock, doctor, clean) runs
 // — including the CO-HOSTED case where one file carries BOTH an MCP owned-entry op
@@ -870,7 +870,7 @@ const PARITY_SAMPLES: Record<
     userKey: 'defaultProvider',
     userValue: 'anthropic',
     ownedKey: 'shellCommandPrefix',
-    ownedValue: 'export CLOUDSDK_ACTIVE_CONFIG_NAME=ai-readonly;',
+    ownedValue: 'export EXAMPLE_PROFILE=readonly;',
   },
 }
 

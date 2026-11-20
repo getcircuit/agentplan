@@ -6,7 +6,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 // headless Chromium via Playwright and assert rendered DOM plus interaction, so
 // the educative behaviors (optimistic toggles, secret-blind MCP edits, flagged
 // sources) are verified the way a user sees them. The node test suite excludes
-// these files; run them with `npm run test:ui`.
+// these files; run them with `yarn test:ui`.
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [svelte()],
