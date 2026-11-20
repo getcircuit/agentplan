@@ -34,6 +34,13 @@
 
 
 
+
+## 1.0.3
+<sub>2026-11-20</sub>
+
+- *(patch)*
+  Make development self-contained with public tooling, MIT licensing, packaged upstream notices, and neutral examples. Include browser tests and Svelte type checking in standard validation.
+
 ## 1.0.2
 <sub>2026-11-20</sub>
 
