@@ -1,5 +1,12 @@
 # Changelog
 
+
+## 1.0.5
+<sub>2026-11-24</sub>
+
+- *(patch)*
+  The starter `agentplan.jsonc` now lists every harness in `targets`, enabled when detected on this machine, so a committed config gives every teammate the same files. Releases now go public only after their assets upload.
+
 ## 1.0.4
 <sub>2026-11-24</sub>
 
