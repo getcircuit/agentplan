@@ -6,7 +6,7 @@ import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 // remote url/headers. Remote servers that require OAuth use the same
 // url/headers entry; Junie completes authorization interactively at runtime via
 // its `/mcp` Authorize action, so there is no OAuth config field to map and
-// OAuth servers are not rejected. See docs/mcp-harness-support.md for the source.
+// OAuth servers are not rejected. See docs/output-families.md.
 
 /**
  * The per-server value Junie writes under `mcpServers.<name>` in its project

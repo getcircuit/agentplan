@@ -10,7 +10,7 @@ agentplan is not published to npm. `bumpy` (`@varlock/bumpy`) owns version bumpi
 
 Merging to `main` releases directly — there is no intermediate "Version Packages" PR.
 
-1. A contributor runs `yarn bumpy add` to describe their change. This creates a bump file under `.bumpy/`, which must be committed with the PR. The `bumpy-check` job in [`ci.yml`](../.github/workflows/ci.yml) enforces this on every pull request.
+1. A contributor runs `yarn bumpy add` to describe their change. This creates a bump file under `.bumpy/`, which must be committed with the PR. The `bumpy-check` job in [`ci.yml`](../.github/workflows/ci.yml) fails a pull request into `main` that lacks one; on any other base the check is advisory.
 2. Merging that PR to `main` triggers [`release.yml`](../.github/workflows/release.yml), which runs `bumpy ci release --auto-publish`. In one run, this bumps `package.json`'s version and `CHANGELOG.md`, commits and pushes that version bump straight to `main`, then creates the git tag and the GitHub release with changelog-based notes. No Version Packages PR, no separate merge step.
 3. When that run cut a new version, the **same `release.yml` job** then runs `release.ts --publish --upload` to build the tarball/sha256/manifest/`install.sh` and attach them onto the release bumpy just created (`gh release upload --clobber`). Keeping the version release and asset upload in one job gives maintainers one run to inspect or retry.
 
@@ -26,7 +26,7 @@ Development and validation use public dependencies. The workflows use pinned `ac
 
 Publishing uses the repository secret `CI_PAT`. Its identity must have permission to push version commits to protected `main`, create tags and releases, and upload release assets. The checkout and automatic release steps use that token. Manual asset repair still uses `CI_PAT` for checkout, then uses the workflow's default `GITHUB_TOKEN` with `contents: write` for upload. Keep this publishing credential restricted to the release workflow; contributors do not need it to install, build, or check Agentplan.
 
-The publication destination remains `getcircuit/agentplan`. Adding a license does not change the repository's private visibility, and no npm publish is configured.
+The publication destination remains `getcircuit/agentplan`, and no npm publish is configured.
 
 ## License contents
 
@@ -34,7 +34,7 @@ Every release tarball includes `LICENSE` and `THIRD_PARTY_NOTICES.md`. The packa
 
 ## Repairing a release's assets
 
-If a release ever lands without its assets (or they need rebuilding), run the `🐸 release` workflow manually: Actions → 🐸 release → Run workflow, with the release tag (e.g. `agentplan@0.4.0`) as the `tag` input. The `workflow_dispatch` path skips bumpy and only builds + uploads assets onto that existing release.
+If a release ever lands without its assets (or they need rebuilding), run the `🐸 Release` workflow manually: Actions → 🐸 Release → Run workflow, with the release tag (e.g. `agentplan@0.4.0`) as the `tag` input. The `workflow_dispatch` path skips bumpy and only builds + uploads assets onto that existing release.
 
 ## Local commands
 

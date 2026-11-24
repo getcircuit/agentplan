@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true
   },
   "include": ["cli.ts", "src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"],
-  "exclude": ["node_modules", "ui", "src/ui-dist"]
+  "exclude": ["node_modules", "ui"]
 }

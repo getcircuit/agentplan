@@ -32,7 +32,6 @@ Declare a server in `agentplan.jsonc`:
 
 ```jsonc
 {
-  "extends": "./agentplan.default.json",
   "mcp": {
     "docs": {
       "command": "node",
@@ -62,22 +61,22 @@ Four ideas carry the whole tool.
 
 **Detection decides who gets files.** Agentplan checks whether each tool is installed by looking for its global config under your home directory. Installed tools get their instruction and skill bridges automatically. A tool gets MCP config only when it is installed and you have declared servers. Override either way with `targets.<agentId>: "enabled"` or `"disabled"`.
 
-**Ownership keeps your edits safe.** After each run, the lock file records a SHA-256 hash of every file Agentplan wrote. On the next run, if a file still matches its recorded hash, Agentplan owns it and may update or remove it. If you changed it, the hash will not match, and Agentplan preserves your version with a warning. A file Agentplan never wrote is never touched.
+**Ownership keeps your edits safe.** After each run, the lock file records a SHA-256 hash of everything Agentplan wrote: a whole file, one MCP server entry, or one settings key. On the next run, if that file, entry, or key still matches its recorded hash, Agentplan owns it and may update or remove it. If you changed it, the hash will not match, and Agentplan preserves your version with a warning. A file Agentplan never wrote is never touched.
 
 The rest is precise terminology for those ideas:
 
-| Term           | Meaning                                                                                                                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent          | One entry in `AGENTS` describing a tool: its detection and the surfaces it declares (instruction/skill bridges, MCP, subagents, settings keys, native files). An agent may declare any subset of these.               |
-| Surface        | One capability an agent declares, as a typed row in its `surfaces` array: an instruction bridge, a skill bridge, an MCP surface, subagent definitions, owned settings keys, or native files.                          |
-| Target         | A resolved destination row projected from a surface. For an MCP surface it is the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                                |
-| Output family  | The rendering format a target uses (`opencode`, `mcpServers`, `codexToml`, or `vscodeServers`). Multiple targets can share one family.                                                                                |
-| Materialize    | Write, update, or remove the on-disk artifact for a target according to the plan.                                                                                                                                     |
-| Bridge         | A composed native instruction file (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.                                                |
-| Harness        | The bridge layer for a specific tool. An agent with instruction or skill bridge surfaces is gated by its `AgentId` under root `targets`; the bridge is managed via `harnesses.ts`.                                    |
-| Lock ownership | Agentplan touches an artifact only when its on-disk state matches the recorded proof in `agentplan.lock.json`: a SHA-256 content hash for files, the exact link target for symlinks. A mismatch means you changed it. |
-| Drift          | A managed file whose current hash differs from the lock. It is preserved, never clobbered.                                                                                                                            |
-| Projection     | Deriving a consumer view (schema, lock, list, doctor, materialization plan) from the single `AGENTS` array.                                                                                                           |
+| Term           | Meaning                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Agent          | One entry in `AGENTS` describing a tool: its detection and the surfaces it declares (instruction/skill bridges, MCP, subagents, settings keys, native files). An agent may declare any subset of these.                                                      |
+| Surface        | One capability an agent declares, as a typed row in its `surfaces` array: an instruction bridge, a skill bridge, an MCP surface, subagent definitions, owned settings keys, or native files.                                                                 |
+| Target         | A resolved destination row projected from a surface. For an MCP surface it is the file Agentplan materializes for that tool (e.g. `.cursor/mcp.json`).                                                                                                       |
+| Output family  | The rendering format a target uses (`opencode`, `mcpServers`, `codexToml`, or `vscodeServers`). Multiple targets can share one family.                                                                                                                       |
+| Materialize    | Write, update, or remove the on-disk artifact for a target according to the plan.                                                                                                                                                                            |
+| Bridge         | A composed native instruction file (e.g. `CLAUDE.md`) or skills symlink (e.g. `.claude/skills`) for a tool that does not read `AGENTS.md` / `.agents/skills` directly.                                                                                       |
+| Harness        | The bridge layer for a specific tool. An agent with instruction or skill bridge surfaces is gated by its `AgentId` under root `targets`; the bridge is managed via `harnesses.ts`.                                                                           |
+| Lock ownership | Agentplan touches an artifact only when its on-disk state matches the recorded proof in `agentplan.lock.json`: a SHA-256 content hash for each file, MCP server entry, or settings key, the exact link target for symlinks. A mismatch means you changed it. |
+| Drift          | A managed file whose current hash differs from the lock. It is preserved, never clobbered.                                                                                                                                                                   |
+| Projection     | Deriving a consumer view (schema, lock, list, doctor, materialization plan) from the single `AGENTS` array.                                                                                                                                                  |
 
 ## Where to go next
 
@@ -106,12 +105,7 @@ Or by document:
 | [output-families.md](output-families.md) | The four output families (`opencode`, `mcpServers`, `codexToml`, `vscodeServers`), how per-agent adapters map `McpConfig` to artifact content, and output validation |
 | [custom-agents.md](custom-agents.md)     | The custom-agents (subagent) surface: canonical frontmatter, per-harness translation, and the express/afford/drop/skip gate                                          |
 | [vendoring.md](vendoring.md)             | The zero-npm-install policy and how to vendor a dependency when one clears the bar                                                                                   |
-| [releasing.md](releasing.md)             | The bumpy-driven version/tag/release flow, `release.ts`'s create vs. upload asset modes, and the `BUMPY_GH_TOKEN` setup prerequisite                                 |
-
-The two top-level contract docs sit beside the codebase:
-
-- [Agentplan MCP Contract](../agentplan-mcp-contract.md): design decisions, target selection rules, and the merge/ownership contract
-- [Agentplan Harness Packages](../agentplan-harness-packages.md): architecture contract for the agent model and adding agents
+| [releasing.md](releasing.md)             | The bumpy-driven version/tag/release flow, `release.ts`'s create vs. upload asset modes, and the `CI_PAT` setup prerequisite                                         |
 
 ## Architecture
 
@@ -175,7 +169,6 @@ You do not need this section to use Agentplan. It is the map for extending it: t
     skills/                      # Skill subsystem: discovery, preferences, and
       runtime-artifacts.ts       #   the runtime planner feeding the artifact engine
     ui.ts                        # dashboard server: loopback + token gated; /state, /config-edit, /pick API
-    ui-dist/                     # built dashboard bundle the server ships (generated from ui/, committed)
   ui/                            # Svelte 5 dashboard frontend source; DESIGN.md is its design-system spec
 ```
 
@@ -203,7 +196,7 @@ cli.ts
 
 The CLI and the browser dashboard are two frontends over one engine. The engine modules (`generate.ts`, `list.ts`, `doctor.ts`) return plain data, and `apply.ts` owns the write transaction: the order of artifact writes, the per-surface ownership-proven materialization, and the single ledger write at the end. `generateWorkspace` assembles every surface (instructions, skills, MCP, settings, custom agents, and native files) and applies it through that transaction, and `generate` calls `generateWorkspace` too (passing `dryRun` for a plan), so `cli.ts` only parses argv, formats reports, and sets exit codes. It never writes files itself.
 
-`src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `src/ui-dist/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), and vite builds it into the committed `ui-dist/` bundle. Dashboard edits apply immediately, so while it is open it replaces the edit-then-`generate` loop. Launch it with `agentplan ui`; see [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../ui/DESIGN.md) for the visual design system.
+`src/ui.ts` is a loopback-only, token-gated HTTP server that serves the built frontend from `dist/ui/` plus a small JSON API: `/state` projects the resolved config, `/config-edit` applies an edit and regenerates the affected surfaces, and `/pick` runs a native folder or file dialog. The frontend source lives in `ui/` (Svelte 5, runes), and vite builds it into the gitignored `dist/ui/` bundle. Dashboard edits apply immediately, so while it is open it replaces the edit-then-`generate` loop. Launch it with `agentplan ui`; see [the ui command in usage.md](usage.md) for flags and the security model, and [DESIGN.md](../ui/DESIGN.md) for the visual design system.
 
 Editing config is a separate two-phase mutation, not part of the artifact transaction. `config-edit` writes the user's source of truth (`agentplan.jsonc`) first, then regenerates the affected surfaces. The config is what the user asked for; materialization is downstream, so the config write always lands and only regeneration can fail after it. The two failure modes differ. A handled failure (a generator returning `{ ok: false }`, e.g. an invalid skill or a custom-agent safety abort) reports `ok` with `runtimeStale` set, so the dashboard keeps the saved config and flags the stale artifacts. An unexpected generator throw surfaces as an error, by which point the config is already written. Either way, re-running `generate` reconciles the artifacts. So "single write transaction" scopes to artifact materialization; the config write is a separate, source-first step that is never rolled back.
 

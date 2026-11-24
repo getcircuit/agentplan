@@ -121,11 +121,11 @@ Generated artifact (Claude Code and Gemini, with the http transport type):
 }
 ```
 
-Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so `mapClaudeCodeServerEntry` maps with `remoteTransportType: 'http'`. Gemini also maps with `remoteTransportType: 'http'`: its modern Streamable HTTP remote is `url` + `type` (the legacy `httpUrl` key is deprecated upstream), so `mapGeminiServerEntry` produces the same with-type shape. The `type` field is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. In every case the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
+Claude Code's project `.mcp.json` tags remote HTTP entries with `type: "http"` (verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10), so its adapter maps with `remoteTransportType: 'http'`. Gemini also maps with `remoteTransportType: 'http'`: its modern Streamable HTTP remote is `url` + `type` (the legacy `httpUrl` key is deprecated upstream), so its adapter produces the same with-type shape. The `type` field is written before `url` so the harness reads the transport first. Cursor and Junie omit the field because their official JSON examples carry no transport marker. In every case the canonical `oauth` object is dropped entirely and `url`/`headers` are written as-is. Claude Code authorizes remote servers at runtime, as do Cursor (dynamic OAuth registration) and Junie (its `/mcp` Authorize action), so no OAuth config field needs to appear in the artifact.
 
 ### Disabled servers
 
-The per-server wrapper for each harness (`mapClaudeCodeServerEntry`, `mapCursorServerEntry`, `mapJunieServerEntry`, `mapGeminiServerEntry`) returns `undefined` for a disabled server, so the owned-entry planner omits it and removes any entry it previously claimed. `mapMcpServersEntry` itself throws if handed a disabled server (`disabled MCP servers must be omitted before mapping`), which is why each wrapper guards on `server.enabled` first. The `mcpServers` shape has no in-file disabled stub: a disabled server appears in `agentplan list` output but is absent from the file.
+`defineAgent` (`agents/define-agent.ts`) drops a disabled server before the adapter's mapper sees it, so the owned-entry planner omits it and removes any entry it previously claimed. `mapMcpServersEntry` itself throws if handed a disabled server (`disabled MCP servers must be omitted before mapping`). The `mcpServers` shape has no in-file disabled stub: a disabled server appears in `agentplan list` output but is absent from the file.
 
 ## The `opencode` family
 
@@ -184,7 +184,7 @@ Key differences from `mcpServers`:
   the canonical field's base (the Agentplan root) only when opencode starts there.
   Rewriting it absolute would make the generated file machine-specific. This and
   `codexToml` are the only families that carry it.
-- The `$schema` field is always `https://opencode.ai/config.json` (`OPENCODE_SCHEMA_URL`).
+- The `$schema` field `https://opencode.ai/config.json` is written only when agentplan creates the file.
 
 ### Remote server
 
@@ -221,7 +221,7 @@ Generated artifact (within the `mcp` object):
 }
 ```
 
-Unlike the `mcpServers` family, opencode passes `oauth` through as-is when it is an object. It is the only family that retains the canonical oauth object.
+Unlike the `mcpServers` family, opencode passes `oauth` through as-is whenever it is defined. It is the only family that retains the canonical oauth object.
 
 ### Disabled servers
 
@@ -280,7 +280,7 @@ startup_timeout_ms = 5000
 DOCS_TOKEN = "${DOCS_TOKEN}"
 ```
 
-Mapping rules (`mapCodexServerEntry` in `agents/codex/index.ts`):
+Mapping rules (`mapCodexServer` in `agents/codex/index.ts`):
 
 - `command` maps to `command`.
 - `args` maps to `args` and is omitted when empty.
@@ -374,18 +374,9 @@ Codex validator.
 | `opencode`   | Passed through as the typed `McpOAuthConfig`  | Written as-is             | n/a                                                                     |
 | `codexToml`  | `scopes` and `resource` mapped to TOML fields | Written to `http_headers` | n/a                                                                     |
 
-Within the `mcpServers` shape, Claude Code and Gemini tag remote entries with a transport type. `mapClaudeCodeServerEntry` (`claude-code.ts`) opts in by passing the mapper option:
+Within the `mcpServers` shape, Claude Code and Gemini tag remote entries with a transport type. Their adapters (`claude-code.ts`, `gemini.ts`) opt in by calling `mapMcpServersEntry(server, { remoteTransportType: 'http' })`.
 
-```ts
-function mapClaudeCodeServerEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry | undefined {
-  if (!server.enabled) return undefined
-  return mapMcpServersEntry(server, { remoteTransportType: 'http' })
-}
-```
-
-Cursor and Junie (`mapCursorServerEntry`/`mapJunieServerEntry`) pass no `remoteTransportType`, so their remote entries stay url-only. The `oauth` object is absent from the `McpServersEntry` type across the whole shape, so it is structurally dropped by the mapper regardless of harness.
+Cursor and Junie pass no `remoteTransportType`, so their remote entries stay url-only. The `oauth` object is absent from the `McpServersEntry` type across the whole shape, so it is structurally dropped by the mapper regardless of harness.
 
 ## Secret safety
 
@@ -400,27 +391,7 @@ Ownership is proven per entry, not per file: the owned-entry proof canonicalizes
 
 ## The thin per-agent adapter pattern
 
-Each harness target is a one-function per-server mapper in its own file. The pattern:
-
-```ts
-// cursor.ts
-function mapCursorServerEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry | undefined {
-  if (!server.enabled) return undefined
-  return mapMcpServersEntry(server, {})
-}
-```
-
-```ts
-// claude-code.ts
-function mapClaudeCodeServerEntry(
-  server: McpConfig['servers'][string],
-): McpServersEntry | undefined {
-  if (!server.enabled) return undefined
-  return mapMcpServersEntry(server, { remoteTransportType: 'http' })
-}
-```
+Each adapter declares its per-server mapper inline on its MCP config entry, for example `mapServer: (server) => mapMcpServersEntry(server, {})` in `cursor.ts`.
 
 The per-agent file is the place for target-specific rendering knobs such as Claude Code's `type: "http"` remote transport. `mapMcpServersEntry` holds the shared mapping logic; the adapter may call it inline rather than creating a one-line provider wrapper. Disabled servers are omitted by default. Only a format that persists disablement, currently OpenCode and Codex, declares `disabled: 'map'`.
 
@@ -436,8 +407,7 @@ If the new target uses a root key other than `mcpServers` but is otherwise JSON,
 
 ## See also
 
-- [agentplan-mcp-contract.md](../agentplan-mcp-contract.md): canonical MCP config contract and per-target mapping rules
-- [mcp-harness-support.md](../mcp-harness-support.md): verified harness schemas, evidence matrix, and support tiers
+- [design-04](design/design-04-native-config-owned-entries.md): owned MCP entries in native config files
 - [harnesses.md](harnesses.md): harness bridge packaging and per-target artifact paths
 - [lifecycle.md](lifecycle.md): ownership, drift detection, and artifact write lifecycle
 - [usage.md](usage.md): end-to-end examples for enabling and configuring targets

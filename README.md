@@ -208,7 +208,8 @@ You write your keys, agentplan contributes only the keys you declare, and every
 other key stays yours. Each entry is a `{ from, to, keys }` triple: `from` is the
 fragment file holding the keys, `to` is the co-authored target config file (its
 harness and format are resolved from the registry, so there is no `target`
-field), and `keys` is the required list of top-level keys to own.
+field), and `keys` is the optional list of top-level keys to own (omit it to own every
+top-level key in the fragment).
 
 ```jsonc
 "sources": {
@@ -226,7 +227,7 @@ Ownership is per key: the identity is the pair `(to, key)`, so a base config can
 declare the set once and every downstream config inherits it (repoint or drop
 individual keys under `extends`). Hand-edit an owned key and agentplan
 relinquishes that one key rather than overwrite it. Targeting a reserved key (the
-MCP block key on a co-hosted file, or VS Code's `inputs`) is an error. See
+MCP block key on a co-hosted file) is an error. See
 [docs/usage.md](docs/usage.md#sourcessettings) for the keys list, reserved keys,
 and override rules.
 
@@ -321,16 +322,18 @@ MCP file.
 The binary walks up from the current directory to the nearest `agentplan.jsonc`
 (stopping at `$HOME`); override with `--config <path>`.
 
-| Command        | Purpose                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------- |
-| `generate`     | Resolve sources and write `AGENTS.md`, lock, schema, bridges, subagents, MCP artifacts.                  |
-| `clean`        | Remove everything the lock owns (preserves files you edited).                                            |
-| `doctor`       | Verify generated files match the config and sources.                                                     |
-| `list`         | Report resolved sources, harness status, skills, and live MCP state (needs a prior `generate`).          |
-| `skills <sub>` | Skill runtime mgmt: `generate`, `doctor`, `list`, `sources`, `enable <key>`, `disable <key>`.            |
-| `ui`           | Open the loopback-only, token-gated browser dashboard; edits regenerate immediately.                     |
-| `update`       | Update the self-hosted install from its GitHub release (shows step progress + a download bar).           |
-| `uninstall`    | Remove the self-hosted install (keeps your workspaces); `--dry-run` to preview, `-y` to skip the prompt. |
+| Command        | Purpose                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------- |
+| `generate`     | Resolve sources and write `AGENTS.md`, lock, schema, bridges, subagents, MCP artifacts.                        |
+| `clean`        | Remove everything the lock owns (preserves files you edited).                                                  |
+| `doctor`       | Verify generated files match the config and sources.                                                           |
+| `list`         | Report resolved sources, harness status, skills, and live MCP state (needs a prior `generate`).                |
+| `skills <sub>` | Skill runtime mgmt: `generate`, `doctor`, `list`, `sources`, `enable <key>`, `disable <key>`, `repair <name>`. |
+| `ui`           | Open the loopback-only, token-gated browser dashboard; edits regenerate immediately.                           |
+| `update`       | Update the self-hosted install from its GitHub release (shows step progress + a download bar).                 |
+| `uninstall`    | Remove the self-hosted install (keeps your workspaces); `--dry-run` to preview, `-y` to skip the prompt.       |
+| `docs [topic]` | List the bundled guides, or print one.                                                                         |
+| `version`      | Print the agentplan version.                                                                                   |
 
 Common flags: `--config <path>`, `--dry-run` (preview `generate`, `clean`, and
 `uninstall` without writing or removing), and `--json` / `--text`. List commands

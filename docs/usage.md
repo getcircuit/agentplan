@@ -58,7 +58,7 @@ Managed MCP entries:
 
 Every MCP surface is owned-entry (design-04): each row is one managed server entry spliced into that harness's user-owned config file, in `file :: entry` form.
 
-Example (`--dry-run --json`):
+Example (`--dry-run --json`, abridged):
 
 ```
 agentplan generate --dry-run --json
@@ -222,7 +222,7 @@ Returns `1` if the lock file does not exist (run `agentplan generate` first).
 Checks every generated or managed artifact against the current config and sources. Whole files, symlinks, MCP entries, settings keys, custom agents, and native files are verified with their ownership proof.
 
 ```
-agentplan doctor [--config <path>]
+agentplan doctor [--config <path>] [--json | --text]
 ```
 
 Errors print to stderr as `Error: <message>`. Warnings print as `Warning: <message>`. Typical MCP messages (each names the entry in `file :: entry` form and carries a stable code):
@@ -254,7 +254,7 @@ agentplan ui [--config <path>] [--no-open]
 Because the server can trigger generation, it is locked down:
 
 - It binds to loopback only (`127.0.0.1`) and is never exposed on a network interface.
-- Every request carries a per-launch token; a request without it gets `403`.
+- Every request to the app shell or the data API carries a per-launch token; a request without it gets `403`. Static assets need no token, since they carry no secrets, but still pass the loopback `Host` check.
 - The `Host` header must name a loopback host, which closes the DNS-rebinding hole even though the socket is already loopback-bound.
 - Mutations additionally require a loopback `Origin`, so no cross-site page can write.
 
@@ -445,9 +445,9 @@ Granularity is the exact declared `to` string, so a drop does not reach inside a
 Targets are restricted to known harness directories (the anti-dumping-ground guard), derived from the agent registry rather than declared, which is why there is no `target` field. The concrete rules, each a hard error when violated:
 
 - The destination must be under a registered harness dot-dir: `.claude`, `.codex`, `.cursor`, `.gemini`, `.junie`, `.opencode`, or `.pi`. A path under no harness home (`.prettierrc`, `.devcontainer/…`, a bare root file) is rejected as `not-a-harness-dir`.
-- NOT an owned-entry MCP config file — `opencode.json`, `.mcp.json`, `.codex/config.toml`, `.cursor/mcp.json`, `.gemini/settings.json`, `.junie/mcp/mcp.json`, `.vscode/mcp.json`. agentplan splices individual MCP server entries into these (design-04); their managed content travels via the MCP surface, never a whole-file copy.
+- NOT an owned-entry MCP config file — `opencode.json`, `.mcp.json`, `.codex/config.toml`, `.cursor/mcp.json`, `.gemini/settings.json`, `.junie/mcp/mcp.json`, `.vscode/mcp.json`. Also NOT a settings file: `.claude/settings.json`, `.pi/settings.json`, `.vscode/settings.json`. agentplan splices individual MCP server entries or settings keys into these (design-04, design-06); their managed content travels via the MCP or settings surface, never a whole-file copy.
 - NOT a cross-read custom-agent directory — `.claude/agents` and `.codex/agents` — in v1. Cursor auto-reads both beyond its own `.cursor/agents`, and a verbatim copy cannot be proven valid for those other readers, so it is excluded. (A harness's own agent dir that no other harness reads, such as `.cursor/agents`, is a fine target.)
-- NOT `.github/*` (shared repo-hosting infrastructure, not a harness-private home) and NOT `.vscode/*` (no registered agent owns it; VS Code appears only as the `.vscode/mcp.json` owned-entry surface).
+- NOT `.github/*` (shared repo-hosting infrastructure, not a harness-private home) and NOT `.vscode/*` (no registered agent owns it as a home; Copilot edits only entries in `.vscode/mcp.json` and keys in `.vscode/settings.json`).
 - NOT a reserved Agentplan path — `AGENTS.md`, `agentplan.jsonc`/`agentplan.json`, `agentplan.lock.json`, `agentplan.schema.json`, `.gitignore`, or anything under `.agents/skills`.
 
 ### The executable bit
@@ -607,7 +607,7 @@ Managed MCP entries:
 
 ### Enable the Claude Code project `.mcp.json`
 
-Set root `targets.claudeCode` to `"enabled"`. Both local stdio and remote http servers are materialized; remote entries are written as `{ "type": "http", "url": ..., "headers"? }` (transport verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10). The `type` field is emitted for Claude Code and Gemini; Cursor and Junie keep their url-only remote shape.
+Set root `targets.claudeCode` to `"enabled"`. Both local stdio and remote http servers are materialized; remote entries are written as `{ "type": "http", "url": ..., "headers"? }` (transport verified against [Claude Code MCP docs](https://code.claude.com/docs/en/mcp), checked 2026-06-10). The `type` field is emitted for Claude Code, Gemini, and Copilot (`.vscode/mcp.json`); Cursor and Junie keep their url-only remote shape.
 
 ```jsonc
 {
@@ -790,7 +790,7 @@ To suppress an inherited server, add a disabled stub with only `enabled: false`.
 
 `agentplan list` will show `github` as disabled. opencode emits `{ "enabled": false }` for it; `mcpServers`-family outputs (`claudeCode`, `cursor`, `junie`) omit it entirely; Codex emits a pure disabled table entry.
 
-To remove a server entirely, delete its key from `mcp` and run `agentplan generate`. Agentplan will remove it from all managed artifacts only if the artifact hash still matches the lock.
+To remove a server entirely, delete its key from `mcp` and run `agentplan generate`. Agentplan removes it from each managed file only where that entry's hash still matches the lock.
 
 ### Disable a harness's MCP entries
 
@@ -851,7 +851,7 @@ A shared base config can distribute a small set of native files. Downstream proj
 
 `chmod +x` the source `statusline.sh` once so it lands executable. Run `agentplan generate` in the downstream repo and the two remaining files materialize under `.claude/` and update whenever the base's sources change.
 
-The set stays narrow. `.codex/config.toml` and `opencode.json` contain MCP entries, so `sources.files` cannot target them. `.vscode/settings.json` has no owning agent and is not a harness target. `.claude/agents/Explore.md` is a cross-read agent directory and is excluded in v1.
+The set stays narrow. `.codex/config.toml` and `opencode.json` contain MCP entries, so `sources.files` cannot target them. `.vscode/settings.json` is Copilot's settings target, so its keys go through `sources.settings`, not `sources.files`. `.claude/agents/Explore.md` is a cross-read agent directory and is excluded in v1.
 
 ### Distribute settings across harnesses from one base config
 
@@ -942,7 +942,7 @@ persistence = "save-all"
 agentplan generate --dry-run --json
 ```
 
-Reports planned states (`created`, `updated`, `unchanged`, etc.) without writing any files or updating the lock. Use this in CI pre-checks or before major config changes.
+Reports planned states (`written`, `removed`, `linked`, `unlinked`, etc.) without writing any files or updating the lock. Use this in CI pre-checks or before major config changes.
 
 ## Decisions and failure model
 
@@ -964,17 +964,17 @@ The known Junie CLI-vs-IDE on-disk format split is resolved upstream. Agentplan 
 
 Cursor and Junie remote servers that require OAuth are written as plain `url`/`headers`; both tools authorize interactively at runtime. There is no OAuth config field to map, and they are not rejected. Claude Code remote servers are written as `type: "http"` `url`/`headers` and authorize at runtime the same way, so the `oauth` object is dropped there too.
 
-### Output validators are an intentional cross-check
+### No output-family validators
 
-Each output family re-validates generated content even though the input validator already guarantees the canonical shape. This catches mapper drift between the two hand-rolled schemas. The mapper throws on impossible states for the same reason.
+Output families do not re-validate generated content: the input validator already guarantees the canonical shape, and each mapper throws on impossible states.
 
 ### The lock is a ledger, not a report
 
-A lock entry exists only for artifacts the last run owned (written, updated, or confirmed unchanged) and carries exactly the fields read back as ownership proof: `targetId`, `artifactPath`, `contentHash`. Skipped, preserved, and removed targets get no entry; their state is recomputed live by generate, list, and doctor. Earlier versions persisted per-target status snapshots and a servers section, which went stale the moment config changed and caused real bugs when mistaken for authority.
+A lock entry exists only for artifacts the last run owned (written, updated, or confirmed unchanged) and carries exactly the fields read back as ownership proof: `id`, `path`, `kind`, and that kind's proof (for example `contentHash` for a file, `linkTarget` for a symlink, per-entry hashes for owned MCP entries). Skipped, preserved, and removed targets get no entry; their state is recomputed live by generate, list, and doctor.
 
-### Write phase is best-effort, not transactional
+### Write phase is per-file atomic, not transactional
 
-`generate` writes config, `AGENTS.md`, MCP artifacts, then the lock. A per-target build error surfaces as a clean `UserFacingError` before any write. An environmental failure mid-write (for example, disk full) can leave partially written artifacts with a stale lock. Recovery: delete the partially written MCP files and re-run `agentplan generate`. Full temp-file-plus-rename atomicity is intentionally not implemented; it is over-engineering for a local single-developer config generator.
+`generate` writes the user config (only when it was just created), MCP artifacts, harness surfaces (including `AGENTS.md`), custom agents, native files, the skills runtime, then the lock. A per-target build error surfaces as a clean `UserFacingError` before any write. Each file write goes through a temp file plus rename, so a reader never sees a torn file. An environmental failure mid-run (for example, disk full) can still leave some artifacts written and others not, with the lock not yet updated. Recovery: rerun `agentplan generate`. It re-adopts the artifacts already written, since their bytes match what it would write, and then writes the lock. Nothing needs deleting by hand.
 
 ## Testing approach
 
@@ -1010,6 +1010,4 @@ To add coverage for a new scenario, add a behavior test in [`src/generate-cli.in
 - [Harnesses](harnesses.md): harness bridge mechanics
 - [Lifecycle](lifecycle.md): artifact ownership and the generate/doctor lifecycle
 - [Output Families](output-families.md): `mcpServers` JSON and `codexToml` adapters
-- [Agentplan MCP Contract](../agentplan-mcp-contract.md): authoritative contract decisions
-- [Agentplan MCP Test Matrix](../agentplan-mcp-test-matrix.md): full coverage matrix
-- [MCP Harness Support](../mcp-harness-support.md): per-harness file paths and schema evidence
+- [Design 04](design/design-04-native-config-owned-entries.md): owned MCP entries in native config files

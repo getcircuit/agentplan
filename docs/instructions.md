@@ -76,5 +76,10 @@ exclude inherited sources without repeating the include patterns.
 }
 ```
 
+An `exclude` entry also accepts `targets`. For example,
+`{ "exclude": "docs/cli.md", "targets": ["claudeCode"] }` removes
+`docs/cli.md` from `CLAUDE.md` only; `AGENTS.md` and the other instruction
+files keep it.
+
 Run `agentplan generate` to apply the config. If exclusions skip every source
 for `AGENTS.md`, Agentplan writes the generated header and warns.
