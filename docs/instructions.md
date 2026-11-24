@@ -1,29 +1,23 @@
 ---
-description: 'Configure Agentplan instruction sources with paths, globs, includes, exclusions, and harness targets.'
+description: 'Configure agentplan instruction sources with paths, globs, includes, exclusions, and per-harness targets.'
 ---
 
-# Agentplan instruction sources
+# agentplan instruction sources
 
-`sources.instructions` is an ordered array of paths, globs, and exclusions for
-generated instruction files.
-
-## Contents
-
-- [Config shape](#config-shape)
-- [Harness targets](#harness-targets)
-- [Path patterns](#path-patterns)
-- [Exclude inherited files](#exclude-inherited-files)
+`sources.instructions` is an ordered list of paths, globs, and exclusions.
+agentplan concatenates the matching files into `AGENTS.md` and into each
+harness's own instruction file, such as `CLAUDE.md`.
 
 ## Config shape
 
-| Entry                                                      | What it does                                                                              |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `"AGENTS.base.md"`                                         | Includes a path or glob in every output. Shorthand for `{ "include": "AGENTS.base.md" }`. |
-| `{ "include": ["docs/**/*.md", "AGENTS.user.md"] }`        | Includes one pattern or a group of patterns.                                              |
-| `{ "exclude": ["docs/**/startup-*.md", "docs/local.md"] }` | Removes matching files from the selected sources.                                         |
+| Entry                                               | What it does                                                          |
+| --------------------------------------------------- | --------------------------------------------------------------------- |
+| `"AGENTS.base.md"`                                  | Includes a path or glob. Short for `{ "include": "AGENTS.base.md" }`. |
+| `{ "include": ["docs/**/*.md", "AGENTS.user.md"] }` | Includes one pattern or a list of them                                |
+| `{ "exclude": "docs/**/startup-*.md" }`             | Removes matching files from the selected sources                      |
 
-Use exactly one of `include` or `exclude` per object. Each accepts a path or
-glob as a non-empty string, or a non-empty array of those strings.
+Each object has exactly one of `include` or `exclude`, as a non-empty string or
+a non-empty array of strings.
 
 ```jsonc
 {
@@ -40,32 +34,29 @@ glob as a non-empty string, or a non-empty array of those strings.
 
 ## Harness targets
 
-Omit an entry's `targets` to apply it to `AGENTS.md` and every dedicated
-instruction file. To apply it only to specific files such as `CLAUDE.md`,
-set `targets` to a non-empty list of distinct harness IDs with dedicated
-instruction files. The separate root `targets` map enables or disables
-generation for an entire harness.
+An entry without `targets` applies to `AGENTS.md` and every harness
+instruction file. To limit an entry to specific files, set `targets` to a list
+of harness IDs that have their own instruction file: `claudeCode`, `gemini`,
+or `junie`. The root `targets` map, by contrast, turns a whole harness on or
+off.
 
 ## Path patterns
 
-Both `include` and `exclude` resolve relative paths from the root
-`agentplan.jsonc`, including entries inherited through `extends`. Absolute paths
-and paths starting with `~/` also work. `*` matches within a path segment,
-including dotfiles. A whole `**` segment reaches across directories.
-For example, `docs/**/*.md` matches Markdown files directly in `docs` and at
-any depth below it. `docs/**` matches all files below `docs`.
+Relative paths resolve from the directory of your `agentplan.jsonc`, also for
+entries inherited through `extends`. Absolute paths and `~/` paths work too.
+`*` matches within one path segment, dotfiles included. A `**` segment matches
+any depth: `docs/**/*.md` matches Markdown files in `docs` and below, and
+`docs/**` matches every file below `docs`.
 
-Include patterns must avoid generated instruction files such as `AGENTS.md`
-and `CLAUDE.md`. Agentplan checks for overlap before it applies exclusions.
+A pattern must not match a file agentplan writes, such as `AGENTS.md` or
+`CLAUDE.md`. agentplan rejects that overlap as `source-output-overlap` before it
+applies exclusions.
 
 ## Exclude inherited files
 
-Keep `extends` to inherit team sources, then add an `exclude` entry to remove a
-path or glob from those sources. Exclusions apply to both inherited and local
-sources and take effect regardless of their position. Files keep the order of
-the first inclusion that contributes them. Agentplan sorts matches within each
-glob and keeps the order of patterns within an array. A local config can
-exclude inherited sources without repeating the include patterns.
+An `exclude` entry removes files from inherited and local sources alike,
+wherever it appears in the list, so a local config can trim a team base
+without repeating its includes:
 
 ```jsonc
 {
@@ -76,10 +67,11 @@ exclude inherited sources without repeating the include patterns.
 }
 ```
 
-An `exclude` entry also accepts `targets`. For example,
-`{ "exclude": "docs/cli.md", "targets": ["claudeCode"] }` removes
-`docs/cli.md` from `CLAUDE.md` only; `AGENTS.md` and the other instruction
-files keep it.
+An `exclude` also accepts `targets`.
+`{ "exclude": "docs/cli.md", "targets": ["claudeCode"] }` removes `docs/cli.md`
+from `CLAUDE.md` only.
 
-Run `agentplan generate` to apply the config. If exclusions skip every source
-for `AGENTS.md`, Agentplan writes the generated header and warns.
+Each file appears once, at the position of the first entry that includes it.
+Matches within one glob are sorted. If exclusions remove every source for
+`AGENTS.md`, agentplan writes only the generated header and warns
+(`no-instruction-sources`).
