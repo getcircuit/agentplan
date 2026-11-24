@@ -16,8 +16,8 @@ type McpOrphanRemovalPlan = {
    * Records whose PATH is an owned-entry surface path: never planned for
    * removal, whatever their id. A malformed or renamed ledger id (e.g.
    * `mcp:opencode-old`) pointing at `opencode.json` is a whole-file claim over a
-   * user-owned file; deleting that file is exactly the hazard design-04 forbids,
-   * so the guard is by PATH, not id-recognition — the same never-whole-file-
+   * user-owned file that agentplan must never delete, so the guard is by
+   * PATH, not id-recognition — the same never-whole-file-
    * delete invariant clean enforces, against the same shared path set. The
    * caller reports these and drops the stale claim from the rebuilt lock.
    */
@@ -26,7 +26,7 @@ type McpOrphanRemovalPlan = {
 
 /**
  * Projects retired whole-file MCP lock claims into removal operations. No MCP
- * surface owns a whole file any longer (design-04), so the only apply-time MCP
+ * surface owns a whole file any longer, so the only apply-time MCP
  * work on this channel is cleaning up an artifact a retired whole-file surface
  * once wrote. The content-hash proof travels with each removal; the executor
  * re-checks it at write time, so a user-modified file at the old path survives.

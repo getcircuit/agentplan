@@ -1,4 +1,4 @@
-// The owned-entry MCP planner (design-04, increment 2). For each surface that
+// The owned-entry MCP planner. For each surface that
 // owns individual server entries inside a user-owned native config file
 // (opencode, Gemini), it builds ONE grouped OwnedEntryOperation:
 //
@@ -116,17 +116,15 @@ function previousEntryHashes(
 
 /**
  * Builds the owned-entry operations for every owned-entry MCP surface, applying
- * the lifecycle rules from design-04's "decouple file-existence from
- * has-servers" ADR:
+ * these lifecycle rules, which decouple file existence from having servers:
  *
  * - Surface gated DISABLED (explicit `targets.<id> = "disabled"`, or the default
  *   for an undetected agent): remove every previously-claimed entry, upsert
  *   none. The file stays; only the surface's own entries leave. (This is the
  *   owned-entry analogue of "a disabled target removes its artifact" — but never
- *   the file.) The SETTINGS planner now MATCHES this exactly (`settings-plan.ts`):
+ *   the file.) The SETTINGS planner MATCHES this exactly (`settings-plan.ts`):
  *   a disabled settings target removes every previously-owned key too, so the
- *   disable lifecycle is uniform across every surface (design-06 §"the gate";
- *   design-07's abstraction-evaluation byproduct, resolved).
+ *   disable lifecycle is uniform across every surface.
  * - Surface ENABLED with desired servers: upsert each, remove any previously
  *   claimed entry no longer desired.
  * - Surface ENABLED with zero desired servers but a prior record: removals only

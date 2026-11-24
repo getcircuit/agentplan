@@ -6,13 +6,13 @@ import {
 } from '../src/artifacts/ledger.ts'
 
 /**
- * Old-reader compatibility (design-04 test matrix row).
+ * Old-reader compatibility.
  *
  * The owned-entry ledger record is additive under `schemaVersion` 1 with no
  * bump, so an OLDER agentplan checkout — whose parser predates this branch and
  * knows only `file` and `symlink` kinds — will read a lock a newer checkout
- * migrated to per-entry ownership. The cross-version invariant (docs/lifecycle.md
- * and design-04) is degrade-to-preserve: the old reader must DROP the unknown
+ * migrated to per-entry ownership. The cross-version invariant is
+ * degrade-to-preserve: the old reader must DROP the unknown
  * record harmlessly, resolve those targets as user-owned, and never corrupt or
  * hard-fail on the lock.
  *

@@ -25,8 +25,8 @@ import {
  *
  * This strategy keeps an emptied `servers` container as `{}` after the last
  * removal. That is ITS choice, not executor behavior: real format strategies
- * decide whether to drop the emptied container key (design-04 has opencode and
- * Gemini leave the file without an `mcp`/`mcpServers` section).
+ * decide whether to drop the emptied container key (opencode and Gemini leave
+ * the file without an `mcp`/`mcpServers` section).
  */
 function sortDeep(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortDeep)
@@ -360,12 +360,12 @@ test('reports a byte-identical no-op as unchanged without touching mtime', () =>
 test('declines a same-value entry with no previous hash: a squatter is preserved, never adopted', () => {
   // A pre-existing on-disk entry with NO ledger record whose value happens to
   // equal the desired canonical value is the USER'S: agentplan cannot prove it
-  // wrote it. Provenance-first ownership (design-04 "Proofs are semantic"; the
-  // squatter-protection choice native files made in design-05) DECLINES it and
+  // wrote it. Provenance-first ownership (the same squatter-protection choice
+  // native files make) DECLINES it and
   // leaves it exactly as found — never adopts it. Adopting it would silently
   // claim a user key that a later declaration could then REMOVE. This is also
   // the crash-before-lock case: a write that landed before the lock did is
-  // indistinguishable from a squatter, and squatter protection wins (design-05).
+  // indistinguishable from a squatter, and squatter protection wins.
   const filePath = writeFile(
     'opencode.json',
     `${JSON.stringify({ servers: { linear: { url: 'same' } } }, null, 2)}\n`,

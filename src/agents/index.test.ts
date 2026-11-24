@@ -61,7 +61,7 @@ describe('Agentplan harness package registry', () => {
     expect(skillsSurfaces(opencode)).toEqual([])
     expect(agentNeedsBridge(opencode)).toBe(false)
     // opencode owns its server entries inside a user-owned opencode.json rather
-    // than generating the whole file (design-04); the owned-entry planner drives
+    // than generating the whole file; the owned-entry planner drives
     // it via the owned-entry surface registry.
     expect(mcpSurface('opencode')).toMatchObject({
       surfaceId: 'opencode',
@@ -83,8 +83,8 @@ describe('Agentplan harness package registry', () => {
     ])
     expect(skillsSurfaces(codex)).toEqual([])
     expect(agentNeedsBridge(codex)).toBe(false)
-    // Codex owns its `[mcp_servers.<name>]` tables inside the user's file
-    // (design-04); its own owned-entry planner drives the surface.
+    // Codex owns its `[mcp_servers.<name>]` tables inside the user's file;
+    // its own owned-entry planner drives the surface.
     expect(mcpSurface('codex')).toMatchObject({
       surfaceId: 'codex',
       artifactPath: '.codex/config.toml',
@@ -104,7 +104,7 @@ describe('Agentplan harness package registry', () => {
     expect(skillsSurfaces(cursor)).toEqual([])
     expect(agentNeedsBridge(cursor)).toBe(false)
     // Cursor owns its server entries inside a user-owned .cursor/mcp.json rather
-    // than generating the whole file (design-04); the owned-entry planner drives it.
+    // than generating the whole file; the owned-entry planner drives it.
     expect(mcpSurface('cursor')).toMatchObject({
       surfaceId: 'cursor',
       artifactPath: '.cursor/mcp.json',
@@ -124,7 +124,7 @@ describe('Agentplan harness package registry', () => {
       { path: '.claude/skills', target: '../.agents/skills' },
     ])
     // Claude Code owns its server entries inside a user-owned .mcp.json rather
-    // than generating the whole file (design-04); the owned-entry planner drives it.
+    // than generating the whole file; the owned-entry planner drives it.
     expect(mcpSurface('claudeCode')).toMatchObject({
       surfaceId: 'claudeCode',
       artifactPath: '.mcp.json',
@@ -143,7 +143,7 @@ describe('Agentplan harness package registry', () => {
       { path: '.junie/skills', target: '../.agents/skills' },
     ])
     // Junie owns its server entries inside a user-owned .junie/mcp/mcp.json
-    // rather than generating the whole file (design-04); the owned-entry planner
+    // rather than generating the whole file; the owned-entry planner
     // drives it.
     expect(mcpSurface('junie')).toMatchObject({
       surfaceId: 'junie',
@@ -168,7 +168,7 @@ describe('Agentplan harness package registry', () => {
     // GEMINI.md is not the canonical file, so Gemini gets an instruction bridge.
     expect(agentNeedsBridge(gemini)).toBe(true)
     // Gemini owns its server entries inside the user's .gemini/settings.json
-    // rather than generating the whole file (design-04); the owned-entry planner
+    // rather than generating the whole file; the owned-entry planner
     // drives it.
     expect(mcpSurface('gemini')).toMatchObject({
       surfaceId: 'gemini',
@@ -194,7 +194,7 @@ describe('Agentplan harness package registry', () => {
     expect(agentNeedsBridge(copilot)).toBe(false)
     expect(copilot.detection).toEqual({ globalConfigPaths: ['.copilot'] })
     // Copilot/VS Code owns its server entries inside a user-owned .vscode/mcp.json
-    // rather than generating the whole file (design-04); the owned-entry planner
+    // rather than generating the whole file; the owned-entry planner
     // drives it.
     expect(mcpSurface('copilot')).toMatchObject({
       surfaceId: 'copilot',

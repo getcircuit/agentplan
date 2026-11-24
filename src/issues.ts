@@ -39,8 +39,8 @@ type ProjectedIssue = {
 /**
  * The narrow MCP facts the issue projector reads. Sourced from the engine's own
  * `list()` MCP result; carries only the verify diagnostics the projection
- * consumes, never the raw per-server MCP internals. (Whole-file artifact drift
- * no longer exists — every MCP surface is owned-entry, design-04.)
+ * consumes, never the raw per-server MCP internals. (There is no whole-file
+ * artifact drift: every MCP surface is owned-entry.)
  */
 type McpIssueFacts = {
   diagnostics: Diagnostic[]

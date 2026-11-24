@@ -28,7 +28,7 @@ type SurfacePlan = {
   diagnostics: Diagnostic[]
   ownedEntryOperations?: OwnedEntryOperation[]
   /**
-   * Grouped array-element merge operations (design-08): the settings surface's
+   * Grouped array-element merge operations: the settings surface's
    * array-containing owned keys, spliced by element-level provenance rather than
    * whole value. They fold into the SAME per-file `executeFileSteps` read-modify-
    * write as `ownedEntryOperations`, so a co-hosted file (an array-free key AND an

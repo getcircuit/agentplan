@@ -1,8 +1,8 @@
-// The pure core of array-element provenance merge (design-08). An owned settings
-// key whose value contains an array no longer owns the whole array; it owns the
+// The pure core of array-element provenance merge. An owned settings
+// key whose value contains an array does not own the whole array; it owns the
 // individual ELEMENTS agentplan wrote, identified by CONTENT HASH, and merges
 // them with the user's elements. This module is the four-case reconciliation of
-// design-08's "The merge, on one array leaf at path P" section, one grain below
+// one array leaf at path P, one grain below
 // the KEY-level proof model in `src/artifacts/owned-entry.ts`
 // (`entryProofPasses`): there the identity is a key name, here it is an element's
 // content hash. Ownership that cannot be proven is declined and reported, never
@@ -17,7 +17,7 @@
 
 /**
  * Why one disputed element was left to the user instead of merged. A closed enum
- * so a report can group and explain (design-08 "The structured diagnostic"):
+ * so a report can group and explain:
  *
  * - `user-squatter-collision`: the user independently wrote an element whose
  *   content equals one we desire, but we never owned that on-disk element. It is
@@ -44,8 +44,7 @@ type ArrayMergeDeclined = { reason: ArrayMergeReason; element: unknown }
  *
  * - `merged`: the array to write back at path P. Order is the user's kept
  *   elements first, in their current order, then agentplan's newly-added desired
- *   elements in fragment order (design-08: "agentplan's elements are appended
- *   after the user's live elements, in fragment order").
+ *   elements in fragment order.
  * - `owned`: the element hashes agentplan owns AFTER this run (the desired
  *   elements it actually placed or kept). This is the new lock record for P. The
  *   user's elements never enter this set, so they are never removed on a later
@@ -61,12 +60,12 @@ type ArrayMergeResult = {
 
 /**
  * Reconcile one array leaf at path P against agentplan's element ownership,
- * implementing design-08's four cases exactly. Elements are identified by
+ * implementing the four cases below exactly. Elements are identified by
  * `hashElement(element)` with set semantics: agentplan never places a duplicate
  * hash, but a user's own duplicate elements are preserved verbatim (we never drop
  * user data).
  *
- * The four cases (design-08 "The merge, on one array leaf at path P"):
+ * The four cases:
  *
  * 1. A `current` element whose hash is NOT in `previouslyOwned` is the USER's:
  *    kept in place, untouched. If its hash ALSO appears in `desired`, that is a

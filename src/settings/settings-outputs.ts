@@ -1,4 +1,4 @@
-// Assembles the settings surface for a generate run (design-06): it
+// Assembles the settings surface for a generate run: it
 // resolves the layer-tagged `extends` fold at `(to, key)` granularity, then plans
 // the owned-entry operations that splice the owned keys into their user-owned
 // target files. The direct analogue of `native-files-outputs.ts`, but the output
@@ -42,8 +42,8 @@ type SettingsOutputs = {
   operations: OwnedEntryOperation[]
   mergeOperations: SettingsMergeOperation[]
   /**
-   * The prior whole-value hashes to RETAIN for datetime-pre-declined keys
-   * (design-08 MAJOR), carried forward into the settings ledger records after the
+   * The prior whole-value hashes to RETAIN for datetime-pre-declined keys,
+   * carried forward into the settings ledger records after the
    * shared owned-entry builder runs so a pre-declined key agentplan still owns is
    * never orphaned. Empty when no owned key datetime-pre-declined.
    */
@@ -54,7 +54,7 @@ type SettingsOutputs = {
 /**
  * True when the prior lock already owns settings in some target file, at either
  * grain: a whole-value `settings-entries:` record or an element-level
- * `settings-array:` record (design-08). Either means there is prior state to
+ * `settings-array:` record. Either means there is prior state to
  * reconcile even when nothing is declared now (a config that dropped its keys, or
  * a disabled target, still needs its owned content spliced out).
  */
@@ -79,8 +79,7 @@ function hasPriorSettingsRecords(previousArtifacts: OwnedArtifact[]): boolean {
  * instructions, skills, MCP servers, and native files. `enabledTargets` is the
  * resolved harness gate `generate` already computed; a target whose owning harness
  * is disabled removes every key it previously owned (an all-removal operation, its
- * claim dropped) — the same disable lifecycle every other surface honors
- * (design-06 §"the gate").
+ * claim dropped) — the same disable lifecycle every other surface honors.
  */
 function buildSettingsOutputs({
   rootDir,

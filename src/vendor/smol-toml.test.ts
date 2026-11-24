@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import { parse, stringify, TomlError } from './smol-toml.mjs'
 
 // Guards that the vendored smol-toml bundle resolves under the repo's bare-node
-// setup and that the TOML surface design-04 depends on behaves correctly:
+// setup and that the TOML behavior owned entries depend on is correct:
 // fail-closed parsing of user-owned `.codex/config.toml`, canonical values for
 // ownership proofs, and the edge shapes a table-span splicer must not misread.
 // If a re-vendor breaks loading or these behaviors, this fails loudly.
@@ -41,7 +41,7 @@ GITHUB_TOKEN = "\${GITHUB_TOKEN}"
   })
 
   // stringify -> parse must preserve the entry value: this is the canonical
-  // serialization design-04 hashes for per-entry ownership proofs.
+  // serialization hashed for per-entry ownership proofs.
   expect(parse(stringify(parsed))).toEqual(parsed)
 })
 

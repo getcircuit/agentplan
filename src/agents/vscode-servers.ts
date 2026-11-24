@@ -30,7 +30,7 @@ type VscodeServersEntry = VscodeServersStdioEntry | VscodeServersHttpEntry
 // Canonical fields without a VS Code equivalent are dropped silently:
 // timeoutMs (no timeout key), cwd (no working-directory key), and oauth
 // (Copilot authorizes remotes interactively via Auth CodeLens at runtime).
-// See docs/output-families.md for the per-family field matrix.
+// See docs/harnesses.md for the per-family field matrix.
 //
 // All remote entries are emitted as `type: "http"` because the canonical
 // McpConfig has no http/sse transport discriminant.

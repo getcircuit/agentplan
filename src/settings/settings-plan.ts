@@ -1,4 +1,4 @@
-// The settings planner (design-06): the analogue of
+// The settings planner: the analogue of
 // `buildOwnedEntryMcpPlan`. It turns the fold-resolved effective `(to, key)`
 // bindings (`resolveSettings`) plus the prior lock into ONE grouped
 // `OwnedEntryOperation` per target file, whose managed entries are the owned
@@ -13,10 +13,9 @@
 //     disabled harness's owned keys are spliced out and its claim dropped — the
 //     same disable lifecycle MCP and native files honor. The executor proof-checks
 //     each removal, so a user-edited or drifted owned key declines removal and is
-//     preserved, and the file's other keys are never touched (design-06 §"the
-//     gate"). This MATCHES the MCP planner's disabled path: the disable lifecycle
-//     is uniform across every surface (design-07's abstraction-evaluation
-//     byproduct, now resolved — all surfaces remove what they own on disable).
+//     preserved, and the file's other keys are never touched. This MATCHES the MCP
+//     planner's disabled path: the disable lifecycle is uniform across every
+//     surface (all surfaces remove what they own on disable).
 //   - Canonical collision: `resolveSettings` keys ownership on the EXACT declared
 //     `to`, so two spellings of one file (`opencode.json` and `./opencode.json`)
 //     survive the fold as separate bindings even though they name one physical
@@ -75,7 +74,7 @@ import type { SettingsTarget } from './settings-targets.ts'
 /**
  * True when a value CONTAINS an array anywhere: it is an array, or an object with
  * an array at any depth. Such a key is co-authored WITHIN its value, so it routes
- * to the design-08 array-element merge instead of the whole-value owned-entry
+ * to the array-element merge instead of the whole-value owned-entry
  * path. An array-FREE value (a scalar or an object with no array inside) stays on
  * the whole-value path unchanged.
  */
@@ -101,15 +100,15 @@ function containsArray(value: unknown): boolean {
 type SettingsPlan = {
   operations: OwnedEntryOperation[]
   /**
-   * The array-containing owned keys, routed to the design-08 element-level merge
-   * (design-08). One grouped op per target file with array work or a prior
+   * The array-containing owned keys, routed to the element-level array merge.
+   * One grouped op per target file with array work or a prior
    * `settings-array:<id>` claim to strip. Empty when no owned key contains an
    * array anywhere and nothing was previously owned at element grain.
    */
   mergeOperations: SettingsMergeOperation[]
   /**
    * The prior whole-value `settings-entries:<id>` hashes to RE-PROVE for keys the
-   * planner datetime-PRE-DECLINED (design-08 BLOCKER). A pre-declined datetime key is
+   * planner datetime-PRE-DECLINED. A pre-declined datetime key is
    * neither upserted nor removed — its value is left byte-for-byte on disk — so the
    * outcome-driven record builder (`buildOwnedEntryLedgerRecord`) never re-claims
    * it, and the rebuilt lock would ORPHAN a key agentplan still owns. Each retention
@@ -126,7 +125,7 @@ type SettingsPlan = {
 
 /**
  * The datetime-pre-declined keys' CANDIDATE prior whole-value hashes for one settings
- * surface (design-08 BLOCKER): the surface's `settings-entries:<id>` ledger id, its
+ * surface: the surface's `settings-entries:<id>` ledger id, its
  * target path, the `strategy` that parses/hashes that format, and the `key -> prior
  * hash` candidates. The apply-time re-prove reads the live file with `strategy` and
  * retains a candidate only when the current value still hashes to it.
@@ -140,7 +139,7 @@ type SettingsEntriesRetention = {
 
 /**
  * RE-PROVES a surface's datetime-declined candidate hashes against the LIVE target at
- * apply time (design-08 BLOCKER). Reads the file at `rootDir/path`, parses it with the
+ * apply time. Reads the file at `rootDir/path`, parses it with the
  * surface strategy, and retains a candidate `key -> prior hash` ONLY when the current
  * on-disk value at that key still hashes to the prior hash. It applies the SAME
  * containment guards the file executor runs before any read (`staysWithinRoot` +
@@ -168,7 +167,7 @@ function reproveDatetimeDeclinedHashes(
   // `.codex/config.toml` follows `.codex` and stats the outside file — so without
   // these guards the re-prove would read an out-of-root file and RETAIN a hash for a
   // path the executor classifies untouchable. That stale authority later lets a
-  // teardown delete the user's scalar (design-08 BLOCKER). Retain NOTHING for such a
+  // teardown delete the user's scalar. Retain NOTHING for such a
   // target.
   if (
     !staysWithinRoot(rootDir, retention.path) ||
@@ -218,7 +217,7 @@ function reproveDatetimeDeclinedHashes(
 
 /**
  * Carries the datetime-pre-declined keys' prior whole-value hashes forward into the
- * settings records of `ledger`, IN PLACE (design-08 BLOCKER), after RE-PROVING each
+ * settings records of `ledger`, IN PLACE, after RE-PROVING each
  * candidate against the live target (`reproveDatetimeDeclinedHashes`). For each
  * retention it re-proves against disk, then — for the candidates that still hash out —
  * finds the surface's already-built `settings-entries:<id>` record and re-serializes
@@ -310,7 +309,7 @@ function priorRecordsBySurface(
 
 /**
  * The prior `settings-array:<surfaceId>` record for each settings surface, read
- * from the unified lock's owned artifacts (design-08). Same id-and-path guard as
+ * from the unified lock's owned artifacts. Same id-and-path guard as
  * {@link priorRecordsBySurface}: a record whose path was tampered to point
  * elsewhere does not resolve. Only the record's `paths` element-hash map is read
  * downstream — for the merge's per-element touch proof and for stripping a
@@ -404,7 +403,7 @@ function targetCollisionDiagnostic(
  * target is enabled is spliced out. A DISABLED target reaches here with an empty
  * `keyValues`, so every previously-owned key becomes a removal (the executor
  * proof-checks each, so a user-edited key is preserved) — the uniform disable
- * lifecycle (design-06 §"the gate").
+ * lifecycle.
  */
 function buildSurfaceOperation(
   surface: SettingsTarget,
@@ -448,7 +447,7 @@ function buildSurfaceOperation(
 }
 
 /**
- * Builds one target file's array-element merge operation (design-08), or `null`
+ * Builds one target file's array-element merge operation, or `null`
  * when there is nothing to do (no array-containing key desired and no prior
  * `settings-array` claim to strip). The desired keys are sorted for a
  * deterministic op; `previousArrays` carries the prior per-element hashes for the
@@ -489,8 +488,8 @@ function buildMergeOperation(
  *
  * A target whose owning harness is DISABLED removes every key it previously owned:
  * it upserts nothing, so its prior claim becomes an all-removal operation and the
- * claim is dropped — the same disable lifecycle MCP and native files honor
- * (design-06 §"the gate"). The executor proof-checks each removal, so a
+ * claim is dropped — the same disable lifecycle MCP and native files honor.
+ * The executor proof-checks each removal, so a
  * user-edited owned key declines removal and is preserved, and the file's other
  * keys are never touched.
  */
@@ -550,7 +549,7 @@ function buildSettingsPlan({
 
     // Split the owned keys: array-free values ride the whole-value owned-entry
     // path unchanged; a value that contains an array anywhere routes to the
-    // design-08 element-level merge. A key that migrated between the two shapes
+    // element-level array merge. A key that migrated between the two shapes
     // falls out of one path's upserts and into the other's, so the old path
     // removes it while the new path adopts it — a clean cross-run migration.
     const arrayFree = new Map<string, unknown>()
@@ -560,7 +559,7 @@ function buildSettingsPlan({
       if (containsArray(value)) {
         arrayContaining.set(key, value)
       } else if (containsDate(value)) {
-        // Fail-closed (design-08): an array-FREE key whose value contains a TOML
+        // Fail-closed: an array-FREE key whose value contains a TOML
         // datetime cannot be re-serialized without losing precision/offset. Left
         // in the grouped whole-value operation, the serializer throw declines the
         // WHOLE group and poisons unrelated array-free siblings (e.g. `model`
@@ -586,7 +585,7 @@ function buildSettingsPlan({
     if (operation) operations.push(operation)
 
     // Propose the prior claim as a CANDIDATE for any datetime-pre-declined key
-    // agentplan PREVIOUSLY owned (design-08 BLOCKER). The key is neither upserted nor
+    // agentplan PREVIOUSLY owned. The key is neither upserted nor
     // removed, so its value stays byte-for-byte on disk and the outcome-driven record
     // builder never re-claims it; without a retention the rebuilt lock would orphan a
     // key agentplan still owns. But the planner has no live document, so it CANNOT

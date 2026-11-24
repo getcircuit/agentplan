@@ -449,7 +449,7 @@ test('clean removes managed entries in place, preserves user content, never dele
   expect(after.servers).toEqual({ userAdded: { url: 'user-url' } })
 
   // Every managed entry gone and nothing else survived, so the lock may be
-  // deleted (design-04: records and then the lock may go).
+  // deleted (records first, then the lock).
   expect(result.meta.state).toBe('deleted')
   expect(fs.existsSync(path.join(rootDir, 'agentplan.lock.json'))).toBe(false)
 })

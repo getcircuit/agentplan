@@ -48,7 +48,7 @@ type OwnedEntryFormatStrategy = {
    * cross-op disjointness check can compute an operation's TOP-LEVEL footprint —
    * a nested container occupies exactly its first segment, a root container
    * occupies each managed entry name — and let two ops co-host one file only when
-   * those footprints are disjoint (design-06). Read-only; the same value passed to
+   * those footprints are disjoint. Read-only; the same value passed to
    * the strategy factory, so it is the single source of truth for placement and
    * cannot drift from what `applyEntries`/`extractEntryValue` actually edit.
    */
@@ -122,8 +122,8 @@ type OwnedEntryFormatStrategy = {
   hashCanonicalValue: (value: unknown) => string
 
   /**
-   * Surgical, path-level splice primitives for design-08's element-level array
-   * merge (JSON phase 1). A strategy that can edit a value at an EXACT document
+   * Surgical, path-level splice primitives for the element-level array
+   * merge. A strategy that can edit a value at an EXACT document
    * path while preserving all surrounding user content and COMMENTS (the JSONC
    * strategy, via position-aware `modify`) provides these. A strategy without
    * position-aware path editing (the TOML strategy this phase) OMITS them, so the
@@ -137,7 +137,7 @@ type OwnedEntryFormatStrategy = {
 }
 
 /**
- * The surgical path-level edit primitives design-08's JSON write path uses to
+ * The surgical path-level edit primitives the array-merge write path uses to
  * splice array elements (and scalar leaves) at an EXACT document path, preserving
  * the user's untouched element nodes and their comments. This is the layering
  * boundary the settings merge edits through: it never reaches into the vendored
@@ -328,8 +328,8 @@ type OwnedEntryEdit = {
  * The pure heart of one owned-entry operation: given the file's CURRENT content
  * (a string, or `null` when the file does not exist) it computes the operation's
  * outcome and the NEXT content, TOUCHING NOTHING on disk. Chaining several
- * owned-entry operations on one co-hosted file (design-04 "one containing-file
- * write per apply") is exactly folding this — thread each returned `nextContent`
+ * owned-entry operations on one co-hosted file (one containing-file write per
+ * apply) is exactly folding this — thread each returned `nextContent`
  * into the next operation's `currentContent`, then write once at the end. This is
  * equivalent to the old write-then-reread path because a legitimate edit returns
  * exactly the bytes `strategy.applyEntries` produced, which is precisely what the
@@ -347,7 +347,7 @@ type OwnedEntryEdit = {
  * home, so a birth-with-upserts declines, mirroring the whole-file executor's
  * parent check). It is irrelevant when the file already exists.
  *
- * Semantics (design-04 "Write mechanics" / "Post-edit invariant"):
+ * Semantics:
  * - Unparseable existing file: decline the whole operation, `nextContent` unchanged.
  * - Per entry: an upsert or removal applies only when its proof passes; a failed
  *   proof declines THAT entry (its on-disk content stays) while proven siblings
@@ -467,9 +467,9 @@ function computeEdit(
     }
   }
 
-  // Touch-time re-proof per entry, PROVENANCE FIRST (design-04 "Proofs are
-  // semantic"; the squatter-protection-over-crash-recovery choice native files
-  // made in design-05:27-34). An entry is agentplan's to touch ONLY when it can
+  // Touch-time re-proof per entry, PROVENANCE FIRST (the same
+  // squatter-protection-over-crash-recovery choice native files make). An
+  // entry is agentplan's to touch ONLY when it can
   // PROVE it wrote the current on-disk value: the entry is absent, or its
   // canonical value hashes to the ledger's previous hash. Semantic value-equality
   // proves CONTINUED ownership (what we wrote is still there), NEVER INITIAL
@@ -581,9 +581,8 @@ function computeEdit(
 
 /**
  * Executes every owned-entry operation targeting ONE file in a single containing-
- * file write (design-04 "All managed entries for one file are grouped into a single
- * containing-file write per apply, never independent edits against successively
- * stale text"). All `operations` must target the same physical file; the caller
+ * file write, never independent edits against successively stale text. All
+ * `operations` must target the same physical file; the caller
  * groups them. The file is read once, the pure edits are folded in order (each
  * operation sees the previous one's in-memory result — exactly the text it used to
  * re-read off disk in the old two-write path), and the final text is written at
@@ -645,7 +644,7 @@ function executeOwnedEntryOperationsForFile(
  * One pure per-file edit step in a `executeFileSteps` fold. Generic over the
  * payload `P` the step reports out, so heterogeneous steps can co-host one file:
  * a whole-value owned-entry step reports an `OwnedEntryOutcome`, while the
- * settings array-merge step (design-08) reports its own richer result. `compute`
+ * settings array-merge step reports its own richer result. `compute`
  * threads the file content forward (returning the NEXT content the following step
  * sees), and `declined` is the payload used when the file is untouchable (a
  * containment or squatter refusal) so no step's compute is even called.
@@ -661,7 +660,7 @@ type FileStep<P> = {
 
 /**
  * Executes a set of heterogeneous pure edit steps against ONE file in a single
- * read-modify-write (design-04 "one containing-file write per apply"), returning
+ * read-modify-write (one containing-file write per apply), returning
  * each step's payload in order. This is the generalization of the owned-entry
  * file coordinator: the file is read once, each step folds in order (seeing the
  * previous step's in-memory result), and the final text is written at most once,
@@ -751,7 +750,7 @@ function executeFileSteps<P>(steps: FileStep<P>[], rootDir: string): P[] {
  * file, the mandatory post-edit invariant before any bytes land, and the same
  * containment guards.
  *
- * Semantics (design-04 "Write mechanics" / "Post-edit invariant"):
+ * Semantics:
  * - Unparseable existing file: decline the whole operation, zero writes.
  * - Per entry: an upsert or removal applies only when its proof passes; a failed
  *   proof declines THAT entry (its on-disk content stays) while proven siblings
@@ -842,7 +841,7 @@ function readFileState(absolutePath: string): FileState {
  * operation, or `undefined` when zero entries are claimable (the whole record
  * is then omitted from the lock, never written empty).
  *
- * This is the design-04 "outcome-aware lock" rule, the per-entry analogue of
+ * This is the outcome-aware lock rule, the per-entry analogue of
  * the skills runtime's declined-op filter: an entry may be claimed only when its
  * write was `applied` or already matched (`unchanged`). A `declined` entry is
  * the user's (touch-time drift), a `missing`/removed entry is not present, and a

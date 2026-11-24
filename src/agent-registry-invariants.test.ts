@@ -63,7 +63,7 @@ function generateToFs(configPath: string) {
  * The whole-file MCP ownership entries from a lock's unified `artifacts[]`,
  * normalized to `{ targetId, artifactPath, contentHash }` (targetId == surface
  * id). Whole-file MCP ownership lives under `mcp:<surfaceId>` ids; there is no
- * separate mcp section. Every MCP surface is owned-entries now (design-04), so
+ * separate mcp section. Every MCP surface is owned-entries now, so
  * this filter is expected to return an empty array — kept (rather than deleted)
  * as the standing invariant that no surface ever regresses back to a whole-file
  * `mcp:` record.
@@ -85,7 +85,7 @@ function mcpLockEntries(lock: {
 /**
  * The owned-entry MCP ownership records from a lock's unified `artifacts[]`,
  * normalized to `{ surfaceId, artifactPath, entryNames }`. Every MCP surface
- * (design-04) claims its server entries under a `mcp-entries:<surfaceId>` id.
+ * claims its server entries under a `mcp-entries:<surfaceId>` id.
  */
 function mcpOwnedEntryRecords(lock: {
   artifacts?: Array<{
@@ -117,7 +117,7 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
   )
 
   expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
-  // Every MCP surface is owned-entry (design-04): each is registered in the
+  // Every MCP surface is owned-entry: each is registered in the
   // owned-entry surface registry that drives materialization, and none owns a
   // whole file.
   for (const { agent, surface } of mcpSurfaces()) {
@@ -351,7 +351,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
 
   // The lock ledgers only owned artifacts; unowned targets get no entry and
   // their state is recomputed live by list and doctor. No surface writes a
-  // whole-file `mcp:` record any longer (design-04): claudeCode, copilot, and
+  // whole-file `mcp:` record any longer: claudeCode, copilot, and
   // opencode (all materialized here) each own only their server entries, so
   // `mcpLockEntries` (the `mcp:` whole-file filter) is empty.
   expect(mcpLockEntries(lock).map((target) => target.targetId)).toEqual([])
@@ -385,12 +385,12 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   })
   // Every surface materialized here (claudeCode, copilot, opencode) is
   // owned-entry, so its server rows surface as materialized owned-entry targets
-  // in the list projection rather than whole-file target rows (design-04).
+  // in the list projection rather than whole-file target rows.
   expect(listResult?.mcp.materializedTargets).toEqual(
     expect.arrayContaining(['claudeCode', 'copilot', 'opencode']),
   )
 
-  // No surface writes a whole-file `mcp:` record any longer (design-04);
+  // No surface writes a whole-file `mcp:` record any longer;
   // claudeCode, copilot, and opencode instead carry a per-entry hash for each
   // server they claimed under their `mcp-entries:<surfaceId>` record.
   for (const surfaceId of ['claudeCode', 'copilot', 'opencode']) {
@@ -430,7 +430,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
 })
 
 test('every materializing surface contributes its write path to both the containment and output-collision guards', () => {
-  // design-07 invariant: a surface kind agentplan MATERIALIZES must contribute its
+  // Invariant: a surface kind agentplan MATERIALIZES must contribute its
   // write path to BOTH guards — the repo-containment guard (`surfaceWritePaths`)
   // and the source/output-collision guard (`materializedOutputs`) — so a new kind
   // cannot silently escape either. `surfaceWritePaths` is an exhaustive switch, so
@@ -438,7 +438,7 @@ test('every materializing surface contributes its write path to both the contain
   // surfaces with an if/else chain and SILENTLY skips a kind it does not branch on,
   // so only a runtime assertion catches a missed wiring there.
   //
-  // The `settings` kind is now declared by five live adapters (design-07 `.4`), so
+  // The `settings` kind is now declared by five live adapters, so
   // the LIVE-instance assertion below covers the real registry. The SYNTHETIC
   // surface stays too: it proves the guards handle a settings kind whose harness
   // is NOT one of today's five (a future materializing kind copied from this
@@ -507,8 +507,7 @@ test('each settings surface declares a unique canonical artifact path and surfac
   // resolution by surface id. Two settings surfaces sharing a canonical path would
   // collide in SETTINGS_TARGET_BY_PATH (one silently shadowing the other), and a
   // duplicate surface id would collide in SETTINGS_TARGET_BY_ID. MCP has this
-  // invariant tested; settings did not until adapters began declaring the kind
-  // (design-07 `.4`), so pin it here on the real registry.
+  // invariant tested; pin the settings equivalent here on the real registry.
   const canonicalPaths = settingsSurfaces().map(({ surface }) =>
     canonicalizeRootRelativePath(surface.artifactPath),
   )

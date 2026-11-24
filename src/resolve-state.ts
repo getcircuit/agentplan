@@ -114,8 +114,8 @@ type ResolvedState = {
 }
 
 /**
- * The narrow UI-facing MCP disk projection. Every MCP surface is owned-entry
- * (design-04), so drift is judged per managed entry: a server is drifted when
+ * The narrow UI-facing MCP disk projection. Every MCP surface is owned-entry,
+ * so drift is judged per managed entry: a server is drifted when
  * any of its managed entries on disk no longer hashes to the lock's recorded
  * per-entry proof — the user edited it, so it is theirs now, and generate will
  * decline to overwrite it. The dashboard flags those server rows.

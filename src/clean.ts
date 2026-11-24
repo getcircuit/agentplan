@@ -77,7 +77,7 @@ type CleanArtifactReport = {
 /**
  * What happened (or, on a dry run, would happen) to one owned-entry record: the
  * managed server entries agentplan spliced into a user-owned native config file.
- * clean removes the entries in place and NEVER deletes the file (design-04), so
+ * clean removes the entries in place and NEVER deletes the file, so
  * this is a per-entry report, not a whole-file removal. `entries` carries each
  * managed entry's fate: 'removed' spliced it out, 'preserved' left a drifted
  * entry as the user's, 'missing' found it already gone.
@@ -105,8 +105,8 @@ type OwnedEntryStrategyResolver = (
 ) => OwnedEntryFormatStrategy | undefined
 
 /**
- * What happened (or, on a dry run, would happen) to one owned-array-entries record
- * (design-08): the managed array ELEMENTS agentplan merged into a user-owned
+ * What happened (or, on a dry run, would happen) to one owned-array-entries record:
+ * the managed array ELEMENTS agentplan merged into a user-owned
  * settings file (`.claude/settings.json`'s `permissions.allow`, ...). clean
  * splices agentplan's owned elements out in place, preserving the user's elements
  * and never deleting the file.
@@ -476,7 +476,7 @@ function readLockForClean(
     return { status: 'unreadable' }
   }
 
-  // Pre-plan migration, degrade-to-preserve (design-04). clean has no config in
+  // Pre-plan migration, degrade-to-preserve. clean has no config in
   // scope, so it runs the migration with `mcp: undefined`: a whole-file `mcp:<id>`
   // record for an owned-entry surface (opencode/Gemini/codex) that hash-matches an
   // agentplan-authored file (Case A) is converted to per-entry ownership here, so
@@ -485,7 +485,7 @@ function readLockForClean(
   // file cannot be judged without the config, so its whole-file claim is preserved
   // and left untouched. Without this, a whole-file record whose hash still matches
   // an unedited file would be planned as a normal file removal and DELETE the
-  // user-owned file — the exact hazard design-04 forbids.
+  // user-owned file, which agentplan must never do.
   //
   // `carryForward` carries the preserved Case B/C whole-file claims NORMALIZED to
   // the unified shape (a legacy-only `mcp.targets[]` claim lives nowhere in
@@ -582,8 +582,8 @@ function filePrune(id: string): Pick<ArtifactRemoval, 'prune' | 'pruneWithin'> {
  * record with a malformed or renamed id (e.g. `mcp:opencode-old`), a stale
  * `native-file` record, or a forged `symlink` record pointing at one of these
  * files is still a whole-path claim over a user-owned co-authored file, and
- * removing it (unlinking the file OR the symlink) is exactly the hazard
- * design-04/06 forbid. Every whole-path-removal kind routes to a removal below
+ * removing it (unlinking the file OR the symlink) would destroy user content.
+ * Every whole-path-removal kind routes to a removal below
  * (`fileRemovals` for file/native-file, `linkRemovals` for symlink), so all three
  * must be caught here. Enforcing the invariant by path — not by recognizing a
  * well-formed id or a single kind — makes it hold by construction: NO lock state
@@ -594,7 +594,7 @@ function filePrune(id: string): Pick<ArtifactRemoval, 'prune' | 'pruneWithin'> {
  * are the one kind that legitimately touches these files.
  *
  * `owned-array-entries` records are likewise exempt: they splice managed array
- * ELEMENTS in place (design-08) and never remove the whole path, so — like
+ * ELEMENTS in place and never remove the whole path, so — like
  * `owned-entries` — they are routed to their own in-place cleanup, not preserved
  * as an un-actionable whole-path claim.
  */
@@ -1411,7 +1411,7 @@ type CleanWorkspaceOptions = {
   resolveOwnedEntryStrategy?: OwnedEntryStrategyResolver
   /**
    * Resolves the array-element strip operation for an owned-array-entries record
-   * (design-08) so its managed elements can be spliced out. Defaults to the
+   * so its managed elements can be spliced out. Defaults to the
    * production settings resolver, which maps a `settings-array:<surfaceId>` record
    * to its strip operation from the lock alone.
    */
@@ -1455,7 +1455,7 @@ function cleanWorkspace({
   // whose PATH is an owned-entry surface path (opencode.json /
   // .gemini/settings.json / .codex/config.toml / .claude/settings.json /
   // .vscode/settings.json) must NEVER be actioned as a whole-path removal: those
-  // files are user-owned by declaration (design-04/06), regardless of the record's
+  // files are user-owned by declaration, regardless of the record's
   // id or kind. Such a record can survive clean's degrade-to-preserve migration as
   // a Case B/C claim it could not convert, or as a malformed/renamed-id or forged
   // record migration never recognized. It is set aside here: excluded from removals

@@ -282,7 +282,7 @@ type GenerateDryRunPlans = {
    */
   settingsOperations: OwnedEntryOperation[]
   /**
-   * The settings surface's planned array-element merge operations (design-08),
+   * The settings surface's planned array-element merge operations,
    * threaded here for the same reason as `settingsOperations`, so the dry-run
    * report shows a planned array-containing settings key under "Settings keys:".
    * Empty when no owned key contains an array.
@@ -451,13 +451,13 @@ function generateWorkspace({
     ? buildCustomAgentsResult(surfaceInputs, result)
     : null
 
-  // The native-files surface (design-05): the fold-resolved `extends` chain
+  // The native-files surface: the fold-resolved `extends` chain
   // planned into whole-file writes/removals plus the prior lock's native records.
   // Built here beside custom agents, using the same shared surface inputs, so its
   // errors abort before any write exactly as a custom-agent error does. Gated on
   // the SAME resolved harness set every other surface uses (result.enabledTargets):
   // a `to` under a disabled harness's root is not materialized and any prior one
-  // is cleaned up, like every whole-file surface (design-05 gate, now implemented).
+  // is cleaned up, like every whole-file surface.
   const nativeFilesSurface =
     surfaceInputs && userConfig
       ? buildNativeFilesOutputs({
@@ -468,7 +468,7 @@ function generateWorkspace({
         })
       : null
 
-  // The settings surface (design-06): the `(to, key)` fold planned into per-key
+  // The settings surface: the `(to, key)` fold planned into per-key
   // owned-entry operations. Gated on the SAME resolved harness set generate
   // computed (result.enabledTargets), and reading the same prior lock artifacts,
   // so its errors abort before any write exactly as a native-file error does.
@@ -588,11 +588,11 @@ function generateWorkspace({
   const appliedDiagnostics = [
     ...diagnostics,
     ...applied.settingsDeclinedDiagnostics,
-    // design-08: one non-fatal warning per array element left to the user.
+    // One non-fatal warning per array element left to the user.
     ...applied.settingsArrayMergeDeclined.map((declined) =>
       settingsArrayMergeDeclinedDiagnostic(declined.rootRelativePath, declined),
     ),
-    // design-08: one non-fatal warning per owned key left untouched because
+    // One non-fatal warning per owned key left untouched because
     // rewriting it would re-serialize a TOML datetime (fail-closed).
     ...applied.settingsArrayMergeDatetimeDeclined.map((declined) =>
       settingsArrayMergeDatetimeDiagnostic(

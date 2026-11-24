@@ -19,7 +19,7 @@ type NativeFileOutcome = { path: string; result: ArtifactOutcome['result'] }
  * clock, no I/O. The result is the authoritative native-file section for the
  * lock about to be written.
  *
- * The transition is the design-05 table, keyed by path over the union of prior
+ * The transition table below is keyed by path over the union of prior
  * and desired paths. Desired paths are writes; prior paths with no desired write
  * are removals:
  *
@@ -37,7 +37,7 @@ type NativeFileOutcome = { path: string; result: ArtifactOutcome['result'] }
  * Recording the desired proof on applied/unchanged naturally carries any content
  * or exec-bit change, since the desired record already holds the new proof.
  *
- * TRADEOFF — squatter protection over crash recovery (design-05). An unowned
+ * TRADEOFF — squatter protection over crash recovery. An unowned
  * byte-identical squatter and a native file written just before a crash (pre-lock)
  * are indistinguishable on rerun: both are "path exists, no prior record, this run
  * adopts nothing new." This function chooses squatter protection — the

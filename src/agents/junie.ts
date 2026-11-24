@@ -6,13 +6,13 @@ import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 // remote url/headers. Remote servers that require OAuth use the same
 // url/headers entry; Junie completes authorization interactively at runtime via
 // its `/mcp` Authorize action, so there is no OAuth config field to map and
-// OAuth servers are not rejected. See docs/output-families.md.
+// OAuth servers are not rejected. See docs/harnesses.md.
 
 /**
  * The per-server value Junie writes under `mcpServers.<name>` in its project
  * `.junie/mcp/mcp.json`, or `undefined` to OMIT the server. Junie's MCP
  * Installation Assistant writes servers into the same file, so agentplan owns
- * only its own server entries via the owned-entry planner (design-04), not the
+ * only its own server entries via the owned-entry planner, not the
  * whole file. Junie omits the remote transport `type` (like Cursor), so no
  * options are passed. A disabled server maps to `undefined` (omitted): Junie has
  * no in-file disabled stub.

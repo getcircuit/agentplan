@@ -232,7 +232,7 @@ test('crash between file write and lock write orphans the entry (declined on rer
   // Simulate the crash: the entry is on disk (key-reordered vs desired) but the
   // lock has NO record for it. On rerun the entry is indistinguishable from a
   // user-authored squatter that coincidentally equals the desired value — no
-  // provenance. Provenance-first ownership DECLINES it, the accepted design-05
+  // provenance. Provenance-first ownership DECLINES it, the accepted
   // squatter-protection-over-crash-recovery tradeoff: the entry is orphaned (left
   // on disk, unclaimed), never re-adopted by value-equality.
   fs.writeFileSync(

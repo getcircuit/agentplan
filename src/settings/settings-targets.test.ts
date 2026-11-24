@@ -79,7 +79,7 @@ test('a path alias cannot bypass a settings target', () => {
   })
 })
 
-// The derived SETTINGS_TARGETS (design-07 `.4`) is now a projection of the
+// The derived SETTINGS_TARGETS is now a projection of the
 // adapter-owned `kind: 'settings'` surfaces. This pins it field-for-field against
 // the five adapter declarations: same surfaceId, targetId, artifactPath, format,
 // and the exact reservedKeys set the canonical by-path scan produces. These are

@@ -1,4 +1,4 @@
-// The settings-LOCAL array-element merge executor (design-08). An owned settings
+// The settings-LOCAL array-element merge executor. An owned settings
 // key whose value CONTAINS an array no longer rides the whole-value owned-entry
 // path (`computeEdit`), which would own the whole array and clobber elements the
 // user appended. It routes here instead: the file is read fresh, the desired
@@ -38,7 +38,7 @@ import { isPlainObject } from '../validation.ts'
 
 /**
  * One array element the merge preserved and left to the user instead of merging,
- * carrying the full provenance design-08's structured diagnostic prescribes:
+ * carrying the full provenance a structured diagnostic needs:
  * `key` is the owned TOP-LEVEL settings key, `path` is the JSON path of the array
  * leaf inside it, `reason` is the closed enum, `owned` is the hashes agentplan
  * owns at that path, and `conflict` is the specific element left alone.
@@ -85,7 +85,7 @@ type SettingsMergeEdit = {
   /**
    * The owned top-level keys this op DECLINED because rewriting them would
    * re-serialize a TOML datetime (a `Date`/`TomlDate`) and lose its precision or
-   * offset (design-08 fail-closed). Each is surfaced as a
+   * offset (fail-closed). Each is surfaced as a
    * `settings-array-merge-datetime-unsupported` WARNING; the key is never
    * rewritten, so the user's datetime survives byte-for-byte. Empty in the common
    * case (no owned key touches a datetime).
@@ -101,7 +101,7 @@ type SettingsMergeEdit = {
    * could not read the file: the prior claim must be left as found (fail-closed),
    * never overwritten with this empty record. `clean` reads this to decide whether
    * to rewrite a surface's `settings-array:<id>` lock record with `record` (parsed
-   * decline: BLOCKER-2 fix) or keep the prior one (uninspected: fail-closed).
+   * decline) or keep the prior one (uninspected: fail-closed).
    */
   reproven: boolean
 }
@@ -154,7 +154,7 @@ function parsePathKey(encodedPath: string): string[] | undefined {
  * record owns something beneath — i.e. every canonical path key strictly longer
  * than `path` and sharing it as a prefix, projected to its next segment. Used to
  * find sub-paths a still-desired object dropped, so their owned content is torn
- * down instead of leaking (design-08 MAJOR-4).
+ * down instead of leaking.
  */
 function ownedChildKeysUnder(
   path: string[],
@@ -178,7 +178,7 @@ function ownedChildKeysUnder(
  * cannot re-serialize a TOML datetime without losing precision or offset (no
  * source literal is retained, and `toISOString` truncates to milliseconds and
  * normalizes the zone), so any owned key whose merged OR on-disk value contains
- * one is declined fail-closed rather than rewritten (design-08). Only plain
+ * one is declined fail-closed rather than rewritten. Only plain
  * objects are recursed into — a `Date`'s own enumerable members are never walked,
  * it is the leaf being detected — matching the strict `isPlainObject` classifier
  * the deep-walk uses.
@@ -203,7 +203,7 @@ type WalkResult = {
 
 /**
  * Deep-walks one desired node against the current on-disk node, implementing
- * design-08's structural rules: an ARRAY leaf reconciles element-by-element
+ * the structural merge rules: an ARRAY leaf reconciles element-by-element
  * (`reconcileArray`), an OBJECT recurses into its keys (preserving user-only
  * keys), and a scalar/null leaf is owned as a whole value proof-checked like a
  * key (written when absent or provably ours, preserved on drift). The merged
@@ -404,7 +404,7 @@ function stripNode(
   // Scalar/null leaf: remove ONLY when a SCALAR-kind prior record proves it. An
   // array-kind record owns ELEMENT hashes; if the user replaced that array with a
   // scalar whose value happens to hash the same as an owned element, that element
-  // hash must NEVER authorize deleting the user's scalar (the BLOCKER-1 data loss).
+  // hash must NEVER authorize deleting the user's scalar.
   if (
     previous?.kind === 'scalar' &&
     previous.hashes.includes(hashCanonicalValue(currentNode))
@@ -479,10 +479,10 @@ function valueAtPath(
 
 /**
  * RE-PROVES agentplan's prior ownership against the LIVE parsed document on a
- * whole-operation decline (design-08 BLOCKER fix). A decline happens AFTER the
+ * whole-operation decline. A decline happens AFTER the
  * file was parsed and reconciled, so the file was NOT uninspected: reconciliation
  * may already have observed that an owned element is gone. Blindly restoring every
- * prior hash (the old blunt retention) would convert that invalidated evidence
+ * prior hash would convert that invalidated evidence
  * back into deletion authority — a stale array-element hash could later mark a
  * user's re-added identical element as owned and delete it. So retain ONLY what
  * still proves out against the current document, exactly mirroring the
@@ -570,10 +570,10 @@ function reproveOwnershipPaths(
  * that key's prior paths against the live parsed document, then merging what still
  * proves out into `into`. A datetime-declined key is left byte-for-byte untouched
  * (fail-closed), so agentplan still owns whatever elements are STILL on disk under
- * it — but ONLY those. The old blind copy restored EVERY prior hash unconditionally,
- * so an element the user had already removed (leaving the key to later
- * datetime-decline) kept its stale deletion authority and could delete the user's
- * own re-added identical element (the design-08 datetime-decline data-loss BLOCKER).
+ * it — but ONLY those. Restoring EVERY prior hash unconditionally would let
+ * an element the user had already removed (leaving the key to later
+ * datetime-decline) keep its stale deletion authority and delete the user's
+ * own re-added identical element.
  * Scoped to `key`'s prior paths and routed through the SAME {@link reproveOwnershipPaths}
  * rule as a whole-operation decline, so retention is uniform: an owned array hash is
  * kept only when present EXACTLY ONCE in the current array, an owned scalar only when
@@ -602,8 +602,8 @@ function retainReprovenArraysForKey(
  * failed its nets or threw, or a containment refusal — the "touch nothing"
  * verdicts.
  *
- * Prior ownership is RE-PROVEN against the live document, not blindly restored
- * (design-08 BLOCKER fix). When the caller has a successfully parsed `inputDoc` (a
+ * Prior ownership is RE-PROVEN against the live document, not blindly restored.
+ * When the caller has a successfully parsed `inputDoc` (a
  * post-parse decline: a splice throw or a net failure over a file that DID parse),
  * `reproveOwnership` retains only the prior paths still provable on disk — an owned
  * array hash present exactly once, an owned scalar still equal — and relinquishes
@@ -682,7 +682,7 @@ function computeSettingsMergeEdit(
   if (currentContent === null) return computeMergeBirth(operation, canBirth)
 
   // File exists: every settings strategy (JSON via jsonc-parser, TOML via the
-  // design-08 phase-2 splicer) can splice at an EXACT path, so the merge always
+  // TOML splicer) can splice at an EXACT path, so the merge always
   // edits owned leaves in place — preserving the user's element nodes, comments on
   // other keys, datetime siblings, blank lines, and any co-authored container. A
   // strategy without `splice` cannot preserve that content on a rewrite, so it
@@ -714,14 +714,14 @@ function computeMergeBirth(
       [key],
       operation.previousArrays,
     )
-    // Fail-closed (design-08): a desired value that contains a datetime cannot be
+    // Fail-closed: a desired value that contains a datetime cannot be
     // written without a lossy re-serialize, so DECLINE the key — birth it into no
     // table (no empty `[key]`) and surface a warning. There is NO on-disk document
     // to re-prove against here (the file does not exist), and a missing file cannot
     // prove array ownership, so RETAIN NOTHING for the datetime-declined key: its
     // prior claim is relinquished rather than blindly restored. Blindly restoring it
     // would grant stale deletion authority over an element the absent file no longer
-    // holds (the design-08 datetime-decline data-loss BLOCKER, birth branch).
+    // holds.
     if (containsDate(walk.merged)) {
       datetimeDeclined.push(key)
       changes.push({ name: key, result: 'declined', removed: false })
@@ -791,9 +791,9 @@ function computeMergeBirth(
   }
 }
 
-// ── The surgical write path (design-08) ────────────────────────────────────────
+// ── The surgical write path ────────────────────────────────────────
 // The ONLY file-exists merge path: both settings strategies (JSON via
-// jsonc-parser, TOML via the phase-2 splicer) expose `splice`, so every merge edits
+// jsonc-parser, TOML via its splicer) expose `splice`, so every merge edits
 // owned leaves in place. It walks desired-vs-current and emits element-level EDITS
 // AT EXACT PATHS (remove our stale array elements by index, append our new ones,
 // set/remove scalar leaves), so the user's element nodes, their comments on other
@@ -812,7 +812,7 @@ function computeMergeBirth(
  * (a scalar leaf, or an absent array leaf's whole value) or an `appendElement`
  * whose value contains a `Date`/`TomlDate` anywhere. These are the edits that would
  * have a strategy re-serialize a datetime it owns, which TOML cannot do without
- * losing precision or offset (design-08). A `removeElement`/`removeValue` carries no
+ * losing precision or offset. A `removeElement`/`removeValue` carries no
  * value, so it never triggers this — stripping our owned elements never re-serializes
  * a datetime sibling. JSON never holds a `Date`, so this is always false for JSON.
  */
@@ -847,7 +847,7 @@ type SurgicalWalk = {
 
 /**
  * The element-level edits that turn a current array into `merged` at path `P`,
- * derived purely from content hashes (design-08). A current element whose hash is
+ * derived purely from content hashes. A current element whose hash is
  * NOT in `merged` is one agentplan owned and the base dropped; removed by index,
  * DESCENDING so earlier removals never shift a later index. A `merged` element
  * whose hash is NOT in current is a genuinely new owned element, appended at the
@@ -977,8 +977,8 @@ function walkSurgical(
     }
 
     // Teardown of DROPPED sub-paths: a still-desired object that no longer mentions
-    // a child it PREVIOUSLY owned must still strip agentplan's elements there (the
-    // design-08 MAJOR-4 case), or they leak forever. Never re-owned, so the rebuilt
+    // a child it PREVIOUSLY owned must still strip agentplan's elements there, or
+    // they leak forever. Never re-owned, so the rebuilt
     // record drops them.
     for (const childKey of ownedChildKeysUnder(path, previousArrays)) {
       if (desiredKeys.has(childKey)) continue
@@ -1030,7 +1030,7 @@ function walkSurgical(
  * to (used to keep the parent object's tracked value in step, and as the net's
  * expected value). `target` is {@link REMOVE_LEAF} only for a proven owned scalar
  * leaf whose key is deleted; an array or object node always reduces to a value
- * (possibly empty), and its top-level container key is NEVER removed (design-08).
+ * (possibly empty), and its top-level container key is NEVER removed.
  */
 type SurgicalStrip = {
   edits: SpliceEdit[]
@@ -1089,7 +1089,7 @@ function stripSurgical(
   }
 
   // Scalar/null leaf: remove ONLY when a SCALAR-kind prior record proves it (an
-  // array-kind element hash never authorizes deleting a user scalar, per BLOCKER-1).
+  // array-kind element hash never authorizes deleting a user scalar).
   if (
     previous?.kind === 'scalar' &&
     previous.hashes.includes(hashCanonicalValue(currentNode))
@@ -1119,7 +1119,7 @@ function applySpliceEdit(
 }
 
 /**
- * The file-exists surgical case (design-08 phase 1, JSON only): parse, deep-walk
+ * The file-exists surgical case: parse, deep-walk
  * each desired key into element-level edits, strip each dropped prior key's owned
  * elements, apply the edits sequentially through the splice primitives, then net
  * the result. The net verifies each edited key's value ends up hashing to the
@@ -1154,7 +1154,7 @@ function computeSurgicalEdit(
     const current = strategy.extractEntryValue(inputDoc, key)
     const walk = walkSurgical(key, value, current, [key], previousArrays)
 
-    // Narrow datetime fail-close (design-08 phase 2). The surgical path edits ONLY
+    // Narrow datetime fail-close. The surgical path edits ONLY
     // owned leaves, so a datetime that is a user SIBLING of an owned array is never
     // touched and never declines — it is preserved byte-for-byte while the array
     // merges. But an edit whose VALUE carries a datetime — a fragment shipping a
@@ -1163,13 +1163,11 @@ function computeSurgicalEdit(
     // round-trip without losing precision or offset. Decline that key: skip its
     // edits, RE-PROVE its prior array ownership against the live parsed document
     // (retaining only elements STILL on disk under it, exactly like a whole-operation
-    // decline), and warn. Blindly restoring every prior hash — the old retention —
-    // would grant stale deletion authority over an element the user already removed
+    // decline), and warn. Blindly restoring every prior hash would grant stale deletion authority over an element the user already removed
     // before this key datetime-declined, which a later run could use to delete the
-    // user's own re-added identical element (the datetime-decline data-loss BLOCKER).
-    // Other keys on the file still process. This is the ONLY remaining datetime
-    // decline on the merge path; the old broad `containsDate(current)` sibling decline
-    // is gone.
+    // user's own re-added identical element.
+    // Other keys on the file still process. This is the ONLY datetime decline on
+    // the merge path; a datetime sibling of an owned leaf never declines.
     if (editsCarryDatetime(walk.edits)) {
       datetimeDeclined.push(key)
       retainReprovenArraysForKey(
@@ -1275,8 +1273,8 @@ function computeSurgicalEdit(
 }
 
 /**
- * The structured `settings-array-merge-declined` warning for one disputed element
- * (design-08 "The structured diagnostic"). Carries the owned top-level key, the
+ * The structured `settings-array-merge-declined` warning for one disputed element.
+ * Carries the owned top-level key, the
  * array leaf path, the reason enum, and the element left to the user; never
  * fatal, so the merge continues and every other element lands.
  */
@@ -1304,7 +1302,7 @@ function settingsArrayMergeDeclinedDiagnostic(
 
 /**
  * The `settings-array-merge-datetime-unsupported` warning for one owned key left
- * untouched because rewriting it would re-serialize a TOML datetime (design-08).
+ * untouched because rewriting it would re-serialize a TOML datetime.
  * A datetime cannot be re-emitted without losing precision or offset, so the key
  * is never rewritten and the user's value survives byte-for-byte. Never fatal, so
  * every other key on the file still processes. Routed through the same channel as

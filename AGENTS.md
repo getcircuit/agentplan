@@ -1,47 +1,35 @@
-# AGENTS.md
+# agentplan
 
-Guidance for agents working in the `agentplan` repository.
+agentplan turns one `agentplan.jsonc` into AGENTS.md, harness bridges, skills and MCP config, and rewrites only what its lock proves it owns. Setup and the dev loop: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Read First
+## Find the right doc
 
-- [README.md](README.md) for what agentplan is, how it installs, and the dev commands.
-- The [docs/](docs/) directory is the reference set. Route by task:
-  - Changing the CLI, config shape, or recipes → [docs/usage.md](docs/usage.md)
-  - Changing instruction sources, exclusions, or globs → [docs/instructions.md](docs/instructions.md)
-  - Understanding how a `generate` run resolves and writes files → [docs/lifecycle.md](docs/lifecycle.md)
-  - Adding or changing harness (agent tool) support → [docs/harnesses.md](docs/harnesses.md)
-  - MCP artifact shapes per harness → [docs/output-families.md](docs/output-families.md)
-  - How opencode/gemini/codex own MCP entries inside their user-owned config files → [docs/lifecycle.md](docs/lifecycle.md#owned-entry-per-entry-ownership), [docs/design/design-04-native-config-owned-entries.md](docs/design/design-04-native-config-owned-entries.md)
-  - Custom agent definitions and trait translation → [docs/custom-agents.md](docs/custom-agents.md), [docs/design/design-03-agent-trait-translation.md](docs/design/design-03-agent-trait-translation.md)
-  - Distributing whole harness-native files (output styles, statuslines, sandbox configs) via `sources.files` → [docs/usage.md](docs/usage.md#sourcesfiles), [docs/design/design-05-native-files.md](docs/design/design-05-native-files.md)
-  - Owning individual settings keys inside a harness's own config file via `sources.settings` → [docs/usage.md](docs/usage.md#sourcessettings), [docs/design/design-06-settings.md](docs/design/design-06-settings.md)
-  - Touching `src/vendor/` → [docs/vendoring.md](docs/vendoring.md)
-  - Design specs live under [docs/design/](docs/design/)
+- Config shape, CLI, `sources.files`, `sources.settings` -> [docs/usage.md](docs/usage.md)
+- Instruction sources, exclusions, globs -> [docs/instructions.md](docs/instructions.md)
+- Custom agents and trait translation -> [docs/custom-agents.md](docs/custom-agents.md)
+- How generate plans and writes, ownership, clean, failure model -> [docs/architecture.md](docs/architecture.md)
+- Harness adapters and MCP entry shapes -> [docs/harnesses.md](docs/harnesses.md)
+- Dashboard styling -> [ui/DESIGN.md](ui/DESIGN.md)
+- `src/vendor/` -> [docs/vendoring.md](docs/vendoring.md)
+- Releases -> [docs/releasing.md](docs/releasing.md)
 
-Do not assume a specific absolute filesystem path; contributors clone into different directories.
+## Build and check
 
-## Repo Purpose
+- Use `yarn`, never `npm`.
+- Run `yarn check` before handing work back. CI also fails if `yarn vendor` changes `src/vendor/` or `install.sh` fails ShellCheck.
+- Commit a bump file from `yarn bumpy add` in every PR into `main`; use `--empty` when the change needs no release.
+- After changing the harness registry, run `yarn gen:support-table`.
 
-agentplan resolves instruction sources and MCP server config from a single
-`agentplan.jsonc` into a generated `AGENTS.md`, harness bridge files, managed
-skills, and per-harness MCP artifacts, using lock-backed content hashes so it
-only rewrites files it can prove it owns. It is the tool that produces agent
-configuration for any project.
+## Runtime constraints
 
-## Core Rules
+- Ship no runtime dependencies: `dist/cli.mjs` must run without `node_modules`. Import only Node built-ins or bundles in `src/vendor/`; add a library only per [docs/vendoring.md](docs/vendoring.md).
+- Keep TypeScript erasable so `node cli.ts` runs the source: no enums, parameter properties or namespaces.
+- Never edit `src/vendor/*.mjs` or `*.d.mts`; edit `src/vendor/_entries/` and run `yarn vendor`.
+- `ui/` is the dashboard source; `yarn build:ui` writes `dist/ui/`. For dashboard work run `yarn dev:ui` and serve it with `agentplan ui`.
+- When a dependency bundled into the CLI or dashboard changes version, update `THIRD_PARTY_NOTICES.md`.
 
-- **Package manager is yarn (berry, v4.12), Node 24.** Run tasks with `yarn`, never `npm`. `yarn check` (format:check + lint + knip + typecheck + test) is the gate; `yarn build` runs the full UI + CLI pipeline.
-- **Release bump is required.** Every PR includes a committed `.bumpy/*.md` file. Create it with `yarn bumpy add`; use `--empty` only when the change intentionally needs no release. The Bumpy CI check enforces this for PRs into `main`.
-- **Zero runtime dependencies.** The shipped `dist/cli.mjs` must run with no `node_modules`. Anything `cli.ts` imports at runtime is either a Node built-in or vendored under `src/vendor/`. Do not add a runtime dependency; if a library is genuinely needed, vendor it per [docs/vendoring.md](docs/vendoring.md).
-- **Dev runs raw TypeScript.** `node cli.ts` works because Node 24 strips types; `tsconfig` enforces `erasableSyntaxOnly`. Keep new source erasable (no enums, no parameter properties, no namespaces).
-- **The UI is a build output.** `ui/` is the Svelte source; `dist/ui/` is the vite-built bundle (gitignored, regenerated by `yarn build:ui`, which `yarn build` runs after tsdown so both tools fill `dist/` with no copy step). Never hand-edit `dist/ui/`. For dashboard work run `yarn dev:ui` (rebuild-on-save) with `agentplan ui` serving it.
-- **Tests are behavior-first.** Unit tests are colocated in `src/` as `*.test.ts`; integration tests live in `test/`. Name tests after the scenario, not the mechanism.
-- **Documentation in code is paramount.** Add JSDoc for exported functions, types, and non-obvious invariants.
-- **Effectful I/O boundaries guard their settles and test the real implementation.** Subprocess spawns, readline prompts, and download/stream handlers must gate every promise settle behind a single-settle flag, and must have a test that drives the real implementation through a `spawn`/stream seam injected at the OS edge, not only through a higher-level seam.
+## Code and tests
 
-## Do Not
-
-- Do not run `npm`/`npm install`/`npm run` — this repo is yarn-only.
-- Do not add a runtime dependency or edit anything under `src/vendor/` by hand (regenerate via `yarn vendor`).
-- Do not hand-edit `dist/ui/` or commit it (it is gitignored build output).
-- Do not introduce non-erasable TypeScript syntax that breaks `node cli.ts`.
+- Add JSDoc to exports and non-obvious invariants.
+- Unit tests sit beside the source as `*.test.ts`; integration tests live in `test/`. Name each after the scenario it covers.
+- In subprocess, readline and stream handlers, let each promise settle once behind a flag (eg. `src/update/gh-release.ts`), and test the real handler through a `spawn` or stream stub injected at the OS boundary.

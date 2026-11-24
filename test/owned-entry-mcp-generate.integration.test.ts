@@ -23,8 +23,8 @@ import type { AgentId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
- * True end-to-end coverage for opencode + Gemini owned MCP entries (design-04,
- * increment 2), driven through the PRODUCTION planner: a real `agentplan.jsonc`
+ * True end-to-end coverage for opencode + Gemini owned MCP entries, driven
+ * through the PRODUCTION planner: a real `agentplan.jsonc`
  * declares MCP servers and enables both targets, `generate` builds the owned-entry
  * operations via `buildOwnedEntryMcpPlan`, `applyGenerateOutputs` splices real
  * files on disk, and `doctor`/`clean` run against those files through their real
@@ -562,7 +562,7 @@ test('clean on a migrated lock splices opencode entries out and keeps the user f
 })
 
 test('clean NEVER whole-file-deletes an owned-entry surface file from a stale whole-file record (unified opencode + legacy gemini), dry-run and real', () => {
-  // The BLOCKER regression guard: `agentplan clean` run BEFORE any post-upgrade
+  // The never-delete regression guard: `agentplan clean` run BEFORE any post-upgrade
   // generate (migration runs in generate, not clean) must convert a hash-matching
   // whole-file record to per-entry ownership inside clean's own lock read and
   // splice entries only — NEVER delete the user-owned file.
@@ -1062,7 +1062,7 @@ test('crash between file write and lock write orphans the entry: rerun declines 
   // the lock is truncated so it carries NO owned-entry record for it. On rerun the
   // entry is indistinguishable from a user-authored squatter that coincidentally
   // equals the desired value — agentplan cannot PROVE it wrote it. Provenance-first
-  // ownership DECLINES it (the accepted design-05:27-34 tradeoff: squatter
+  // ownership DECLINES it (the accepted tradeoff: squatter
   // protection over crash recovery). The entry is orphaned — left on disk,
   // unclaimed — rather than silently re-adopted, because adopting a same-value
   // entry with no ledger record could later delete a user's own key.
@@ -1119,7 +1119,7 @@ test('secrets doctor: a literal secret in a managed entry of a git-tracked file 
   const flaggedFiles = new Set(secretFindings.map((d) => d.source))
   expect(flaggedFiles.has('opencode.json')).toBe(true)
   expect(flaggedFiles.has('.gemini/settings.json')).toBe(true)
-  // Every finding is an error (design-04: a committed literal secret is a hard
+  // Every finding is an error (a committed literal secret is a hard
   // failure) and names the offending header path, never the env-indirected one.
   expect(secretFindings.every((d) => d.severity === 'error')).toBe(true)
   expect(

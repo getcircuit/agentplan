@@ -335,8 +335,8 @@ function validateOwnedArtifacts(
  * records in production.
  *
  * Separately, the secrets gate runs over the same records: a secret-looking
- * literal inside a managed entry of a git-tracked file is an ERROR (design-04
- * "Secrets"), because it would leak into the user's git history.
+ * literal inside a managed entry of a git-tracked file is an ERROR, because it
+ * would leak into the user's git history.
  */
 function validateOwnedEntries(
   ctx: DoctorContext,
@@ -365,7 +365,7 @@ function validateOwnedEntries(
 }
 
 /**
- * The secrets gate over owned-entry records (design-04 "Secrets"). For every
+ * The secrets gate over owned-entry records. For every
  * record whose target file is tracked by git and whose format strategy resolves,
  * each MANAGED entry currently on disk is scanned for secret-looking literals; a
  * finding is an error naming the value path, with the env-indirection fix. Only
@@ -476,7 +476,7 @@ function ownedEntrySecretDiagnostic(
 /**
  * The doctor wording for one owned-entry row, keyed on the record's ledger-id
  * surface so a drifted SETTINGS key reads as a settings key and a drifted MCP
- * entry reads as an MCP server entry (design-06). Both surfaces share the same
+ * entry reads as an MCP server entry. Both surfaces share the same
  * owned-entry engine and the same diagnostic codes; only the human-facing nouns
  * differ. `noun` is the subject ("managed settings key" / "managed MCP entry"),
  * `owned` is what agentplan owns ("settings key" / "server entry"), and `unit` is
@@ -568,7 +568,7 @@ function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
     // are per-checkout state shared across branch switches, so a lock a newer
     // version wrote (a future schemaVersion bump) must not hard-fail an older
     // checkout's doctor. Warn and point at regenerate, matching the unknown-key
-    // tolerance and the documented round-trip-green policy (lifecycle.md).
+    // tolerance: a foreign lock degrades to warn-and-preserve, never a hard error.
     diagnostics.push(
       diagWarning(
         'lock-schema-version',
@@ -1262,8 +1262,8 @@ type DoctorReport = {
 /**
  * Computes the current on-disk proof for one whole-file or symlink owned
  * artifact, or null when absent. Owned-entry records prove ownership per server
- * entry (a proof map, not a single string) and are reported separately once
- * their design-04 increment lands; they are filtered before reaching here.
+ * entry (a proof map, not a single string) and are reported separately; they
+ * are filtered before reaching here.
  */
 function readArtifactDiskProof(
   entry: Exclude<

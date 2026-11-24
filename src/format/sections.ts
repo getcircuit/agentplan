@@ -195,7 +195,7 @@ export function appendMcpSectionText(
 
 /**
  * Renders the Native files section: one line per whole-file harness artifact
- * agentplan owns (design-05), each an `(exec)`-marked path when its exec bit is
+ * agentplan owns, each an `(exec)`-marked path when its exec bit is
  * recorded. Nothing is printed when no native files are owned, so a workspace
  * with no `sources.files` shows no empty header. Without this section a
  * configured `sources.files` pair leaves no trace in `agentplan list` text even

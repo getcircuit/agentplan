@@ -6,7 +6,9 @@
   "bin": "./dist/cli.mjs",
   "files": [
     "dist",
-    "docs",
+    "docs/usage.md",
+    "docs/instructions.md",
+    "docs/custom-agents.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],

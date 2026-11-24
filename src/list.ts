@@ -79,7 +79,7 @@ type ManagedEntryListEntry = {
 }
 
 /**
- * One native file agentplan owns (design-05): a whole-file harness artifact
+ * One native file agentplan owns: a whole-file harness artifact
  * materialized from a `nativeFiles` source→destination pair. `path` is the
  * materialized destination; `executable` is the recorded exec-bit state.
  * Reporting-only (the lock's recorded ownership); doctor judges disk drift.
@@ -106,7 +106,7 @@ type ListResult = {
   /**
    * Native files agentplan owns inside harness directories, one row per
    * materialized destination, sorted by path. Read from the lock's `native-file`
-   * records (design-05).
+   * records.
    */
   nativeFiles: NativeFileListEntry[]
   skills: ListSkillsSummary
@@ -158,7 +158,7 @@ function buildMcpListResult(
   configPath: string,
   result: McpCapabilityPlan,
 ): McpListResult {
-  // Every MCP surface is owned-entry (design-04), so desired/materialized
+  // Every MCP surface is owned-entry, so desired/materialized
   // presence comes entirely from the owned-entry projection: an enabled surface
   // is desired; one with at least one emitted managed entry is materialized.
   // These report arrays are keyed by `targetId` (the owning agent id), the

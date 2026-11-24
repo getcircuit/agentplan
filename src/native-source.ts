@@ -1,4 +1,4 @@
-// Source-reading plumbing for the nativeFiles surface (design-05). These are the
+// Source-reading plumbing for the nativeFiles surface. These are the
 // reusable engine pieces only: resolving which files a native source matches and
 // reading one as text. No config key, planner, or surface is wired here yet.
 

@@ -459,7 +459,7 @@ test('clean on a migrated lock removes codex entries only and keeps the user fil
 })
 
 test('clean NEVER whole-file-deletes .codex/config.toml from a stale whole-file record (unified and legacy), dry-run and real', () => {
-  // The BLOCKER guard for codex: `agentplan clean` run BEFORE any post-upgrade
+  // The never-delete guard for codex: `agentplan clean` run BEFORE any post-upgrade
   // generate must convert a hash-matching whole-file record to per-entry ownership
   // inside clean and splice entries only — never delete the user-owned TOML file.
   for (const shape of ['unified', 'legacy'] as const) {

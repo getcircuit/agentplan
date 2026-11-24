@@ -22,8 +22,8 @@ beforeEach(() => {
   // `.cursor` is the marker that detection-defaults the `cursor` MCP surface,
   // so tests exercising the MCP lifecycle can omit an explicit targets gate.
   // `.config/opencode` still marks opencode as a detected universal agent.
-  // Every MCP surface owns its server entries inside a user-owned file now
-  // (design-04): there is no whole-file MCP planner/materializer path left, so
+  // Every MCP surface owns its server entries inside a user-owned file:
+  // there is no whole-file MCP planner/materializer path, so
   // the MCP tests below assert owned-entry behavior (entries spliced in place,
   // `mcp-entries:<id>` lock records, files never whole-file-deleted). Tests
   // that need a different installed harness create its marker themselves.
@@ -60,7 +60,7 @@ const instructionListFormatter = new Intl.ListFormat(undefined, {
 
 /**
  * The whole-file MCP ownership entries from a lock's unified `artifacts[]`.
- * Every MCP surface is owned-entries now (design-04), so production locks never
+ * Every MCP surface is owned-entries now, so production locks never
  * carry these; the helper remains so migration tests can assert the legacy
  * `mcp:<surfaceId>` records are GONE after a run.
  */
@@ -77,7 +77,7 @@ function mcpLedgerSurfaceIds(lock: {
 
 /**
  * The owned-entry MCP record for one surface from a lock's unified
- * `artifacts[]`, or undefined. This is where MCP ownership lives (design-04):
+ * `artifacts[]`, or undefined. This is where MCP ownership lives:
  * one `mcp-entries:<surfaceId>` record per file, claiming each managed server
  * entry by the hash of its canonical serialization.
  */
@@ -1207,7 +1207,7 @@ test('returns normalized MCP config from generate result', () => {
       },
     },
   })
-  // Cursor is an owned-entry surface (design-04): its desired state is the
+  // Cursor is an owned-entry surface: its desired state is the
   // owned-entry operation planned for its file, not a whole-file target.
   expect(result.enabledTargets.has('cursor')).toBe(true)
   const mcpSurfacePlan = result.surfacePlans.find(
@@ -1249,7 +1249,7 @@ test('writes secret-safe MCP metadata to lock', () => {
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
 
-  // MCP ownership is per entry (design-04): the lock carries one
+  // MCP ownership is per entry: the lock carries one
   // mcp-entries:cursor record claiming each managed server by canonical hash,
   // never the raw values.
   const cursorRecord = ownedEntryRecord(lock, 'cursor')
@@ -1298,7 +1298,7 @@ test('merges base and user MCP maps by target and server name', () => {
 
   // The root targets gate merges base and user: cursor stays enabled from
   // base, claudeCode is flipped enabled by the user override. Both surfaces
-  // are owned-entries (design-04), so the merged gate shows up as an
+  // are owned-entries, so the merged gate shows up as an
   // owned-entry operation planned for each surface's file.
   expect(result.enabledTargets.has('cursor')).toBe(true)
   expect(result.enabledTargets.has('claudeCode')).toBe(true)
@@ -1392,7 +1392,7 @@ test('materializes root .cursor/mcp.json when missing', () => {
 
   // Birth of the owned-entry file: the harness-visible shape is unchanged
   // (the same mcpServers map the whole-file renderer produced), only the
-  // ownership model differs (design-04).
+  // ownership model differs.
   const cursor = JSON.parse(
     fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8'),
   )
@@ -1420,7 +1420,7 @@ test('materializes root .cursor/mcp.json when missing', () => {
 
 test('preserves user content in an existing .cursor/mcp.json while splicing the managed entry in', () => {
   // Under whole-file ownership an existing user file blocked the surface
-  // entirely (preserved, nothing written). Owned-entries (design-04) is
+  // entirely (preserved, nothing written). Owned-entries is
   // STRONGER: the file remains the user's — their content survives verbatim —
   // and only the managed `docs` entry is spliced in beside it, claimed per
   // entry in the lock.
@@ -1502,8 +1502,8 @@ test('ignores prior MCP lock entries with non-canonical artifact paths', () => {
   executeGenerateResult(configPath, result)
 
   // The stale claim confers no ownership over the user's file: their content
-  // survives, and the managed entry is spliced in beside it (design-04's
-  // cohabitation), claimed per entry — never adopted whole-file off a
+  // survives, and the managed entry is spliced in beside it (cohabitation),
+  // claimed per entry — never adopted whole-file off a
   // non-canonical record.
   const onDisk = JSON.parse(
     fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8'),
@@ -1558,7 +1558,7 @@ test('updates lock-owned .cursor/mcp.json when current hash still matches lock',
       .filter((d) => d.severity === 'warning')
       .filter((d) => d.code !== 'no-instruction-sources'),
   ).toEqual([])
-  // The still-lock-matching entry is updated in place (design-04: proof passes,
+  // The still-lock-matching entry is updated in place (proof passes,
   // splice lands) and the lock's per-entry hash moves with it.
   expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toContain(
     'new.js',
@@ -1577,7 +1577,7 @@ test('updates lock-owned .cursor/mcp.json when current hash still matches lock',
 
 test('preserves a user-edited managed cursor entry as theirs (per-entry drift)', () => {
   // The owned-entry replacement for the old whole-file "diverged → preserved"
-  // rule (design-04): a user edit INSIDE the managed entry breaks its proof,
+  // rule: a user edit INSIDE the managed entry breaks its proof,
   // so the regenerate declines that entry — the edit stays exactly as written
   // and the lock hands the entry's ownership back (drops its claim).
   const { configPath } = createAgentplanWorkspace({
@@ -1609,8 +1609,8 @@ test('preserves a user-edited managed cursor entry as theirs (per-entry drift)',
 })
 
 test('splices stale managed entries out of .cursor/mcp.json when MCP config is removed, never deleting the file', () => {
-  // The whole-file lifecycle deleted the artifact here. Owned-entries
-  // (design-04) is stricter: the file is the USER's, so removing the config
+  // A whole-file surface would delete the artifact here. Owned-entries
+  // are stricter: the file is the USER's, so removing the config
   // splices the managed `docs` entry out and leaves the file standing, while
   // the lock drops the per-entry claim.
   const { configPath } = createAgentplanWorkspace({
@@ -1698,10 +1698,10 @@ test('a lock with a foreign schemaVersion is not trusted: generate rebuilds owne
 
 // MCP lock format migration: an OLD lock recording WHOLE-FILE ownership of an
 // MCP file (legacy `mcp.targets[]`, no per-entry records) must not orphan or
-// clobber managed MCP files across the ownership change to owned-entries
-// (design-04). These tests rewrite a freshly generated owned-entry lock back
+// clobber managed MCP files across the ownership change to owned-entries.
+// These tests rewrite a freshly generated owned-entry lock back
 // into the legacy whole-file shape — the recorded content hash is the REAL
-// on-disk file hash, exactly as a pre-design-04 agentplan wrote it — then
+// on-disk file hash, exactly as an older whole-file agentplan wrote it — then
 // regenerate and assert the migration adopted the entries.
 
 const LOCK_PATH = '/workspace/agentplan.lock.json'
@@ -1864,7 +1864,7 @@ test('migration (c): preserves a user-edited (drifted) MCP file across a legacy 
 test('migration (d): a legacy claim at a relocated path migrates to the current file and never deletes the old one', () => {
   // Under whole-file ownership, a legacy record for cursor at an old path was
   // classified as an orphaned artifact and the old file deleted. Owned-entry
-  // migration (design-04) works differently: a registered surface's legacy
+  // migration works differently: a registered surface's legacy
   // claim never reaches the whole-file orphan path (readUnifiedMcpOwnership
   // excludes it); the migration keys the claim to the surface's CURRENT
   // artifact path and adopts the current file's entries (Case A here, since
@@ -1948,7 +1948,7 @@ test('migration union: a partially-migrated lock keeps both unified and legacy o
   // Build a mixed PRE-MIGRATION lock: cursor's ownership becomes a unified
   // whole-file `mcp:cursor` record, claudeCode's a legacy mcp.targets[]
   // record — both proven by the real on-disk file hashes, exactly the two
-  // shapes a pre-design-04 agentplan could leave behind.
+  // shapes an older whole-file agentplan could leave behind.
   const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
   const mixed = {
     ...lock,
@@ -2095,7 +2095,7 @@ test('an enabled serverless agent gets its bridge but no mcp artifact', () => {
   expect(fs.existsSync('/workspace/CLAUDE.md')).toBe(true)
   expect(fs.readlinkSync('/workspace/.claude/skills')).toBe('../.agents/skills')
   expect(fs.existsSync('/workspace/.mcp.json')).toBe(false)
-  // The owned-entry planner (design-04) plans no operation for claudeCode's
+  // The owned-entry planner plans no operation for claudeCode's
   // .mcp.json: with zero declared servers there is nothing to upsert and no
   // prior claim to remove, so no file is ever born.
   const mcpSurfacePlan = result.surfacePlans.find(
@@ -2128,7 +2128,7 @@ test('a disabled agent suppresses both its bridge and its mcp artifact', () => {
   expect(fs.existsSync('/workspace/CLAUDE.md')).toBe(false)
   expect(fs.existsSync('/workspace/.claude/skills')).toBe(false)
   expect(fs.existsSync('/workspace/.mcp.json')).toBe(false)
-  // The disabled gate reaches the owned-entry planner too (design-04): the
+  // The disabled gate reaches the owned-entry planner too: the
   // surface is not enabled, so no upsert is planned even with servers declared
   // and no prior claim exists to remove — no file is ever born.
   expect(result.enabledTargets.has('claudeCode')).toBe(false)

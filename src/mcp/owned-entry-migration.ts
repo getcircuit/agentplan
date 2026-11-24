@@ -1,8 +1,8 @@
-// The pre-plan owned-entry migration (design-04 "Migration"). A user upgrading
+// The pre-plan owned-entry migration. A user upgrading
 // from a whole-file-owned opencode.json / .gemini/settings.json / .codex/config.toml
 // carries a lock that still records WHOLE-FILE ownership of those files — either a
 // unified `mcp:<surfaceId>` artifact record or a legacy `mcp.targets[]` record.
-// design-04 inverted ownership: the file is the user's, agentplan owns only the
+// Ownership is per entry: the file is the user's, agentplan owns only the
 // individual MCP server entries. This module converts the stale whole-file claim
 // into per-entry `mcp-entries:<surfaceId>` records BEFORE the owned-entry planners
 // run, so their removal-derivation sees the previously-managed servers and splices

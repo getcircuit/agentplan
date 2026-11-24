@@ -13,8 +13,8 @@ import type { SettingsFormat } from '../src/settings/settings-targets.ts'
 import { parseJsonc } from '../src/validation.ts'
 import { parse as parseToml } from '../src/vendor/smol-toml.mjs'
 
-// End-to-end coverage for the settings surface wired into generate/apply
-// (design-06). These shell out to the real CLI in a temp
+// End-to-end coverage for the settings surface wired into generate/apply.
+// These shell out to the real CLI in a temp
 // workspace, mirroring the nativeFiles LIVE tests, so the whole hot path (config
 // read, extends fold, settings plan, owned-entry apply, lock, doctor, clean) runs
 // — including the CO-HOSTED case where one file carries BOTH an MCP owned-entry op
@@ -152,7 +152,7 @@ function ownedEntryRecords(
     }))
 }
 
-/** The array-merge lock records (design-08) whose ledger id carries the prefix. */
+/** The array-merge lock records whose ledger id carries the prefix. */
 function arrayEntryRecords(
   workspaceRoot: string,
   prefix: string,
@@ -372,7 +372,7 @@ test('LIVE: dropping a settings entry removes its owned keys and keeps the user 
 })
 
 test('LIVE: disabling a target removes its owned keys and keeps the user keys (uniform disable lifecycle)', () => {
-  // design-06 §"the gate", "all remove": disabling a harness REMOVES its owned
+  // Disabling a harness REMOVES its owned
   // settings keys, the same disable lifecycle MCP and native files honor. So
   // disabling opencode must splice the owned `theme` OUT (its value still hashes
   // to the recorded proof), leave the user's `username` intact, and drop the
@@ -875,7 +875,7 @@ const PARITY_SAMPLES: Record<
 }
 
 test('LIVE cross-harness parity: every registry settings surface owns a key gated by explicit targets, the user key survives, and the settings-entries:<owner> record proves the owning surface', () => {
-  // design-06 §"cross-harness by construction" + design-07 §".5": the SAME
+  // Cross-harness by construction: the SAME
   // `{ from, to, keys }` shape must resolve (format / path / reserved-key / gate)
   // for EVERY registered settings surface, JSON or TOML, not a hardcoded list of
   // paths. The cases are DERIVED from `SETTINGS_TARGETS` — the target path, owner,
@@ -963,7 +963,7 @@ test('LIVE cross-harness parity: every registry settings surface owns a key gate
 })
 
 test('LIVE gate over detection: an explicitly disabled harness writes no settings even when its host config is detected', () => {
-  // design-06/07 §"the gate": resolveAgentGate = explicit targets[agent] ??
+  // The gate: resolveAgentGate = explicit targets[agent] ??
   // (detected ? enabled : disabled). The negative proof that the GATE, not
   // detection, is what suppresses the write: make opencode DETECTED (create its
   // global config dir under the fake HOME) yet EXPLICITLY disable it. If detection
@@ -1001,7 +1001,7 @@ test('LIVE gate over detection: an explicitly disabled harness writes no setting
 })
 
 test("LIVE own-all (no keys): owns the fragment's current top-level keys, tracking adds and removals across regenerates", () => {
-  // design-06 §"composition": an entry with no `keys` owns every top-level key the
+  // An entry with no `keys` owns every top-level key the
   // fragment CURRENTLY holds — a live, fragment-tracking owner, not a one-shot
   // snapshot. Adding a key to the fragment makes it owned; removing one splices it
   // back out.
@@ -1078,7 +1078,7 @@ test("LIVE own-all (no keys): owns the fragment's current top-level keys, tracki
 })
 
 test('LIVE extends composition: base and child own disjoint keys of one file, and a child tombstone drops the inherited key', () => {
-  // design-06 §"composition and inheritance": this surface exists FOR base-config
+  // This surface exists FOR base-config
   // distribution via `extends`. A base layer owns key A of a file; a child layer
   // owns key B of the SAME file — both land disjointly through the real extends
   // fold, and the user's key survives. A child per-key tombstone then drops the
@@ -1175,7 +1175,7 @@ test('LIVE extends composition: base and child own disjoint keys of one file, an
 })
 
 test('LIVE clean: splices only the owned settings key, keeps the user key and co-hosted MCP block, and never deletes the file', () => {
-  // design-06 §"clean splices only its keys, never the file, never the MCP block".
+  // clean splices only its keys, never the file, never the MCP block.
   // `clean` is a full uninstall, so an agentplan-MANAGED MCP record would be
   // removed by its OWN record — that is correct and would make "MCP block remains"
   // false. To prove the SETTINGS record's clean is scoped to its own keys (never
@@ -1242,7 +1242,7 @@ test('LIVE clean: splices only the owned settings key, keeps the user key and co
 })
 
 test('LIVE co-hosted clean (JSON): a MANAGED MCP server and a MANAGED settings key on one file both clean disjointly, the user key and user server survive, the file is not deleted', () => {
-  // design-07 §".6" (sol Major 2): the existing clean test co-hosts an UNMANAGED
+  // The existing clean test co-hosts an UNMANAGED
   // (user) MCP block. This proves the untested interaction — TWO agentplan-MANAGED
   // owned-entry records on ONE file: a `mcp-entries:opencode` record (a server
   // declared in config `mcp`) AND a `settings-entries:opencode` record (a key from
@@ -1327,7 +1327,7 @@ test('LIVE co-hosted clean (JSON): a MANAGED MCP server and a MANAGED settings k
 })
 
 test('LIVE co-hosted clean (TOML): a MANAGED MCP server and a MANAGED settings key on one codex config both clean disjointly, the user key and user server survive, the file is not deleted', () => {
-  // design-07 §".6" (sol Major 2), the TOML co-host: `.codex/config.toml` carries
+  // The TOML co-host: `.codex/config.toml` carries
   // a `mcp-entries:codex` record (`[mcp_servers.linear]`) AND a
   // `settings-entries:codex` record (a top-level `model` key), both agentplan-
   // MANAGED. `clean` must remove BOTH via their own record, disjointly, while the
@@ -1406,7 +1406,7 @@ test('LIVE co-hosted clean (TOML): a MANAGED MCP server and a MANAGED settings k
 })
 
 test('LIVE: an object-valued settings key is owned whole and the user key survives', () => {
-  // design-06 §"non-scalar stance": owning a key owns its WHOLE value, which is
+  // Owning a key owns its WHOLE value, which is
   // fine for a wholly-authored object (e.g. a `statusLine` command block). The
   // whole object lands, the user's key is preserved, and doctor is clean.
   const root = makeTempWorkspace()
@@ -1449,10 +1449,9 @@ test('LIVE: an object-valued settings key is owned whole and the user key surviv
 })
 
 test('LIVE: an array-valued settings key births the file with the array merged', () => {
-  // design-08 replaces design-06's REJECT-arrays stance: an array value is now a
-  // valid binding, routed to the element-level merge. With no target file yet, the
-  // merge births it holding the fragment's elements, and records them under a
-  // `settings-array:` lock record (NOT `settings-entries:`).
+  // An array value is a valid binding, routed to the element-level merge. With
+  // no target file yet, the merge births it holding the fragment's elements and
+  // records them under a `settings-array:` lock record (NOT `settings-entries:`).
   const root = makeTempWorkspace()
 
   writeFile(
@@ -1483,7 +1482,7 @@ test('LIVE: an array-valued settings key births the file with the array merged',
   )
   expect(settings.permissions).toEqual({ allow: ['read', 'write'] })
 
-  // The elements are recorded under the design-08 array namespace, not the
+  // The elements are recorded under the array-merge namespace, not the
   // whole-value one.
   expect(ownedEntryRecords(root, 'settings-entries:')).toHaveLength(0)
   const arrayRecords = arrayEntryRecords(root, 'settings-array:')
@@ -1497,7 +1496,7 @@ test('LIVE: an array-valued settings key births the file with the array merged',
 })
 
 test('LIVE squatter: a user key with the same name that pre-exists is preserved unclaimed, while a distinct genuinely-new key is owned', () => {
-  // design-06 §"Ownership": a user-authored key with the same name present BEFORE
+  // A user-authored key with the same name present BEFORE
   // agentplan first owns it is a SQUATTER — preserved, unclaimed (the owned-entry
   // decline path), never clobbered to the fragment's value. Proven end-to-end
   // distinct from a genuinely-new owned key that DOES land, so the two fates are
@@ -1619,7 +1618,7 @@ test('LIVE same-value squatter round-trip: a user key that coincidentally equals
 })
 
 test('LIVE reserved-key rejection (JSON): a settings entry targeting the co-hosted MCP block key fails the build and writes nothing', () => {
-  // design-06 §"reserved keys": the co-hosted MCP block key (`mcp` on
+  // The co-hosted MCP block key (`mcp` on
   // opencode.json) is owned by the MCP surface, so a settings entry targeting it is
   // a HARD error — no double owner. Proven end-to-end: generate exits nonzero with
   // `settings-reserved-key`, the target is never created, and nothing is claimed.
@@ -1688,7 +1687,7 @@ test('LIVE reserved-key rejection (TOML): a settings entry targeting the codex M
 })
 
 test('LIVE same-layer duplicate (to,key): two entries owning one key of one file in one layer fail the build', () => {
-  // design-06 §"Composition and inheritance": two entries claiming the SAME
+  // Two entries claiming the SAME
   // `(to, key)` in the SAME config layer is a mistake (a same-layer duplicate),
   // distinct from the legal cross-layer override. Proven end-to-end: generate exits
   // nonzero with `settings-duplicate-key` and nothing is written.
@@ -1716,7 +1715,7 @@ test('LIVE same-layer duplicate (to,key): two entries owning one key of one file
 })
 
 test('LIVE cross-layer override: a base and a child owning the same (to,key) resolve to the child value in the materialized file', () => {
-  // design-06 §"Composition and inheritance": the SAME `(to, key)` across DIFFERENT
+  // The SAME `(to, key)` across DIFFERENT
   // layers is an intentional override — the downstream (child) source wins. Proven
   // end-to-end through the real `extends` fold (mirroring the extends-composition
   // test's base-file setup), so the materialized file carries the child's value and
@@ -2120,7 +2119,7 @@ test('LIVE: a settings write reports under "Settings keys:" and is visible in --
   ).toBe('tokyonight')
 })
 
-// ── design-08: array-element provenance merge ──────────────────────────────
+// ── Array-element provenance merge ──────────────────────────────
 // End-to-end coverage for the settings array-element merge, driven through the
 // real CLI. The canonical case is Claude's `.claude/settings.json` permissions:
 // a base contributes policy elements that MERGE with the user's own rather than
@@ -2170,8 +2169,8 @@ function readProtoMember(root: string): unknown {
 }
 
 test('LIVE array-merge: a user comment inside a merged JSON array is preserved', () => {
-  // The whole-value write re-serialized the owned array and DELETED any comment
-  // inside it. The surgical write (design-08 phase 1) appends our element by path,
+  // A whole-value write would re-serialize the owned array and DELETE any comment
+  // inside it. The surgical write appends our element by path,
   // so the user's `// keep this` comment above their element survives verbatim.
   const root = makeTempWorkspace()
 
@@ -2210,7 +2209,7 @@ test('LIVE array-merge: a user comment inside a merged JSON array is preserved',
 })
 
 test('LIVE array-merge JSON: removing an owned element preserves a trailing comment on the neighbor', () => {
-  // BLOCKER: removing an owned array element via the vendored generic removal
+  // Removing an owned array element via the vendored generic removal
   // swallows a `// comment` sitting on the PREVIOUS element (the removal span ran
   // from the neighbor's end to the array's inner end). The comment-aware removal
   // deletes only the element and its binding comma as disjoint spans, so the
@@ -2269,7 +2268,7 @@ test('LIVE array-merge JSON: removing an owned element preserves a trailing comm
 })
 
 test('LIVE array-merge JSON: removing the sole owned element preserves a comment inside the array', () => {
-  // BLOCKER: removing the SOLE element via the vendored removal deleted the whole
+  // Removing the SOLE element via the vendored removal deletes the whole
   // array interior (offset+1 .. length-2), taking any comment inside the array
   // with it. The comment-aware removal deletes only the element token, leaving the
   // interior comment in the now-empty array.
@@ -2419,7 +2418,7 @@ test('LIVE array-merge: base allow merges into the user allow, both survive, our
 
   expect(runGenerate(root, ['--text']).status).toBe(0)
 
-  // Both survive; ours (WebSearch) is appended AFTER theirs (design-08 ordering).
+  // Both survive; ours (WebSearch) is appended AFTER theirs.
   expect(readPermissions(root).allow).toEqual(['Bash(user *)', 'WebSearch'])
 
   // Only agentplan's element is claimed at element grain; the user's never enters
@@ -2730,9 +2729,9 @@ test('LIVE array-merge: a scalar key that becomes an array across runs migrates 
   expect(runAgentplan(root, ['doctor']).status).toBe(0)
 })
 
-// ── design-08 defects (adversarial review) ─────────────────────────────────
+// ── Array-merge data-safety cases ─────────────────────────────────
 
-test('LIVE array-merge BLOCKER-1: an object-desired key over a user SCALAR value preserves the scalar, never coerces it', () => {
+test('LIVE array-merge: an object-desired key over a user SCALAR value preserves the scalar, never coerces it', () => {
   // A present value of a DIFFERENT KIND than the fragment desires is unproven
   // drift: agentplan never proved it wrote it, so it must be preserved, not
   // coerced to `{}` and overwritten. The user wrote `permissions` as a string; the
@@ -2762,7 +2761,7 @@ test('LIVE array-merge BLOCKER-1: an object-desired key over a user SCALAR value
   expect(arrayEntryRecords(root, 'settings-array:')).toHaveLength(0)
 })
 
-test('LIVE array-merge BLOCKER-1: a drifted owned scalar that the fragment turns into an array is preserved, not coerced', () => {
+test('LIVE array-merge: a drifted owned scalar that the fragment turns into an array is preserved, not coerced', () => {
   // Run 1 owns a SCALAR `outputStyle`. The user hand-edits it (drift). The fragment
   // then turns `outputStyle` into an ARRAY. The whole-value removal declines on the
   // drifted value, and the array merge must NOT coerce the drifted scalar into an
@@ -2818,7 +2817,7 @@ test('LIVE array-merge BLOCKER-1: a drifted owned scalar that the fragment turns
   ).toBe('custom')
 })
 
-test('LIVE array-merge BLOCKER-1: teardown never deletes a user scalar whose value equals a previously-owned array element', () => {
+test('LIVE array-merge: teardown never deletes a user scalar whose value equals a previously-owned array element', () => {
   // agentplan owns array element `"X"` at `permissions.allow`. The user replaces
   // that whole array with the SCALAR string `"X"` (its canonical hash equals the
   // owned element's). On a later run that drops the key, teardown must NOT read the
@@ -2863,7 +2862,7 @@ test('LIVE array-merge BLOCKER-1: teardown never deletes a user scalar whose val
   expect(readPermissions(root).allow).toBe('X')
 })
 
-test('LIVE array-merge BLOCKER-2: a user duplicate of an owned element is preserved twice, the hash relinquished, and reported', () => {
+test('LIVE array-merge: a user duplicate of an owned element is preserved twice, the hash relinquished, and reported', () => {
   // agentplan owns `WebSearch`. The user appends a SECOND identical `WebSearch`. Its
   // identity is now ambiguous, so BOTH copies must survive, agentplan must own
   // NEITHER (so a later run can never delete the user's copy), and one
@@ -2907,9 +2906,9 @@ test('LIVE array-merge BLOCKER-2: a user duplicate of an owned element is preser
   expect(output).toContain('owned-duplicate-ambiguous')
 })
 
-test('LIVE array-merge BLOCKER-3: a forged empty-hash array lock record grants no authority and never deletes the user key', () => {
+test('LIVE array-merge: a forged empty-hash array lock record grants no authority and never deletes the user key', () => {
   // A forged `owned-array-entries` record with an EMPTY hash list is no authority
-  // (the lenient parser used to accept `[].every(...)` as proof). With ONLY this
+  // (`[].every(...)` is vacuously true, so the parser must not treat it as proof). With ONLY this
   // forged record in the lock and no desired settings, the user's `permissions`
   // key must be left completely alone — never stripped or deleted.
   const root = makeTempWorkspace()
@@ -2956,7 +2955,7 @@ test('LIVE array-merge BLOCKER-3: a forged empty-hash array lock record grants n
   expect(settings.permissions).toEqual({})
 })
 
-test('LIVE array-merge MAJOR-4: dropping one nested owned leaf strips its elements while a kept sibling leaf survives', () => {
+test('LIVE array-merge: dropping one nested owned leaf strips its elements while a kept sibling leaf survives', () => {
   // Run 1 owns BOTH `permissions.allow` and `permissions.deny`. The user extends
   // `deny`. Run 2's fragment drops `deny` (keeps `allow`). The owned `deny` element
   // must be stripped — it does NOT leak forever just because the top-level
@@ -3006,7 +3005,7 @@ test('LIVE array-merge MAJOR-4: dropping one nested owned leaf strips its elemen
   expect(runAgentplan(root, ['doctor']).status).toBe(0)
 })
 
-test('LIVE array-merge MAJOR-5: clean splices agentplan owned elements out, preserves the user element and file, and clears the record', () => {
+test('LIVE array-merge: clean splices agentplan owned elements out, preserves the user element and file, and clears the record', () => {
   // clean must remove agentplan's managed array elements from the user-owned
   // settings file (not orphan them), preserve the user's own element and the file,
   // and — once nothing of ours remains — clear the record so the lock is deleted.
@@ -3045,7 +3044,7 @@ test('LIVE array-merge MAJOR-5: clean splices agentplan owned elements out, pres
 
 test('LIVE array-merge TOML: a datetime sibling of a merged array is preserved byte-for-byte while the array merges surgically', () => {
   // The `policy` key contains an array (`allow`) AND a datetime sibling
-  // (`expires`). The surgical splice (design-08 phase 2) edits ONLY the owned
+  // (`expires`). The surgical splice edits ONLY the owned
   // `allow` leaf, so agentplan's element is appended AND the datetime sibling is
   // preserved byte-for-byte — no fail-closed decline. Only an owned datetime (one
   // agentplan would re-serialize) declines; a user sibling is untouched.
@@ -3099,7 +3098,7 @@ test('LIVE array-merge TOML: a datetime sibling of a merged array is preserved b
 
 test('LIVE array-merge: a top-level TOML datetime settings key is declined alone with the datetime diagnostic, never written as an empty table', () => {
   // A top-level datetime settings key cannot be re-serialized without losing
-  // precision/offset. It is PRE-DECLINED in the plan (design-08 fail-closed) so it
+  // precision/offset. It is PRE-DECLINED in the plan (fail-closed) so it
   // never reaches the whole-value serializer: the key is left unwritten, no empty
   // `[expires]` table is emitted, and the per-key datetime warning fires — the SAME
   // decline-with-diagnostic a datetime gets on the array-containing merge path,
@@ -3205,10 +3204,10 @@ test('LIVE array-merge: a datetime added next to an owned array is preserved and
 })
 
 test('LIVE array-merge TOML: reformatting an owned array to multi-line declines the edit but RETAINS the ownership record', () => {
-  // MAJOR: the conservative TOML splicer cannot edit a multi-line array, so a merge
-  // that needs to touch one declines the WHOLE operation. Before the fix the decline
-  // dropped the `settings-array:` record while agentplan's owned element was still on
-  // disk — orphaning it. The decline must instead RETAIN the prior ownership record.
+  // The conservative TOML splicer cannot edit a multi-line array, so a merge that
+  // needs to touch one declines the WHOLE operation. Dropping the `settings-array:`
+  // record while agentplan's owned element is still on disk would orphan it, so the
+  // decline must RETAIN the prior ownership record.
   const root = makeTempWorkspace()
 
   // Run 1: agentplan owns `policy.allow` (its `BaseRule` element) in a single-line
@@ -3267,14 +3266,13 @@ test('LIVE array-merge TOML: reformatting an owned array to multi-line declines 
 })
 
 test('LIVE array-merge: a declined op re-proves ownership and never grants stale deletion authority over a user element', () => {
-  // BLOCKER (design-08 decline path). A whole-operation decline happens AFTER the
-  // file was parsed and reconciled, so it does NOT mean the file was uninspected:
-  // reconciliation may already have seen that an owned element is gone. The old
-  // blunt retention restored EVERY prior hash on decline, converting that
-  // invalidated evidence back into deletion authority — a stale `allow` element
-  // hash that later marks the user's OWN re-added element as owned and deletes it.
-  // The fix re-proves each prior path against the live document and retains only
-  // what still proves out.
+  // A whole-operation decline happens AFTER the file was parsed and reconciled, so
+  // it does NOT mean the file was uninspected: reconciliation may already have seen
+  // that an owned element is gone. Restoring EVERY prior hash on decline would
+  // convert that invalidated evidence back into deletion authority — a stale `allow`
+  // element hash that later marks the user's OWN re-added element as owned and
+  // deletes it. The decline re-proves each prior path against the live document and
+  // retains only what still proves out.
   const root = makeTempWorkspace()
 
   // Run 1: agentplan owns `permissions.allow: ["BaseA"]` (a scalar element) and
@@ -3366,7 +3364,7 @@ test('LIVE array-merge: a declined op re-proves ownership and never grants stale
 })
 
 test('LIVE array-merge TOML: an array of inline-table (object) elements declines the merge, leaves the file untouched, and re-proves ownership', () => {
-  // MAJOR: `renderTomlValue` has no inline representation for a plain object, so an
+  // `renderTomlValue` has no inline representation for a plain object, so an
   // owned TOML array that contains an inline table cannot be re-rendered — the
   // splice throws and the whole op declines cleanly (no partial write). Ownership is
   // handled by the re-prove path: the owned string element still on disk is RETAINED.
@@ -3756,11 +3754,11 @@ function readCodexPolicy(root: string): Record<string, unknown> {
 }
 
 test('LIVE array-merge TOML: a datetime-decline RE-PROVES a datetime-declined key and never restores stale deletion authority', () => {
-  // BLOCKER-1 (design-08 datetime-decline retention). agentplan owns
+  // Datetime-decline retention. agentplan owns
   // `policy.allow: ["BaseA"]`. The user removes `BaseA`, then the fragment ships a
   // datetime SIBLING (`deadline`) that makes the whole `policy` key datetime-decline.
-  // The OLD blind retention restored the stale `BaseA` element hash, so a later run
-  // that saw the user re-add their OWN `BaseA` claimed and then deleted it. The fix
+  // Blindly restoring the stale `BaseA` element hash would let a later run that sees
+  // the user re-add their OWN `BaseA` claim and then delete it. The decline
   // re-proves the datetime-declined key's prior paths against the live document, so
   // the gone `BaseA` is RELINQUISHED and the user's later `BaseA` is left alone.
   const root = makeTempWorkspace()
@@ -3809,7 +3807,7 @@ test('LIVE array-merge TOML: a datetime-decline RE-PROVES a datetime-declined ke
 })
 
 test('LIVE array-merge TOML: a clean that declines a parsed strip re-proves and keeps only the surviving element, so a later clean never deletes a user re-added element', () => {
-  // design-08 clean data-loss, under the three-phase clean model. agentplan owns
+  // clean data-loss, under the three-phase clean model. agentplan owns
   // `policy.allow: ["A"]` AND `policy.deny: ["B"]`. The user removes `B` and reformats
   // `allow` multi-line (unspliceable). The strip cannot remove the owned `allow`
   // element, so the WHOLE strip DECLINES against a PARSED file. clean RE-PROVES its
@@ -4001,7 +3999,7 @@ test('LIVE clean array: a stripped array element drops its claim, so a later use
 })
 
 test('LIVE settings: a scalar key that MIGRATES to a datetime keeps its ownership record (not orphaned)', () => {
-  // MAJOR (design-08 array-free datetime migration). agentplan owns `model = "x"` and
+  // Array-free datetime migration. agentplan owns `model = "x"` and
   // `deadline = "pending"` (both scalars). The fragment then turns `deadline` into a
   // datetime, which the planner PRE-DECLINES: it is neither rewritten nor removed, so
   // its value stays byte-for-byte on disk. The outcome-driven record builder never
@@ -4057,14 +4055,14 @@ test('LIVE settings: a scalar key that MIGRATES to a datetime keeps its ownershi
 })
 
 test('LIVE settings: a datetime-declined whole-value key whose value the user EDITED is DROPPED, so the user value later survives a teardown', () => {
-  // BLOCKER (design-08 whole-value datetime retention). agentplan owns `deadline =
-  // "pending"`. The user edits it to `"mine"`, then the fragment turns `deadline` into
-  // a datetime, so the array-FREE key is datetime-PRE-DECLINED: its write declines and
-  // `"mine"` is left untouched. The OLD planner blindly carried the prior `hash(
-  // "pending")` forward regardless of the live value, so the lock re-claimed `deadline`
-  // — and when the user later wrote their OWN `deadline = "pending"` and the
-  // declaration was dropped, the stale hash matched and the teardown DELETED the user's
-  // key. The fix RE-PROVES at apply time against the live document: `"mine"` no longer
+  // Whole-value datetime retention. agentplan owns `deadline = "pending"`. The user
+  // edits it to `"mine"`, then the fragment turns `deadline` into a datetime, so the
+  // array-FREE key is datetime-PRE-DECLINED: its write declines and `"mine"` is left
+  // untouched. Carrying the prior `hash("pending")` forward regardless of the live
+  // value would let the lock re-claim `deadline` — and when the user later writes
+  // their OWN `deadline = "pending"` and the declaration is dropped, the stale hash
+  // would match and the teardown would DELETE the user's key. The planner RE-PROVES
+  // at apply time against the live document: `"mine"` no longer
   // hashes to `hash("pending")`, so the claim is DROPPED and the user's later value is
   // never mistaken for ours.
   const root = makeTempWorkspace()
@@ -4146,12 +4144,12 @@ test('LIVE settings: a datetime-declined whole-value key whose value the user ED
 })
 
 test('LIVE settings: a datetime re-prove through a SYMLINKED ANCESTOR retains nothing, so the user value survives a later teardown', () => {
-  // design-08 BLOCKER 2. The apply-time datetime re-prove (`reproveDatetimeDeclinedHashes`)
-  // joined the path, lstat'd only the FINAL component, then read it — WITHOUT the containment
-  // guards the file executor runs. `.codex -> <outside root>` is a symlinked ANCESTOR that
-  // lstat FOLLOWS, so the re-prove read an out-of-root `config.toml`, found the owned value,
-  // and RETAINED a hash for a path the executor classifies UNTOUCHABLE. That stale authority
-  // later let a teardown delete the user's scalar. The fix applies `staysWithinRoot` +
+  // The apply-time datetime re-prove (`reproveDatetimeDeclinedHashes`) must run the same
+  // containment guards as the file executor. `.codex -> <outside root>` is a symlinked
+  // ANCESTOR that lstat FOLLOWS, so a re-prove that lstats only the FINAL component would
+  // read an out-of-root `config.toml`, find the owned value, and RETAIN a hash for a path
+  // the executor classifies UNTOUCHABLE. That stale authority would later let a teardown
+  // delete the user's scalar. The re-prove applies `staysWithinRoot` +
   // `parentRealpathWithinRoot` before reading, so the symlinked-ancestor target retains
   // NOTHING and the ownership claim is dropped.
   const root = makeTempWorkspace()
@@ -4231,7 +4229,7 @@ test('LIVE settings: a datetime re-prove through a SYMLINKED ANCESTOR retains no
 })
 
 test('LIVE clean: an unaccounted record present, clean does NOT strip a settings-array record and leaves the lock byte-for-byte', () => {
-  // design-08 clean BLOCKER 1, the PREFLIGHT. When any unaccounted/malformed record
+  // clean, the PREFLIGHT. When any unaccounted/malformed record
   // forces the lock to be RETAINED byte-for-byte, clean must NOT strip a valid array
   // record's owned element. Stripping the element while the record's claim stays in the
   // retained lock is the split state a later clean could turn on the user's re-add.
@@ -4306,7 +4304,7 @@ test('LIVE clean: an unaccounted record present, clean does NOT strip a settings
 })
 
 test('LIVE clean: a fully-understood lock strips the array element and drops the record with the deleted lock', () => {
-  // design-08 clean BLOCKER 1, the DELETE path. With NO unaccounted/unknown record
+  // clean, the DELETE path. With NO unaccounted/unknown record
   // present the lock is fully understood, so clean strips agentplan's owned element AND
   // drops the record by DELETING the lock. No stale authority can survive, because the
   // whole lock is gone. (A parsed-decline relinquish on this same delete path — element

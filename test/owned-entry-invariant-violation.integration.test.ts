@@ -10,8 +10,8 @@ import type { AgentId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
- * End-to-end proof of the post-edit invariant (design-04 "Post-edit
- * invariant"): a buggy splicer that corrupts NON-MANAGED content must have its
+ * End-to-end proof of the post-edit invariant: a buggy splicer that corrupts
+ * NON-MANAGED content must have its
  * whole surface declined before any bytes land — file untouched, entries
  * declined, nothing claimed in the lock — while every healthy surface in the
  * same run still applies.

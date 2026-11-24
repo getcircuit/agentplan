@@ -4,7 +4,7 @@
 // opencode, `mcpServers` for Gemini). agentplan owns only those named members;
 // everything else in the file — other settings, comments, formatting, sibling
 // servers a user or a harness CLI added — is the user's and must survive every
-// edit untouched (design-04 "Per-format strategy: JSONC").
+// edit untouched.
 //
 // The vendored jsonc-parser does the two hard jobs: fail-closed parsing that
 // tolerates the comments and trailing commas these hand-edited files carry, and
@@ -34,7 +34,7 @@ type JsoncDocument = Record<string, unknown>
 
 /**
  * Birth scaffolding written once, only when the strategy composes a brand-new
- * file, and never owned or updated afterward (design-04). opencode passes its
+ * file, and never owned or updated afterward. opencode passes its
  * `$schema` URL here so a newborn `opencode.json` gets editor autocomplete;
  * Gemini passes nothing. Anything here is residue-free by construction: it is
  * excluded from every managed-entry proof and from the residue the post-edit
@@ -131,7 +131,7 @@ function assignAtPath(
  * True when any object node in the tree has two members with the same property
  * name. jsonc-parser reports NO error for a duplicate key (last-wins on the
  * value), but a file with duplicate keys is ambiguous about which member
- * agentplan would own and edit, so design-04 defines it as unparseable: the
+ * agentplan would own and edit, so it counts as unparseable: the
  * whole surface fails closed. Walks the CST once, since the plain value tree has
  * already collapsed duplicates away.
  */
@@ -287,7 +287,7 @@ function rangeContainsComment(
 
 /**
  * The offset of the single delimiter comma that binds the array element at
- * `index`, or `-1` when there is none to remove. design-08 comment-aware removal:
+ * `index`, or `-1` when there is none to remove. Comment-aware removal:
  *
  * - A NON-last element is bound by the comma AFTER it (before the next element).
  * - The LAST of several elements is bound by the comma BEFORE it (after the
@@ -356,10 +356,10 @@ function createJsoncOwnedEntryStrategy(
     // A non-object root (array, bare literal, or empty content -> undefined tree)
     // is not a settings file we can own entries inside: decline it.
     if (tree === undefined || tree.type !== 'object') return undefined
-    // Duplicate keys are ambiguous ownership: fail closed (design-04).
+    // Duplicate keys are ambiguous ownership: fail closed.
     if (hasDuplicateKeys(tree)) return undefined
     // An integer literal outside the safe range collapses distinct source
-    // configs onto one double: fail closed (design-04, amended).
+    // configs onto one double: fail closed.
     if (hasUnsafeIntegerLiteral(tree, text)) return undefined
     return nodeValue(tree) as JsoncDocument
   }
@@ -446,7 +446,7 @@ function createJsoncOwnedEntryStrategy(
   }
 
   function birthDocument(upserts: { name: string; value: unknown }[]): string {
-    // Compose the initial document directly (design-04): a user-owned file
+    // Compose the initial document directly: a user-owned file
     // holding only the managed entries plus any birth scaffolding. Built as an
     // object and serialized, not by editing an empty file, so scaffolding needs
     // no second edit pass. Null prototype for the same reason as nodeValue: an
@@ -507,7 +507,7 @@ function createJsoncOwnedEntryStrategy(
     // to the value tree, so the kept-empty shape must not read as new residue).
     //
     // The MCP surfaces all use a single-level container (`mcp`, `mcpServers`,
-    // `servers`); deep-path ownership is a deferred design-06 extension.
+    // `servers`); deep-path ownership is not supported.
     const containerKey = containerPath[0]
     const rest: Record<string, unknown> = { ...document }
     const members = { ...containerMembers(document, containerPath) }
@@ -551,7 +551,7 @@ function createJsoncOwnedEntryStrategy(
     entryPath: string[],
     index: number,
   ): string {
-    // COMMENT-AWARE removal (design-08 BLOCKER fix). The vendored `modify(..., index,
+    // COMMENT-AWARE removal. The vendored `modify(..., index,
     // undefined)` removes a generic span from the previous element's end to the
     // array's inner end (last element) or to the NEXT element's start (middle) — a
     // span that SWALLOWS any comment sitting on the neighbor or inside the array.
@@ -585,7 +585,7 @@ function createJsoncOwnedEntryStrategy(
     const target = children[index]
     // A comment wedged INSIDE the element's own token span (an annotated array/
     // object element the user commented within) cannot be removed without deleting
-    // the comment. design-08: never delete a comment — DECLINE this removal instead,
+    // the comment. Never delete a comment — DECLINE this removal instead,
     // leaving the element in place. The caller nets the throw into a decline.
     if (
       rangeContainsComment(text, target.offset, target.offset + target.length)

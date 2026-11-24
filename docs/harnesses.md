@@ -121,21 +121,29 @@ The important rules are:
    Adapters own destinations; the instruction planner filters the ordered source
    stream for each destination.
 
-## Ownership and safety
+## MCP entry shapes
 
-MCP and settings outputs are user-owned config files. Agentplan splices only its
-owned entries and never claims the whole file. The containing-file strategy,
-reserved container key, migration scan, and server mapping all derive from the
-surface declaration.
+Each adapter maps a canonical `mcp` server to its harness's entry shape. Four
+mappers cover the seven harnesses that support MCP; Pi has none.
 
-Doctor checks managed, git-tracked MCP entries for secret-looking literals using
-the env-reference syntax declared by that adapter. Codex additionally warns when
-the project-local `.codex/config.toml` will be ignored because the project is not
-trusted.
+| Canonical        | `mcpServers` (Claude Code, Gemini, Cursor, Junie)         | `vscodeServers` (Copilot)         | `opencode`                              | `codexToml`                  |
+| ---------------- | --------------------------------------------------------- | --------------------------------- | --------------------------------------- | ---------------------------- |
+| container        | `mcpServers`                                              | `servers`                         | `mcp`                                   | `[mcp_servers."<name>"]`     |
+| `command`+`args` | `command`, `args`                                         | `type:"stdio"`, `command`, `args` | `type:"local"`, `command:[cmd,...args]` | `command`, `args`            |
+| `env`            | `env`                                                     | `env`                             | `environment`                           | `.env` table                 |
+| `url`+`headers`  | `url`, `headers`; `type:"http"` on Claude Code and Gemini | `type:"http"`, `url`, `headers`   | `type:"remote"`, `url`, `headers`       | `url`, `.http_headers` table |
+| `cwd`            | dropped                                                   | dropped                           | `cwd`                                   | `cwd`                        |
+| `timeoutMs`      | dropped                                                   | dropped                           | `timeout`                               | `startup_timeout_ms`         |
+| `oauth`          | dropped                                                   | dropped                           | passed through                          | `scopes`, `oauth_resource`   |
+| disabled server  | omitted                                                   | omitted                           | `{ "enabled": false }`                  | `enabled = false`            |
 
-Whole-file instruction, skill, custom-agent, and native-file outputs use lock
-proofs. User edits are preserved; stale content is removed only when ownership
-can still be proved.
+Harnesses that drop `oauth` authorize remote servers interactively at runtime.
+Codex drops a boolean `oauth`, which has nothing to map. Codex reads a
+project's `.codex/config.toml` only when the project is trusted, so `doctor`
+warns when it is not.
+
+How agentplan owns these entries inside user files is in
+[architecture.md](architecture.md#ownership).
 
 ## Detection and gates
 
@@ -157,7 +165,7 @@ settings, or native files; it simply gets no empty MCP artifact.
 4. Import and aggregate the declaration in `src/agents/index.ts`.
 5. Add boundary tests proving every declared surface reaches its runtime
    projection and that sibling surface kinds remain valid.
-6. Regenerate the README support tables.
+6. Run `yarn gen:support-table` to regenerate the README support tables.
 
 Do not add harness branches to planners, duplicate paths in error messages, or
 create a parallel registry. A new surface _kind_ may require shared pipeline
@@ -165,7 +173,5 @@ work; a new harness using existing kinds should not.
 
 ## See also
 
+- [architecture.md](architecture.md): the generate pipeline, ownership and the adapter rule
 - [custom-agents.md](custom-agents.md): portable subagent traits and safety
-- [lifecycle.md](lifecycle.md): generation and materialization
-- [output-families.md](output-families.md): native MCP entry shapes
-- [design/design-07-adapter-owned-surfaces.md](design/design-07-adapter-owned-surfaces.md): architecture decision

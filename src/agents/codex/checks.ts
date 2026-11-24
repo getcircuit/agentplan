@@ -1,5 +1,5 @@
-// Codex-specific correctness checks for the owned-entry MCP surface (design-04
-// "Codex specifics"). Two independent gates, each grounded in a verified Codex
+// Codex-specific correctness checks for the owned-entry MCP surface. Two
+// independent gates, each grounded in a verified Codex
 // runtime fact:
 //
 //   1. Trust (doctor warning): project-local `.codex/config.toml` is read ONLY in
@@ -231,7 +231,7 @@ type ManagedCodexEntries = Record<string, unknown>
  * `http_headers` string maps AND their `args` array, returning one error per
  * offending `server.table.key` / `server.args[i]`. Only fires when the config
  * file is git-tracked (`gitTracked`), because an un-committed local file carrying
- * a literal is the user's own risk, not a repository leak — the design-04 secrets
+ * a literal is the user's own risk, not a repository leak — the secrets
  * gate is specifically about committed files. TOML has no env indirection for an
  * ARBITRARY inline `env`/`http_headers`/`args` value in agentplan's current
  * mapping, so the doctor error is the whole gate: it tells the user to move the

@@ -104,7 +104,7 @@ function mapCodexServer(
 // oauth is already parsed and key-checked by the config validator, so this only
 // maps the known fields into Codex's TOML names. A boolean oauth is dropped
 // silently: it carries no resource or scopes to map, and Codex has no
-// equivalent on/off field. See docs/output-families.md.
+// equivalent on/off field. See docs/harnesses.md.
 function mapCodexOAuth(
   oauth: McpOAuthConfig | undefined,
 ): Pick<CodexMcpEntry, 'oauth_resource' | 'scopes'> {

@@ -92,8 +92,8 @@ function generatedWorkspace(): { configPath: string; root: string } {
         customAgents: ['.agents/agents'],
         skills: { global: ['skills'] },
       },
-      // Every MCP surface owns its entries inside a user-owned file now
-      // (design-04): claudeCode and cursor are enabled here only to exercise
+      // Every MCP surface owns its entries inside a user-owned file:
+      // claudeCode and cursor are enabled here only to exercise
       // the owned-entry MCP splice/preserve path alongside the whole-file
       // instruction/skill/custom-agent artifacts this suite is really about.
       // Codex is explicitly disabled so the fixture's non-MCP whole-file
@@ -118,7 +118,7 @@ function generatedWorkspace(): { configPath: string; root: string } {
  * Every whole-file owned artifact path from the lock, absolute. Owned-entry
  * records are excluded: every MCP surface (opencode.json, .gemini/settings.json,
  * .mcp.json, .cursor/mcp.json, .junie/mcp/mcp.json, .vscode/mcp.json) owns only
- * its server entries inside a user-owned file, never the whole file (design-04),
+ * its server entries inside a user-owned file, never the whole file,
  * so none of them are part of the "every owned artifact is gone" removal set.
  * What remains whole-file-owned here is the instruction copies, skill symlinks,
  * and custom-agent files the fixture also generates.
@@ -197,7 +197,7 @@ test('clean preserves a drifted artifact and retains the lock', () => {
     false,
   )
 
-  // Every MCP surface owns only its entries (design-04): both claudeCode's
+  // Every MCP surface owns only its entries: both claudeCode's
   // `.mcp.json` and cursor's `.cursor/mcp.json` survive clean, with the managed
   // `demo-server` entry spliced out rather than the file deleted.
   expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true)
@@ -675,7 +675,7 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
   //
   // This used to fixture a whole-file `mcp:copilot` record at `.vscode/mcp.json`
   // to exercise the same "shared, non-agentplan dir" prune:false behavior, but
-  // every MCP surface (including copilot) is owned-entries now (design-04):
+  // every MCP surface (including copilot) is owned-entries now:
   // `.vscode/mcp.json` is a path clean will NEVER whole-file-remove regardless
   // of what a lock record's id says (see isOwnedEntrySurfaceFilePath in
   // clean.ts), so it can no longer stand in as a plain whole-file, shared-dir

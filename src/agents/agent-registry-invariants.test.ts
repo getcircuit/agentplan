@@ -62,7 +62,7 @@ describe('Agentplan registry invariants', () => {
 
   test('every nativeFiles root is a dot-prefixed single segment, unique across agents', () => {
     // A nativeFiles surface's `root` is the attribution key native-target matches
-    // an expanded `to` against (design-05/07). Two invariants keep that matching
+    // an expanded `to` against. Two invariants keep that matching
     // sound: (1) a root must be a SINGLE dot-prefixed segment — a non-dot or
     // multi-segment root would either miss the harness dot-dir or widen the
     // anti-dumping allowlist past one home; (2) no two agents may declare the same

@@ -61,7 +61,7 @@ test('parse reads nested env / http_headers sub-tables into the entry value', ()
 })
 
 // Probe evidence, asserted through the strategy: smol-toml's native behaviors are
-// exactly the fail-closed decisions design-04 requires.
+// exactly the fail-closed decisions owned entries require.
 
 test('parse fails closed on a duplicate table (smol-toml rejects natively)', () => {
   // Two `[mcp_servers.foo]` headers redefine the table; smol-toml throws a
@@ -247,7 +247,7 @@ test('residueWithoutEntries reflects a change to a user datetime value', () => {
   )
 })
 
-// The conservative splicer's decline matrix (design-04): applyEntries returns the
+// The conservative splicer's decline matrix: applyEntries returns the
 // input UNCHANGED for any shape it cannot confidently span. The executor turns
 // that into a declined write.
 
@@ -352,7 +352,7 @@ test('a trailing comment after the FINAL managed table survives its removal', ()
 test('a comment BETWEEN an entry’s own assignments stays inside the span (forfeit on edit)', () => {
   // Interior comments are part of the managed entry: a later content line
   // advances the span past them, so replacing the entry replaces them too —
-  // the documented design-04 forfeit.
+  // the accepted forfeit.
   const text = [
     '[mcp_servers.linear]',
     'url = "old"',
@@ -627,7 +627,7 @@ test('root strategy declines EXPLICITLY when an owned object key has a non-conti
   // cannot cover `[a.b]` without swallowing `[c.d]`, so the scanner declines the
   // whole splice (returns the input unchanged) rather than emit a duplicate table
   // or leave stale residue. This mirrors the mcp_servers out-of-order-sub-table
-  // decline; it is the design-06 v1 ceiling (consolidate the table).
+  // decline; it is a known limit (consolidate the table).
   const text = [
     '[a]',
     'mode = "old"',
@@ -865,7 +865,7 @@ test('root strategy: executor declines an upsert over a pre-existing user top-le
   expect(fs.readFileSync(filePath, 'utf8')).toBe(original)
 })
 
-// ── design-08 phase 2: surgical path-level splice primitives ───────────────────
+// ── Surgical path-level splice primitives ───────────────────
 
 /**
  * The splice capability of the settings (root-container) strategy. Present on every

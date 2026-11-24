@@ -300,7 +300,7 @@ test('a removed source agent plans a removal of its stale owned file', () => {
 })
 
 test('a forged custom-agent record at an owned-entry surface path is never removed, but retained', () => {
-  // Data-safety (design-04/06, the 4th removal path from the PR review): a
+  // Data-safety: a
   // forged/stale/migrated custom-agent record whose PATH is a co-authored
   // owned-entry surface — `.claude/settings.json` (a settings surface) or
   // `opencode.json` (an MCP surface) — must NEVER be whole-file removed on

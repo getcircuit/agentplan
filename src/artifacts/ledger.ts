@@ -21,23 +21,23 @@ type ArtifactLedgerRecord = {
  * The per-server entry hashes an owned-entry record proves ownership by: a map
  * from managed server name to the hash of that entry's canonical serialization.
  * Ownership is per entry, not per file, so a user-added server beside these
- * cohabits without touching agentplan's claim (see design-04). An empty map is
+ * cohabits without touching agentplan's claim. An empty map is
  * not authority: a record must claim at least one entry to be read back.
  */
 type OwnedEntryHashes = Record<string, string>
 
 /**
- * The KIND-tagged proof one array-merge path is owned by (design-08). A path is
+ * The KIND-tagged proof one array-merge path is owned by. A path is
  * owned either as an `array` (one content hash per owned ELEMENT, one or more) or
  * as a `scalar` (a single whole-value hash). Recording the kind is what stops
  * teardown from confusing the two: an array's element hash must never authorize
- * deleting a scalar node whose value happens to hash the same (the BLOCKER-1 data
- * loss), and a scalar proof must never be read against an array's element list.
+ * deleting a scalar node whose value happens to hash the same (that would lose
+ * user data), and a scalar proof must never be read against an array's element list.
  */
 type OwnedArrayPathRecord = { kind: 'array' | 'scalar'; hashes: string[] }
 
 /**
- * The per-path ownership proofs a settings array-merge record carries (design-08):
+ * The per-path ownership proofs a settings array-merge record carries:
  * a map from a canonical JSON-path string (e.g. `["permissions", "allow"]`) to the
  * KIND-tagged hash proof agentplan owns at that path. One grain below
  * `OwnedEntryHashes` — there the identity is a KEY name, here it is a per-path
@@ -61,13 +61,13 @@ type OwnedArrayEntryPaths = Record<string, OwnedArrayPathRecord>
  *   user-owned native config file (opencode.json, .gemini/settings.json,
  *   .codex/config.toml). The file belongs to the user; `entries` proves which
  *   server entries are agentplan's, each by the hash of its canonical
- *   serialization (design-04). No whole-file hash exists for these targets.
+ *   serialization. No whole-file hash exists for these targets.
  * - `native-file`: like `file` (whole-file content ownership proven by content
  *   hash) PLUS a recorded `executable` flag, since a native file's exec bit is a
- *   managed property that can drift on its own (design-05). Ownership semantics
+ *   managed property that can drift on its own. Ownership semantics
  *   are identical to `file`; the extra flag only drives exec-bit reconciliation.
  * - `owned-array-entries`: agentplan owns individual ELEMENTS of arrays inside an
- *   owned settings key of a user-owned config file (design-08). The file belongs
+ *   owned settings key of a user-owned config file. The file belongs
  *   to the user; `paths` proves which array elements (and scalar/object leaves)
  *   are agentplan's, each by its canonical content hash, keyed by the JSON path
  *   of the array leaf. A DISTINCT namespace from `owned-entries` (which proves a
@@ -301,7 +301,7 @@ function parseOwnedArtifacts(value: unknown): OwnedArtifact[] {
 /** The owned-entries variant of the ledger union, narrowed for its builder. */
 type OwnedEntryArtifact = Extract<OwnedArtifact, { kind: 'owned-entries' }>
 
-/** The owned-array-entries variant of the ledger union (design-08). */
+/** The owned-array-entries variant of the ledger union. */
 type OwnedArrayArtifact = Extract<
   OwnedArtifact,
   { kind: 'owned-array-entries' }
@@ -310,8 +310,8 @@ type OwnedArrayArtifact = Extract<
 /**
  * Serializes an owned-entry ledger record into its stable on-disk shape: server
  * names sorted so the emitted proof map is deterministic across runs, which
- * keeps the lock diff-clean when a user commits these files (design-04's "safe
- * to commit" guarantee). The input's own key order is never trusted.
+ * keeps the lock diff-clean when a user commits these files. The input's own
+ * key order is never trusted.
  */
 function serializeOwnedEntryRecord(record: {
   id: string
@@ -334,8 +334,7 @@ function serializeOwnedEntryRecord(record: {
  * Serializes a settings array-merge record into its stable on-disk shape: path
  * keys sorted, and each path's element-hash set sorted, so the emitted proof map
  * is deterministic across runs and the lock stays diff-clean when a user commits
- * these files (design-04's "safe to commit" guarantee, at design-08's finer
- * grain). Element order is semantic in the FILE but not in this proof set, so
+ * these files. Element order is semantic in the FILE but not in this proof set, so
  * sorting the hashes here never affects what is written to the target.
  */
 function serializeOwnedArrayEntryRecord(record: {

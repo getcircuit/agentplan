@@ -54,7 +54,7 @@ type GenerateReport = {
    */
   ownedEntryArtifacts: GenerateSurfaceRow[]
   /**
-   * Owned settings key rows (design-06): one row per managed top-level key spliced
+   * Owned settings key rows: one row per managed top-level key spliced
    * into a user-owned harness config file, in `file :: key` form, verbed per key
    * like the MCP rows. Sourced from the executor's per-entry outcomes (surfaceId
    * 'settings') on a real run and from the planned settings operations on a dry
@@ -63,7 +63,7 @@ type GenerateReport = {
    */
   settingsOwnedEntryArtifacts: GenerateSurfaceRow[]
   /**
-   * Array elements the design-08 merge preserved and left to the user, tagged
+   * Array elements the array merge preserved and left to the user, tagged
    * with their target file, key, path, and reason. Rendered as a "Settings array
    * merge:" note grouped by reason. Empty on a dry run (no merge executes) and in
    * the common case (every element merged cleanly).
@@ -77,7 +77,7 @@ type GenerateReport = {
   skillArtifacts: GenerateSurfaceRow[]
   /** Custom-agent rows: per-harness subagent definition files. */
   customAgentArtifacts: GenerateSurfaceRow[]
-  /** Native-file rows: whole-file harness artifacts (design-05). */
+  /** Native-file rows: whole-file harness artifacts. */
   nativeFileArtifacts: GenerateSurfaceRow[]
 }
 
@@ -125,7 +125,7 @@ export function buildGenerateReport(
         ownedEntryOutcomesForSurface(applied?.ownedEntryOutcomes, 'mcp'),
       )
 
-  // Owned settings keys (design-06): the same split, from the 'settings'-surface
+  // Owned settings keys: the same split, from the 'settings'-surface
   // outcomes on a real run and the planned settings operations on a dry run. Kept
   // apart from the MCP rows so a settings write reports under its own header and
   // shows up in a dry run, instead of being lumped under the MCP section.
@@ -138,7 +138,7 @@ export function buildGenerateReport(
         ownedEntryOutcomesForSurface(applied?.ownedEntryOutcomes, 'settings'),
       )
 
-  // design-08 declined elements come only from a real run's merge execution.
+  // Declined array elements come only from a real run's merge execution.
   const settingsArrayMergeDeclined = applied?.settingsArrayMergeDeclined ?? []
 
   const canonicalWritePlanned = result.surfacePlans.some((surface) =>
@@ -297,7 +297,7 @@ function ownedEntryPlanRows(
 
 /**
  * Derives planned per-key pseudo-rows for the dry-run report from the array-merge
- * operations (design-08), in the executed rows' vocabulary. Ownership decisions
+ * operations, in the executed rows' vocabulary. Ownership decisions
  * (per-element proofs) run at touch time, so a dry run shows each array-containing
  * key as a plain 'written' row under "Settings keys:", beside the whole-value ones.
  */
@@ -469,7 +469,7 @@ export function formatGenerateReportText(report: GenerateReport): string {
   return lines.join('\n')
 }
 
-/** The human-readable label for each design-08 decline reason. */
+/** The human-readable label for each array-merge decline reason. */
 const ARRAY_MERGE_REASON_LABEL: Record<
   SettingsArrayDeclined['reason'],
   string
@@ -481,7 +481,7 @@ const ARRAY_MERGE_REASON_LABEL: Record<
 }
 
 /**
- * Appends the "Settings array merge:" note (design-08): the array elements the
+ * Appends the "Settings array merge:" note: the array elements the
  * merge preserved and left to the user, grouped by reason so a reader sees at a
  * glance what was NOT touched and why. Suppressed when nothing was declined.
  */

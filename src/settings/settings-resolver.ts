@@ -1,4 +1,4 @@
-// The production settings owned-entry strategy resolver (design-06). Like
+// The production settings owned-entry strategy resolver. Like
 // the MCP resolver, clean and doctor must decide how to parse and splice a
 // settings target from the LOCK ALONE — no surface config is in scope at
 // clean/doctor time. This maps a `settings-entries:<surfaceId>` record to its ROOT
@@ -46,7 +46,7 @@ function resolveSettingsOwnedEntryStrategy(
 
 /**
  * Builds the array-element STRIP operation `clean` runs against one
- * `settings-array:<surfaceId>` record (design-08), or `undefined` when the record
+ * `settings-array:<surfaceId>` record, or `undefined` when the record
  * names no registered surface (an unknown/tampered id or path). The operation has
  * an EMPTY `desired`, so the merge reconciles every owned array leaf against
  * nothing — splicing agentplan's owned elements out while preserving the user's

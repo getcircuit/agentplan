@@ -19,7 +19,7 @@ afterEach(() => {
 /**
  * The rendered owned-entry targets for one server's arrow line (`name -> a, b, c`)
  * in the text list output, split and SORTED. The list projection is now
- * surfaceId-sorted (design-07 `.3`), so tests compare the target set, not the
+ * surfaceId-sorted, so tests compare the target set, not the
  * exact rendered position.
  */
 function arrowTargets(stdout: string, serverName: string): string[] {
@@ -37,7 +37,7 @@ function makeTempWorkspace(): string {
   // Detection probes HOME, so the spawned CLI must never see the developer's
   // real home. The fake home carries the opencode marker (a detected universal
   // agent) plus the cursor marker, so both MCP surfaces are detection-defaulted.
-  // Every MCP surface owns its entries inside a user-owned file (design-04), so
+  // Every MCP surface owns its entries inside a user-owned file, so
   // the MCP lifecycle these tests exercise is the owned-entry one.
   const fakeHome = realPath.join(workspaceRoot, '.fake-home')
 
@@ -127,10 +127,10 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
   )
   // A declared server renders one line with its materialized owned-entry
   // targets (opencode + cursor are detection-defaulted via the fake home).
-  // Order-insensitive (design-07 `.3`): the projection is surfaceId-sorted, so the
+  // Order-insensitive: the projection is surfaceId-sorted, so the
   // rendered target list is compared as a set (split + sort before compare).
   expect(arrowTargets(result.stdout, 'docs')).toEqual(['cursor', 'opencode'])
-  // Every MCP surface is owned-entries (design-04): the whole-file target-status
+  // Every MCP surface is owned-entries: the whole-file target-status
   // block is gone, so no per-target or inactive rows appear.
   expect(result.stdout).not.toContain('inactive-target')
   expect(result.stdout).not.toContain('targets managed')
@@ -163,7 +163,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   const textList = runAgentplan(workspaceRoot, ['list', '--text'])
 
   expect(textList.status).toBe(0)
-  // Every MCP surface is owned-entries (design-04): the whole-file target-status
+  // Every MCP surface is owned-entries: the whole-file target-status
   // block is gone, so no per-target rows appear.
   expect(textList.stdout).not.toContain('targets managed')
   expect(textList.stdout).not.toMatch(/managed-in-sync\s+cursor/)
@@ -173,7 +173,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   // A declared-but-disabled server renders without an arrow.
   expect(textList.stdout).toMatch(/archived \(disabled\)/)
   // The enabled server renders with its materialized owned-entry targets.
-  // Order-insensitive (design-07 `.3`): split + sort before compare.
+  // Order-insensitive: split + sort before compare.
   expect(arrowTargets(textList.stdout, 'docs')).toEqual([
     'claudeCode',
     'cursor',
@@ -186,7 +186,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   const output = JSON.parse(jsonList.stdout)
 
   // All three enabled surfaces project through the owned-entry path; the
-  // whole-file target table is empty. Order-insensitive (design-07 `.3`): the
+  // whole-file target table is empty. Order-insensitive: the
   // projection is surfaceId-sorted, so compare the target sets (sort before compare).
   expect([...output.mcp.desiredTargets].sort()).toEqual([
     'claudeCode',
@@ -306,13 +306,13 @@ test('list JSON exposes MCP artifact status collections', () => {
   expect(result.status).toBe(0)
   const output = JSON.parse(result.stdout)
 
-  // Owned-entry surfaces (design-04) have no whole-file staleness projection:
+  // Owned-entry surfaces have no whole-file staleness projection:
   // the lock still claims the entries it wrote, so the config change stays
   // invisible to list until the next generate updates the entries in place.
   expect(output.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
   })
-  // Order-insensitive (design-07 `.3`): sort before compare.
+  // Order-insensitive: sort before compare.
   expect([...output.mcp.desiredTargets].sort()).toEqual(['cursor', 'opencode'])
   expect([...output.mcp.materializedTargets].sort()).toEqual([
     'cursor',
@@ -351,7 +351,7 @@ test('list JSON carries a lean skills summary without the full per-skill array',
 
 test('doctor surfaces a tampered managed MCP entry; list stays a lock projection', () => {
   // Under whole-file ownership, list itself surfaced a managed-drifted row for
-  // a tampered artifact. Owned-entry drift judgement (design-04) lives in
+  // a tampered artifact. Owned-entry drift judgement lives in
   // doctor's per-entry disk check instead: list projects only the lock and
   // config (no disk proof), so it keeps rendering the healthy summary, while
   // doctor names the edited entry and explains the preserved-as-yours outcome.

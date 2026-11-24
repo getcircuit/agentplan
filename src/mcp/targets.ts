@@ -1,7 +1,7 @@
 // MCP lock-ledger identity and previous-ownership readers.
 //
 // Every MCP surface owns per-server entries inside a user-owned native config
-// file now (design-04): the owned-entry planner materializes them and records
+// file now: the owned-entry planner materializes them and records
 // `mcp-entries:<id>` ledger entries. This module carries the two ledger-id
 // namespaces plus the readers that recover a lock's *whole-file* MCP ownership,
 // which survives only to clean up after retired whole-file surfaces and to feed
@@ -24,8 +24,8 @@ const MCP_LEDGER_PREFIX = 'mcp:'
  *
  * It is disjoint from `MCP_LEDGER_PREFIX` by construction: an id starting with
  * `mcp-entries:` cannot also start with `mcp:` (the fourth character is `-`, not
- * `:`) and vice versa. That disjointness is the mixed-rollout guarantee from
- * design-04 — while an old lock still carries whole-file `mcp:<id>` records and
+ * `:`) and vice versa. That disjointness is the mixed-rollout guarantee —
+ * while an old lock still carries whole-file `mcp:<id>` records and
  * new runs write per-entry `mcp-entries:<id>` records into the same lock, the
  * ownership reader can never double-count a surface across the two shapes.
  */
@@ -40,7 +40,7 @@ function mcpLedgerId(surfaceId: string): string {
  * The ledger id an owned-entry MCP surface records its per-server ownership
  * under. Disjoint from `mcpLedgerId` by the prefix construction above, so a
  * whole-file `mcp:<id>` record and a per-entry `mcp-entries:<id>` record for the
- * same surface never alias during a mixed rollout (design-04).
+ * same surface never alias during a mixed rollout.
  */
 function mcpOwnedEntriesLedgerId(surfaceId: string): string {
   return `${MCP_OWNED_ENTRIES_LEDGER_PREFIX}${surfaceId}`

@@ -220,7 +220,7 @@ test('removing the last managed entry drops the emptied container key entirely',
 `
   const output = opencode.applyEntries(text, [], ['linear'])
   const doc = opencode.parse(output)
-  // design-04: the file is left WITHOUT an mcp section, not with an empty {}.
+  // The file is left WITHOUT an mcp section, not with an empty {}.
   expect(doc).toBeDefined()
   expect('mcp' in asRecord(doc)).toBe(false)
   // The user's other settings survive.
@@ -228,7 +228,7 @@ test('removing the last managed entry drops the emptied container key entirely',
 })
 
 test('last-entry removal keeps an emptied container when a user comment remains inside it', () => {
-  // design-04 (amended): user-authored content is never destroyed, and that
+  // User-authored content is never destroyed, and that
   // outranks removing the section. The comment sits inside the container but
   // outside the removed entry, so it survives the entry splice — the container
   // is kept as an empty object around it instead of being dropped with it.
@@ -254,7 +254,7 @@ test('last-entry removal keeps an emptied container when a user comment remains 
 
 test('a comment attached inside the REMOVED entry is forfeit and the container drops', () => {
   // Comments within the removed entry's own span are part of the entry (the
-  // documented design-04 forfeit); once the entry goes, nothing user-authored
+  // accepted forfeit); once the entry goes, nothing user-authored
   // remains inside the container, so the emptied container key drops as usual.
   const text = `{
   "theme": "dark",
@@ -416,7 +416,7 @@ test('root strategy residue drops owned keys but reflects a user sibling change 
   ).not.toBe(hashCanonicalValue(settings.residueWithoutEntries(c, ['model'])))
 })
 
-// Comment-aware array element removal (design-08 splice primitive). The root
+// Comment-aware array element removal (the array-merge splice primitive). The root
 // settings strategy exposes `splice.removeArrayElementAtPath`; it must delete only
 // the element and its binding comma, never an adjacent or interior comment.
 

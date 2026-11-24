@@ -160,13 +160,13 @@ test('Gemini omits a disabled server while opencode persists it as an entry', ()
   ])
 })
 
-// design-07 `.8`: the planner gates each surface on its `targetId` (the
+// The planner gates each surface on its `targetId` (the
 // `targets.<agentId>` key), NEVER on its `surfaceId` (which keys the lock
-// record). Every real MCP surface has `surfaceId === targetId`, so the prior
-// `surfaceId as AgentId` gate was byte-identical yet latent-wrong: a surface
-// whose identity differs from its gate would have been controlled by the wrong
-// key. This synthetic surface has `surfaceId !== targetId` to lock the
-// decoupling in and prevent regression.
+// record). Every real MCP surface has `surfaceId === targetId`, so a
+// `surfaceId as AgentId` gate would behave identically yet be latent-wrong: a
+// surface whose identity differs from its gate would be controlled by the
+// wrong key. This synthetic surface has `surfaceId !== targetId` to lock the
+// decoupling in.
 const decoupledSurface: OwnedEntryMcpTarget = {
   surfaceId: 'lockRecordId',
   // Gate on opencode; the surface's identity ('lockRecordId') is deliberately

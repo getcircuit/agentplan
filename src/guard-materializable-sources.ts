@@ -176,8 +176,8 @@ function declaredSourceCandidates(
 }
 
 /**
- * The nativeFiles surface's contribution to the overlap check (design-05,
- * "Ownership and lifecycle"): each fold-resolved `from` is a SOURCE candidate
+ * The nativeFiles surface's contribution to the overlap check: each
+ * fold-resolved `from` is a SOURCE candidate
  * (agentplan reads it) and each declared `to` is a dynamic OUTPUT candidate
  * (agentplan writes it). Routing both through the shared engine rejects a
  * `from`==`to`, a `from` that reads an agentplan-generated file, and any other
@@ -208,7 +208,7 @@ function nativeFileGuardCandidates(
 }
 
 /**
- * The settings surface's contribution to the overlap check (design-06, major 5):
+ * The settings surface's contribution to the overlap check:
  * each declared `sources.settings` `from` fragment is a SOURCE candidate
  * (agentplan reads it) and each declared `to` config file is a dynamic OUTPUT
  * candidate (agentplan writes keys into it). Routing both through the shared

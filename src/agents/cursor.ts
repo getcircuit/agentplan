@@ -14,7 +14,7 @@ import { field, unsupported } from '../custom-agents/trait-bindings.ts'
  * The per-server value Cursor writes under `mcpServers.<name>` in its project
  * `.cursor/mcp.json`, or `undefined` to OMIT the server. Cursor's UI writes
  * project-scope servers into the same `.cursor/mcp.json`, so agentplan owns only
- * its own server entries via the owned-entry planner (design-04), not the whole
+ * its own server entries via the owned-entry planner, not the whole
  * file. Cursor omits the remote transport `type` (unlike Claude Code), so no
  * options are passed. A disabled server maps to `undefined` (omitted): Cursor
  * has no in-file disabled stub.

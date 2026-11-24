@@ -91,7 +91,7 @@ type DiagnosticCode =
   | 'mcp-owned-entry-migration-deferred'
   // Orphan cleanup (generate.ts): a whole-file lock claim with an unrecognized
   // id points at an owned-entry surface path. The file is user-owned by
-  // declaration (design-04) and is never whole-file-removed; the stale claim is
+  // declaration and is never whole-file-removed; the stale claim is
   // dropped from the rebuilt lock.
   | 'mcp-owned-entry-stale-claim'
   // Owned-entry secrets gate (doctor): a secret-looking literal in a managed
@@ -210,15 +210,15 @@ type DiagnosticCode =
   // diagnostic's message/source, so the code names the condition, not the harness.
   | 'mcp-remote-oauth-runtime'
   | 'mcp-pending-approval'
-  // Codex owned-entry MCP surface (agents/codex/*, design-04).
+  // Codex owned-entry MCP surface (agents/codex/*).
   | 'codex-project-untrusted'
   | 'codex-secret-literal'
-  // nativeFiles extends-resolution fold (native-files-resolve.ts, design-05).
+  // nativeFiles extends-resolution fold (native-files-resolve.ts).
   // Structural and fold-level config errors, raised before any expansion.
   | 'native-file-entry-shape'
   | 'native-file-duplicate-to'
   | 'native-file-drop-no-match'
-  // nativeFiles planner (native-files-plan.ts, design-05). Source-classification,
+  // nativeFiles planner (native-files-plan.ts). Source-classification,
   // expansion, and expanded-set validation errors, raised after the fold.
   | 'native-file-source-missing'
   | 'native-file-source-is-dir'
@@ -234,7 +234,7 @@ type DiagnosticCode =
   // corrupt/migrated claim) preserved instead of whole-file removed, mirroring
   // the MCP path's `mcp-owned-entry-stale-claim`.
   | 'native-file-owned-entry-stale-claim'
-  // settings extends-resolution fold (settings/settings-resolve.ts, design-06).
+  // settings extends-resolution fold (settings/settings-resolve.ts).
   // Structural, target-attribution, and per-key semantic errors raised while
   // folding `sources.settings` into the effective owned `(to, key)` set.
   | 'settings-entry-shape'
@@ -247,13 +247,13 @@ type DiagnosticCode =
   | 'settings-key-missing'
   | 'settings-duplicate-key'
   | 'settings-drop-no-match'
-  // settings planner (settings/settings-plan.ts, design-06). Raised after the
+  // settings planner (settings/settings-plan.ts). Raised after the
   // fold, when two DECLARED `to` spellings of one config layer canonicalize to
   // the same settings file — an ambiguous ownership identity the fold cannot
   // dedupe (it keys on the exact declared `to`), mirroring the nativeFiles
   // expansion collision.
   | 'settings-target-collision'
-  // settings apply (apply.ts, design-06). Raised AFTER execution when a settings
+  // settings apply (apply.ts). Raised AFTER execution when a settings
   // owned-entry operation was DECLINED at the file level (the target could not be
   // parsed, a containment guard refused it, or its layout prevented a clean
   // per-key splice — e.g. an owned object key whose sub-table is non-contiguous).
@@ -261,7 +261,7 @@ type DiagnosticCode =
   // would be silent. Distinct from a per-key drift decline, which is expected and
   // stays quiet.
   | 'settings-write-declined'
-  // settings array-element merge (settings/settings-merge.ts, design-08). Raised
+  // settings array-element merge (settings/settings-merge.ts). Raised
   // per DISPUTED array element the merge preserved and left to the user instead
   // of merging: a `user-squatter-collision` (the user independently wrote an
   // element equal to one we desire, never owned on disk) or an
@@ -269,7 +269,7 @@ type DiagnosticCode =
   // re-add it). A warning, never fatal — the merge continues and every other
   // element lands.
   | 'settings-array-merge-declined'
-  // settings array-element merge (settings/settings-merge.ts, design-08). Raised
+  // settings array-element merge (settings/settings-merge.ts). Raised
   // per owned top-level key left UNTOUCHED because rewriting it would re-serialize
   // a TOML datetime (a `Date`/`TomlDate`) and lose its precision or offset.
   // agentplan retains no source literal, so a datetime is handled fail-closed:

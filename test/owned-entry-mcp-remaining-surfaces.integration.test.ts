@@ -16,8 +16,8 @@ import type { AgentId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
- * End-to-end coverage for the four MCP surfaces that became owned-entry after the
- * design-04 ownership audit (extending opencode/gemini/codex): Claude Code
+ * End-to-end coverage for the four owned-entry MCP surfaces beyond
+ * opencode/gemini/codex: Claude Code
  * (`.mcp.json`), Cursor (`.cursor/mcp.json`), Junie (`.junie/mcp/mcp.json`), and
  * Copilot/VS Code (`.vscode/mcp.json`, container key `servers`). Driven through
  * the PRODUCTION planner, apply, doctor, and clean — no injected strategy.

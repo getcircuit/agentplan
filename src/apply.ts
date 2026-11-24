@@ -85,7 +85,7 @@ type CustomAgentsOutputs = {
  * owned-entries — a declined squatter or a drifted file must not be recorded.
  * So `operations` executes through the standard surface loop, then the ledger
  * is rebuilt here from `desired`, `prior`, and the write/removal outcomes via
- * `deriveNativeFileLedger` (design-05 transition table). Structural on purpose.
+ * `deriveNativeFileLedger`. Structural on purpose.
  */
 type NativeFilesOutputs = {
   operations: ArtifactOperations
@@ -97,8 +97,8 @@ type NativeFilesOutputs = {
 
 /**
  * The slice of the settings surface the transaction needs: the grouped owned-entry
- * operations that splice owned top-level keys into user-owned config files
- * (design-06). Structural on purpose, like the other surface slices. They ride
+ * operations that splice owned top-level keys into user-owned config files.
+ * Structural on purpose, like the other surface slices. They ride
  * their OWN surface plan (surfaceId 'settings') in the pre-lock loop, executed
  * through the same owned-entry executor as the MCP operations and after them, so
  * on a co-hosted file (`.codex/config.toml`, `opencode.json`,
@@ -110,7 +110,7 @@ type NativeFilesOutputs = {
 type SettingsOutputs = {
   operations: OwnedEntryOperation[]
   /**
-   * The array-element merge operations (design-08): array-containing owned keys
+   * The array-element merge operations: array-containing owned keys
    * spliced by element provenance. They fold into the same per-file write as
    * `operations` through `executeFileSteps`, so a co-hosted file's array-free and
    * array-containing keys land in one transaction.
@@ -118,7 +118,7 @@ type SettingsOutputs = {
   mergeOperations: SettingsMergeOperation[]
   /**
    * The prior whole-value hashes to RETAIN for datetime-pre-declined keys
-   * (design-08 MAJOR). Merged into the settings ledger records AFTER the shared
+   * Merged into the settings ledger records AFTER the shared
    * owned-entry builder runs, so a pre-declined key agentplan still owns is never
    * orphaned while the shared owned-entry / MCP ledger path stays untouched.
    */
@@ -174,7 +174,7 @@ type ApplyResult = {
    */
   settingsDeclinedDiagnostics: Diagnostic[]
   /**
-   * One entry per array element the design-08 merge preserved and left to the
+   * One entry per array element the array merge preserved and left to the
    * user instead of merging (a `user-squatter-collision` or an
    * `owned-element-removed`), tagged with the target file. The caller turns each
    * into a `settings-array-merge-declined` WARNING and the generate report groups
@@ -185,7 +185,7 @@ type ApplyResult = {
     rootRelativePath: string
   })[]
   /**
-   * One entry per owned settings key the design-08 merge left untouched because
+   * One entry per owned settings key the array merge left untouched because
    * rewriting it would re-serialize a TOML datetime (losing precision/offset),
    * tagged with the target file. The caller turns each into a
    * `settings-array-merge-datetime-unsupported` WARNING. Empty in the common case
@@ -205,17 +205,15 @@ type ApplyResult = {
  * unified lock, and the schema. The preflight runs BEFORE any output is written,
  * so a cross-surface path collision (e.g. a native `to` colliding with a
  * custom-agent output) aborts with nothing on disk. The lock write follows every artifact write,
- * including the skills runtime, so a crash in between leaves artifacts whose
- * byte-identical content the next run re-adopts, never a ledger that claims
- * files that were not written. This lock-written-last ordering is load-bearing
- * for the non-clobber ownership invariant and is pinned by a test, so do not
- * reorder the lock write earlier in this function.
+ * including the skills runtime, so a crash in between can leave unclaimed
+ * artifacts but never a lock that claims something that was not written. A
+ * test pins this order; keep the lock write last.
  *
- * Recovery from a mid-run kill (the process dies after some artifacts are
- * written but before the lock lands) is simply to rerun `agentplan generate`:
- * the next run re-adopts the already-written artifacts as managed (their bytes
- * match what it would write, so they read as unchanged) and writes the lock that
- * records them. No partial state needs manual cleanup.
+ * After a mid-run kill, rerun `agentplan generate`. Instruction files whose
+ * bytes match the output are adopted again. Native files and MCP or settings
+ * entries need a lock record to be claimed, so the next run treats an
+ * unclaimed one as the user's and warns; delete it by hand to let agentplan
+ * write it again.
  */
 function applyGenerateOutputs({
   configPath,
@@ -327,8 +325,7 @@ function applyGenerateOutputs({
   )
 
   // Owned-entry operations are grouped by their target file and executed in ONE
-  // containing-file write per file (design-04 "one containing-file write per
-  // apply"), BEFORE the surface loop below. A co-hosted file — an MCP block AND
+  // containing-file write per file, BEFORE the surface loop below. A co-hosted file — an MCP block AND
   // settings keys — thus lands in a single transaction instead of two sequential
   // writes, so a crash between the two ops can never leave it half-materialized.
   // The two surfaces write DISJOINT files from these owned-entry targets, so
@@ -378,7 +375,7 @@ function applyGenerateOutputs({
 
       // A settings write DECLINED at the file level wrote zero bytes for the
       // target's owned keys. Surface it loudly: without a diagnostic the keys
-      // silently never land (the exact silent-failure class design-06's splicer
+      // silently never land (the exact silent failure the owned-entry splicer
       // guards against). A per-KEY drift decline is expected and quiet — the
       // fileResult is 'declined' only for a whole-operation refusal.
       if (
@@ -394,7 +391,7 @@ function applyGenerateOutputs({
       if (record) ownedEntryLedger.push(record)
     }
 
-    // Array-element merge operations (design-08) ride the same tagged outcomes
+    // Array-element merge operations ride the same tagged outcomes
     // list as the whole-value settings ops — their per-key outcome renders under
     // the same "Settings keys:" section — but carry two extra products: the
     // element-level `settings-array:<id>` lock record, and the disputed elements
@@ -437,7 +434,7 @@ function applyGenerateOutputs({
     }
   }
 
-  // Settings-local (design-08 BLOCKER): carry each datetime-PRE-DECLINED whole-value
+  // Settings-local: carry each datetime-PRE-DECLINED whole-value
   // key's prior hash forward into the settings ledger records the shared builder
   // just produced, so a key agentplan still owns (its value is left untouched on
   // disk) is not orphaned by the outcome-rebuilt lock. The retain decision is
@@ -478,7 +475,7 @@ function applyGenerateOutputs({
 
   // The native-file ledger is built from execution OUTCOMES, not the plan: a
   // declined squatter or a drifted file must not be recorded, and a declined
-  // update must retain its prior record (design-05 transition table). The
+  // update must retain its prior record. The
   // surface's own SurfacePlan.ledger is empty for exactly this reason.
   const nativeFileLedger = nativeFilesOutputs
     ? deriveNativeFileLedger(
@@ -575,7 +572,7 @@ function applyGenerateOutputs({
 /**
  * One heterogeneous file step's product, tagged so the caller routes it back to
  * the operation that produced it: a whole-value owned-entry outcome, or a
- * design-08 array-merge edit (which additionally carries its element record and
+ * array-merge edit (which additionally carries its element record and
  * declined elements). Both fold into one per-file `executeFileSteps` write.
  */
 type SettingsFilePayload =
@@ -611,7 +608,7 @@ function ownedEntryFileStep(
   }
 }
 
-/** The array-merge file step (design-08): wraps `computeSettingsMergeEdit`. */
+/** The array-merge file step: wraps `computeSettingsMergeEdit`. */
 function settingsMergeFileStep(
   operation: SettingsMergeOperation,
 ): FileStep<SettingsFilePayload> {
@@ -640,7 +637,7 @@ function settingsMergeFileStep(
  * settings merge op — which live across surfaces — share ONE containing-file
  * write. Insertion order per file is surface-major, and WITHIN the settings
  * surface the whole-value ops precede the merge ops, so a key migrating between
- * the two shapes is removed before it is re-adopted (design-08). Each step sees
+ * the two shapes is removed before it is re-adopted. Each step sees
  * the previous step's in-memory edit, identical to the old write-then-reread.
  */
 function executeOwnedEntryOperationsByFile(
@@ -809,7 +806,7 @@ function collisionKey(artifactPath: string, caseInsensitive: boolean): string {
  * Fails loudly when two pre-lock surfaces collide on the filesystem. Two kinds of
  * ownership are checked in one pass: whole-file paths (writes, removals, links)
  * must have exactly one owning surface; owned-entry operations may co-host a file
- * (an MCP block plus settings keys, design-06) only when their top-level
+ * (an MCP block plus settings keys) only when their top-level
  * key-spaces are disjoint, and may never coincide with a whole-file path. A
  * collision means a planning mistake, not a tolerable case, so it throws before
  * any byte is written. Case-folded when the workspace filesystem is
@@ -853,7 +850,7 @@ function assertSurfacesDisjoint(
   const ownedKeyOwnerByPath = new Map<string, Map<string, string>>()
 
   for (const surface of surfaces) {
-    // Both whole-value owned-entry ops AND array-merge ops (design-08) claim
+    // Both whole-value owned-entry ops AND array-merge ops claim
     // top-level keys of a user-owned file; they must be disjoint from each other,
     // from an MCP block, and from a whole-file path. The two share the (file,
     // key-space) rule, so they compose into one claim list per surface.
@@ -894,8 +891,8 @@ function assertSurfacesDisjoint(
 
 /**
  * Every (file, top-level key-space) claim a surface makes through a per-entry
- * splice: its whole-value owned-entry operations AND its array-merge operations
- * (design-08). Both own top-level keys of a user-owned file and share the
+ * splice: its whole-value owned-entry operations AND its array-merge operations.
+ * Both own top-level keys of a user-owned file and share the
  * disjointness rule, so the check treats them uniformly. Array-free and
  * array-containing keys of one file never overlap by construction (the planner
  * splits on shape), so a settings file's two ops are always disjoint here.
@@ -923,7 +920,7 @@ function ownedKeyClaims(
  * block key. A root container (`containerPath` is `[]`, the settings surface)
  * claims each UPSERT as its own top-level key; a REMOVAL relinquishes a key rather
  * than claiming it, so it is excluded — this is what lets a settings key MIGRATE
- * between the whole-value path (which removes it) and the design-08 array-merge
+ * between the whole-value path (which removes it) and the array-merge
  * path (which adopts it) in one run without a false self-collision, the two ops
  * folding remove-then-add in order. Read from the strategy's `containerPath`, the
  * single source of truth for placement.
@@ -940,7 +937,7 @@ function ownedEntryTopLevelKeys(operation: OwnedEntryOperation): string[] {
  * The root-relative paths a surface WHOLLY owns as outcome-producing work:
  * whole-file writes, removals, link writes, and link removals. ensureDirs produce
  * no outcomes, so they are ignored. Owned-entry operations are deliberately
- * EXCLUDED — they never own a whole file (design-04), and their disjointness is
+ * EXCLUDED — they never own a whole file, and their disjointness is
  * judged at (file, key-space) granularity in the owned-entry pass above, not by
  * whole-path ownership. A sibling surface writing DIFFERENT files beside an
  * owned-entry file (the codex custom-agents surface's `.codex/agents/*.toml` next

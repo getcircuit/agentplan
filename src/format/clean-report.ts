@@ -64,7 +64,7 @@ function ownedEntryRows(reports: CleanOwnedEntryReport[]): {
 }
 
 /**
- * One display row per owned-array-entries record (design-08): the managed array
+ * One display row per owned-array-entries record: the managed array
  * elements agentplan spliced out of a user-owned settings file. 'removed' shows the
  * strip landed; 'relinquished' shows agentplan gave up the record on the delete path
  * because it could not splice its element out of a parsed file (the element is left,

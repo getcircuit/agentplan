@@ -132,10 +132,22 @@ writes anything.
 
 ## How it works
 
-agentplan parses each source file once. Each harness declares how it receives
-each field: as a native field, as the file name, as a launch command, or not at
-all. A field the harness cannot receive withholds a `readonly: true` agent and
-turns a `surface: primary` agent into a delegate.
+agentplan parses each source file once. Each harness adapter declares how it
+receives each field: as a native field, as the file name, as a launch command,
+or not at all. What happens when a harness cannot receive a field depends on
+the field, not the harness:
+
+- A field that restricts capability, `readonly`, withholds the agent from that
+  harness. Writing it without the restriction would grant more than you
+  declared.
+- A field that only changes presentation, `surface`, is dropped with a notice,
+  or shown as a launch command where the harness supports it outside the file.
+- A field whose value is a harness-specific token, such as `model` or `tools`,
+  is rejected at parse. A wrong translation would be a valid but different
+  value, and nothing would catch it.
+
+Adding a field means one row in `src/custom-agents/renderers/traits.ts` and one
+binding in every adapter.
 
 Every harness gets its own file in its own folder, and every harness prefers
 its own folder over folders it borrows. Cursor also reads `.claude/agents` and

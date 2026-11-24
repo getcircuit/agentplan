@@ -164,8 +164,8 @@ full reference offline.
 - [Custom agents](docs/custom-agents.md): writing subagents and what each
   harness receives
 
-Contributing: see [AGENTS.md](AGENTS.md). Design and internals live in
-[docs/](docs/).
+Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md). Internals live in
+[docs/architecture.md](docs/architecture.md).
 
 ## License
 

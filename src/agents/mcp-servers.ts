@@ -65,7 +65,7 @@ function mapMcpToMcpServersConfig(
 // Canonical fields without an mcpServers equivalent are dropped silently:
 // timeoutMs (the format has no timeout key), cwd (no working-directory key),
 // and oauth (these harnesses authorize remotes interactively at runtime).
-// See docs/output-families.md for the per-family field matrix.
+// See docs/harnesses.md for the per-family field matrix.
 function mapMcpServersEntry(
   server: McpConfig['servers'][string],
   options: McpServersBuildOptions,

@@ -25,7 +25,7 @@ import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 // a `settings.json` field.
 //
 // `.gemini/settings.json` is Gemini's whole settings file, not an MCP-only file:
-// agentplan owns only the MCP server entries it wrote (owned-entry, design-04),
+// agentplan owns only the MCP server entries it wrote (owned-entry),
 // preserving the user's other settings.
 
 export const agent = defineAgent({

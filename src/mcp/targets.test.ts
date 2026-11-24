@@ -8,7 +8,7 @@ import {
 } from './targets.ts'
 
 // Every MCP surface owns its server entries inside a user-owned native config
-// file (design-04): opencode, Gemini, Codex, Claude Code, Cursor, Junie, and
+// file: opencode, Gemini, Codex, Claude Code, Cursor, Junie, and
 // Copilot are all owned-entry. This module keeps only the lock-ledger identity
 // helpers and the previous-ownership reader that recovers a lock's whole-file
 // MCP claims — which now only exist for surfaces retired from the registry (an
@@ -135,7 +135,7 @@ test('readUnifiedMcpOwnership unions a mixed lock without dropping either half',
 })
 
 test('readUnifiedMcpOwnership excludes every registered owned-entry surface from both lock shapes', () => {
-  // The design-04 guard, asserted exhaustively: a stale whole-file record for
+  // The never-delete guard, asserted exhaustively: a stale whole-file record for
   // ANY registered surface — unified or legacy — never flows into whole-file
   // ownership, where it would be scheduled as a removal that deletes the user's
   // file. The owned-entry migration owns these records.
@@ -188,7 +188,7 @@ test('readUnifiedMcpOwnership drops hashless and path-escaping records', () => {
 })
 
 test('owned-entry ledger ids are disjoint from whole-file mcp ledger ids', () => {
-  // The mixed-rollout guarantee (design-04): a surface may carry a whole-file
+  // The mixed-rollout guarantee: a surface may carry a whole-file
   // `mcp:<id>` record and a per-entry `mcp-entries:<id>` record in the same lock
   // without either prefix-matching the other, so the ownership reader never
   // double-counts a surface across the two shapes.

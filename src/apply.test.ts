@@ -324,7 +324,7 @@ function ownedEntryOp(
 // surface carrying both a whole-file write for a path and an owned-entry
 // operation for the SAME path used to sail through — the file would be
 // whole-file-written, then spliced, then double-claimed under both mcp:<id>
-// and mcp-entries:<id>, contradicting the design-04 ownership inversion.
+// and mcp-entries:<id>, contradicting per-entry MCP ownership.
 test('rejects one surface targeting a path as both whole-file artifact and owned-entry operation', () => {
   const surface: SurfacePlan = {
     ...writeSurface('mcp', 'opencode.json'),
@@ -367,7 +367,7 @@ test('rejects two owned-entry operations that claim the same top-level key of on
 })
 
 test('two owned-entry operations co-hosting one file with disjoint key-spaces pass', () => {
-  // design-06 co-hosting: the MCP surface owns the `mcp` block while the settings
+  // Co-hosting: the MCP surface owns the `mcp` block while the settings
   // surface owns other top-level keys of opencode.json. Disjoint footprints, so
   // both compose on the one file — the legal case the generalized check permits.
   const mcp: SurfacePlan = {
@@ -397,7 +397,7 @@ test('two owned-entry operations co-hosting one file with disjoint key-spaces pa
 
 test('rejects cross-surface owned-entry ops that overlap a top-level key of one file', () => {
   // The settings op illegally claims the `mcp` block key the MCP surface owns —
-  // the exact overlap `.4`'s reserved-key rejection prevents upstream, caught
+  // the exact overlap the resolver's reserved-key rejection prevents upstream, caught
   // here as a defense whichever surface the collision comes from.
   const mcp: SurfacePlan = {
     surfaceId: 'mcp',
@@ -503,7 +503,7 @@ test('ownedSkillLedger keeps applied and unchanged entries', () => {
   ])
 })
 
-// The disjointness preflight runs before every write (design-05): a native-file
+// The disjointness preflight runs before every write: a native-file
 // `to` colliding with a custom-agent output must abort with nothing on disk,
 // including the AGENTS.md write that the harness surface plans first.
 test('a native-file collision aborts before AGENTS.md is written', () => {

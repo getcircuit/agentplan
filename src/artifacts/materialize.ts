@@ -18,7 +18,7 @@ type ArtifactWrite = {
    * `true` lands mode `0o755`, `false` lands `0o644`. When absent, an existing
    * file keeps its mode, owner and group, and a new file gets the process
    * default (umask-masked). Present only for native-file writes, whose exec bit is a property
-   * of the source file on disk (see design-05). When the content is unchanged
+   * of the source file on disk. When the content is unchanged
    * but the on-disk exec bits disagree with this state, the mode is reconciled
    * and the outcome reported as `applied` rather than `unchanged`.
    */
@@ -378,7 +378,7 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
 
   fs.mkdirSync(parentDir, { recursive: true })
   // Base mode is 0o644; only the exec bits ride along with a native file, so the
-  // source's read/write bits are never copied or leaked (design-05). Absent an
+  // source's read/write bits are never copied or leaked. Absent an
   // exec state, no mode is passed and the process default applies as before.
   writeAtomic(
     absolutePath,

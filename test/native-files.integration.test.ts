@@ -12,8 +12,8 @@ import { formatInstructionListText } from '../src/format/instruction-list.ts'
 import { list } from '../src/list.ts'
 import { hashText } from '../src/validation.ts'
 
-// End-to-end coverage for the nativeFiles surface wired into generate/apply
-// (design-05). These shell out to the real CLI in a
+// End-to-end coverage for the nativeFiles surface wired into generate/apply.
+// These shell out to the real CLI in a
 // temp workspace, mirroring the existing LIVE generate tests, so the whole hot
 // path (config read, source↔output guard, plan, apply, lock, doctor) runs.
 
@@ -35,7 +35,7 @@ function makeTempWorkspace(): string {
 
   // Detection probes HOME; give the spawned CLI a private fake home so it never
   // sees the developer's real one. Native files are gated by `targets` like every
-  // other surface (design-05 gate), so a `to`'s owning harness must be ENABLED to
+  // other surface, so a `to`'s owning harness must be ENABLED to
   // materialize. The `.claude` marker detects claudeCode → enabled, so every
   // `.claude/...` target below materializes; a test targeting another harness
   // enables it explicitly via `targets` (e.g. `{ cursor: 'enabled' }`).
@@ -346,7 +346,7 @@ test('LIVE: a lock with duplicate native-file records for one path is handled wi
 })
 
 test('LIVE: a forged native-file record at an owned-entry surface path is preserved on generate, never unlinked', () => {
-  // Data-safety (design-04/06, the v0.8.2 incident class): Phase E of the native
+  // Data-safety: Phase E of the native
   // planner schedules a whole-file removal for every prior native-file record the
   // new desired set no longer covers. A forged/stale/migrated native-file lock
   // record pointing at a co-authored owned-entry file — `.claude/settings.json`
@@ -654,7 +654,7 @@ test('LIVE: list reports native-file rows', () => {
 })
 
 test('LIVE: a native file for a DISABLED harness is not materialized, while an enabled sibling is', () => {
-  // design-05 gate (implemented): a `sources.files` `to` under a disabled
+  // The harness gate: a `sources.files` `to` under a disabled
   // harness's root is not-desired — it is never written and earns no lock record,
   // exactly like every other whole-file surface a disabled harness skips. An
   // enabled sibling in the same config is unaffected (the enabled case is

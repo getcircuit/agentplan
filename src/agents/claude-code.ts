@@ -18,8 +18,8 @@ import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
  * The per-server value Claude Code writes under `mcpServers.<name>` in its
  * project `.mcp.json`, or `undefined` to OMIT the server. Claude Code owns only
  * its server entries inside the user-owned `.mcp.json` (`claude mcp add --scope
- * project` writes into the same file), driven by the owned-entry planner
- * (design-04), not the whole file.
+ * project` writes into the same file), driven by the owned-entry planner,
+ * not the whole file.
  *
  * A disabled server maps to `undefined` (omitted): `.mcp.json` has no in-file
  * disabled stub.

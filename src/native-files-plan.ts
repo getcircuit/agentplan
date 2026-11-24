@@ -1,5 +1,5 @@
-// Planner for the nativeFiles surface (design-05, "Expansion and mapping",
-// "Order of operations", "Harness attribution"). It turns the effective (fold-
+// Planner for the nativeFiles surface: expansion and mapping, order of
+// operations, and harness attribution. It turns the effective (fold-
 // resolved) source→destination list into a validated, apply-ready plan: the
 // whole-file writes to materialize, the desired ledger records proving them, the
 // removals for records the new set no longer covers, and every diagnostic raised
@@ -70,7 +70,7 @@ type ExpandedPair = { from: string; to: string; absSource: string }
  * The source config (`agentplan.jsonc`/`agentplan.json`) plus its sibling lock and
  * schema (`agentplan.lock.json` / `agentplan.schema.json`, by `siblingGeneratedPath`
  * convention) and the canonical generated `AGENTS.md` are all agentplan's own
- * files (design-05 forbids the config itself as a `to`). This overlaps attribution's
+ * files (the config itself is never a valid `to`). This overlaps attribution's
  * `not-a-harness-dir` rejection, but a dedicated check gives a message that names
  * the collision precisely instead of the generic "not a harness dir".
  */
@@ -90,7 +90,7 @@ const RESERVED_OUTPUT_ROOT = '.agents/skills'
  *
  * @param rootDir absolute workspace/config root; `from` patterns and matched
  *   files resolve against it.
- * @param effective the source→destination pairs `resolveNativeFiles` (.4)
+ * @param effective the source→destination pairs `resolveNativeFiles`
  *   produced; every `to` here is the EXACT declared string (a file or a `dir/`),
  *   unexpanded.
  * @param priorRecords the prior lock's `native-file` records. The caller (.5b)
@@ -100,8 +100,7 @@ const RESERVED_OUTPUT_ROOT = '.agents/skills'
  *   surface gates on). A `to` whose attributed owner is NOT in this set is
  *   not-desired: it never enters `writes`/`desired`, and any prior record for it
  *   falls through to Phase E's orphan removal — exactly as every other
- *   whole-file surface a disabled harness skips (design-05, the gate design-05
- *   deferred, now implemented). When every owner is enabled (the normal case)
+ *   whole-file surface a disabled harness skips. When every owner is enabled (the normal case)
  *   the gate excludes nothing and the plan is byte-identical to an ungated run.
  */
 function planNativeFiles({
@@ -137,9 +136,9 @@ function planNativeFiles({
   }
 
   // Phase C — a duplicate expanded `to` across the desired set is a hard error,
-  // no matter which entries/layers produced it. The fold (.4) already resolved
+  // no matter which entries/layers produced it. The fold already resolved
   // exact-declared-`to` overrides; this catches two DIFFERENT declared entries
-  // whose EXPANSIONS collide (design-05's partial-directory shadowing). A
+  // whose EXPANSIONS collide (partial-directory shadowing). A
   // disabled-owner target is already gone, so it never manufactures a collision
   // against a file that is not actually written. On a case-insensitive
   // filesystem, targets that differ only in case are the SAME file, so collide
@@ -201,7 +200,7 @@ function planNativeFiles({
   // orphaned: plan its removal. Shared harness dirs are never pruned (`prune:
   // false`), so removing the last native file never deletes the harness home.
   //
-  // Owned-entry guard (design-04/06): a prior record whose PATH is an owned-entry
+  // Owned-entry guard: a prior record whose PATH is an owned-entry
   // surface (opencode.json / .gemini/settings.json / .codex/config.toml /
   // .claude/settings.json / .vscode/settings.json) is NEVER scheduled for removal,
   // whatever its id. agentplan never legitimately writes a native-file record at
@@ -518,7 +517,7 @@ function classifyFrom(from: string): SourceKind {
 
 /**
  * The fixed (non-wildcard) prefix a glob/folder mirrors its matches against, at
- * SEGMENT granularity (design-05): the complete literal path segments before the
+ * SEGMENT granularity: the complete literal path segments before the
  * FIRST segment that contains a wildcard.
  *
  * The `from` is FIRST canonicalized into the exact path-space the matcher's
@@ -599,7 +598,7 @@ function isReservedOutput(to: string): boolean {
 function describeRejection(reason: string): string {
   switch (reason) {
     case 'owned-entry':
-      return 'This path is an entry-owned MCP config file (design-04). Its agentplan-managed content travels via the MCP surface, never a whole-file native copy.'
+      return 'This path is an entry-owned MCP config file. Its agentplan-managed content travels via the MCP surface, never a whole-file native copy.'
     case 'cross-read-agent-dir':
       return 'This path is inside a custom-agent directory that other harnesses also auto-read (.claude/agents, .codex/agents). A verbatim native copy cannot be proven valid for those readers, so it is excluded in v1.'
     default:

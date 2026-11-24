@@ -1,4 +1,4 @@
-// Assembles the nativeFiles surface for a generate run (design-05):
+// Assembles the nativeFiles surface for a generate run:
 // it resolves the layer-tagged `extends` fold, reads the prior lock's
 // native-file records, and plans the whole-file writes/removals — the config→
 // plan half of the surface. The apply half (post-execution outcome-based ledger,
@@ -10,7 +10,7 @@
 // inherited identically to its instructions, skills, and MCP servers. The fold
 // (`resolveNativeFiles`) is the one place native entries do NOT ride the blind
 // array concat, because a downstream config must be able to repoint or drop an
-// inherited pair (design-05, "Override and suppression under extends").
+// inherited pair.
 
 import {
   configLayer,
@@ -122,7 +122,7 @@ function nativeFilePriorRecords(
  * `enabledTargets` is the resolved harness gate (the SAME set the settings
  * surface gates on). A `to` whose owning harness is disabled is not-desired: it
  * is not materialized, and any prior one is orphan-removed — exactly like every
- * other whole-file surface (design-05 gate, deferred there, implemented here).
+ * other whole-file surface.
  */
 function buildNativeFilesOutputs({
   rootDir,

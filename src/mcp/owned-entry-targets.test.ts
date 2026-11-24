@@ -81,7 +81,7 @@ test('every JSONC owned-entry surface declares its secret-reference pattern and 
   ).toBeUndefined()
 })
 
-// The derived OWNED_ENTRY_MCP_TARGETS (design-07 `.3`) is now a projection of the
+// The derived OWNED_ENTRY_MCP_TARGETS is now a projection of the
 // adapter-owned McpSurface rows. This pins it field-for-field against the
 // pre-refactor set so the relocation is provably byte-identical: the operational
 // facts MOVED (never rewritten), so each surface carries the EXACT mapper and
@@ -125,9 +125,9 @@ test('derived owned-entry targets preserve their adapter surface contract', () =
   }
 })
 
-// design-07 `.11`: each MCP surface states its entry LOCATION once
+// Each MCP surface states its entry LOCATION once
 // (containerPath + format + optional birth), and both the splice strategy and the
-// reserved container key derive from it — the two can no longer drift because
+// reserved container key derive from it — the two cannot drift because
 // there is a single source. This asserts that single-source property directly on
 // the adapter rows: for every MCP surface, `buildMcpStrategy(entryLocation)` is
 // constructible and edits the SAME containerPath the projected `mcpContainerKey`

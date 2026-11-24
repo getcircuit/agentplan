@@ -1,5 +1,5 @@
 // The registry of MCP surfaces that own individual server entries inside a
-// user-owned native config file, rather than owning the whole file (design-04).
+// user-owned native config file, rather than owning the whole file.
 // Two consumers read it:
 //
 // - the owned-entry PLANNER (generate) builds one grouped operation per surface,
@@ -13,7 +13,7 @@
 // strategy clean/doctor read with can never diverge: same container key, same
 // birth scaffolding, same canonicalization law.
 //
-// This registry is a derivation, not a second declaration (design-07 `.3`/`.11`).
+// This registry is a derivation, not a second declaration.
 // Each adapter owns its location, mapper, and optional env-reference rule. This
 // module projects those facts into the planner/resolver shape and derives both
 // the splice strategy and reserved container key from the same location.
@@ -131,7 +131,7 @@ const OWNED_ENTRY_MCP_TARGETS: OwnedEntryMcpTarget[] = mcpSurfaces()
   // AGENTS is forbidden (it drives target ids), so order becomes a stable rule.
   // This changes list/report row order and the lock's artifacts-array order only;
   // no generated config-file byte depends on it (each surface writes its own file,
-  // and entries within a file are sorted by server name). (design-07 `.3`)
+  // and entries within a file are sorted by server name).
   .sort((left, right) => left.surfaceId.localeCompare(right.surfaceId))
 
 const OWNED_ENTRY_MCP_TARGET_BY_ID = new Map(

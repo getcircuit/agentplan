@@ -198,7 +198,7 @@ function generateExample(userConfig: Record<string, unknown>) {
 }
 
 test('documented local MCP example materializes to opencode command arrays', () => {
-  // opencode owns its server entries inside opencode.json (design-04): generate
+  // opencode owns its server entries inside opencode.json: generate
   // creates the file through the owned-entry path, splicing in the managed `mcp`
   // container plus opencode's `$schema` birth scaffolding. The per-server value is
   // byte-identical to what the old whole-file renderer emitted, so the documented
@@ -250,7 +250,7 @@ test('documented remote MCP example preserves headers in opencode output', () =>
 
 test('documented disabled MCP example emits pure opencode disabled stubs', () => {
   // opencode persists disablement, so a disabled server maps to `{ enabled: false }`
-  // and is upserted into the owned `mcp` container (design-04) exactly as the old
+  // and is upserted into the owned `mcp` container exactly as the old
   // whole-file renderer wrote it. The list projection now reflects only whole-file
   // targets, so opencode's per-entry materialization no longer surfaces there.
   const { configPath } = generateExample(documentedDisabledExample)
@@ -270,7 +270,7 @@ test('documented disabled MCP example emits pure opencode disabled stubs', () =>
 test('documented multi-target MCP example materializes supported targets', () => {
   const { configPath, result } = generateExample(documentedMultiTargetExample)
 
-  // Every MCP surface is owned-entries now (design-04): claudeCode/junie
+  // Every MCP surface is owned-entries now: claudeCode/junie
   // materialize through the owned-entry path, just like opencode. The enabled
   // gates and per-file operations carry the plan.
   expect(result.enabledTargets.has('claudeCode')).toBe(true)
@@ -398,7 +398,7 @@ startup_timeout_ms = 5000
 DOCS_TOKEN = "\${DOCS_TOKEN}"
 `,
   )
-  // Codex manages `.codex/config.toml` as owned entries (design-04): it is not a
+  // Codex manages `.codex/config.toml` as owned entries: it is not a
   // whole-file artifact, but it IS an owned-entry target, so it appears in the
   // desired/materialized target projections and its servers surface as per-entry
   // `managedEntries` rows.
@@ -510,7 +510,7 @@ test('documented Junie MCP example materializes common mcpServers JSON', () => {
 })
 
 test('documented Gemini MCP example tags remote servers with type http', () => {
-  // Gemini owns its server entries inside .gemini/settings.json (design-04):
+  // Gemini owns its server entries inside .gemini/settings.json:
   // generate creates the file through the owned-entry path, splicing the managed
   // `mcpServers` container. Each entry is byte-identical to what the old whole-file
   // renderer wrote, so the documented url + type shape still holds. Gemini omits

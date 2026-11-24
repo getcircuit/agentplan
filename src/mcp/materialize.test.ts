@@ -11,7 +11,7 @@ import { materializeArtifacts } from '../artifacts/materialize.ts'
 import type { ArtifactOutcome } from '../artifacts/materialize.ts'
 import type { ArtifactLedgerRecord } from '../artifacts/ledger.ts'
 
-// Every MCP surface is owned-entries now (design-04): artifacts are spliced per
+// Every MCP surface is owned-entries now: artifacts are spliced per
 // entry by the owned-entry executor (src/artifacts/owned-entry.ts,
 // test/owned-entry-*.integration.test.ts). The ONE whole-file MCP channel with a
 // production caller is orphan cleanup: a lock-owned file recorded under a surface
@@ -38,7 +38,7 @@ function removeOrphans(orphaned: ArtifactLedgerRecord[]): ArtifactOutcome[] {
 }
 
 test('never plans a removal of an owned-entry surface path, whatever the record id says', () => {
-  // The by-PATH never-whole-file-delete invariant (design-04), enforced in the
+  // The by-PATH never-whole-file-delete invariant, enforced in the
   // planner itself so no caller can route a user-owned per-entry file into a
   // whole-file unlink. A malformed/renamed id (`mcp:opencode-old`) pointing at
   // opencode.json is exactly the record the surface-id exclusion upstream

@@ -1,5 +1,5 @@
-// The secrets gate for owned-entry MCP surfaces (design-04 "Secrets"). Managed
-// server entries now land inside files users commit, so a hardcoded credential in
+// The secrets gate for owned-entry MCP surfaces. Managed
+// server entries land inside files users commit, so a hardcoded credential in
 // one would leak into git history. This scanner flags a secret-looking literal
 // sitting inside a MANAGED entry of a git-tracked user-owned config file. It only
 // ever inspects managed entries agentplan wrote; user-authored siblings are never

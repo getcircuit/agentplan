@@ -29,7 +29,7 @@ function makeTempWorkspace(): string {
   // detected universal agent and the "marker harness" of the resolved harness
   // map) plus the cursor marker, so the `cursor` MCP surface is
   // detection-defaulted. Every MCP surface owns its server entries inside a
-  // user-owned file (design-04), so the MCP lifecycle these tests drive is the
+  // user-owned file, so the MCP lifecycle these tests drive is the
   // owned-entry one: entries spliced in place, `mcp-entries:<id>` lock records,
   // files never whole-file-deleted. Tests that need a different installed
   // harness set their own marker via setFakeHomeMarkers.
@@ -173,7 +173,7 @@ function expectNoSentinels(value: string, sentinels: string[]): void {
 
 /**
  * The whole-file MCP ownership entries from a lock's unified `artifacts[]`.
- * Every MCP surface is owned-entries now (design-04), so production locks never
+ * Every MCP surface is owned-entries now, so production locks never
  * carry these; the helper remains so tests can assert the legacy `mcp:` records
  * stay GONE.
  */
@@ -193,7 +193,7 @@ function mcpLockEntries(lock: {
 
 /**
  * The owned-entry MCP record for one surface from a lock's unified
- * `artifacts[]`, or undefined. This is where MCP ownership lives (design-04):
+ * `artifacts[]`, or undefined. This is where MCP ownership lives:
  * one `mcp-entries:<surfaceId>` record per file, claiming each managed server
  * entry by the hash of its canonical serialization.
  */
@@ -237,7 +237,7 @@ test('generate creates a fresh cursor MCP workspace journey', () => {
   const jsonRun = runGenerate(workspaceRoot, ['--json'])
   const jsonReport = JSON.parse(jsonRun.stdout)
 
-  // Every MCP surface is owned-entries (design-04): the whole-file artifact
+  // Every MCP surface is owned-entries: the whole-file artifact
   // report is permanently empty and per-entry rows carry the state instead.
   // Undetected surfaces (claudeCode, junie) simply plan no operation.
   expect(jsonReport.ownedEntryArtifacts).toEqual(
@@ -294,8 +294,8 @@ test('generate creates a fresh cursor MCP workspace journey', () => {
   expect(listOutput.mcp).toMatchObject({
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
   })
-  // Both detected surfaces project through the owned-entry path. Order-insensitive
-  // (design-07 `.3`): the projection is surfaceId-sorted, so compare as sets.
+  // Both detected surfaces project through the owned-entry path. Order-insensitive:
+  // the projection is surfaceId-sorted, so compare as sets.
   expect([...listOutput.mcp.desiredTargets].sort()).toEqual([
     'cursor',
     'opencode',
@@ -431,7 +431,7 @@ test('generate dry-run JSON reports MCP artifact states without writing', () => 
     dryRun: true,
     noOp: false,
   })
-  // The whole-file report is permanently empty (design-04); the dry run
+  // The whole-file report is permanently empty; the dry run
   // predicts the owned-entry writes per entry without touching disk.
   expect(output.ownedEntryArtifacts).toEqual(
     expect.arrayContaining([
@@ -451,7 +451,7 @@ test('generate dry-run JSON reports MCP artifact states without writing', () => 
 
 test('generate preserves user content in an existing .mcp.json while splicing the managed entry in', () => {
   // Under whole-file ownership an existing user .mcp.json blocked the surface
-  // entirely. Owned-entries (design-04) is STRONGER: the file stays the
+  // entirely. Owned-entries is STRONGER: the file stays the
   // user's — their own server survives verbatim — and only the managed `docs`
   // entry is spliced in beside it, claimed per entry in the lock.
   const workspaceRoot = makeTempWorkspace()
@@ -580,7 +580,7 @@ test('generate does NOT re-adopt managed artifacts after another agentplan versi
   // ledger no longer proves agentplan wrote those entries: a byte-identical
   // on-disk entry with no record is INDISTINGUISHABLE from a user-authored
   // squatter, so provenance-first ownership PRESERVES it unclaimed rather than
-  // re-adopting it. This is the accepted design-05 tradeoff (squatter protection
+  // re-adopting it. This is the accepted native-file tradeoff (squatter protection
   // over recovery) generalized to the cross-version path — the safe direction:
   // never re-claim data we cannot prove is ours. The cost is that management does
   // not auto-resume after the lock records are lost; the user re-establishes
@@ -762,7 +762,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
 
   expect(cleanupResult.status).toBe(0)
   // The managed entry is spliced OUT; the user-owned file itself is never
-  // deleted (design-04's never-delete invariant).
+  // deleted.
   expect(cleanupResult.stdout).toMatch(/removed\s+\.mcp\.json :: docs/)
   expect(realFs.existsSync(mcpPath)).toBe(true)
   expect(
@@ -772,7 +772,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
 })
 
 test('generate manages Codex .codex/config.toml as owned entries through its lifecycle', () => {
-  // Codex is an owned-entry surface (design-04): agentplan owns only the
+  // Codex is an owned-entry surface: agentplan owns only the
   // `[mcp_servers.<name>]` tables it wrote, the user owns the file. This drives
   // the birth -> cohabitation -> drift-preserve -> servers-to-zero lifecycle
   // through the real CLI, asserting the observable file and lock state.
@@ -955,7 +955,7 @@ describe.each(mcpServersLifecycleCases)(
         },
       })
 
-      // Cohabitation (design-04): the pre-existing user file is never blocked
+      // Cohabitation: the pre-existing user file is never blocked
       // or clobbered — the user's own server survives and the managed entries
       // splice in beside it. Stronger than the old whole-file preserve.
       const cohabitResult = runGenerate(workspaceRoot, ['--text'])
@@ -1111,7 +1111,7 @@ describe.each(mcpServersLifecycleCases)(
       ).toEqual({ command: 'node', args: ['new-docs-server.js'] })
 
       // Disable the target: the managed entry is spliced OUT, and the file is
-      // never deleted (design-04's never-delete invariant), so the nested
+      // never deleted, so the nested
       // directory is not pruned either.
       writeWorkspaceMcpConfig(workspaceRoot, {
         targets: { [label]: 'disabled' },
@@ -1327,7 +1327,7 @@ test('generate lists harness surface and skill bridge changes under their sectio
 
 test('generate preserves user content in an existing .cursor/mcp.json across CLI surfaces', () => {
   // The owned-entry replacement for the whole-file "user-owned preserved"
-  // contract (design-04): the file stays the user's — their setting survives —
+  // contract: the file stays the user's — their setting survives —
   // and the managed entry cohabits beside it, claimed per entry.
   const workspaceRoot = makeTempWorkspace()
   const userCursor = '{"theme":"user"}\n'
@@ -1529,7 +1529,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   // A disabled server is omitted from every surface that cannot persist
   // disablement; opencode persists it as an owned `{ enabled: false }` entry,
   // so it still materializes there.
-  // Order-insensitive (design-07 `.3`): the projection is surfaceId-sorted, so the
+  // Order-insensitive: the projection is surfaceId-sorted, so the
   // per-server target arrays are compared as sets (sort before compare).
   const disabledDocs = disabledList.mcp.servers.find(
     (server: { name: string }) => server.name === 'docs',
@@ -1581,7 +1581,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
     args: ['enabled-docs-server.js'],
   })
   expect(reenabledListResult.status).toBe(0)
-  // Order-insensitive (design-07 `.3`): sort before compare.
+  // Order-insensitive: sort before compare.
   const reenabledDocs = reenabledList.mcp.servers.find(
     (server: { name: string }) => server.name === 'docs',
   )
@@ -1638,13 +1638,13 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   expect(listResult.status).toBe(0)
   const listOutput = JSON.parse(listResult.stdout)
 
-  // Order-insensitive (design-07 `.3`): sort before compare.
+  // Order-insensitive: sort before compare.
   expect([...listOutput.mcp.materializedTargets].sort()).toEqual([
     'claudeCode',
     'cursor',
     'opencode',
   ])
-  // Order-insensitive (design-07 `.3`): sort the per-server target arrays before
+  // Order-insensitive: sort the per-server target arrays before
   // compare (the projection is surfaceId-sorted).
   const archivedRow = listOutput.mcp.servers.find(
     (server: { name: string }) => server.name === 'archived',
@@ -1714,7 +1714,7 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
 
   expect(removalResult.status).toBe(0)
   // Disabling cursor splices its managed entry OUT; the user-owned file itself
-  // is never deleted (design-04's never-delete invariant).
+  // is never deleted.
   expect(removalResult.stdout).toMatch(/removed\s+\.cursor\/mcp\.json :: docs/)
   expect(realFs.existsSync(cursorPath)).toBe(true)
   expect(
@@ -2132,7 +2132,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   expect(listAfterServerRemoval.status).toBe(0)
   const serverRemovalList = JSON.parse(listAfterServerRemoval.stdout)
 
-  // Order-insensitive (design-07 `.3`): sort before compare.
+  // Order-insensitive: sort before compare.
   expect([...serverRemovalList.mcp.materializedTargets].sort()).toEqual([
     'cursor',
     'opencode',
@@ -2140,7 +2140,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   expect(serverRemovalList.mcp.servers).toHaveLength(1)
   const removalDocs = serverRemovalList.mcp.servers[0]
   expect(removalDocs).toMatchObject({ name: 'docs' })
-  // Order-insensitive (design-07 `.3`): sort before compare.
+  // Order-insensitive: sort before compare.
   expect([...removalDocs.materializedTargets].sort()).toEqual([
     'cursor',
     'opencode',
@@ -2160,7 +2160,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
 
   expect(disabledTargetResult.status).toBe(0)
   // Disabling cursor splices its managed entry OUT; the file itself survives
-  // (design-04's never-delete invariant).
+  // (the file is never deleted).
   expect(disabledTargetResult.stdout).toMatch(
     /removed\s+\.cursor\/mcp\.json :: docs/,
   )
@@ -2196,12 +2196,12 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   const noMcpResult = runGenerate(workspaceRoot, ['--text'])
 
   // The first zero-servers run still has work: the docs entry agentplan owned
-  // inside opencode.json is spliced out (the file itself stays, design-04).
+  // inside opencode.json is spliced out (the file itself stays).
   expect(noMcpResult.status).toBe(0)
   expect(noMcpResult.stdout).toMatch(/removed\s+opencode\.json :: docs/)
 
   // The follow-up run is settled: nothing left to remove anywhere. The emptied
-  // user-owned files stay behind (never deleted, design-04).
+  // user-owned files stay behind (never deleted).
   const settledResult = runGenerate(workspaceRoot, ['--text'])
 
   expect(settledResult.status).toBe(0)

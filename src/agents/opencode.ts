@@ -142,7 +142,7 @@ function hasOAuthDeclared(oauth: McpOAuthConfig | undefined): boolean {
 // the canonical field is documented against, so a relative `cwd` lands where the
 // user expects only when opencode starts at that root. Rewriting it absolute would
 // make the generated file machine-specific, so it is passed through as Codex does.
-// See docs/output-families.md.
+// See docs/harnesses.md.
 function mapOpencodeServerEntry(
   server: McpConfig['servers'][string],
 ): OpencodeMcpEntry {

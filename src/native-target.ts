@@ -11,7 +11,7 @@ import { canonicalizeRootRelativePath, isUnderDir } from './paths.ts'
  * Why a native `to` is not a legal target:
  * - `owned-entry`: the path is an entry-owned MCP config file (`.mcp.json`,
  *   `opencode.json`, `.codex/config.toml`, `.cursor/mcp.json`, …). agentplan
- *   splices individual MCP server entries into these (design-04); a whole-file
+ *   splices individual MCP server entries into these; a whole-file
  *   native copy would fight that owner, so its content must travel via the MCP
  *   surface, never this one.
  * - `cross-read-agent-dir`: the path is inside a custom-agent directory that

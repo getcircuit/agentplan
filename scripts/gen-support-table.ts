@@ -6,7 +6,7 @@
  *     `AGENTS.md`` when it is the canonical root file, else the bridge path.
  *   - Skills: the skills bridge surface path, or `—`.
  *   - MCP artifact: the mcp surface's `artifactPath`, or `—`.
- *   - Settings: the settings surface's `artifactPath` (design-06), or `—`.
+ *   - Settings: the settings surface's `artifactPath`, or `—`.
  *
  * Two modes:
  *   - `--write` splices the rendered table into README.md between the generated

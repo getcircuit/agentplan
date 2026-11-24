@@ -24,7 +24,7 @@ beforeEach(() => {
   // gate. `.config/opencode` still marks opencode as a detected universal agent.
   // Every MCP surface (opencode, claudeCode, codex, cursor, junie, gemini,
   // copilot) owns its entries inside a user-owned file rather than the whole
-  // file now (design-04).
+  // file now.
   fs.mkdirSync('/home/agent/.cursor', { recursive: true })
   fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
 })
@@ -377,8 +377,8 @@ test('doctor reports invalid MCP config with path-aware errors', () => {
 })
 
 test('doctor reports missing managed MCP artifacts', () => {
-  // Cursor owns its `docs` entry inside a user-owned .cursor/mcp.json
-  // (design-04): once the file is deleted outright, doctor cannot read the
+  // Cursor owns its `docs` entry inside a user-owned .cursor/mcp.json:
+  // once the file is deleted outright, doctor cannot read the
   // entry back at all (file-unreadable), the same shape a missing whole file
   // takes for any owned-entry surface.
   const { configPath } = createAgentplanWorkspace({
@@ -459,8 +459,8 @@ test('doctor warns for a drifted (user-edited) managed cursor entry', () => {
 
 test('doctor stays quiet about an owned MCP entry whose config changed but has not regenerated yet', () => {
   // Owned-entry doctor judges disk-vs-LOCK ("is what we claim to own still
-  // intact"), never lock-vs-live-config (design-04: "doctor reports drift per
-  // entry" means a user edit, not a config edit). The on-disk `docs` entry
+  // intact"), never lock-vs-live-config (per-entry drift means a user edit,
+  // not a config edit). The on-disk `docs` entry
   // still matches exactly what the lock recorded, so there is nothing to
   // report even though the config now desires different args; the change only
   // takes effect on the next `agentplan generate`. This replaces the old
@@ -545,7 +545,7 @@ test('doctor passes for a managed junie MCP artifact', () => {
 })
 
 test('doctor reports malformed managed cursor artifacts', () => {
-  // Cursor is owned-entries (design-04): an unparseable .cursor/mcp.json makes
+  // Cursor is owned-entries: an unparseable .cursor/mcp.json makes
   // every managed entry `file-unreadable`, a warning naming the file (not a
   // whole-file "malformed managed artifact" error), matching the shape the
   // truncated/chmod variants below exercise.
@@ -570,7 +570,7 @@ test('doctor reports malformed managed cursor artifacts', () => {
 })
 
 test('doctor reports a user-edited managed Codex entry as drifted and preserves it', () => {
-  // Codex manages `.codex/config.toml` as owned entries (design-04), so a
+  // Codex manages `.codex/config.toml` as owned entries, so a
   // user-edited managed entry is a per-entry DRIFT (preserved as the user's),
   // never a whole-file "malformed managed artifact" error.
   const { configPath } = createAgentplanWorkspace({
@@ -668,7 +668,7 @@ test('doctor reports unreadable managed cursor artifacts without changing them',
 
 test('doctor does not judge the content of user-owned cursor artifacts', () => {
   // Mirrors the .codex/config.toml case below: with cursor as an owned-entry
-  // surface (design-04), doctor only judges .cursor/mcp.json when the lock
+  // surface, doctor only judges .cursor/mcp.json when the lock
   // carries an `mcp-entries:cursor` record. Here the file exists (hand-written
   // by the user before this config ever declared MCP servers) but no such
   // record does, so doctor leaves it entirely alone — no error, no drift, no
@@ -703,7 +703,7 @@ test('doctor does not judge the content of user-owned cursor artifacts', () => {
 })
 
 test('doctor does not judge a user-owned .codex/config.toml with no owned-entry lock record', () => {
-  // With Codex as an owned-entry surface (design-04), doctor only judges
+  // With Codex as an owned-entry surface, doctor only judges
   // `.codex/config.toml` when the lock carries an `mcp-entries:codex` record.
   // Here the file exists but no such record does (config edited without a
   // regenerate), so doctor leaves the file entirely alone — no error, no drift,
@@ -775,7 +775,7 @@ test('doctor ignores hashless stale MCP lock entries for missing artifacts', () 
 })
 
 test('doctor does not judge the content of user-owned mcpServers artifacts', () => {
-  // Claude Code is owned-entries too (design-04): with no `mcp-entries:claudeCode`
+  // Claude Code is owned-entries too: with no `mcp-entries:claudeCode`
   // lock record, doctor leaves a hand-written .mcp.json entirely alone, the
   // same shape as the cursor and Codex user-owned cases above.
   const { configPath } = createAgentplanWorkspace()
@@ -947,8 +947,8 @@ test('doctor reports owned artifacts from every surface through one ledger', () 
 })
 
 test('doctor warns when a lock-owned MCP artifact exists at an orphaned (relocated) path', () => {
-  // Every registered MCP surface owns entries, not whole files, now
-  // (design-04): a legacy `mcp.targets[]` record for one of THEM (e.g.
+  // Every registered MCP surface owns entries, not whole files: a legacy
+  // `mcp.targets[]` record for one of THEM (e.g.
   // `cursor`) is no longer read as whole-file ownership at all — it is
   // excluded up front by readUnifiedMcpOwnership and instead flows through
   // the owned-entry migration path, which adopts it silently with no
@@ -1034,7 +1034,7 @@ test('doctor warns (not errors) on a foreign lock schemaVersion, treating it as 
 test('doctor does not report an orphaned MCP artifact whose file is missing', () => {
   // Same retired-surface-id fixture as the positive case above: a real
   // registered surface (cursor) no longer produces this scenario at all
-  // (design-04's owned-entry migration adopts it silently instead).
+  // (the owned-entry migration adopts it silently instead).
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',

@@ -22,7 +22,7 @@ beforeEach(() => {
   // The `.cursor` marker detection-defaults the `cursor` MCP surface, and the
   // `.config/opencode` marker marks opencode as a detected universal agent,
   // which the detection-status tests below assert. Both surfaces (like every
-  // MCP surface, design-04) own their server entries inside a user-owned file,
+  // MCP surface) own their server entries inside a user-owned file,
   // so the MCP projections these tests exercise are the owned-entry ones.
   fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
   fs.mkdirSync('/home/agent/.cursor', { recursive: true })
@@ -115,11 +115,11 @@ test('list reports managed MCP artifacts and server materialization', () => {
   const result = list({ configPath })
 
   expect(result?.mcp.configPath).toBe('/workspace/agentplan.jsonc')
-  // Every MCP surface is owned-entries (design-04): the detected surfaces
+  // Every MCP surface is owned-entries: the detected surfaces
   // (opencode + cursor via the fake home markers) ride the owned-entry
   // projections — desired and materialized targets plus one managed-entry row
   // per file.
-  // Order-insensitive (design-07 `.3`): the owned-entry projection is now sorted
+  // Order-insensitive: the owned-entry projection is now sorted
   // by surfaceId, so the target arrays are compared as sets (sort before compare).
   const docsServer = result?.mcp.servers.find(
     (server) => server.name === 'docs',
@@ -243,7 +243,7 @@ test('list sorts MCP target arrays independently of surface projection order', (
 
 test('list keeps owned MCP entries listed as managed when the config changed but has not regenerated', () => {
   // Under whole-file ownership this scenario produced a 'stale-managed' row.
-  // Owned-entry surfaces (design-04) have no whole-file staleness projection:
+  // Owned-entry surfaces have no whole-file staleness projection:
   // the lock still claims the entries it wrote, so list keeps reporting them as
   // desired/materialized with their managed-entry rows, and the config change
   // only becomes visible through the next `agentplan generate` (which updates
@@ -270,7 +270,7 @@ test('list keeps owned MCP entries listed as managed when the config changed but
 
   const result = list({ configPath })
 
-  // Order-insensitive (design-07 `.3`): sort before compare.
+  // Order-insensitive: sort before compare.
   expect([...(result?.mcp.materializedTargets ?? [])].sort()).toEqual([
     'cursor',
     'opencode',
@@ -284,7 +284,7 @@ test('list keeps owned MCP entries listed as managed when the config changed but
 test('list claims no ownership of a user-owned MCP file it never managed', () => {
   // A hand-written .cursor/mcp.json with no lock claim used to surface as a
   // whole-file 'user-owned-preserved' row plus a preserve diagnostic. Under
-  // owned-entries (design-04) the file is ALWAYS the user's; agentplan's claim
+  // owned-entries the file is ALWAYS the user's; agentplan's claim
   // is per entry, read from the lock. With no owned-entry record for cursor,
   // list reports no managed entries for the file — the user's file simply is not
   // agentplan's to report on until a generate splices a managed entry in.

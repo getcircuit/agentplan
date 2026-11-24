@@ -103,7 +103,7 @@ type McpCapabilityPlan = {
   mcp: McpConfig
   /**
    * Retired whole-file MCP lock claims scheduled for cleanup. No MCP surface
-   * owns a whole file any longer (design-04); doctor reports these and generate
+   * owns a whole file any longer; doctor reports these and generate
    * removes them.
    */
   orphanedMcpArtifacts: ArtifactLedgerRecord[]
@@ -560,7 +560,7 @@ function readPreviousOwnedArtifacts(lock: unknown): OwnedArtifact[] {
 /**
  * Runs each MCP surface's per-target runtime diagnostics (`collectDiagnostics`)
  * against the servers that surface actually materializes. Every MCP surface is
- * owned-entry now (design-04), so the emitting-server set is derived from the
+ * owned-entry now, so the emitting-server set is derived from the
  * same inputs the owned-entry planner materializes from — the surface's gate
  * plus its registry mapper — never from the whole-file plan (which is
  * permanently empty and previously left these collectors unreachable: Claude
@@ -693,8 +693,8 @@ function buildUserSchema(): Record<string, unknown> {
 }
 
 /**
- * JSON Schema for the `sources.files` array (design-05; the internal concept name
- * stays `native-file`). Each entry is either a materializing `{ from, to }` pair
+ * JSON Schema for the `sources.files` array (the internal concept name is
+ * `native-file`). Each entry is either a materializing `{ from, to }` pair
  * or a `{ to, drop: true }` tombstone that suppresses an inherited destination.
  * The two shapes are modeled as a `oneOf` so editor autocomplete offers the right
  * fields for each; the entry shape (from-xor-drop) is re-validated at resolve
@@ -748,7 +748,7 @@ function buildNativeFilesSchema(): Record<string, unknown> {
 }
 
 /**
- * JSON Schema for the `sources.settings` array (design-06). Each entry is either
+ * JSON Schema for the `sources.settings` array. Each entry is either
  * a materializing `{ from, to }` (write keys of the source fragment into the
  * co-authored target `to`) or a `{ to, drop: [...] }` per-key tombstone (stop
  * inheriting those keys of `to`). The two shapes are a `oneOf` so editor
@@ -924,7 +924,7 @@ function planPreviousMcp(
   // scratch rather than trusted out of a mismatched-schema lock.
   const rawPreviousLock = lockForOwnership(readLockDocument(ctx), diagnostics)
 
-  // Pre-plan migration (design-04): a lock upgrading from whole-file ownership of
+  // Pre-plan migration: a lock upgrading from whole-file ownership of
   // opencode.json / .gemini/settings.json / .codex/config.toml is converted here,
   // BEFORE any planner runs, into per-entry `mcp-entries:<id>` records. Every
   // reader below (the orphan reader AND the owned-entry planners) then sees the
@@ -936,8 +936,8 @@ function planPreviousMcp(
   const previousLock = migration.lock
   diagnostics.push(...migration.diagnostics)
 
-  // Retired whole-file MCP claims: no MCP surface owns a whole file any longer
-  // (design-04), so every whole-file `mcp:<id>` record still in the lock (minus
+  // Retired whole-file MCP claims: no MCP surface owns a whole file, so every
+  // whole-file `mcp:<id>` record still in the lock (minus
   // the owned-entry surfaces the migration handles) is a retired surface whose
   // old file must be cleaned up. The planner splits them by PATH: a claim over
   // an owned-entry surface path (a malformed or renamed id the migration cannot
@@ -1061,7 +1061,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     ),
   )
 
-  // Owned-entry MCP surfaces (every MCP surface, design-04): one grouped
+  // Owned-entry MCP surfaces (every MCP surface): one grouped
   // per-entry operation per surface. Reads the migrated, schema-gated lock, so a
   // migrated surface's previousHashes carry its adopted servers and a
   // foreign-version lock re-establishes ownership from scratch here too.
@@ -1092,7 +1092,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     {
       surfaceId: 'mcp',
       // The only whole-file MCP work left is cleaning up retired surfaces'
-      // orphaned files; all live materialization is per-entry (design-04). The
+      // orphaned files; all live materialization is per-entry. The
       // planner already excluded owned-entry surface paths by construction, so
       // no removal here can ever target a user-owned per-entry file.
       operations: mcpOrphanPlan.operations,

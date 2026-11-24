@@ -18,7 +18,7 @@ type OwnedArtifactIssue = {
    * symlink pointing somewhere other than the recorded target (or a
    * non-symlink where a link should be); exec-drift: a native file whose bytes
    * still match the proof but whose on-disk exec bit (`mode & 0o111`) no longer
-   * matches the recorded `executable` state (design-05).
+   * matches the recorded `executable` state.
    */
   state: 'missing' | 'diverged' | 'retargeted' | 'exec-drift'
 }

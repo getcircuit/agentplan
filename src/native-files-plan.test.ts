@@ -352,7 +352,7 @@ test('two entries expanding to the same destination hard-error and drop both', (
 
 test('partial-directory shadowing across entries collides and hard-errors', () => {
   // A folder mapping and a file mapping whose target lands inside it expand to
-  // the same destination — design-05's cross-layer partial-directory shadowing.
+  // the same destination — cross-layer partial-directory shadowing.
   writeSource('base/.cursor/sandbox.json', 'base\n')
   writeSource('child/sandbox.json', 'child\n')
 

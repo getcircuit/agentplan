@@ -3,8 +3,7 @@
 // tables (with optional `[mcp_servers.<name>.env]` / `.http_headers` sub-tables).
 // agentplan owns only those server tables; everything else in the file — other
 // Codex settings, comments, formatting, sibling servers a user added — is the
-// user's and must survive every edit untouched (design-04 "Per-format strategy:
-// TOML").
+// user's and must survive every edit untouched.
 //
 // Two responsibilities split across two engines:
 //
@@ -19,7 +18,7 @@
 //     re-parses the output and the residue invariant is the net.
 //
 // Why hand-rolled splicing rather than a position-aware CST: a CST TOML parser is
-// a heavier, less-trusted dependency (design-04). The conservative scanner plus
+// a heavier, less-trusted dependency. The conservative scanner plus
 // the semantic verification net clears the same safety bar at a fraction of the
 // surface.
 
@@ -36,8 +35,8 @@ import type { OwnedEntryFormatStrategy } from './owned-entry.ts'
  * empty table), the serializer FAILS; `applyEntries` and `birthDocument` catch
  * this and decline the whole write, leaving the user's datetime byte-for-byte
  * intact. The message carries no value, since a datetime sibling could sit beside
- * a secret in the same table. (design-08 fail-closed; the settings merge path
- * declines datetime keys upstream, so this is defense-in-depth.)
+ * a secret in the same table. (The settings merge path declines datetime keys
+ * upstream, so this is defense-in-depth.)
  */
 const DATETIME_UNSERIALIZABLE =
   'a TOML datetime cannot be re-serialized without losing precision or offset'
@@ -160,7 +159,7 @@ function serializeEntrySpan(
   containerPath: string[],
   fieldOrder: string[],
 ): string {
-  // Defense-in-depth (design-08): a `Date`/`TomlDate` as the whole entry value is
+  // Defense-in-depth: a `Date`/`TomlDate` as the whole entry value is
   // unserializable at any container depth. FAIL rather than emit a lossy datetime
   // (root scalar) or an empty `[table]` (nested container); the caller's try/catch
   // turns this into a declined write. The settings merge path already declines a
@@ -274,7 +273,7 @@ function renderScalarField(key: string, value: unknown): string | undefined {
  * `undefined` for a shape TOML cannot represent inline (a plain object is a
  * sub-table, not an inline value; `null`/`undefined` have no TOML form; an array
  * with a non-emittable element cannot be rendered whole). The array-element merge
- * splice (design-08 phase 2) uses this to re-render an owned array's value span
+ * splice uses this to re-render an owned array's value span
  * and to write a scalar leaf.
  *
  * Kept byte-compatible with the field renderer above for the shapes an MCP entry
@@ -344,7 +343,7 @@ type TableHeader = {
 }
 
 /**
- * The conservative table-span scanner (design-04). `applyEntries` upserts and
+ * The conservative table-span scanner. `applyEntries` upserts and
  * removes whole `[mcp_servers.<name>]` spans in the RAW text, preserving every
  * other byte, and DECLINES (returns the input unchanged) the moment it sees a
  * shape it cannot confidently span. The executor's re-parse + edit-landed
@@ -520,7 +519,7 @@ function scanDocument(text: string, containerPath: string[]): ScanResult {
   // comment-only/blank lines before the next header are SEPARATORS, outside the
   // span, and survive an upsert or removal of the entry. Comments BETWEEN a
   // table's own content lines are inside the span (a later content line advances
-  // past them); those are the documented design-04 forfeit, lost only when the
+  // past them); those are the accepted forfeit, lost only when the
   // entry itself is edited.
   let openServer: string | null = null
 
@@ -732,7 +731,7 @@ function indexOfTopLevelEquals(line: string): number {
   return -1
 }
 
-// ── Surgical path-level splice (design-08 phase 2) ────────────────────────────
+// ── Surgical path-level splice ────────────────────────────
 // The whole-value `applyEntries` path re-serializes an owned key's ENTIRE value,
 // which loses precision on a datetime SIBLING of a merged array and can delete a
 // user's empty container. These leaf-level primitives edit ONLY the target path's

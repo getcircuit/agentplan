@@ -1,4 +1,4 @@
-// The shared owned-entry primitives for the settings surface (design-06):
+// The shared owned-entry primitives for the settings surface:
 // the ledger-id namespace and the ROOT-container strategy factory. Both the
 // planner (`settings-plan.ts`, which writes the operations and their lock records)
 // and the resolver (`settings-resolver.ts`, which clean/doctor use to splice a
@@ -18,8 +18,8 @@ import type { OwnedEntryFormatStrategy } from '../artifacts/owned-entry.ts'
 import type { SettingsFormat } from './settings-targets.ts'
 
 /**
- * The ledger id prefix every owned-entry SETTINGS record is namespaced with,
- * DISJOINT from the MCP surface's `mcp-entries:` prefix. On a co-hosted file
+ * The ledger id prefix every owned-entry SETTINGS record is namespaced with.
+ * It is DISJOINT from the MCP surface's `mcp-entries:` prefix. On a co-hosted file
  * (`.codex/config.toml`, `opencode.json`, `.gemini/settings.json`) the lock holds
  * two owned-entry records for one path — `mcp-entries:<id>` for the MCP block and
  * `settings-entries:<id>` for the top-level keys — and the disjoint prefixes are
@@ -39,8 +39,8 @@ function settingsOwnedEntriesLedgerId(surfaceId: string): string {
 }
 
 /**
- * The ledger id prefix every settings ARRAY-MERGE record is namespaced with
- * (design-08), DISJOINT from both `settings-entries:` (whole-key ownership) and
+ * The ledger id prefix every settings ARRAY-MERGE record is namespaced with,
+ * DISJOINT from both `settings-entries:` (whole-key ownership) and
  * the MCP surface's `mcp-entries:`. A settings key whose value contains an array
  * records its owned ELEMENTS here, while an array-free key records its whole
  * value under `settings-entries:` — the disjoint prefixes are what let a key
@@ -50,8 +50,8 @@ function settingsOwnedEntriesLedgerId(surfaceId: string): string {
 const SETTINGS_ARRAY_LEDGER_PREFIX = 'settings-array:'
 
 /**
- * The ledger id a settings surface records its per-element array ownership under
- * (design-08). Disjoint from `settingsOwnedEntriesLedgerId` by the prefix above,
+ * The ledger id a settings surface records its per-element array ownership under.
+ * Disjoint from `settingsOwnedEntriesLedgerId` by the prefix above,
  * so the whole-key `settings-entries:<id>` record and the element-level
  * `settings-array:<id>` record for the SAME file never alias.
  */

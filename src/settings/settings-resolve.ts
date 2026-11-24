@@ -1,14 +1,13 @@
-// Extends-resolution for the settings surface (design-06, "Composition and
-// inheritance — the design-05 fold, at key granularity"). This is the DIRECT
-// analogue of `native-files-resolve.ts`, but the ownership identity is widened
-// from a single declared `to` to the PAIR `(to, key)`: a settings entry owns
+// Extends-resolution for the settings surface: the native-files fold, at
+// key granularity. This is the DIRECT analogue of `native-files-resolve.ts`,
+// but the ownership identity is widened from a single declared `to` to the PAIR `(to, key)`: a settings entry owns
 // individual top-level keys inside a co-authored config file, so two entries can
 // contribute disjoint keys to one file, a downstream layer can override a single
 // inherited key, and a per-key tombstone can drop one key while its siblings
 // stay. That distinction needs layer identity on every entry plus an order-aware
 // fold, exactly like nativeFiles.
 //
-// This module also owns the SEMANTIC rules design-06 deferred to increment .4.
+// This module also owns the SEMANTIC rules.
 // `keys` and `drop` reach here RAW (`unknown`): a typo must be rejected LOUD, not
 // silently normalized into a live own-all or a live tombstone, so this module
 // validates their shape (a non-array, an array with a non-string member, and the
@@ -22,8 +21,8 @@
 // fragment or a declared key absent from the fragment is an error. The value
 // bound for each `(to, key)` is read from that entry's `from` fragment, parsed in
 // the target's format. A key whose value CONTAINS an array is a valid binding: it
-// is routed at plan time to the design-08 array-element merge (owning the elements
-// agentplan wrote, keeping the user's), so this module no longer inspects a
+// is routed at plan time to the array-element merge (owning the elements
+// agentplan wrote, keeping the user's), so this module does not inspect a
 // value's shape.
 //
 // Scope is config-layer only: this resolves the effective, validated desired
@@ -207,12 +206,11 @@ function readFragment(
  * of its strings becomes the generating user's home directory (per-machine
  * output from a shared fragment).
  *
- * A value's SHAPE is no longer inspected here. An array-free value (a scalar or a
+ * A value's SHAPE is not inspected here. An array-free value (a scalar or a
  * wholly-authored object) is owned whole by the planner's owned-entry path; a
- * value that CONTAINS an array is routed by the planner to the design-08
+ * value that CONTAINS an array is routed by the planner to the
  * array-element merge, which owns the elements agentplan wrote and keeps the
- * user's. The old REJECT-arrays stance (`settings-non-scalar-value`) is gone: it
- * was the pre-merge ceiling, replaced by that merge (design-08).
+ * user's.
  *
  * Each `from` fragment is read at most once PER FORMAT (cached by the pair
  * `(resolved absolute path, target format)`), so a fragment reused by a JSON
@@ -377,7 +375,7 @@ function resolveSettings(
         // dropping the co-hosted MCP block (or VS Code's `inputs`) is never legal,
         // even though a drop writes nothing. Without this the tombstone path would
         // bypass the reserved-key check the materializing path enforces and
-        // silently "accept" the reserved key as a drop (design-06 §"reserved keys").
+        // silently "accept" the reserved key as a drop.
         if (reservedKeys.includes(key)) {
           diagnostics.push(reservedKeyDiagnostic(entry, key))
           continue
@@ -485,7 +483,7 @@ function resolveSettings(
 
     // Key the parse cache by (absolute, format), never path alone: one fragment
     // reused across a TOML target and a JSON target must be parsed in EACH
-    // target's format (design-06: the value is "parsed in the target's format").
+    // target's format.
     // A path-only key would hand the first parse's format to the second target,
     // accepting a malformed pair or rejecting a valid one.
     const cacheKey = `${format} ${absolute}`
@@ -575,7 +573,7 @@ function resolveSettings(
  * The reserved-key error, shared by the materializing and tombstone paths: a key
  * another surface of the file owns (the co-hosted MCP block key, or VS Code's
  * `inputs`) is a HARD rejection whether it is being OWNED or DROPPED — no double
- * owner, and a tombstone of a reserved key is never a legal drop (design-06).
+ * owner, and a tombstone of a reserved key is never a legal drop.
  */
 function reservedKeyDiagnostic(entry: SettingsEntry, key: string): Diagnostic {
   return diagError(

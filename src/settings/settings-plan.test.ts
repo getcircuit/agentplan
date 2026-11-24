@@ -59,7 +59,7 @@ test('groups bindings per target into one operation with sorted upserts', () => 
 })
 
 test('a disabled target removes every previously-owned key (uniform disable lifecycle)', () => {
-  // design-06 §"the gate": a disabled target's owned keys are REMOVED, the same
+  // A disabled target's owned keys are REMOVED, the same
   // disable lifecycle MCP and native files honor. So it emits an all-removal
   // operation against its prior claim (upserting nothing), dropping ownership. The
   // executor proof-checks each removal at apply, so a user-edited key is preserved

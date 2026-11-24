@@ -3,10 +3,9 @@
 // registries:
 //
 //   - the MCP owned-entry surfaces (`OWNED_ENTRY_MCP_TARGETS`), which splice
-//     individual `mcpServers.<name>` entries into a user-owned config file
-//     (design-04); and
+//     individual `mcpServers.<name>` entries into a user-owned config file; and
 //   - the settings targets (`SETTINGS_TARGETS`), which splice individual
-//     top-level keys into a user-owned config file (design-06).
+//     top-level keys into a user-owned config file.
 //
 // Both classes are the SAME hazard for any whole-file remover: the file is the
 // user's, agentplan only edits declared entries/keys inside it, so NO code path

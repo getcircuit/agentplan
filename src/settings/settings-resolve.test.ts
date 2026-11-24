@@ -138,10 +138,10 @@ test('a reserved key (the co-hosted MCP block key) is a hard error', () => {
 })
 
 test('a tombstone targeting a reserved key is hard-rejected, not accepted as a drop', () => {
-  // design-06 §"reserved keys": a reserved key (the co-hosted MCP block) is a HARD
+  // A reserved key (the co-hosted MCP block) is a HARD
   // rejection regardless of operation — dropping it is never legal, even though a
-  // drop writes nothing. Before the fix the tombstone path ran BEFORE the
-  // reserved-key check, so a reserved-key drop was silently accepted as a no-op
+  // drop writes nothing. The reserved-key check must run before the tombstone
+  // path, or a reserved-key drop is silently accepted as a no-op
   // (settings-drop-no-match) instead of rejected.
   writeFragment('base/opencode.json', JSON.stringify({ theme: 'tokyonight' }))
 
@@ -223,7 +223,7 @@ test('a "to" that is not a settings file is an error', () => {
   }
 })
 
-test('an array-valued key now binds (routed to the design-08 merge, not rejected)', () => {
+test('an array-valued key binds (routed to the array merge, not rejected)', () => {
   writeFragment(
     'base/claude.json',
     JSON.stringify({ permissions: ['a', 'b'], outputStyle: 'dark' }),

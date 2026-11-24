@@ -135,7 +135,7 @@ test('paths under no known harness dot-dir are rejected as not-a-harness-dir', (
 test('.vscode owned-entry files (mcp.json AND settings.json) are protected; other .vscode files are not attributable', () => {
   // No agent owns the `.vscode` dir as a native root. `.vscode/mcp.json` is an
   // MCP owned-entry file and `.vscode/settings.json` is a SETTINGS owned-entry
-  // file (design-06), so both reject as `owned-entry` — a whole-file native copy
+  // file, so both reject as `owned-entry` — a whole-file native copy
   // must never target a co-authored config the entry/key surfaces own. A truly
   // unowned `.vscode` file has no home and is `not-a-harness-dir`.
   expect(attributeNativeTarget('.vscode/mcp.json')).toEqual({

@@ -320,7 +320,7 @@ function planCustomAgentArtifacts({
     if (desiredIds.has(previous.id)) continue
     if (previous.kind !== 'file') continue
 
-    // Owned-entry guard (design-04/06): a prior record whose PATH is an
+    // Owned-entry guard: a prior record whose PATH is an
     // owned-entry surface (opencode.json / .gemini/settings.json /
     // .codex/config.toml / .claude/settings.json / .vscode/settings.json) is NEVER
     // scheduled for a whole-file removal, whatever its id. agentplan never
