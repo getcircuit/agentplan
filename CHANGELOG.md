@@ -35,6 +35,16 @@
 
 
 
+
+## 1.0.4
+<sub>2026-11-24</sub>
+
+- *(patch)* Correct documentation claims that disagreed with the code, and remove links to files that are not in the repository.
+- *(patch)*
+  Shorten the README and the user guides served by `agentplan docs`, with diagrams for the config flow, the harness gate and custom-agent output.
+- *(patch)*
+  Replace the design notes with one architecture guide and add contributor and security guides. The release archive now ships only the guides served by `agentplan docs`.
+
 ## 1.0.3
 <sub>2026-11-20</sub>
 
