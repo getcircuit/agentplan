@@ -120,12 +120,11 @@ gh release download "$tag" -R "$REPO" \
   -p "agentplan-$version.release.json" \
   -D "$work"
 
-# Verify tarball integrity from three independent sources, requiring all to
-# agree: the manifest's cli.sha256, the .sha256 sidecar, and the locally
-# computed hash. This detects corruption and release inconsistency (e.g. a
-# tarball replaced without updating the manifest). It is NOT protection against
-# a compromised release: the manifest and sidecar share the same trust root as
-# the tarball. Signing is a future option.
+# Check that the download matches the hashes the release publishes: the locally
+# computed hash must equal both the manifest's cli.sha256 and the .sha256
+# sidecar. This catches a corrupt download or an inconsistent release (e.g. a
+# tarball replaced without updating the manifest). It does not protect against
+# a compromised release, because all three files come from the same release.
 tgz="$work/agentplan-$version.tgz"
 manifest="$work/agentplan-$version.release.json"
 

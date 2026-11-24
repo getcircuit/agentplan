@@ -1,0 +1,49 @@
+name: Bug report
+description: Something agentplan did wrong or failed to do.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: agentplan version
+      description: Output of `agentplan version`.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15.5, Ubuntu 24.04, WSL2 Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      description: Output of `node --version`.
+    validations:
+      required: true
+  - type: input
+    id: harness
+    attributes:
+      label: Harness and its version
+      placeholder: Claude Code 2.1.0
+  - type: textarea
+    id: config
+    attributes:
+      label: agentplan.jsonc
+      description: Remove secrets, tokens, and private paths first.
+      render: jsonc
+  - type: textarea
+    id: doctor
+    attributes:
+      label: agentplan doctor --json
+      description: Output of `agentplan doctor --json`. Remove secrets and private paths first.
+      render: json

@@ -2,7 +2,28 @@
   "name": "agentplan",
   "version": "1.0.4",
   "private": true,
+  "description": "Generate AGENTS.md, harness bridges, skills, and MCP config for every coding agent from one agentplan.jsonc.",
+  "keywords": [
+    "agents",
+    "agents-md",
+    "claude-code",
+    "cli",
+    "codex",
+    "copilot",
+    "cursor",
+    "gemini",
+    "mcp",
+    "opencode"
+  ],
+  "homepage": "https://github.com/getcircuit/agentplan#readme",
+  "bugs": {
+    "url": "https://github.com/getcircuit/agentplan/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getcircuit/agentplan.git"
+  },
   "bin": "./dist/cli.mjs",
   "files": [
     "dist",

@@ -20,7 +20,8 @@ flowchart LR
 
 ## Install
 
-agentplan ships as a GitHub release and installs with the GitHub CLI (`gh`):
+You need Node 24 or newer on macOS or Linux; on Windows, use WSL2. agentplan
+ships as a GitHub release and installs with the GitHub CLI (`gh`):
 
 ```sh
 gh release download -R getcircuit/agentplan -p install.sh -O - | sh
@@ -32,8 +33,11 @@ To pin a version, pass it to the script:
 gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --version 1.2.3
 ```
 
-The script verifies the release tarball and adds agentplan to your `PATH`.
-Run `agentplan update` to upgrade later. Windows is not supported; use WSL2.
+The script checks the download against the release's published hashes. When
+its bin directory is not on your `PATH`, it adds it by appending a marked block
+to your shell startup file, such as `~/.zshrc`. Pass `--no-modify-path` to
+skip that and print the line to add yourself, or `--bin-dir <dir>` to install
+somewhere else. Run `agentplan update` to upgrade later.
 
 ## Quick start
 
@@ -47,33 +51,58 @@ next to it:
     "instructions": ["AGENTS.base.md"],
   },
   "skills": {},
-  "targets": { "claudeCode": "enabled", "opencode": "enabled" },
-  "mcp": {
-    "docs": {
-      "command": "node",
-      "args": ["scripts/docs-server.js"],
-    },
+  "targets": {
+    "claudeCode": "enabled",
+    "opencode": "enabled",
+    "codex": "disabled",
+    "copilot": "disabled",
+    "cursor": "disabled",
+    "gemini": "disabled",
+    "junie": "disabled",
+    "pi": "disabled",
   },
 }
 ```
 
-Run:
+Preview the plan, write the files, then check them:
 
 ```sh
+agentplan generate --dry-run
 agentplan generate
+agentplan doctor
 ```
 
-It writes:
+`generate` writes:
 
-- `AGENTS.md`, built from your instruction sources
+- `AGENTS.md`, built from your instruction sources, which OpenCode reads
+  directly
 - `CLAUDE.md`, the same instructions for Claude Code
 - `.agents/skills/`, the skills directory, and `.claude/skills`, a symlink to it
-- `.mcp.json` and `opencode.json`, each holding a `docs` server entry
 - `agentplan.lock.json`, the ownership record, and `agentplan.schema.json`, the
   editor schema
 
 Running `generate` again with no changes reports `No changes.` Running it
 without an `agentplan.jsonc` creates a starter config.
+
+### Add an MCP server
+
+Add an `mcp` entry and run `agentplan generate` again. The command below is a
+placeholder; point it at your own server:
+
+```jsonc
+{
+  "mcp": {
+    "docs": {
+      "command": "node",
+      "args": ["path/to/your-mcp-server.js"],
+    },
+  },
+}
+```
+
+agentplan then adds a `docs` entry to `.mcp.json` for Claude Code and to
+`opencode.json` for OpenCode. [docs/usage.md](docs/usage.md#mcp-servers) lists
+every server field.
 
 ## Your files are safe
 
@@ -88,10 +117,15 @@ only what still matches the lock and never deletes `agentplan.jsonc`.
 | differs (you edited it)      | leaves it alone and warns; `doctor` reports drift |
 | has no lock record           | never touches it                                  |
 
+One exception: an `AGENTS.md` or instruction bridge such as `CLAUDE.md` with no
+lock record is taken over when it starts with agentplan's generated header or
+already matches the output. From then on agentplan manages it like its own.
+
 ## Supported harnesses
 
 `targets` turns each harness on or off. A harness you leave out of `targets`
-is on when its config directory exists in your home directory.
+is on when its config directory exists in your home directory, so list every
+harness in a shared repository.
 
 <!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
 

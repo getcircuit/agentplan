@@ -892,9 +892,21 @@ function buildRemoteMcpServerSchema(): Record<string, unknown> {
   }
 }
 
-// Default user config template
+/**
+ * Builds the starter `agentplan.jsonc` that `generate` writes when no config
+ * exists. It lists every registered harness in `targets`: "enabled" when the
+ * harness was detected on this machine, "disabled" otherwise. Listing each one
+ * keeps the committed file from depending on the next person's home directory,
+ * because an omitted harness falls back to that person's detection.
+ */
+function defaultUserConfigTemplate(detectedTargets: Set<AgentId>): string {
+  const targetLines = AGENT_IDS.map((agentId, index) => {
+    const preference = detectedTargets.has(agentId) ? 'enabled' : 'disabled'
+    const separator = index < AGENT_IDS.length - 1 ? ',' : ''
 
-function defaultUserConfigTemplate(): string {
+    return `    "${agentId}": "${preference}"${separator}`
+  })
+
   return [
     '{',
     '  "$schema": "./agentplan.schema.json",',
@@ -906,7 +918,9 @@ function defaultUserConfigTemplate(): string {
     '    }',
     '  },',
     '  "skills": {},',
-    '  "targets": {}',
+    '  "targets": {',
+    ...targetLines,
+    '  }',
     '}',
     '',
   ].join('\n')
@@ -999,7 +1013,8 @@ function generate(options: GeneratorOptions): GenerateResult {
   }
 
   const diagnostics: Diagnostic[] = []
-  const defaultConfigContent = defaultUserConfigTemplate()
+  const detectedTargets = options.detectedTargets ?? detectInstalledTargets()
+  const defaultConfigContent = defaultUserConfigTemplate(detectedTargets)
   // When generateWorkspace already read + validated the file, reuse that single
   // snapshot; otherwise read it here so direct callers stay self-sufficient.
   const existingConfig = resolveExistingUserConfig(
@@ -1041,7 +1056,6 @@ function generate(options: GeneratorOptions): GenerateResult {
   const instructions = renderInstructions(instructionPlan)
   diagnostics.push(...instructions.diagnostics)
 
-  const detectedTargets = options.detectedTargets ?? detectInstalledTargets()
   const packagePlan = buildPackageCapabilityPlan(resolved, detectedTargets)
   const { harnesses } = packagePlan
 

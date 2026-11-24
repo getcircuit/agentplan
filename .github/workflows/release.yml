@@ -57,10 +57,10 @@ jobs:
 
       # Auto path on merge to main. Ask bumpy what release work exists before
       # running the mutating release command. If there is work, bumpy bumps the
-      # version, writes the changelog, commits + pushes, and creates the git tag
-      # + GitHub release (no npm publish — agentplan is private with a no-op
-      # publishCommand, see .bumpy/_config.json). The CLI assets are attached in
-      # this same job after the version and tag have been created.
+      # version, writes the changelog, commits and pushes, creates a draft
+      # GitHub release, and runs the publishCommand from .bumpy/_config.json,
+      # which builds the CLI assets and uploads them to the draft. bumpy
+      # publishes the draft only when that command succeeds.
       - name: Resolve Bumpy version
         id: bumpy-version
         if: github.event_name == 'push'
@@ -80,12 +80,3 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_PAT }}
         run: npx "@varlock/bumpy@${{ steps.bumpy-version.outputs.version }}" ci release --auto-publish
-
-      - name: Attach release assets
-        if: github.event_name == 'push' && steps.bumpy-plan.outputs.mode != 'nothing'
-        env:
-          GH_TOKEN: ${{ secrets.CI_PAT }}
-        run: |
-          version="$(jq -r .version package.json)"
-          echo "Released $version — building and attaching assets to agentplan@$version"
-          RELEASE_TAG="agentplan@$version" node scripts/release/release.ts --publish --upload

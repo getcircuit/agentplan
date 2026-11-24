@@ -2,28 +2,20 @@
   "$schema": "../node_modules/@varlock/bumpy/config-schema.json",
   "baseBranch": "main",
   "changelog": "default",
-  // agentplan is "private": true (never published to npm). privatePackages
-  // opts private packages into versioning and git tagging so bumpy still
-  // drives the release lifecycle (version bumps, changelog, tag, GitHub
-  // release) even though it never runs `npm publish`.
+  // agentplan is "private": true and never goes to npm. These flags still let
+  // bumpy bump its version, write the changelog, and tag it.
   "privatePackages": {
     "version": true,
     "tag": true
   },
   "packages": {
-    // bumpy skips `npm publish` AND the tag push / GitHub release creation
-    // for private packages unless they define a `publishCommand` (see
-    // `pkg.private && !pkgConfig.publishCommand` gates in bumpy's publish
-    // pipeline). `skipNpmPublish` alone still hits that gate and would make
-    // every merge to main a no-op. `publishCommand` is a required escape
-    // hatch here, not an actual publish step: bumpy itself creates the git
-    // tag and GitHub release (with changelog notes) once a package is in the
-    // "would publish" set, and the release workflow attaches the built CLI
-    // assets via `release.ts --upload`. So the command only needs to succeed
-    // — it must NOT build or create a release
-    // itself, or it would race/collide with bumpy's own release creation.
+    // bumpy skips a private package that has no publishCommand. With one, it
+    // creates a draft GitHub release, runs the command from the repository
+    // root, and publishes the draft only when the command succeeds. The
+    // command builds the CLI assets and uploads them to that draft, so a
+    // release goes public with its assets attached or not at all.
     "agentplan": {
-      "publishCommand": "true"
+      "publishCommand": "node scripts/release/release.ts --publish --upload"
     }
   }
 }

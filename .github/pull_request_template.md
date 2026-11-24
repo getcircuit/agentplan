@@ -1,0 +1,4 @@
+- [ ] `yarn check` passes
+- [ ] Bump file added with `yarn bumpy add` (`--empty` if this needs no release)
+- [ ] Ran `yarn gen:support-table` if a harness changed
+- [ ] Docs updated for any behavior change

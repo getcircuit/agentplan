@@ -17,9 +17,10 @@
  *   - create mode (default): `gh release create --generate-notes` publishes
  *     the assets on a brand-new release, with a GitHub-generated changelog.
  *   - upload mode (--upload): `gh release upload --clobber` attaches the
- *     assets to a release that already exists (created by bumpy's `ci
- *     release` publish step, or selected manually with RELEASE_TAG). The
- *     release and tag already exist, so preflight only needs to read the
+ *     assets to a release that already exists: the draft bumpy creates before
+ *     it runs this script as the package's publishCommand (see
+ *     .bumpy/_config.json), or a release selected manually with RELEASE_TAG.
+ *     The release already exists, so preflight only needs to read the
  *     version, not assert branch/clean-tree/tag-must-not-exist.
  *
  * Flags:
@@ -171,8 +172,8 @@ function preflightVersionOnly(): { version: string; tag: string } {
 }
 
 function build(): void {
-  logStep('Running npm run build')
-  run('npm run build', { stdio: 'inherit' })
+  logStep('Running yarn build')
+  run('yarn build', { stdio: 'inherit' })
   const cliPath = path.join(packageRoot, 'dist', 'cli.mjs')
 
   if (!fs.existsSync(cliPath)) {
@@ -480,9 +481,11 @@ function publishCreate({
 
 /**
  * Attaches the build assets to a release that already exists. In the automatic
- * workflow, bumpy's `ci release` step already created the GitHub release (tag,
- * title, changelog); this uploads the CLI tarball/sidecar/manifest/installer
- * onto it. `--clobber` makes the upload idempotent if the workflow reruns.
+ * workflow, bumpy has created a draft release (title, changelog) and runs this
+ * script as its publishCommand; bumpy publishes the draft only after this
+ * upload succeeds. `gh release upload` finds a draft by its tag name even
+ * though the tag is not pushed yet. `--clobber` makes the upload idempotent if
+ * the workflow reruns.
  */
 function publishUpload({
   tag,
@@ -529,9 +532,10 @@ function main(): void {
 
   const isDryRun = values.publish !== true
   const isUpload = values.upload === true
-  // Upload mode always skips the create-mode preflight: the tag already exists
-  // on purpose (it's the release bumpy created, or a manually selected repair
-  // target), and repair runs may not be on the release commit.
+  // Upload mode always skips the create-mode preflight: the target release
+  // already exists (bumpy's draft, whose tag is pushed only after this upload,
+  // or a manually selected repair target), and repair runs may not be on the
+  // release commit.
   const skipPreflight = values.force === true || isUpload
 
   if (isDryRun) {

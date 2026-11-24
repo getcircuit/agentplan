@@ -60,7 +60,7 @@ without repeating its includes:
 
 ```jsonc
 {
-  "extends": "./agentplan.default.jsonc",
+  "extends": "./agentplan.default.json",
   "sources": {
     "instructions": [{ "exclude": ["docs/**/startup-*.md", "docs/local.md"] }],
   },

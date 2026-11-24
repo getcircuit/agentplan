@@ -12,10 +12,12 @@ Yarn version.
 ```sh
 corepack enable
 yarn install
+yarn playwright install chromium
 ```
 
-`yarn install` also installs the Git hooks and builds `dist/`. Use `yarn` for
-every task, never `npm`.
+`yarn install` also installs the Git hooks and builds `dist/`. The last line
+downloads the browser the dashboard tests run in; on Linux, add `--with-deps`
+to also install its system libraries. Use `yarn` for every task, never `npm`.
 
 ## Dev loop
 
@@ -27,7 +29,8 @@ node cli.ts --help
 node cli.ts generate --dry-run --config /path/to/agentplan.jsonc
 ```
 
-Try changes against a scratch workspace, not a real project. For dashboard
+Run `yarn test` for a fast loop over the unit and integration tests. Try
+changes against a scratch workspace, not a real project. For dashboard
 work, run `yarn dev:ui` in one terminal to rebuild `dist/ui` on save, and
 `node cli.ts ui` in another to serve it.
 
@@ -60,7 +63,8 @@ releases automatically; see [docs/releasing.md](docs/releasing.md).
 ## Pull requests
 
 1. Branch from `main` and keep the change focused on one behavior.
-2. Add or update tests named after the scenario they cover.
+2. Add or update tests named after the scenario they cover. To add a harness,
+   follow [Adding a harness](docs/harnesses.md#adding-a-harness).
 3. Update the docs in the same pull request when behavior changes.
 4. Run `yarn check` and add a bump file.
 5. Open the pull request against `main`. CI must pass before merge.

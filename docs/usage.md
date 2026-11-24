@@ -12,6 +12,7 @@ command. Run `agentplan docs usage` to read it offline.
 - [Config file and discovery](#config-file-and-discovery)
 - [extends](#extends)
 - [targets and detection](#targets-and-detection)
+- [Git and teams](#git-and-teams)
 - [mcp servers](#mcp-servers)
 - [sources.instructions](#sourcesinstructions)
 - [sources.skills and skill preferences](#sourcesskills-and-skill-preferences)
@@ -94,6 +95,10 @@ exists under `$HOME`:
 | `opencode`   | `~/.config/opencode`            |
 | `pi`         | `~/.pi/agent`                   |
 
+Detection depends on the home directory of whoever runs `generate`, so two
+people can get different files from the same config. In a shared repository,
+list every harness in `targets`; the starter config already does.
+
 MCP entries need one more condition: at least one server must be declared,
 and servers declared in a base config count.
 
@@ -112,6 +117,14 @@ flowchart LR
 Disabling a harness removes the entries, keys, and files agentplan wrote for it.
 Anything you edited stays. Run `agentplan list` to see which harnesses are on
 and why.
+
+## Git and teams
+
+Commit `agentplan.jsonc`, `agentplan.lock.json`, `agentplan.schema.json`, and
+the files `generate` writes. A fresh clone then passes `agentplan doctor`, and
+`agentplan generate` reports `No changes.` as long as `targets` lists every
+harness. A `sources.settings` value that starts with `~` expands to each
+person's home directory, so the settings file it lands in differs per person.
 
 ## mcp servers
 
@@ -505,7 +518,10 @@ URL instead of opening a browser.
 ### update and uninstall
 
 `agentplan update` installs the latest release; `--target <version>` picks
-one, and `--force` reinstalls or downgrades. `agentplan uninstall` removes the
+one, and `--force` reinstalls or downgrades. Once a day agentplan checks for a
+newer release in the background and prints a notice in an interactive terminal;
+set `AGENTPLAN_NO_UPDATE_NOTIFIER` or `NO_UPDATE_NOTIFIER` to turn it off. It
+is always off when `CI` is set. `agentplan uninstall` removes the
 installed CLI after a confirmation prompt (`-y` skips it). It keeps every
 project's config and generated files.
 

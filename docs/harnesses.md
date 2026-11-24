@@ -14,6 +14,10 @@ The generated [supported-harnesses](../README.md#supported-harnesses) and
 capability matrix. They are generated from the adapters; this document does not
 repeat them.
 
+agentplan targets each tool's current stable release. One older floor is known:
+Gemini CLI 0.22 and earlier reject the `type` field agentplan writes into remote
+MCP entries.
+
 ## Declaration contract
 
 `defineAgent` type-checks and normalizes one author-facing declaration:

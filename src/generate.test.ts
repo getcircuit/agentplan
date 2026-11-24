@@ -2494,6 +2494,25 @@ test('returns default user config content if missing', () => {
   expect(content).toContain('"skills"')
 })
 
+test('starter config lists every registered harness, enabled only when detected', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+
+  const result = generate({
+    configPath: '/workspace/agentplan.jsonc',
+    detectedTargets: new Set(['claudeCode']),
+  })
+  const starter = JSON.parse(result.defaultConfigContent ?? '') as {
+    targets: Record<string, string>
+  }
+
+  expect(Object.keys(starter.targets)).toEqual(AGENT_IDS)
+  for (const agentId of AGENT_IDS) {
+    const expected = agentId === 'claudeCode' ? 'enabled' : 'disabled'
+
+    expect(starter.targets[agentId]).toBe(expected)
+  }
+})
+
 // Parse-boundary validation
 
 test('generate fails with UserFacingError when sources.instructions is a string', () => {
