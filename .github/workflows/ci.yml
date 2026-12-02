@@ -111,7 +111,7 @@ jobs:
         run: yarn test
 
       - name: Install browser test runtime
-        run: yarn playwright install --with-deps chromium
+        run: yarn playwright install chromium
 
       - name: Browser tests
         run: yarn test:ui
