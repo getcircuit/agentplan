@@ -5,18 +5,15 @@
 // the hoisted disjointness preflight) lives in apply.ts; this module produces
 // exactly the inputs apply.ts's `harnessFilesOutputs` parameter consumes.
 //
-// It reuses the same declared-config reader (`configLayer`/`loadInheritedConfig`/
-// `mergeLayers`) every other surface uses, so a base config's native entries are
+// It merges the command's loaded `extends` bases with `configLayer`/
+// `mergeLayers`, as every other surface does, so a base config's native entries are
 // inherited identically to its instructions, skills, and MCP servers. The fold
 // (`resolveHarnessFiles`) is the one place native entries do NOT ride the blind
 // array concat, because a downstream config must be able to repoint or drop an
 // inherited pair.
 
-import {
-  configLayer,
-  loadInheritedConfig,
-  mergeLayers,
-} from './declared-config.ts'
+import { configLayer, mergeLayers } from './declared-config.ts'
+import type { ConfigLayer } from './declared-config.ts'
 import type { HarnessId } from './agents/contract.ts'
 import type { UserConfig } from './user-config-contract.ts'
 import { resolveHarnessFiles } from './harness-files-resolve.ts'
@@ -46,38 +43,20 @@ type HarnessFilesOutputs = {
 }
 
 /**
- * The fold-resolved effective source→destination pairs for a config, plus the
- * fold's own diagnostics (entry-shape errors, same-layer duplicate `to`,
+ * The fold-resolved effective source→destination pairs for a merged config
+ * (bases first, then the user's own layer), plus the fold's own diagnostics (entry-shape errors, same-layer duplicate `to`,
  * no-match drops). Shared by the surface builder here AND the source↔output
  * overlap guard (`guard-materializable-sources.ts`), so both reason over the
  * exact same effective set. The guard discards these diagnostics — they are
  * surfaced once, by the surface builder — and reads only the `from`/`to` pairs.
  */
-function resolveEffectiveHarnessFiles(
-  rootDir: string,
-  userConfig: unknown,
-): { effective: ResolvedHarnessFile[]; diagnostics: Diagnostic[] } {
-  const diagnostics: Diagnostic[] = []
-  const extendsValue =
-    typeof userConfig === 'object' && userConfig !== null
-      ? (userConfig as { extends?: unknown }).extends
-      : undefined
-
-  // Merge base…self, preserving each entry's `layer` tag, then fold by declared
-  // `to`. mergeLayers concatenates the native entries without erasing which
-  // layer each came from, which is what lets the fold tell a same-layer
-  // duplicate (a mistake) from a cross-layer override (legal).
-  const merged = mergeLayers(
-    loadInheritedConfig(rootDir, extendsValue, diagnostics),
-    configLayer(userConfig ?? {}),
-  )
-
-  const resolved = resolveHarnessFiles(merged.harnessFiles)
-
-  return {
-    effective: resolved.effective,
-    diagnostics: [...diagnostics, ...resolved.diagnostics],
-  }
+function resolveEffectiveHarnessFiles(merged: ConfigLayer): {
+  effective: ResolvedHarnessFile[]
+  diagnostics: Diagnostic[]
+} {
+  // mergeLayers keeps each entry's `layer` tag, which is what lets the fold
+  // tell a same-layer duplicate (a mistake) from a cross-layer override (legal).
+  return resolveHarnessFiles(merged.harnessFiles)
 }
 
 /**
@@ -132,16 +111,21 @@ function harnessFilePriorRecords(
 function buildHarnessFilesOutputs({
   rootDir,
   userConfig,
+  inherited,
   previousArtifacts,
   enabledHarnesses,
 }: {
   rootDir: string
   userConfig: UserConfig
+  /** The `extends` bases the command loaded. */
+  inherited: ConfigLayer
   previousArtifacts: OwnedArtifact[]
   enabledHarnesses: Set<HarnessId>
 }): HarnessFilesOutputs | null {
   const { effective, diagnostics: foldDiagnostics } =
-    resolveEffectiveHarnessFiles(rootDir, userConfig)
+    resolveEffectiveHarnessFiles(
+      mergeLayers(inherited, configLayer(userConfig)),
+    )
   const prior = harnessFilePriorRecords(previousArtifacts)
 
   if (hasErrors(foldDiagnostics)) {

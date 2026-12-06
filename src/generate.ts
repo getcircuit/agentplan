@@ -15,9 +15,14 @@ import {
   mcpSurfaces,
 } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
-import { configLayer, loadInheritedConfig } from './declared-config.ts'
+import {
+  configLayer,
+  loadInheritedConfig,
+  readInheritedConfig,
+} from './declared-config.ts'
 import type {
   ConfigLayer,
+  InheritedConfig,
   InstructionExclusion,
   InstructionSource,
 } from './declared-config.ts'
@@ -32,7 +37,7 @@ import type { Diagnostic } from './diagnostics.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { resolveHarnessGate } from './gate.ts'
 import type { HarnessPreference } from './gate.ts'
-import { resolveRootHarnesses } from './gate-config.ts'
+import { enabledHarnesses, resolveRootHarnesses } from './gate-config.ts'
 import {
   buildOwnedEntryMcpPlan,
   projectOwnedEntryMcpTargets,
@@ -86,7 +91,7 @@ type GeneratorOptions = {
 
 /** A user config read once and validated, or the marker that the file is absent. */
 type UserConfigSnapshot =
-  | { exists: true; config: UserConfig }
+  | { exists: true; config: UserConfig; inherited: InheritedConfig }
   | { exists: false }
 
 type GeneratorContext = {
@@ -289,8 +294,8 @@ function resolveConfig(
  * MCP plan `list` reports. A missing or rejected base becomes a warning and its
  * content is skipped, so the view still shows the rest. The CLI commands that
  * read bases fail on such a base before they get here (see
- * `inheritedConfigDiagnostics`); writing commands use
- * `loadValidatedInheritedConfig`, which rejects the same config.
+ * `configContractDiagnostics`); writing commands use
+ * `validatedInheritedLayer`, which rejects the same config.
  */
 function loadInheritedConfigForReading(
   ctx: GeneratorContext,
@@ -312,29 +317,18 @@ function loadInheritedConfigForReading(
 }
 
 /**
- * Returns the diagnostics for the extends bases a config declares, at their
- * own severity: an error for each base that is missing, malformed or rejected
- * by the config shape check, and a warning for a truncated extends chain.
- * Commands that read bases fail on an error here, as generate does. Returns
- * nothing when the config itself cannot be read.
+ * Reads the user config for a diagnostics view, or returns null when it cannot
+ * be read; the config check reports that failure on its own.
  */
-function inheritedConfigDiagnostics(configPath: string): Diagnostic[] {
-  const ctx: GeneratorContext = {
-    rootDir: path.dirname(path.resolve(configPath)),
-    userConfigPath: path.resolve(configPath),
-  }
-  let userConfig: UserConfig
-
+function userConfigForDiagnostics(configPath: string): UserConfig | null {
   try {
-    userConfig = loadUserConfig(ctx)
+    return loadUserConfig({
+      rootDir: path.dirname(path.resolve(configPath)),
+      userConfigPath: path.resolve(configPath),
+    })
   } catch {
-    return []
+    return null
   }
-
-  const diagnostics: Diagnostic[] = []
-  loadInheritedConfig(ctx.rootDir, userConfig.extends, diagnostics)
-
-  return diagnostics
 }
 
 /**
@@ -342,17 +336,17 @@ function inheritedConfigDiagnostics(configPath: string): Diagnostic[] {
  * resolve over its extends bases, as generate requires before it plans.
  * Returns one error for each section that does not resolve, naming the file
  * that carries the problem. A base that fails to load contributes nothing
- * here; {@link inheritedConfigDiagnostics} reports it.
+ * here; {@link readInheritedConfig} reports it.
  */
 function resolvedConfigDiagnostics(
   configPath: string,
   userConfig: UserConfig,
+  inherited: ConfigLayer,
 ): Diagnostic[] {
   const ctx: GeneratorContext = {
     rootDir: path.dirname(path.resolve(configPath)),
     userConfigPath: path.resolve(configPath),
   }
-  const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends, [])
   const diagnostics: Diagnostic[] = []
   const harnesses = resolveRootHarnesses(
     inherited.harnesses,
@@ -390,53 +384,59 @@ function resolvedConfigDiagnostics(
 
 /**
  * Returns every reason generate would reject a config before planning: its
- * extends bases ({@link inheritedConfigDiagnostics}), then, when they load,
+ * extends bases ({@link readInheritedConfig}), then, when they load,
  * its `harnesses` and `mcp` sections ({@link resolvedConfigDiagnostics}).
  * Returns nothing when the config itself cannot be read.
  */
 function configContractDiagnostics(configPath: string): Diagnostic[] {
-  const ctx: GeneratorContext = {
-    rootDir: path.dirname(path.resolve(configPath)),
-    userConfigPath: path.resolve(configPath),
-  }
-  let userConfig: UserConfig
+  const userConfig = userConfigForDiagnostics(configPath)
 
-  try {
-    userConfig = loadUserConfig(ctx)
-  } catch {
-    return []
-  }
+  if (!userConfig) return []
 
-  const diagnostics: Diagnostic[] = []
+  const inherited = readInheritedConfig(
+    path.dirname(path.resolve(configPath)),
+    userConfig.extends,
+  )
 
-  loadInheritedConfig(ctx.rootDir, userConfig.extends, diagnostics)
-  if (hasErrors(diagnostics)) return diagnostics
+  if (hasErrors(inherited.diagnostics)) return inherited.diagnostics
 
-  return [...diagnostics, ...resolvedConfigDiagnostics(configPath, userConfig)]
+  return [
+    ...inherited.diagnostics,
+    ...resolvedConfigDiagnostics(configPath, userConfig, inherited.layer),
+  ]
 }
 
 /**
- * Returns {@link inheritedConfigDiagnostics} as warnings, for the dashboard
- * and the `list` report, which show a broken base as an issue next to the
- * rest of the state.
+ * Returns the problems found loading a config's extends bases, all as
+ * warnings, for the dashboard and the `list` report, which show a broken base
+ * as an issue next to the rest of the state. Returns nothing when the config
+ * itself cannot be read.
  */
 function inheritedConfigWarnings(configPath: string): Diagnostic[] {
-  return inheritedConfigDiagnostics(configPath).map((diagnostic) => ({
-    ...diagnostic,
-    severity: 'warning',
-  }))
+  const userConfig = userConfigForDiagnostics(configPath)
+
+  if (!userConfig) return []
+
+  return readInheritedConfig(
+    path.dirname(path.resolve(configPath)),
+    userConfig.extends,
+  ).diagnostics.map((diagnostic) => ({ ...diagnostic, severity: 'warning' }))
 }
 
-function loadValidatedInheritedConfig(
-  ctx: GeneratorContext,
-  extendsValue: unknown,
+/**
+ * Returns the bases' layer for a writing command, adding the problems found
+ * loading them to `diagnostics`. Throws a UserFacingError naming each base
+ * that is missing, malformed or rejected.
+ */
+function validatedInheritedLayer(
+  inherited: InheritedConfig,
   diagnostics: Diagnostic[],
 ): ConfigLayer {
-  const inherited = loadInheritedConfig(ctx.rootDir, extendsValue, diagnostics)
+  diagnostics.push(...inherited.diagnostics)
 
-  if (hasErrors(diagnostics)) {
+  if (hasErrors(inherited.diagnostics)) {
     throw new UserFacingError(
-      `invalid agentplan extends config\n${diagnostics
+      `invalid agentplan extends config\n${inherited.diagnostics
         .filter((diagnostic) => diagnostic.severity === 'error')
         .map(
           (diagnostic) =>
@@ -446,7 +446,7 @@ function loadValidatedInheritedConfig(
     )
   }
 
-  return inherited
+  return inherited.layer
 }
 
 /**
@@ -707,22 +707,6 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
   ].join('\n')
 }
 
-function enabledHarnessIds(
-  harnesses: Record<string, HarnessPreference>,
-  detectedHarnesses: Set<HarnessId>,
-): Set<HarnessId> {
-  return new Set<HarnessId>(
-    HARNESS_IDS.filter(
-      (harnessId) =>
-        resolveHarnessGate(
-          harnessId,
-          harnesses,
-          detectedHarnesses.has(harnessId),
-        ).value === 'enabled',
-    ),
-  )
-}
-
 // Main
 
 /**
@@ -757,9 +741,10 @@ function generate(options: GeneratorOptions): GenerateResult {
     existingConfig ??
     userConfigFromText(defaultConfigContent, ctx.userConfigPath)
 
-  const inherited = loadValidatedInheritedConfig(
-    ctx,
-    userConfig.extends,
+  const inherited = validatedInheritedLayer(
+    options.userConfigSnapshot?.exists
+      ? options.userConfigSnapshot.inherited
+      : readInheritedConfig(ctx.rootDir, userConfig.extends),
     diagnostics,
   )
 
@@ -839,14 +824,8 @@ function generate(options: GeneratorOptions): GenerateResult {
       .map(([id]) => id),
   )
 
-  // The shared gate, resolved per harness id: explicit-enabled wins over
-  // detection, explicit-disabled loses, otherwise detection decides. The
-  // custom-agents surface gates on this exact set so detection and explicit
-  // gates agree across every surface (fix #1).
-  const enabledHarnesses = enabledHarnessIds(
-    resolved.harnesses,
-    detectedHarnesses,
-  )
+  // Every surface after this one gates on this exact set.
+  const enabled = enabledHarnesses(resolved.harnesses, detectedHarnesses)
 
   if (options.dryRun) {
     return {
@@ -862,7 +841,7 @@ function generate(options: GeneratorOptions): GenerateResult {
       defaultConfigContent: configCreated ? defaultConfigContent : null,
       detectedHarnesses: packagePlan.detectedHarnesses,
       disabledHarnesses,
-      enabledHarnesses,
+      enabledHarnesses: enabled,
       previousArtifacts: previous.artifacts,
     }
   }
@@ -880,7 +859,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     defaultConfigContent: configCreated ? defaultConfigContent : null,
     detectedHarnesses: packagePlan.detectedHarnesses,
     disabledHarnesses,
-    enabledHarnesses,
+    enabledHarnesses: enabled,
     previousArtifacts: previous.artifacts,
   }
 }
@@ -896,12 +875,11 @@ function expectedInstructionContents(configPath: string): InstructionContents {
     userConfigPath: path.resolve(configPath),
   }
 
-  const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
-  const inherited = loadValidatedInheritedConfig(
-    ctx,
-    userConfig.extends,
-    diagnostics,
+  // Doctor's config check already reports base warnings; keep only the stop.
+  const inherited = validatedInheritedLayer(
+    readInheritedConfig(ctx.rootDir, userConfig.extends),
+    [],
   )
 
   const resolved = resolveConfig(ctx, userConfig, inherited)
@@ -910,9 +888,8 @@ function expectedInstructionContents(configPath: string): InstructionContents {
     resolved.instructionSources,
     resolved.instructionExclusions,
   )
-  const contents = renderInstructions(plan)
 
-  return { ...contents, diagnostics: [...diagnostics, ...contents.diagnostics] }
+  return renderInstructions(plan)
 }
 
 function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
@@ -944,7 +921,7 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
     harnesses: resolved.harnesses,
     ownedEntryTargets: projectOwnedEntryMcpTargets(
       resolved.mcp,
-      enabledHarnessIds(resolved.harnesses, detectedHarnesses),
+      enabledHarnesses(resolved.harnesses, detectedHarnesses),
     ),
     diagnostics,
   }
@@ -956,7 +933,6 @@ export {
   detectInstalledHarnesses,
   expectedInstructionContents,
   generate,
-  inheritedConfigDiagnostics,
   inheritedConfigWarnings,
   planMcpCapabilities,
   resolvedConfigDiagnostics,

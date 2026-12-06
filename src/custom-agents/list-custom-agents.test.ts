@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'vitest'
 
 import type { HarnessId } from '../agents/contract.ts'
 import { listCustomAgents } from './list-custom-agents.ts'
+import { emptyLayer } from '../declared-config.ts'
 
 const tempDirs: string[] = []
 
@@ -41,6 +42,7 @@ const enabled = new Set<HarnessId>(['claude-code'])
 function launchableByName(root: string): Map<string, boolean> {
   const result = listCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],

@@ -7,6 +7,7 @@
 import { harnessLabel } from '../agents/index.ts'
 import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import type { ConfigLayer } from '../declared-config.ts'
 import { resolveCustomAgents } from './sources.ts'
 import type { CustomAgentSources } from './sources.ts'
 import { mergeCustomAgentSources } from './generate.ts'
@@ -47,18 +48,19 @@ type ListCustomAgentsResult = {
 function listCustomAgents({
   rootDir,
   sources,
-  extends: extendsValue,
+  inherited,
   enabledHarnesses,
   previousArtifacts,
 }: {
   rootDir: string
   sources: CustomAgentSources | undefined
-  extends?: string | string[]
-  /** The resolved enabled-harness set (resolveHarnessGate verdict, fix #1). */
+  /** The `extends` bases the caller loaded. */
+  inherited: ConfigLayer
+  /** The resolved enabled-harness set. */
   enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
 }): ListCustomAgentsResult {
-  const mergedSources = mergeCustomAgentSources(rootDir, extendsValue, sources)
+  const mergedSources = mergeCustomAgentSources(inherited, sources)
   const resolved = resolveCustomAgents({ rootDir, sources: mergedSources })
   const plan = planCustomAgentArtifacts({
     agents: resolved.agents,

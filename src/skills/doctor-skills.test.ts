@@ -26,6 +26,7 @@ import { listSkills } from './list-skills.ts'
 import {
   createSkillWorkspace,
   executePlans,
+  skillBaseConfigPath,
   writeJson,
   writeSkill,
   writeText,
@@ -33,6 +34,8 @@ import {
 import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import { isRecord } from '../validation.ts'
 import { doctorOwnedArtifactsOnDisk } from '../artifacts/doctor.ts'
+import { loadInheritedConfig } from '../declared-config.ts'
+import { generateSkillsWorkspace } from '../generate-workspace.ts'
 
 type GenerateSkillOptions = SkillGeneratorOptions
 
@@ -49,17 +52,14 @@ function captureValidation({ configPath }: { configPath: string }) {
 }
 
 function writeUserConfig(
-  options: Pick<
-    GenerateSkillOptions,
-    'extends' | 'rootDir' | 'skills' | 'sources'
-  >,
+  options: Pick<GenerateSkillOptions, 'rootDir' | 'skills' | 'sources'>,
 ): string {
   const configPath = path.posix.join(options.rootDir, 'agentplan.jsonc')
 
   writeJson({
     data: {
       $schema: './agentplan.schema.json',
-      ...(options.extends ? { extends: options.extends } : {}),
+      extends: skillBaseConfigPath,
       ...(options.sources ? { sources: { skills: options.sources } } : {}),
       harnesses: {},
       skills: options.skills,
@@ -775,7 +775,7 @@ test('generation and doctor accept JSONC syntax in an extended skill policy', ()
   const generateResult = generateSkills({
     rootDir: repoRoot,
     skills: {},
-    extends: './agentplan.default.jsonc',
+    inherited: loadInheritedConfig(repoRoot, './agentplan.default.jsonc'),
   })
 
   executePlans(generateResult)
@@ -797,13 +797,12 @@ test('generation rejects malformed extended skill policies and doctor reports th
     filePath: configPath,
   })
 
-  expect(() =>
-    generateSkills({
-      rootDir: repoRoot,
-      skills: {},
-      extends: './agentplan.default.jsonc',
-    }),
-  ).toThrow(/extends base failed to parse/)
+  const generated = generateSkillsWorkspace({ configPath })
+
+  expect(generated.ok).toBe(false)
+  expect(generated.ok ? '' : generated.error).toMatch(
+    /extends base failed to parse/,
+  )
 
   const before = vol.toJSON()
   const result = captureValidation({ configPath })

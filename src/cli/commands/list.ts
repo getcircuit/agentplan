@@ -1,6 +1,6 @@
 import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
-import { emitInstructionList } from '../format.ts'
+import { emitInstructionList } from '../format/emit.ts'
 import { reportInvalidConfig } from '../inputs.ts'
 
 /** Lists resolved sources, agents, skills, and managed artifact state. */

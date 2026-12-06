@@ -436,5 +436,5 @@ function invalidLaunchableDiagnostic(
   )
 }
 
-export { parseCanonicalAgent, splitFrontmatter }
+export { parseCanonicalAgent }
 export type { CanonicalAgent, ParseAgentResult }

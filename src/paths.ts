@@ -107,6 +107,27 @@ function isUnderDir(candidate: string, dir: string): boolean {
 }
 
 /**
+ * True when the path is relative and stays inside the directory it is joined
+ * with: not absolute, and not escaping upward after normalization. Use it on
+ * a path read from disk or config before joining it to a root and writing.
+ */
+function isContainedRelativePath(value: string): boolean {
+  if (path.isAbsolute(value)) return false
+  const normalized = path.normalize(value)
+
+  return normalized !== '..' && !normalized.startsWith(`..${path.sep}`)
+}
+
+/**
+ * True when `candidate` is `base` itself or a path nested under it, compared
+ * by path segments after resolving both, so `/a/..b` counts as inside `/a`
+ * and `/a-b` does not.
+ */
+function isPathInside(base: string, candidate: string): boolean {
+  return isContainedRelativePath(path.relative(base, candidate))
+}
+
+/**
  * Canonicalizes a root-relative path into the single form a membership or
  * containment check compares against: forward slashes, collapsed `.` and `//`
  * segments, and a trimmed leading `./` and trailing `/`. Separator-normalizing
@@ -178,6 +199,8 @@ export {
   defaultConfigFileNames,
   expandHome,
   isCaseInsensitiveFilesystem,
+  isContainedRelativePath,
+  isPathInside,
   isUnderDir,
   normalizedRelativePath,
   packageRoot,

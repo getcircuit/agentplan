@@ -75,4 +75,4 @@ function isOwnedEntrySurfacePath(path: string): boolean {
   return OWNED_ENTRY_SURFACE_PATHS.has(reservedPathKey(path))
 }
 
-export { OWNED_ENTRY_SURFACE_PATHS, isOwnedEntrySurfacePath, reservedPathKey }
+export { isOwnedEntrySurfacePath, reservedPathKey }

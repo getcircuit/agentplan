@@ -12,6 +12,7 @@ import type { HarnessId } from '../agents/contract.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { generateCustomAgents } from './generate.ts'
+import { emptyLayer, loadInheritedConfig } from '../declared-config.ts'
 
 const tempDirs: string[] = []
 
@@ -41,6 +42,7 @@ const enabled = new Set<HarnessId>(['claude-code', 'gemini'])
 function runGenerate(root: string, previousArtifacts: OwnedArtifact[]) {
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts,
@@ -170,6 +172,7 @@ test('codex e2e: writes a valid .toml then a second generate is a no-op', () => 
   function runCodex(previous: OwnedArtifact[]) {
     const result = generateCustomAgents({
       rootDir: root,
+      inherited: emptyLayer(),
       sources: ['.agents/agents'],
       enabledHarnesses: codexEnabled,
       previousArtifacts: previous,
@@ -216,6 +219,7 @@ test('readonly agent materializes only for harnesses that can enforce it', () =>
   ])
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: targets,
     previousArtifacts: [],
@@ -250,6 +254,7 @@ test('with no source configured and no agents anywhere, nothing materializes', (
   const root = tempRoot()
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: undefined,
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -274,6 +279,7 @@ test('the implicit .agentplan/agents source is read even when no config declares
 
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: undefined,
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -304,6 +310,7 @@ test('the implicit source is deduped when also declared in config', () => {
 
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agentplan/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -330,6 +337,7 @@ test('the implicit source is covered by the overlap guard', () => {
 
   const clean = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: undefined,
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -344,6 +352,7 @@ test('the implicit source is covered by the overlap guard', () => {
   // empty: the implicit source's agent does NOT leak through a guarded run.
   const guarded = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.claude/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -363,6 +372,7 @@ test('an unknown frontmatter field yields an ERROR diagnostic and writes no file
 
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -454,8 +464,8 @@ test('an extends-provided customAgents source resolves even when the user config
   // The user config declares NO customAgents source, only `extends`.
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: loadInheritedConfig(root, './agentplan.default.json'),
     sources: undefined,
-    extends: './agentplan.default.json',
     enabledHarnesses: enabled,
     previousArtifacts: [],
   })

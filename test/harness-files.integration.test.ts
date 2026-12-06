@@ -8,7 +8,7 @@ import { afterEach, expect, test } from 'vitest'
 
 import { parseOwnedArtifacts } from '../src/artifacts/ledger.ts'
 import { cleanWorkspace } from '../src/clean.ts'
-import { formatInstructionListText } from '../src/format/instruction-list.ts'
+import { formatInstructionListText } from '../src/cli/format/instruction-list.ts'
 import { list } from '../src/list.ts'
 import { hashText } from '../src/validation.ts'
 

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { parseJsonc } from '../validation.ts'
 import { readLock } from '../lock.ts'
 import {
+  isPathInside,
   normalizedRelativePath,
   resolveUserPath,
   siblingGeneratedPath,
@@ -19,7 +20,7 @@ import {
   generatedProxyShapeMatches,
   generatedProxySkillFile,
 } from './runtime-skill-state.ts'
-import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
+import { computeResolvedSkillsWorkspace } from './resolved-skills.ts'
 import type { ShadowedSkill } from './generate-skills.ts'
 import {
   missingLedgerRuntimeSkillNames,
@@ -275,12 +276,8 @@ function configDependencyLabel({
   dependencyPath: string
 }): string {
   const repoRoot = path.dirname(path.resolve(configPath))
-  const relativePath = normalizedRelativePath(
-    path.relative(repoRoot, dependencyPath),
-  )
-
-  if (!relativePath.startsWith('..')) {
-    return relativePath
+  if (isPathInside(repoRoot, dependencyPath)) {
+    return normalizedRelativePath(path.relative(repoRoot, dependencyPath))
   }
 
   return path.basename(dependencyPath)

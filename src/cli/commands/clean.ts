@@ -1,7 +1,7 @@
 import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
 import { cleanWorkspace } from '../../clean.ts'
-import { emitCleanReport } from '../format.ts'
+import { emitCleanReport } from '../format/emit.ts'
 
 /** Removes everything generate produced (lock-driven), preserving user-edited files. */
 function run(ctx: CliContext): number {

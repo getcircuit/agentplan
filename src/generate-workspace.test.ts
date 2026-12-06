@@ -9,10 +9,10 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import {
   collectChanges,
-  computeResolvedSkillsWorkspace,
   generateSkillsWorkspace,
   generateWorkspace,
 } from './generate-workspace.ts'
+import { computeResolvedSkillsWorkspace } from './skills/resolved-skills.ts'
 import type { ApplyResult } from './apply.ts'
 
 const tempDirs: string[] = []
@@ -494,9 +494,8 @@ test('the change summary reports a co-hosted file as written ONCE while both ent
       },
     ],
     agentsOutcome: null,
-    settingsDeclinedDiagnostics: [],
     settingsArrayMergeDeclined: [],
-    settingsArrayMergeDatetimeDeclined: [],
+    diagnostics: [],
   }
 
   const changes = collectChanges(applied)

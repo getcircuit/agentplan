@@ -11,7 +11,7 @@ import { doctor } from '../src/doctor.ts'
 import {
   buildGenerateReport,
   formatGenerateReportText,
-} from '../src/format/generate-report.ts'
+} from '../src/cli/format/generate-report.ts'
 import { generate } from '../src/generate.ts'
 import { generateWorkspace } from '../src/generate-workspace.ts'
 import { list } from '../src/list.ts'

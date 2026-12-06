@@ -178,7 +178,6 @@ export {
   DEFAULT_RELEASE_REPO,
   normalizeReleaseTarget,
   readAgentplanRelease,
-  RELEASE_TAG_PREFIX,
   type ReleaseLookupOptions,
   releaseManifestName,
   releaseTarballName,

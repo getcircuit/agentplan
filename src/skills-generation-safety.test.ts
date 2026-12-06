@@ -8,16 +8,17 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { applySkillOutputs } from './apply.ts'
 import { cleanWorkspace } from './clean.ts'
 import {
-  computeResolvedSkillsWorkspace,
   generateSkillsWorkspace,
   generateWorkspace,
 } from './generate-workspace.ts'
+import { computeResolvedSkillsWorkspace } from './skills/resolved-skills.ts'
 import * as sourceGuard from './guard-materializable-sources.ts'
 import * as customAgents from './custom-agents/generate.ts'
 import * as harnessFiles from './harness-files-outputs.ts'
 import * as settings from './settings/settings-outputs.ts'
 import { generateSkills } from './skills/generate-skills.ts'
 import { isRecord } from './validation.ts'
+import { emptyLayer } from './declared-config.ts'
 
 const tempDirs: string[] = []
 
@@ -244,6 +245,7 @@ test('dry-run apply ignores invalid generated files and writes nothing', () => {
     rootDir: fixture.root,
     sources: { global: ['skills'] },
     skills: { '*': 'enabled' },
+    inherited: emptyLayer(),
   })
 
   fs.writeFileSync(fixture.lockPath, '{')
@@ -345,7 +347,9 @@ test('a base disappearing after shared validation cannot authorize skill removal
     },
   )
 
-  expect(generateSkillsWorkspace(fixture).ok).toBe(false)
+  // Skills plan from the base read before the guard, so the deletion
+  // changes nothing and every runtime skill stays.
+  expect(generateSkillsWorkspace(fixture).ok).toBe(true)
   delete before['base.jsonc']
   expect(snapshot(fixture.root)).toEqual(before)
 })
@@ -416,7 +420,7 @@ test('the CLI skills generator enforces the shared source guard and dry-run beha
 })
 
 test.each(['custom agents', 'harness files', 'settings'])(
-  'a base unavailable during the %s read preserves every generated surface',
+  'every surface plans from the base read once, even if it disappears during the %s step',
   (surface) => {
     const fixture = workspace()
     const basePath = path.join(fixture.root, 'base.jsonc')
@@ -500,39 +504,28 @@ test.each(['custom agents', 'harness files', 'settings'])(
 
     const result = generateWorkspace(fixture)
 
-    expect(result.ok).toBe(false)
-    if (result.ok) return
-    expect(result.diagnostics).toContainEqual(
-      expect.objectContaining({
-        severity: 'error',
-        code: 'config-base-not-found',
-      }),
-    )
+    expect(result.ok, result.ok ? undefined : result.error).toBe(true)
     expect(snapshot(fixture.root)).toEqual(before)
   },
 )
 
-test.each([
-  harnessFiles.buildHarnessFilesOutputs,
-  settings.buildSettingsOutputs,
-])(
-  'an inherited error survives a surface with no current or prior artifacts',
-  (build) => {
-    const fixture = workspace()
-    const before = snapshot(fixture.root)
-    const result = build({
-      rootDir: fixture.root,
-      userConfig: { extends: 'missing.jsonc' },
-      enabledHarnesses: new Set(),
-      previousArtifacts: [],
-    })
+test('a missing extends base stops generate before any write', () => {
+  const fixture = workspace()
 
-    expect(result?.diagnostics).toContainEqual(
-      expect.objectContaining({
-        severity: 'error',
-        code: 'config-base-not-found',
-      }),
-    )
-    expect(snapshot(fixture.root)).toEqual(before)
-  },
-)
+  fs.writeFileSync(
+    fixture.configPath,
+    JSON.stringify({ ...fixture.config, extends: 'missing.jsonc' }),
+  )
+  const before = snapshot(fixture.root)
+  const result = generateWorkspace(fixture)
+
+  expect(result.ok).toBe(false)
+  if (result.ok) return
+  expect(result.diagnostics).toContainEqual(
+    expect.objectContaining({
+      severity: 'error',
+      code: 'config-base-not-found',
+    }),
+  )
+  expect(snapshot(fixture.root)).toEqual(before)
+})

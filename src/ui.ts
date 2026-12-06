@@ -4,7 +4,7 @@ import path from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
-import { packageRoot } from './paths.ts'
+import { isPathInside, packageRoot } from './paths.ts'
 import { applyConfigEdit, configEditLockRefusal } from './config-pipeline.ts'
 import { generateWorkspace } from './generate-workspace.ts'
 import type { ConfigOp, McpServerEdit } from './config-edit.ts'
@@ -579,9 +579,7 @@ type PickKind = 'folder' | 'file'
  */
 function workspacePath(root: string, absolutePath: string): string {
   const resolved = path.resolve(absolutePath)
-  const relative = path.relative(root, resolved)
-
-  return relative.startsWith('..') ? resolved : relative
+  return isPathInside(root, resolved) ? path.relative(root, resolved) : resolved
 }
 
 /**

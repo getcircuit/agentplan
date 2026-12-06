@@ -17,6 +17,7 @@ import { materializeArtifacts } from '../artifacts/materialize.ts'
 import { hashText } from '../validation.ts'
 import { generateCustomAgents } from './generate.ts'
 import { detectSourceOutputOverlaps } from './overlap-guard.ts'
+import { emptyLayer } from '../declared-config.ts'
 
 const tempDirs: string[] = []
 
@@ -209,6 +210,7 @@ test('a guarded generate writes nothing and removes nothing even with a prior lo
 
   const result = generateCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.claude/agents'],
     enabledHarnesses: new Set<HarnessId>(['claude-code', 'gemini']),
     previousArtifacts: staleLock,

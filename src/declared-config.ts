@@ -16,6 +16,8 @@ import { parseUserConfig } from './config-shape.ts'
 import { mergeRawServers } from './mcp/config.ts'
 import { validateMcpConfig } from './mcp/validator.ts'
 import { overlaySkillPreferences } from './skills/skill-helpers.ts'
+import type { ResolvedSources } from './skills/skill-helpers.ts'
+import type { SettingsEntry } from './settings/settings-resolve.ts'
 import {
   checkSkillPreferences,
   skillPreferenceProblemMessage,
@@ -27,14 +29,6 @@ import type { SkillPreferenceProblem } from './skills/skill-preferences.ts'
 // build on this instead of each re-reading and re-merging the `extends` chain.
 // It shapes declarations and, when asked for diagnostics, checks each base on
 // its own; validation of the merged result stays with the callers.
-
-/**
- * The normalized shape of one source family's declared roots. Skills use both
- * buckets (global links directly, scoped prefixes each name with its folder); custom agents are
- * global-only with no scoped concept, so they are a flat `string[]`, not a
- * bucket.
- */
-type SourceBucket = { global: string[]; scoped: string[] }
 
 /**
  * One normalized instruction declaration. Strings and bridge-only objects enter
@@ -65,7 +59,7 @@ function normalizeInstructionBridges(bridges: HarnessId[]): HarnessId[] {
 type ConfigLayer = {
   instructions: InstructionSource[]
   instructionExclusions: InstructionExclusion[]
-  skillSources: SourceBucket
+  skillSources: ResolvedSources
   customAgentSources: string[]
   /** Raw skill preference map (key -> "enabled"|"disabled"|"file:..."). */
   skills: Record<string, unknown>
@@ -90,33 +84,6 @@ type ConfigLayer = {
    * preserving base…self order and the per-entry `layer` tag.
    */
   settings: SettingsEntry[]
-}
-
-/**
- * One declared `sources.settings` entry, tagged with the id of the config layer
- * it came from (a base's path, or `"self"` for the top-level config). Three
- * forms, and `keys` and `drop` never coexist:
- * - `{ from, to }` materializes and owns EVERY top-level key of the fragment;
- * - `{ from, to, keys: [...] }` narrows owning to that subset;
- * - `{ to, drop: [...] }` is a per-key tombstone: stop inheriting exactly the
- *   keys named in `drop`.
- * `keys` is materialize-only (valid only alongside `from`) and narrows what an
- * entry OWNS; `drop` carries the keys a tombstone drops. `to` is the destination
- * config file and is always required. Structural only: the reserved-key /
- * non-scalar / keys-xor-drop rules live in the resolver, so `from`, `keys`, and
- * `drop` pass through as declared. Both `keys` and `drop` are preserved RAW
- * (`unknown`, ANY type): a malformed value (a non-array, an array with a
- * non-string member, or the removed `"*"` wildcard) is NOT normalized away here,
- * because it carries the ownership/drop identity, so it must reach the resolver
- * to be rejected loud rather than silently vanish into a live own-all or a live
- * tombstone.
- */
-type SettingsEntry = {
-  to: string
-  from?: string
-  keys?: unknown
-  drop?: unknown
-  layer: string
 }
 
 function stringArray(value: unknown): string[] {
@@ -434,6 +401,31 @@ function loadInheritedConfig(
   return merged
 }
 
+/**
+ * A config's `extends` bases, loaded once per command: the merged layer and
+ * every problem found while loading them, each at its own severity. A command
+ * reads it once and hands the layer to every surface, so the bases are read
+ * once and their problems reported once.
+ */
+type InheritedConfig = {
+  layer: ConfigLayer
+  diagnostics: Diagnostic[]
+}
+
+/**
+ * Loads a config's `extends` bases. A base that is missing, malformed or
+ * rejected is reported in `diagnostics` and left out of the layer.
+ */
+function readInheritedConfig(
+  rootDir: string,
+  extendsValue: unknown,
+): InheritedConfig {
+  const diagnostics: Diagnostic[] = []
+  const layer = loadInheritedConfig(rootDir, extendsValue, diagnostics)
+
+  return { layer, diagnostics }
+}
+
 /** The diagnostic code for each problem a skill preference can have. */
 const skillProblemCode: Record<SkillPreferenceProblem, Diagnostic['code']> = {
   'unknown-prefix': 'skill-preference-unknown-prefix',
@@ -500,15 +492,13 @@ function baseValueDiagnostics(
 
 export {
   type ConfigLayer,
+  type InheritedConfig,
   type InstructionExclusion,
   type InstructionSource,
-  type SettingsEntry,
-  type SourceBucket,
   configLayer,
   emptyLayer,
   loadInheritedConfig,
   mergeLayers,
-  normalizeExtends,
   normalizeInstructionBridges,
-  readConfigFile,
+  readInheritedConfig,
 }

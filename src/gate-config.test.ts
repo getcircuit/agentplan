@@ -1,7 +1,12 @@
 import { expect, test } from 'vitest'
 
 import { HARNESS_IDS } from './agents/index.ts'
-import { resolveRootHarnesses, validateRootHarnesses } from './gate-config.ts'
+import {
+  enabledHarnesses,
+  harnessPreferencesForReading,
+  resolveRootHarnesses,
+  validateRootHarnesses,
+} from './gate-config.ts'
 import type { ValidationIssue } from './validation.ts'
 
 const knownHarness = HARNESS_IDS[0]
@@ -70,4 +75,40 @@ test('resolveRootHarnesses blames the merged config when only the user entry is 
   expect(result.ok).toBe(false)
   if (result.ok) return
   expect(result.source).toBe('merged')
+})
+
+test('enabledHarnesses lets an explicit preference win over detection', () => {
+  const [explicitOn, explicitOff, detectedOnly, neither] = HARNESS_IDS
+
+  const enabled = enabledHarnesses(
+    { [explicitOn]: 'enabled', [explicitOff]: 'disabled' },
+    new Set([explicitOff, detectedOnly]),
+  )
+
+  expect(enabled.has(explicitOn)).toBe(true)
+  expect(enabled.has(explicitOff)).toBe(false)
+  expect(enabled.has(detectedOnly)).toBe(true)
+  expect(enabled.has(neither)).toBe(false)
+})
+
+test('harnessPreferencesForReading merges user over base and drops invalid values', () => {
+  const [overridden, baseOnly, invalidInUser] = HARNESS_IDS
+
+  const preferences = harnessPreferencesForReading(
+    {
+      [overridden]: 'disabled',
+      [baseOnly]: 'enabled',
+      [invalidInUser]: 'enabled',
+    },
+    { [overridden]: 'enabled', [invalidInUser]: 'sometimes' },
+  )
+
+  expect(preferences).toEqual({
+    [overridden]: 'enabled',
+    [baseOnly]: 'enabled',
+  })
+})
+
+test('harnessPreferencesForReading ignores a harnesses value that is not an object', () => {
+  expect(harnessPreferencesForReading('enabled', undefined)).toEqual({})
 })

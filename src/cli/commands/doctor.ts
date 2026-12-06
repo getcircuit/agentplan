@@ -3,7 +3,7 @@ import type { CliContext } from '../context.ts'
 import { buildDoctorReport } from '../../doctor.ts'
 import { doctorWorkspace } from '../../doctor-workspace.ts'
 import { hasErrors } from '../../diagnostics.ts'
-import { emitDiagnostics, formatVerdict } from '../../format/diagnostics.ts'
+import { emitDiagnostics, formatVerdict } from '../format/diagnostics.ts'
 
 /** Verifies every generated or managed artifact against config and sources. */
 function run(ctx: CliContext): number {

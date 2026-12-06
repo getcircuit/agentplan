@@ -5,11 +5,11 @@ import path from 'node:path'
 import { isSafeRuntimeName } from '../artifacts/ledger.ts'
 import { parentRealpathWithinRoot } from '../artifacts/materialize.ts'
 import { applySkillOutputs } from '../apply.ts'
-import { buildSurfaceInputs } from '../generate-workspace.ts'
+import { buildSurfaceInputs } from '../surface-inputs.ts'
 import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
 import { runtimeDirectoryName } from './skill-helpers.ts'
 import { newerLockRefusal, readLock } from '../lock.ts'
-import { siblingGeneratedPath } from '../paths.ts'
+import { isPathInside, siblingGeneratedPath } from '../paths.ts'
 
 /** Backs up one preserved runtime entry, then regenerates skills from their sources. */
 export function repairSkill({
@@ -37,6 +37,14 @@ export function repairSkill({
   if (lock.status !== 'current') {
     throw new UserFacingError(
       'Run agentplan generate before repairing skills: the project ownership lock is missing or invalid. No files were moved.',
+    )
+  }
+  const baseErrors = inputs.inherited.diagnostics.filter(
+    (diagnostic) => diagnostic.severity === 'error',
+  )
+  if (baseErrors.length > 0) {
+    throw new UserFacingError(
+      `${baseErrors.map((diagnostic) => diagnostic.summary).join('\n')}\nNo files were moved.`,
     )
   }
   const options = inputs.skillOptions
@@ -90,14 +98,7 @@ export function repairSkill({
     '.agents/skills',
     name,
   )
-  const relativeSource = path.relative(canonicalRuntimePath, sourcePath)
-
-  if (
-    relativeSource === '' ||
-    (!relativeSource.startsWith(`..${path.sep}`) &&
-      relativeSource !== '..' &&
-      !path.isAbsolute(relativeSource))
-  ) {
+  if (isPathInside(canonicalRuntimePath, sourcePath)) {
     throw new UserFacingError(
       `Cannot repair ${name}: its configured source is inside the runtime entry. Move the source outside .agents/skills first.`,
     )

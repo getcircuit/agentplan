@@ -10,7 +10,7 @@ import { cleanWorkspace } from './clean.ts'
 import { doctor } from './doctor.ts'
 import { generate } from './generate.ts'
 import { generateWorkspace } from './generate-workspace.ts'
-import { buildGenerateReport } from './format/generate-report.ts'
+import { buildGenerateReport } from './cli/format/generate-report.ts'
 import { hashText } from './validation.ts'
 
 const directories: string[] = []

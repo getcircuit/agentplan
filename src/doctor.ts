@@ -12,6 +12,7 @@ import {
   detectStaleHarnessConfigPaths,
 } from './harnesses.ts'
 import type { HarnessId } from './agents/contract.ts'
+import { harnessPreferencesForReading } from './gate-config.ts'
 import type { HarnessPreference } from './gate.ts'
 import type { OwnedArtifact, OwnedEntryArtifact } from './artifacts/ledger.ts'
 import {
@@ -27,7 +28,7 @@ import { hashText, isRecord, parseJsonc } from './validation.ts'
 import { markerOwnedPackageHash } from './managed-packages.ts'
 import { buildHarnessBridges, list } from './list.ts'
 import type { HarnessBridgeEntry, HarnessListEntry } from './list.ts'
-import { loadInheritedConfig } from './declared-config.ts'
+import { loadInheritedConfig, readInheritedConfig } from './declared-config.ts'
 import { SETTINGS_OWNED_ENTRIES_LEDGER_PREFIX } from './settings/settings-owned-entry.ts'
 import {
   error as diagError,
@@ -51,7 +52,7 @@ import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
 import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/ledger-ids.ts'
-import { siblingGeneratedPath } from './paths.ts'
+import { isContainedRelativePath, siblingGeneratedPath } from './paths.ts'
 import { parseUserConfig } from './config-shape.ts'
 import {
   FOREIGN_LOCK_DETAIL,
@@ -831,29 +832,10 @@ function resolveHarnessesConfig(
   ctx: DoctorContext,
   config: Record<string, unknown>,
 ): Record<string, HarnessPreference> {
-  // Resolve and merge every base reached via `extends` (string or array),
-  // mirroring generation's single-level merge. Unreadable bases are skipped;
-  // validation of extends is not this function's responsibility.
-  const baseHarnesses = loadInheritedConfig(
-    ctx.rootDir,
-    config.extends,
-  ).harnesses
-
-  const userHarnesses = isRecord(config.harnesses)
-    ? config.harnesses
-    : undefined
-  const merged: Record<string, HarnessPreference> = {}
-
-  for (const [key, value] of Object.entries({
-    ...baseHarnesses,
-    ...userHarnesses,
-  })) {
-    if (value === 'enabled' || value === 'disabled') {
-      merged[key] = value
-    }
-  }
-
-  return merged
+  return harnessPreferencesForReading(
+    loadInheritedConfig(ctx.rootDir, config.extends).harnesses,
+    config.harnesses,
+  )
 }
 
 /** Verifies that active harness instruction bridges and skills bridge symlinks exist. */
@@ -942,17 +924,10 @@ function validateHarnessConfigPaths(
 
 /** Reads one adapter-requested file below the user's home directory. */
 function readHomeFileDefault(homeRelativePath: string): string | undefined {
-  const normalizedPath = path.normalize(homeRelativePath)
-  if (
-    path.isAbsolute(homeRelativePath) ||
-    normalizedPath === '..' ||
-    normalizedPath.startsWith(`..${path.sep}`)
-  ) {
-    return undefined
-  }
+  if (!isContainedRelativePath(homeRelativePath)) return undefined
 
   try {
-    return fs.readFileSync(path.join(os.homedir(), normalizedPath), 'utf8')
+    return fs.readFileSync(path.join(os.homedir(), homeRelativePath), 'utf8')
   } catch {
     return undefined
   }
@@ -1054,12 +1029,12 @@ function doctorConfig(
   diagnostics.push(...parsed.diagnostics)
   if (!parsed.config) return { userConfig, canPlan: false, diagnostics }
 
-  const contractDiagnostics: Diagnostic[] = []
+  const inherited = readInheritedConfig(rootDir, parsed.config.extends)
+  const contractDiagnostics: Diagnostic[] = [...inherited.diagnostics]
 
-  loadInheritedConfig(rootDir, parsed.config.extends, contractDiagnostics)
   if (!hasErrors(contractDiagnostics)) {
     contractDiagnostics.push(
-      ...resolvedConfigDiagnostics(configPath, parsed.config),
+      ...resolvedConfigDiagnostics(configPath, parsed.config, inherited.layer),
     )
   }
   diagnostics.push(...contractDiagnostics)
@@ -1071,7 +1046,11 @@ function doctorConfig(
   // A configured source must never overlap a materialized output path. Doctor
   // checks this before the lock, schema, AGENTS.md and bridge checks, which all
   // assume sources and outputs are disjoint.
-  const guardDiagnostics = guardMaterializableSources(rootDir, userConfig)
+  const guardDiagnostics = guardMaterializableSources(
+    rootDir,
+    userConfig,
+    inherited.layer,
+  )
 
   diagnostics.push(...guardDiagnostics)
 

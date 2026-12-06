@@ -1,21 +1,21 @@
 import path from 'node:path'
 
-import { hasErrors } from '../diagnostics.ts'
+import { hasErrors } from '../../diagnostics.ts'
 import type {
   ArtifactOperations,
   ArtifactOutcome,
-} from '../artifacts/materialize.ts'
+} from '../../artifacts/materialize.ts'
 import type {
   OwnedEntryOperation,
   OwnedEntryOutcome,
-} from '../artifacts/owned-entry.ts'
-import type { SurfacedOwnedEntryOutcome } from '../apply.ts'
+} from '../../artifacts/owned-entry.ts'
+import type { SurfacedOwnedEntryOutcome } from '../../apply.ts'
 import type {
   SettingsArrayDeclined,
   SettingsMergeOperation,
-} from '../settings/settings-merge.ts'
-import type { GenerateResult } from '../generate.ts'
-import type { GenerateReportData } from '../generate-workspace.ts'
+} from '../../settings/settings-merge.ts'
+import type { GenerateResult } from '../../generate.ts'
+import type { GenerateReportData } from '../../generate-workspace.ts'
 import { stdoutColor } from './colors.ts'
 import type { StyleTextStyle } from './colors.ts'
 

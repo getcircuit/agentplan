@@ -11,6 +11,7 @@ import path from 'node:path'
 
 import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
+import type { ConfigLayer } from '../declared-config.ts'
 import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { generateCustomAgents } from './generate.ts'
@@ -23,8 +24,8 @@ type DoctorCustomAgentsResult = {
 type DoctorCustomAgentsOptions = {
   rootDir: string
   sources: CustomAgentSources | undefined
-  /** The user config's `extends` chain, so inherited sources resolve (fix #4). */
-  extends?: string | string[]
+  /** The `extends` bases the command loaded, so inherited sources resolve. */
+  inherited: ConfigLayer
   /** The resolved enabled-harness set (resolveHarnessGate verdict, fix #1). */
   enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
@@ -79,7 +80,7 @@ function doctorCustomAgents(
   const result = generateCustomAgents({
     rootDir: options.rootDir,
     sources: options.sources,
-    extends: options.extends,
+    inherited: options.inherited,
     enabledHarnesses: options.enabledHarnesses,
     previousArtifacts: options.previousArtifacts,
   })

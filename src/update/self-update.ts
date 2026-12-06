@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { spawn } from 'node:child_process'
+import { runStep } from '../cli/tui/index.ts'
 import type { Tui } from '../cli/tui/index.ts'
 import { resolveAgentplanInstallRoot } from '../install/app-paths.ts'
 import { installSelf } from '../install/install-self.ts'
@@ -319,34 +320,6 @@ async function verifyTarball(args: {
       'The package was not installed. Delete the downloaded artifact and retry later.',
     )
   }
-}
-
-/**
- * Run one labeled step of the update, showing live status without changing the
- * committed-line cadence.
- *
- * With an interactive {@link Tui} the step animates a spinner that commits a
- * single `✓ label` line on success or `✗ label` on failure (then rethrows). With
- * a non-interactive Tui it prints one plain `label` line to stderr before
- * running. With no Tui (the test path) it falls back to `log`, leaving the
- * injected sink in control.
- */
-async function runStep<T>(
-  deps: { tui?: Tui; log: (message: string) => void },
-  label: string,
-  fn: () => Promise<T> | T,
-): Promise<T> {
-  if (deps.tui?.caps.interactive) {
-    return deps.tui.withSpinner(label, fn)
-  }
-
-  if (deps.tui) {
-    deps.tui.stream.write(`${label}\n`)
-  } else {
-    deps.log(label)
-  }
-
-  return fn()
 }
 
 /**

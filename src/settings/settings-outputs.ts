@@ -10,11 +10,8 @@
 // diagnostics are fatal on an error member: the caller aborts before any write,
 // exactly as the harnessFiles and custom-agent surfaces do.
 
-import {
-  configLayer,
-  loadInheritedConfig,
-  mergeLayers,
-} from '../declared-config.ts'
+import { configLayer, mergeLayers } from '../declared-config.ts'
+import type { ConfigLayer } from '../declared-config.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import type { OwnedEntryOperation } from '../artifacts/owned-entry.ts'
 import type { SettingsMergeOperation } from './settings-merge.ts'
@@ -74,8 +71,8 @@ function hasPriorSettingsRecords(previousArtifacts: OwnedArtifact[]): boolean {
  * no prior settings records, and no fold diagnostic). The null short-circuit keeps
  * a run without settings operationally identical to before.
  *
- * The extends fold reuses the same declared-config reader every other surface
- * uses, so a base config's settings entries are inherited identically to its
+ * The extends fold merges the command's loaded bases the way every other
+ * surface does, so a base config's settings entries are inherited identically to its
  * instructions, skills, MCP servers, and harness files. `enabledHarnesses` is the
  * resolved harness gate `generate` already computed; a target whose owning harness
  * is disabled removes every key it previously owned (an all-removal operation, its
@@ -84,19 +81,19 @@ function hasPriorSettingsRecords(previousArtifacts: OwnedArtifact[]): boolean {
 function buildSettingsOutputs({
   rootDir,
   userConfig,
+  inherited,
   enabledHarnesses,
   previousArtifacts,
 }: {
   rootDir: string
   userConfig: UserConfig
+  /** The `extends` bases the command loaded. */
+  inherited: ConfigLayer
   enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
 }): SettingsOutputs | null {
   const diagnostics: Diagnostic[] = []
-  const merged = mergeLayers(
-    loadInheritedConfig(rootDir, userConfig.extends, diagnostics),
-    configLayer(userConfig),
-  )
+  const merged = mergeLayers(inherited, configLayer(userConfig))
   const { effective, diagnostics: foldDiagnostics } = resolveSettings(
     merged.settings,
     rootDir,

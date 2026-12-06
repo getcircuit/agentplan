@@ -5,13 +5,14 @@ import { isDeepStrictEqual } from 'node:util'
 import { parseJsonc } from '../validation.ts'
 import { readLock } from '../lock.ts'
 import { normalizedRelativePath, siblingGeneratedPath } from '../paths.ts'
-import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
-import type { ComputeResolvedSkillsResult } from '../generate-workspace.ts'
+import { computeResolvedSkillsWorkspace } from './resolved-skills.ts'
+import type { ComputeResolvedSkillsResult } from './resolved-skills.ts'
 import {
   missingLedgerRuntimeSkillNames,
   staleLedgerRuntimeSkillNames,
 } from './runtime-drift.ts'
 import { mergedSkillPolicy } from './generate-skills.ts'
+import { loadInheritedConfig } from '../declared-config.ts'
 import {
   checkSkillPreferences,
   firstGenerationProblem,
@@ -154,10 +155,9 @@ function resolvePolicy(
   ctx: ValidatorContext,
   config: Record<string, unknown>,
 ): WorkspacePolicy {
-  return mergedSkillPolicy(ctx.rootDir, {
+  return mergedSkillPolicy(loadInheritedConfig(ctx.rootDir, config.extends), {
     sources: isPlainObject(config.sources) ? config.sources.skills : undefined,
     skills: isPlainObject(config.skills) ? config.skills : {},
-    extends: config.extends,
   })
 }
 

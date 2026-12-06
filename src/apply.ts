@@ -28,6 +28,8 @@ import type {
 import {
   computeSettingsMergeEdit,
   declinedSettingsMergeEdit,
+  settingsArrayMergeDatetimeDiagnostic,
+  settingsArrayMergeDeclinedDiagnostic,
 } from './settings/settings-merge.ts'
 import type {
   SettingsArrayDeclined,
@@ -55,7 +57,11 @@ import {
   unreadableLockRefusal,
 } from './lock.ts'
 import type { Lock } from './lock.ts'
-import { error } from './diagnostics.ts'
+import {
+  error,
+  ownedEntryLocationConflictDiagnostic,
+  warning,
+} from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
@@ -169,37 +175,26 @@ type ApplyResult = {
    */
   agentsOutcome: 'updated' | 'unchanged' | 'preserved' | null
   /**
-   * One error per settings target whose owned-entry operation was DECLINED at the
-   * file level (fileResult 'declined'): the file could not be parsed, a
-   * containment guard refused it, or its layout prevented a clean per-key splice.
-   * A declined settings write leaves the target's owned keys unwritten, so this
-   * makes the failure LOUD instead of silent. Empty in the common case (applied,
-   * unchanged, or a quiet per-key drift decline). Merged into the run's one
-   * diagnostic channel by the caller.
-   */
-  settingsDeclinedDiagnostics: Diagnostic[]
-  /**
    * One entry per array element the array merge preserved and left to the
    * user instead of merging (a `user-squatter-collision` or an
-   * `owned-element-removed`), tagged with the target file. The caller turns each
-   * into a `settings-array-merge-declined` WARNING and the generate report groups
-   * them under a "Settings array merge:" note. Empty in the common case (every
-   * element merged cleanly). Never fatal.
+   * `owned-element-removed`), tagged with the target file. The generate report
+   * groups them under a "Settings array merge:" note; each also appears in
+   * `diagnostics` as a warning. Empty in the common case. Never fatal.
    */
   settingsArrayMergeDeclined: (SettingsArrayDeclined & {
     rootRelativePath: string
   })[]
   /**
-   * One entry per owned settings key the array merge left untouched because
-   * rewriting it would re-serialize a TOML datetime (losing precision/offset),
-   * tagged with the target file. The caller turns each into a
-   * `settings-array-merge-datetime-unsupported` WARNING. Empty in the common case
-   * (no owned key touches a datetime). Never fatal.
+   * Problems the writes found, known only after they ran:
+   * - an MCP file whose entries could not be safely updated (warning)
+   * - an owned entry found at a different location than recorded (warning)
+   * - a settings target declined as a whole, so its keys were not written (error)
+   * - an array element left to the user (warning)
+   * - an owned key left untouched because rewriting it would re-serialize a
+   *   TOML datetime (warning)
+   * Empty in the common case.
    */
-  settingsArrayMergeDatetimeDeclined: {
-    rootRelativePath: string
-    key: string
-  }[]
+  diagnostics: Diagnostic[]
 }
 
 /**
@@ -563,10 +558,59 @@ function applyGenerateOutputs({
     harnessFileOutcomes,
     ownedEntryOutcomes,
     agentsOutcome,
-    settingsDeclinedDiagnostics,
     settingsArrayMergeDeclined,
-    settingsArrayMergeDatetimeDeclined,
+    diagnostics: [
+      ...ownedEntryOutcomes
+        .filter(
+          (outcome) =>
+            outcome.surfaceId === 'mcp' && outcome.fileResult === 'declined',
+        )
+        .map(({ rootRelativePath }) =>
+          mcpOwnedEntryWriteDeclinedDiagnostic(rootRelativePath),
+        ),
+      ...ownedEntryOutcomes.flatMap((outcome) =>
+        outcome.entries
+          .filter((entry) => entry.reason === 'location-conflict')
+          .map((entry) =>
+            ownedEntryLocationConflictDiagnostic(
+              outcome.rootRelativePath,
+              entry.name,
+            ),
+          ),
+      ),
+      ...settingsDeclinedDiagnostics,
+      ...settingsArrayMergeDeclined.map((declined) =>
+        settingsArrayMergeDeclinedDiagnostic(
+          declined.rootRelativePath,
+          declined,
+        ),
+      ),
+      ...settingsArrayMergeDatetimeDeclined.map((declined) =>
+        settingsArrayMergeDatetimeDiagnostic(
+          declined.rootRelativePath,
+          declined.key,
+        ),
+      ),
+    ],
   }
+}
+
+/**
+ * The warning for an MCP file whose owned entries could not be safely updated.
+ * Existing ownership proofs are kept, so the next generate can retry.
+ */
+function mcpOwnedEntryWriteDeclinedDiagnostic(
+  rootRelativePath: string,
+): Diagnostic {
+  return warning(
+    'mcp-owned-entry-write-declined',
+    `Could not safely update MCP entries in ${rootRelativePath}`,
+    {
+      source: rootRelativePath,
+      detail:
+        'agentplan kept the file and any existing ownership proofs. Check that the file is readable and its MCP server container is an object, then run generate again.',
+    },
+  )
 }
 
 /**

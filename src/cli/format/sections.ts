@@ -1,6 +1,6 @@
-import { HARNESSES } from '../agents/index.ts'
-import type { HarnessListEntry, ListResult } from '../list.ts'
-import type { ListSkillsResult } from '../skills/list-skills.ts'
+import { HARNESSES } from '../../agents/index.ts'
+import type { HarnessListEntry, ListResult } from '../../list.ts'
+import type { ListSkillsResult } from '../../skills/list-skills.ts'
 import { stdoutColor } from './colors.ts'
 
 const audienceFormatter = new Intl.ListFormat(undefined, {

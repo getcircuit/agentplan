@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
 import {
+  isPathInside,
   expandHome,
   isCaseInsensitiveFilesystem,
   resolveUserPath,
@@ -81,4 +82,13 @@ test('resolveUserPath expands ~, resolves relative paths against rootDir, and le
     path.resolve(rootDir, 'relative/path.md'),
   )
   expect(resolveUserPath(rootDir, '/abs/path.md')).toBe('/abs/path.md')
+})
+
+test('isPathInside compares by path segment, so a folder named ..foo is inside', () => {
+  expect(isPathInside('/repo', '/repo')).toBe(true)
+  expect(isPathInside('/repo', '/repo/skills/a')).toBe(true)
+  expect(isPathInside('/repo', '/repo/..foo')).toBe(true)
+  expect(isPathInside('/repo', '/repo-other')).toBe(false)
+  expect(isPathInside('/repo', '/')).toBe(false)
+  expect(isPathInside('/repo/a', '/repo/b/../a/c')).toBe(true)
 })

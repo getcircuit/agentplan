@@ -2,11 +2,11 @@ import fs from 'node:fs'
 
 import { doctor, doctorConfig, doctorSkillsLock } from './doctor.ts'
 import { doctorSkills } from './skills/doctor-skills.ts'
-import { doctorCustomAgents } from './custom-agents/index.ts'
+import { doctorCustomAgents } from './custom-agents/doctor-custom-agents.ts'
 import { generate } from './generate.ts'
 import type { GenerateResult } from './generate.ts'
-import { buildSurfaceInputs } from './generate-workspace.ts'
-import type { SurfaceInputs } from './generate-workspace.ts'
+import { buildSurfaceInputs } from './surface-inputs.ts'
+import type { SurfaceInputs } from './surface-inputs.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { readLock } from './lock.ts'
 import { siblingGeneratedPath } from './paths.ts'
@@ -99,7 +99,15 @@ function doctorCustomAgentsForConfig(
   try {
     inputs = buildSurfaceInputs(configPath)
     if (!inputs) return { diagnostics: [] }
-    result = generate({ configPath, dryRun: true })
+    result = generate({
+      configPath,
+      dryRun: true,
+      userConfigSnapshot: {
+        exists: true,
+        config: inputs.config,
+        inherited: inputs.inherited,
+      },
+    })
   } catch {
     return { diagnostics: [] }
   }
@@ -107,7 +115,7 @@ function doctorCustomAgentsForConfig(
   return doctorCustomAgents({
     rootDir: inputs.rootDir,
     sources: inputs.customAgentsSources,
-    extends: inputs.extends,
+    inherited: inputs.inherited.layer,
     enabledHarnesses: result.enabledHarnesses,
     previousArtifacts: inputs.previousArtifacts,
     rawCustomAgentsSource: inputs.customAgentsSources,

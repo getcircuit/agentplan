@@ -266,7 +266,6 @@ export {
   closedObject,
   isUnknownKeyIssue,
   issueKeys,
-  jsonObjectValue,
   jsonRecord,
   openObject,
   selectedUnion,

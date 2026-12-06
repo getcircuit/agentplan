@@ -2,8 +2,8 @@ import type {
   Diagnostic,
   DiagnosticFix,
   DiagnosticSeverity,
-} from '../diagnostics.ts'
-import type { Style } from '../cli/tui/style.ts'
+} from '../../diagnostics.ts'
+import type { Style } from '../tui/style.ts'
 import { stderrColor } from './colors.ts'
 import type { StyleTextStyle } from './colors.ts'
 
