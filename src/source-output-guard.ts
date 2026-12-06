@@ -194,12 +194,5 @@ function detectOverlaps({
   return diagnostics
 }
 
-export {
-  candidateDir,
-  contains,
-  detectOverlaps,
-  overlapKey,
-  pairRelation,
-  relationBetween,
-}
+export { candidateDir, detectOverlaps }
 export type { CandidateDir, LabeledCandidate, OverlapRelation }

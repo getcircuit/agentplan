@@ -150,7 +150,6 @@ export {
   ONE_PATTERN_KEY,
   HARNESS_WITHOUT_BRIDGE,
   instructionEntriesSchema,
-  instructionPatternKeys,
   instructionPatterns,
   instructionBridgeHarnesses,
   instructionBridgesSchema,

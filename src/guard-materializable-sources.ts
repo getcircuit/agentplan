@@ -22,7 +22,7 @@ import { customAgentSourceGuardTargets } from './custom-agents/sources.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveInstructionPath } from './instructions.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
-import { resolveUserPath } from './paths.ts'
+import { isPathInside, resolveUserPath } from './paths.ts'
 import {
   compilePathMatcher,
   isGlobPattern,
@@ -44,12 +44,7 @@ import { resolveEffectiveHarnessFiles } from './harness-files-outputs.ts'
  * reject. Comparing physically here would wrongly exempt the bridges too.
  */
 function isWithinUniversalSkillsRoot(candidate: string, root: string): boolean {
-  if (candidate === root) return true
-  const relative = path.relative(root, candidate)
-
-  return (
-    relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
-  )
+  return isPathInside(root, candidate)
 }
 
 /** The four declared-source families, matched to the config keys they read. */

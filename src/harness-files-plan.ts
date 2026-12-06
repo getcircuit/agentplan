@@ -24,7 +24,6 @@ import path from 'node:path'
 
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
 import type { HarnessId } from './agents/contract.ts'
-import { isContainedRelativePath } from './artifacts/ledger.ts'
 import type { ArtifactRemoval, ArtifactWrite } from './artifacts/materialize.ts'
 import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
 import { error as diagError, warning as diagWarning } from './diagnostics.ts'
@@ -35,8 +34,10 @@ import { attributeNativeTarget, crossReadAgentDirs } from './native-target.ts'
 import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
 import { isGlobPattern } from './source-glob.ts'
 import {
+  canonicalizeRootRelativePath,
   defaultConfigFileNames,
   isCaseInsensitiveFilesystem,
+  isContainedRelativePath,
   isUnderDir,
   normalizedRelativePath,
   resolveUserPath,
@@ -233,7 +234,7 @@ function expandEntries(
   for (const { from, to } of effective) {
     const kind = classifyFrom(from)
     const toIsDir = to.endsWith('/')
-    const toDir = normalizeTarget(to)
+    const toDir = canonicalizeRootRelativePath(to)
 
     if (kind === 'literal') {
       const outcome = expandLiteral({ rootDir, from, toIsDir, toDir })
@@ -495,7 +496,7 @@ function classifyFrom(from: string): SourceKind {
  * FIRST segment that contains a wildcard.
  *
  * The `from` is FIRST canonicalized into the exact path-space the matcher's
- * returned matches live in (`normalizeTarget`: forward slashes, collapsed `.`/`//`,
+ * returned matches live in (`canonicalizeRootRelativePath`: forward slashes, collapsed `.`/`//`,
  * no leading `./`, no trailing `/`), THEN the prefix is computed on that canonical
  * string. This is load-bearing: `resolveNativeSourceFiles` returns matches as
  * `path.relative(rootDir, …)` (e.g. `src/a.md`), so a raw `./src`-rooted glob
@@ -519,7 +520,7 @@ function classifyFrom(from: string): SourceKind {
  */
 function fixedPrefix(from: string): string {
   const literalSegments: string[] = []
-  for (const segment of normalizeTarget(from).split('/')) {
+  for (const segment of canonicalizeRootRelativePath(from).split('/')) {
     if (segment.includes('*')) break
     literalSegments.push(segment)
   }
@@ -545,22 +546,9 @@ function relativeToPrefix(prefix: string, matchPosix: string): string {
   )
 }
 
-/**
- * Canonicalizes a declared `to` into a clean root-relative POSIX path: forward
- * slashes, collapsed `.`/`//`, no leading `./`, no trailing `/`. This is the form
- * every expanded destination, ledger record, and prior-record comparison shares.
- */
-function normalizeTarget(to: string): string {
-  const posix = path.posix.normalize(normalizedRelativePath(to))
-  const withoutLeadingDot = posix.startsWith('./') ? posix.slice(2) : posix
-  return withoutLeadingDot.endsWith('/') && withoutLeadingDot !== '/'
-    ? withoutLeadingDot.slice(0, -1)
-    : withoutLeadingDot
-}
-
 /** Joins a normalized directory target and a relative subpath into one destination. */
 function joinTarget(toDir: string, relative: string): string {
-  return normalizeTarget(path.posix.join(toDir, relative))
+  return canonicalizeRootRelativePath(path.posix.join(toDir, relative))
 }
 
 /** Whether a normalized `to` targets a reserved agentplan output. */

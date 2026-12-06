@@ -2,6 +2,7 @@
 // classification happens here at plan time, ownership travels as proofs on
 // each operation, and the shared executor re-proves them at write time.
 
+import { isPathInside } from '../paths.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -141,7 +142,7 @@ function planSkillRuntimeArtifacts({
 
     if (
       entry.materialization === 'copied' &&
-      pathContainedUnder(entry.runtimeDir, entry.sourceDir)
+      isPathInside(entry.runtimeDir, entry.sourceDir)
     ) {
       diagnostics.push(
         warning(
@@ -390,18 +391,6 @@ function planDesiredEntry({
   }
 }
 
-/** True when `candidate` is `base` itself or a path nested under it. */
-function pathContainedUnder(base: string, candidate: string): boolean {
-  const relative = path.relative(base, candidate)
-
-  return (
-    relative === '' ||
-    (!path.isAbsolute(relative) &&
-      relative !== '..' &&
-      !relative.startsWith(`..${path.sep}`))
-  )
-}
-
 function planStaleEntry({
   ledgerEntry,
   packageRemovals,
@@ -422,7 +411,7 @@ function planStaleEntry({
   // Defensive: `runtimeName` is already validated as a safe segment before this
   // is called, so `runtimeDir` stays under the runtime root. Re-prove it here
   // because everything below derives removals from this directory.
-  if (!pathContainedUnder(runtimeSkillsRoot, runtimeDir)) return
+  if (!isPathInside(runtimeSkillsRoot, runtimeDir)) return
 
   const packageRelative = path.relative(rootDir, runtimeDir)
   const state = classifyRuntimeDir(runtimeDir)
@@ -571,7 +560,7 @@ function materializeManagedPackages({
   for (const removal of removals) {
     const target = path.join(rootDir, removal.rootRelativePath)
     if (
-      !pathContainedUnder(rootDir, target) ||
+      !isPathInside(rootDir, target) ||
       !parentRealpathWithinRoot(rootDir, target)
     ) {
       recordOutcome(removal.rootRelativePath, 'remove', 'declined')
@@ -592,7 +581,7 @@ function materializeManagedPackages({
   for (const write of writes) {
     const target = path.join(rootDir, write.rootRelativePath)
     if (
-      !pathContainedUnder(rootDir, target) ||
+      !isPathInside(rootDir, target) ||
       !parentRealpathWithinRoot(rootDir, target)
     ) {
       recordOutcome(write.rootRelativePath, 'write', 'declined')

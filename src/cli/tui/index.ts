@@ -62,3 +62,31 @@ export function createTui(stream: NodeJS.WriteStream): Tui {
           },
   }
 }
+
+/**
+ * Runs one labeled step of a long command, so a failure is attributed to the
+ * named step instead of a bare throw after silence.
+ *
+ * With an interactive Tui the step animates a spinner that commits a single
+ * `✓ label` line on success or `✗ label` on failure, then rethrows. With a
+ * non-interactive Tui it writes one plain `label` line to the Tui's stream
+ * before running. With no Tui it passes the label to `log` when one is given,
+ * and otherwise runs silently, leaving the caller in charge of output.
+ */
+export async function runStep<T>(
+  output: { tui?: Tui; log?: (message: string) => void },
+  label: string,
+  fn: () => Promise<T> | T,
+): Promise<T> {
+  if (output.tui?.caps.interactive) {
+    return output.tui.withSpinner(label, fn)
+  }
+
+  if (output.tui) {
+    output.tui.stream.write(`${label}\n`)
+  } else {
+    output.log?.(label)
+  }
+
+  return fn()
+}

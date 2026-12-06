@@ -49,4 +49,4 @@ function launcherScript(cliEntry: string): string {
   return `#!/bin/sh\n${LAUNCHER_MARKER}\nexec node ${shSingleQuote(cliEntry)} "$@"\n`
 }
 
-export { CLI_ENTRY_REL, cliEntryForInstallRoot, launcherScript, shSingleQuote }
+export { CLI_ENTRY_REL, cliEntryForInstallRoot, launcherScript }

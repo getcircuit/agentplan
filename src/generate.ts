@@ -294,8 +294,8 @@ function resolveConfig(
  * MCP plan `list` reports. A missing or rejected base becomes a warning and its
  * content is skipped, so the view still shows the rest. The CLI commands that
  * read bases fail on such a base before they get here (see
- * `inheritedConfigDiagnostics`); writing commands use
- * `loadValidatedInheritedConfig`, which rejects the same config.
+ * `configContractDiagnostics`); writing commands use
+ * `validatedInheritedLayer`, which rejects the same config.
  */
 function loadInheritedConfigForReading(
   ctx: GeneratorContext,
@@ -317,26 +317,18 @@ function loadInheritedConfigForReading(
 }
 
 /**
- * Returns the diagnostics for the extends bases a config declares, at their
- * own severity: an error for each base that is missing, malformed or rejected
- * by the config shape check, and a warning for a truncated extends chain.
- * Commands that read bases fail on an error here, as generate does. Returns
- * nothing when the config itself cannot be read.
+ * Reads the user config for a diagnostics view, or returns null when it cannot
+ * be read; the config check reports that failure on its own.
  */
-function inheritedConfigDiagnostics(configPath: string): Diagnostic[] {
-  const ctx: GeneratorContext = {
-    rootDir: path.dirname(path.resolve(configPath)),
-    userConfigPath: path.resolve(configPath),
-  }
-  let userConfig: UserConfig
-
+function userConfigForDiagnostics(configPath: string): UserConfig | null {
   try {
-    userConfig = loadUserConfig(ctx)
+    return loadUserConfig({
+      rootDir: path.dirname(path.resolve(configPath)),
+      userConfigPath: path.resolve(configPath),
+    })
   } catch {
-    return []
+    return null
   }
-
-  return readInheritedConfig(ctx.rootDir, userConfig.extends).diagnostics
 }
 
 /**
@@ -344,7 +336,7 @@ function inheritedConfigDiagnostics(configPath: string): Diagnostic[] {
  * resolve over its extends bases, as generate requires before it plans.
  * Returns one error for each section that does not resolve, naming the file
  * that carries the problem. A base that fails to load contributes nothing
- * here; {@link inheritedConfigDiagnostics} reports it.
+ * here; {@link readInheritedConfig} reports it.
  */
 function resolvedConfigDiagnostics(
   configPath: string,
@@ -392,24 +384,19 @@ function resolvedConfigDiagnostics(
 
 /**
  * Returns every reason generate would reject a config before planning: its
- * extends bases ({@link inheritedConfigDiagnostics}), then, when they load,
+ * extends bases ({@link readInheritedConfig}), then, when they load,
  * its `harnesses` and `mcp` sections ({@link resolvedConfigDiagnostics}).
  * Returns nothing when the config itself cannot be read.
  */
 function configContractDiagnostics(configPath: string): Diagnostic[] {
-  const ctx: GeneratorContext = {
-    rootDir: path.dirname(path.resolve(configPath)),
-    userConfigPath: path.resolve(configPath),
-  }
-  let userConfig: UserConfig
+  const userConfig = userConfigForDiagnostics(configPath)
 
-  try {
-    userConfig = loadUserConfig(ctx)
-  } catch {
-    return []
-  }
+  if (!userConfig) return []
 
-  const inherited = readInheritedConfig(ctx.rootDir, userConfig.extends)
+  const inherited = readInheritedConfig(
+    path.dirname(path.resolve(configPath)),
+    userConfig.extends,
+  )
 
   if (hasErrors(inherited.diagnostics)) return inherited.diagnostics
 
@@ -420,15 +407,20 @@ function configContractDiagnostics(configPath: string): Diagnostic[] {
 }
 
 /**
- * Returns {@link inheritedConfigDiagnostics} as warnings, for the dashboard
- * and the `list` report, which show a broken base as an issue next to the
- * rest of the state.
+ * Returns the problems found loading a config's extends bases, all as
+ * warnings, for the dashboard and the `list` report, which show a broken base
+ * as an issue next to the rest of the state. Returns nothing when the config
+ * itself cannot be read.
  */
 function inheritedConfigWarnings(configPath: string): Diagnostic[] {
-  return inheritedConfigDiagnostics(configPath).map((diagnostic) => ({
-    ...diagnostic,
-    severity: 'warning',
-  }))
+  const userConfig = userConfigForDiagnostics(configPath)
+
+  if (!userConfig) return []
+
+  return readInheritedConfig(
+    path.dirname(path.resolve(configPath)),
+    userConfig.extends,
+  ).diagnostics.map((diagnostic) => ({ ...diagnostic, severity: 'warning' }))
 }
 
 /**
@@ -941,7 +933,6 @@ export {
   detectInstalledHarnesses,
   expectedInstructionContents,
   generate,
-  inheritedConfigDiagnostics,
   inheritedConfigWarnings,
   planMcpCapabilities,
   resolvedConfigDiagnostics,

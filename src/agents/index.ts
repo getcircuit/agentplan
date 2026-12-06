@@ -1,5 +1,6 @@
 import path from 'node:path'
 
+import { isContainedRelativePath } from '../paths.ts'
 import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
 import type {
   Harness,
@@ -209,16 +210,12 @@ function reservedInstructionBasenames(): string[] {
  * not absolute, not `~`-home-anchored, and not escaping upward after
  * normalization. Every harness write target is materialized by joining it onto
  * the root, so any of those forms would clobber a file OUTSIDE the repo. Sibling
- * of the ledger's `isContainedRelativePath`, hardened with the tilde check
+ * of `isContainedRelativePath`, hardened with the tilde check
  * because a write target that reaches into the user's home is exactly the
  * cross-repo escape this guards against.
  */
 function isRepoContainedWritePath(value: string): boolean {
-  if (path.isAbsolute(value)) return false
-  if (value.startsWith('~')) return false
-  const normalized = path.normalize(value)
-
-  return normalized !== '..' && !normalized.startsWith(`..${path.sep}`)
+  return !value.startsWith('~') && isContainedRelativePath(value)
 }
 
 /**
@@ -295,5 +292,4 @@ export {
   reservedInstructionBasenames,
   settingsSurfaces,
   skillsSurfaces,
-  surfaceRows,
 }

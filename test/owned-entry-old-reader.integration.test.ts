@@ -1,9 +1,7 @@
 import { expect, test } from 'vitest'
 
-import {
-  isContainedRelativePath,
-  serializeOwnedEntryRecord,
-} from '../src/artifacts/ledger.ts'
+import { serializeOwnedEntryRecord } from '../src/artifacts/ledger.ts'
+import { isContainedRelativePath } from '../src/paths.ts'
 
 /**
  * Old-reader compatibility.

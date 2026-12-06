@@ -2,7 +2,7 @@ import fs from 'node:fs'
 
 import { doctor, doctorConfig, doctorSkillsLock } from './doctor.ts'
 import { doctorSkills } from './skills/doctor-skills.ts'
-import { doctorCustomAgents } from './custom-agents/index.ts'
+import { doctorCustomAgents } from './custom-agents/doctor-custom-agents.ts'
 import { generate } from './generate.ts'
 import type { GenerateResult } from './generate.ts'
 import { buildSurfaceInputs } from './surface-inputs.ts'

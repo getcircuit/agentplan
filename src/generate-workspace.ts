@@ -8,8 +8,8 @@ import { readInheritedConfig } from './declared-config.ts'
 import type { InheritedConfig } from './declared-config.ts'
 import { generateSkills } from './skills/generate-skills.ts'
 import type { GenerateResult as SkillGenerateResult } from './skills/generate-skills.ts'
-import { generateCustomAgents } from './custom-agents/index.ts'
-import type { CustomAgentsResult } from './custom-agents/index.ts'
+import { generateCustomAgents } from './custom-agents/generate.ts'
+import type { CustomAgentsResult } from './custom-agents/generate.ts'
 import { applyGenerateOutputs, applySkillOutputs } from './apply.ts'
 import {
   buildSurfaceInputs,
@@ -594,8 +594,6 @@ function generateSkillsWorkspace({
 export {
   generateWorkspace,
   generateSkillsWorkspace,
-  buildSkillOutputs,
-  buildCustomAgentsResult,
   collectChanges,
   type GenerateChange,
   type GenerateReportData,

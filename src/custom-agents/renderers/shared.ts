@@ -21,4 +21,4 @@ function renderedPath(
   return `${surface.dir}/${renderedFileName(agent, surface)}`
 }
 
-export { renderedFileName, renderedPath }
+export { renderedPath }

@@ -70,8 +70,4 @@ function generatedProxyShapeMatches({
   )
 }
 
-export {
-  generatedProxyPointer,
-  generatedProxyShapeMatches,
-  generatedProxySkillFile,
-}
+export { generatedProxyShapeMatches, generatedProxySkillFile }

@@ -58,7 +58,7 @@ export function findWorkspaceConfig(startDir = process.cwd()): string | null {
 }
 
 /** Resolves the config path to use when no explicit `--config` was given. */
-export function defaultConfigPath(): string {
+function defaultConfigPath(): string {
   // Portable discovery: an explicit --config wins upstream; otherwise walk up
   // from cwd to the nearest agentplan config; otherwise fall back to a config
   // in the current directory. No assumption about install depth or workspace

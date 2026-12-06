@@ -146,7 +146,6 @@ function resolveInstallLocation(options: {
 
 export {
   findManagedInstall,
-  readRecordedInstall,
   type RecordedInstall,
   resolveInstallLocation,
   type ResolvedInstallLocation,

@@ -499,8 +499,6 @@ export {
   emptyLayer,
   loadInheritedConfig,
   mergeLayers,
-  normalizeExtends,
   normalizeInstructionBridges,
-  readConfigFile,
   readInheritedConfig,
 }

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { parseJsonc } from '../validation.ts'
 import { readLock } from '../lock.ts'
 import {
+  isPathInside,
   normalizedRelativePath,
   resolveUserPath,
   siblingGeneratedPath,
@@ -275,12 +276,8 @@ function configDependencyLabel({
   dependencyPath: string
 }): string {
   const repoRoot = path.dirname(path.resolve(configPath))
-  const relativePath = normalizedRelativePath(
-    path.relative(repoRoot, dependencyPath),
-  )
-
-  if (!relativePath.startsWith('..')) {
-    return relativePath
+  if (isPathInside(repoRoot, dependencyPath)) {
+    return normalizedRelativePath(path.relative(repoRoot, dependencyPath))
   }
 
   return path.basename(dependencyPath)

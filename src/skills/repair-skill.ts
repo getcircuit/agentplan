@@ -9,7 +9,7 @@ import { buildSurfaceInputs } from '../surface-inputs.ts'
 import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
 import { runtimeDirectoryName } from './skill-helpers.ts'
 import { newerLockRefusal, readLock } from '../lock.ts'
-import { siblingGeneratedPath } from '../paths.ts'
+import { isPathInside, siblingGeneratedPath } from '../paths.ts'
 
 /** Backs up one preserved runtime entry, then regenerates skills from their sources. */
 export function repairSkill({
@@ -98,14 +98,7 @@ export function repairSkill({
     '.agents/skills',
     name,
   )
-  const relativeSource = path.relative(canonicalRuntimePath, sourcePath)
-
-  if (
-    relativeSource === '' ||
-    (!relativeSource.startsWith(`..${path.sep}`) &&
-      relativeSource !== '..' &&
-      !path.isAbsolute(relativeSource))
-  ) {
+  if (isPathInside(canonicalRuntimePath, sourcePath)) {
     throw new UserFacingError(
       `Cannot repair ${name}: its configured source is inside the runtime entry. Move the source outside .agents/skills first.`,
     )

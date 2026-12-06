@@ -3,18 +3,7 @@ import path from 'node:path'
 import * as v from '../vendor/valibot.mjs'
 
 import { jsonRecord } from '../json-shapes.ts'
-
-/**
- * True when the path is relative and stays inside the directory it is joined
- * with: not absolute, and not escaping upward after normalization. Ledger
- * paths arrive from disk (possibly via a pulled branch) and are later joined
- * and written or unlinked, so escapes are dropped at parse time.
- */
-function isContainedRelativePath(value: string): boolean {
-  if (path.isAbsolute(value)) return false
-  const normalized = path.normalize(value)
-  return normalized !== '..' && !normalized.startsWith(`..${path.sep}`)
-}
+import { isContainedRelativePath } from '../paths.ts'
 
 /**
  * True when a value is a safe single runtime directory segment: a non-empty
@@ -287,7 +276,6 @@ function serializeOwnedArrayEntryRecord(record: {
 }
 
 export {
-  isContainedRelativePath,
   ownedArtifactSchema,
   isSafeRuntimeName,
   parseOwnedArtifacts,

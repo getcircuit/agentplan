@@ -12,7 +12,7 @@ export type Marks = {
 }
 
 /** Default Unicode status markers. */
-export const MARK: Marks = { ok: '✓', fail: '✗', skip: '–', info: '·' }
+const MARK: Marks = { ok: '✓', fail: '✗', skip: '–', info: '·' }
 
 /** ASCII status markers for terminals without Unicode glyph support. All < 0x80. */
 const MARK_ASCII: Marks = { ok: '+', fail: 'x', skip: '-', info: '*' }

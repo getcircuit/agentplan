@@ -23,6 +23,7 @@ import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { runStep } from '../cli/tui/index.ts'
 import type { Tui } from '../cli/tui/index.ts'
 import { DEFAULT_RELEASE_REPO } from '../update/release.ts'
 import { parseReleaseManifestJson } from './release-manifest.ts'
@@ -278,33 +279,6 @@ function assertBinPathReplaceable(
 }
 
 /**
- * Run one labeled install step, framing it so a mid-install failure is
- * attributed to the named step instead of a bare throw after silence.
- *
- * With an interactive {@link Tui} the step animates a spinner that commits a
- * single `✓ label` line on success or `✗ label` on failure (then rethrows). With
- * a non-interactive Tui it prints one plain `label` line to stderr before
- * running. With no Tui (the self-update and test paths) it runs `fn` silently:
- * the caller owns the status surface and only the final guidance is emitted, so
- * stdout and existing buffered output stay byte-identical.
- */
-async function runStep<T>(
-  tui: Tui | undefined,
-  label: string,
-  fn: () => Promise<T> | T,
-): Promise<T> {
-  if (tui?.caps.interactive) {
-    return tui.withSpinner(label, fn)
-  }
-
-  if (tui) {
-    tui.stream.write(`${label}\n`)
-  }
-
-  return fn()
-}
-
-/**
  * Install an extracted agentplan package into the single-directory install
  * layout and wire the `agentplan` launcher entry, then print non-interactive
  * guidance.
@@ -392,14 +366,14 @@ async function installSelf(
   // Step 2: stage the package into a sibling dir within the install root.
   const staging = path.join(installRoot, `.staging-${randomToken()}`)
 
-  await runStep(tui, 'Staging package', () => {
+  await runStep({ tui }, 'Staging package', () => {
     fs.cpSync(from, staging, { recursive: true })
   })
 
   // Step 3: verify the STAGED concrete entry runs and prints the package
   // version, BEFORE touching the existing pkg. On failure, clean up staging and
   // abort, the existing install is untouched.
-  await runStep(tui, 'Verifying staged build', () => {
+  await runStep({ tui }, 'Verifying staged build', () => {
     try {
       const stagedEntry = path.join(staging, CLI_ENTRY_REL)
       const stagedVersion = verifyEntry(stagedEntry)
@@ -437,7 +411,7 @@ async function installSelf(
     installedAt: new Date().toISOString(),
   }
 
-  const installDir = await runStep(tui, 'Publishing', () => {
+  const installDir = await runStep({ tui }, 'Publishing', () => {
     const dir = publishStaged(installRoot, staging)
 
     writeInstallMetadata(installRoot, metadata)
@@ -452,7 +426,7 @@ async function installSelf(
   // works only when that resolve succeeds through the chain. If --version fails,
   // fall back to a launcher script that invokes Node against the absolute entry
   // path, and rewrite install.json so its recorded mechanism matches.
-  const binMechanism = await runStep(tui, 'Wiring bin entry', () =>
+  const binMechanism = await runStep({ tui }, 'Wiring bin entry', () =>
     wireBinEntry({
       tui,
       version,

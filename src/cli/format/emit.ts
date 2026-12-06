@@ -26,7 +26,7 @@ import type { CleanResult } from '../../clean.ts'
  * otherwise text on a TTY and json when piped. This is the single auto-detect
  * rule the list and skills views share.
  */
-export function outputFormat(format?: 'json' | 'text'): 'json' | 'text' {
+function outputFormat(format?: 'json' | 'text'): 'json' | 'text' {
   return format || (process.stdout.isTTY ? 'text' : 'json')
 }
 

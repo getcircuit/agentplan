@@ -224,7 +224,6 @@ export {
   skillPreferenceKeyPattern,
   skillPreferenceProblemMessage,
   skillPreferencesSchema,
-  skillPreferenceValueSchema,
 }
 export type {
   FilePreference,

@@ -52,7 +52,7 @@ import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
 import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/ledger-ids.ts'
-import { siblingGeneratedPath } from './paths.ts'
+import { isContainedRelativePath, siblingGeneratedPath } from './paths.ts'
 import { parseUserConfig } from './config-shape.ts'
 import {
   FOREIGN_LOCK_DETAIL,
@@ -924,17 +924,10 @@ function validateHarnessConfigPaths(
 
 /** Reads one adapter-requested file below the user's home directory. */
 function readHomeFileDefault(homeRelativePath: string): string | undefined {
-  const normalizedPath = path.normalize(homeRelativePath)
-  if (
-    path.isAbsolute(homeRelativePath) ||
-    normalizedPath === '..' ||
-    normalizedPath.startsWith(`..${path.sep}`)
-  ) {
-    return undefined
-  }
+  if (!isContainedRelativePath(homeRelativePath)) return undefined
 
   try {
-    return fs.readFileSync(path.join(os.homedir(), normalizedPath), 'utf8')
+    return fs.readFileSync(path.join(os.homedir(), homeRelativePath), 'utf8')
   } catch {
     return undefined
   }
