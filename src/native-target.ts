@@ -1,10 +1,13 @@
-// Attributes native-file destinations to adapter-declared roots. Entry-owned
+// Attributes harness-file destinations to adapter-declared roots. Entry-owned
 // files and cross-read custom-agent directories remain reserved because an
 // opaque whole-file copy cannot safely share either ownership boundary.
 
-import { AGENTS, customAgentsSurfaces } from './agents/index.ts'
-import type { AgentId, CustomAgentsSurface } from './agents/contract.ts'
-import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
+import { HARNESSES, customAgentsSurfaces } from './agents/index.ts'
+import type { HarnessId, CustomAgentsSurface } from './agents/contract.ts'
+import {
+  isOwnedEntrySurfacePath,
+  reservedPathKey,
+} from './owned-entry-paths.ts'
 import { canonicalizeRootRelativePath, isUnderDir } from './paths.ts'
 
 /**
@@ -19,7 +22,7 @@ import { canonicalizeRootRelativePath, isUnderDir } from './paths.ts'
  *   safety rule on `crossReadAgentDirs`.
  * - `not-a-harness-dir`: the path is under no known harness dot-dir at all (a
  *   `.prettierrc`, a `.devcontainer/…`, a `.vscode/…`, a bare root file). This is
- *   the anti-dumping-ground guard: nativeFiles targets harness dirs only.
+ *   the anti-dumping-ground guard: harnessFiles targets harness dirs only.
  */
 type NativeTargetRejection =
   | 'owned-entry'
@@ -37,17 +40,17 @@ type NativeTargetRejection =
  * attribution because their opaque files cannot be validated for every reader.
  */
 type NativeTargetAttribution =
-  | { owner: AgentId; readers: AgentId[] }
+  | { owner: HarnessId; readers: HarnessId[] }
   | { rejected: NativeTargetRejection }
 
 /** Projects each adapter-declared native root to its owning agent. */
-function nativeRootOwners(): Array<{ dotDir: string; owner: AgentId }> {
-  const rows: Array<{ dotDir: string; owner: AgentId }> = []
+function nativeRootOwners(): Array<{ dotDir: string; owner: HarnessId }> {
+  const rows: Array<{ dotDir: string; owner: HarnessId }> = []
 
-  for (const agent of AGENTS) {
-    for (const surface of agent.surfaces) {
-      if (surface.kind !== 'nativeFiles') continue
-      rows.push({ dotDir: surface.root, owner: agent.id })
+  for (const harness of HARNESSES) {
+    for (const surface of harness.surfaces) {
+      if (surface.kind !== 'harnessFiles') continue
+      rows.push({ dotDir: surface.root, owner: harness.id })
     }
   }
 
@@ -66,12 +69,12 @@ function nativeRootOwners(): Array<{ dotDir: string; owner: AgentId }> {
  * scan-graph's `resolveSurfaceDir`) rather than silently dropping the exclusion
  * and letting a cross-read dir become attributable.
  *
- * RATIONALE (why exclude rather than admit): a native file is opaque bytes. The
+ * RATIONALE (why exclude rather than admit): a harness file is opaque bytes. The
  * registry can NAME the readers of a shared dir but cannot prove a Claude-native
  * `.claude/agents/Explore.md` (carrying `model`/`permissionMode` fields the
  * portable schema rejects) is valid for Cursor and Codex, which read the same
  * dir. The reader-aware check works only for parsed custom agents, so opaque
- * native files in cross-read directories remain outside this surface.
+ * harness files in cross-read directories remain outside this surface.
  */
 function crossReadAgentDirsFrom(surfaces: CustomAgentsSurface[]): string[] {
   const dirBySurfaceId = new Map(
@@ -103,7 +106,9 @@ function crossReadAgentDirs(): string[] {
 /**
  * Attributes a contained root-relative path. Order is load-bearing: reserved
  * owned-entry paths, then cross-read agent dirs, then native-root ownership,
- * then rejection when no harness root matches.
+ * then rejection when no harness root matches. Both reserved checks ignore
+ * letter case (see `reservedPathKey`); root ownership matches case exactly, so
+ * a case variant of a harness root is rejected as not-a-harness-dir.
  */
 function attributeNativeTarget(to: string): NativeTargetAttribution {
   const canonical = canonicalizeRootRelativePath(to)
@@ -112,8 +117,9 @@ function attributeNativeTarget(to: string): NativeTargetAttribution {
     return { rejected: 'owned-entry' }
   }
 
+  const reservedKey = reservedPathKey(canonical)
   for (const dir of crossReadAgentDirs()) {
-    if (isUnderDir(canonical, dir)) {
+    if (isUnderDir(reservedKey, reservedPathKey(dir))) {
       return { rejected: 'cross-read-agent-dir' }
     }
   }

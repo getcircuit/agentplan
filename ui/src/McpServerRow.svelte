@@ -59,17 +59,17 @@
     </Badge>
     <Badge
       role="quiet"
-      title={server.materializedTargets.length
+      title={server.materializedHarnesses.length
         ? 'Built into at least one active harness'
         : 'Declared but not yet built into a harness'}
     >
-      {server.materializedTargets.length ? 'built' : 'not built'}
+      {server.materializedHarnesses.length ? 'built' : 'not built'}
     </Badge>
     {#if !enabledOn}
       <Badge>suppressed</Badge>
     {/if}
     {#if drifted}
-      <Badge role="danger" title="Materialized config diverged from the plan">drift</Badge>
+      <Badge role="danger" title="Materialized config drifted from the plan">drift</Badge>
     {/if}
   </span>
 

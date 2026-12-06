@@ -1340,6 +1340,7 @@ export {
   computeSettingsMergeEdit,
   containsDate,
   declinedSettingsMergeEdit,
+  priorTopLevelKeys,
   settingsArrayMergeDatetimeDiagnostic,
   settingsArrayMergeDeclinedDiagnostic,
 }

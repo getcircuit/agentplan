@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { AGENTS } from './agents/index.ts'
+import { HARNESSES } from './agents/index.ts'
 import type { CustomAgentsSurface } from './agents/contract.ts'
 import { markdownCustomAgentRenderer } from './custom-agents/renderers/markdown.ts'
 import {
@@ -8,17 +8,17 @@ import {
   crossReadAgentDirsFrom,
 } from './native-target.ts'
 
-test('the nativeFiles projection yields exactly the seven native roots (byte-identity oracle)', () => {
+test('the harnessFiles projection yields exactly the seven native roots (byte-identity oracle)', () => {
   // The seven adapter-declared native roots are the byte-identity oracle for the
   // promotion: `native-target` now PROJECTS these from the registry's
-  // `kind: 'nativeFiles'` surfaces instead of deriving them from
+  // `kind: 'harnessFiles'` surfaces instead of deriving them from
   // customAgents/skills leading segments. If this set ever drifts from the seven
   // pairs below, attribution has changed — a regression, not a feature. Copilot
   // is absent on purpose (`.github` is shared infra, declared as no surface).
-  const projected = AGENTS.flatMap((agent) =>
-    agent.surfaces.flatMap((surface) =>
-      surface.kind === 'nativeFiles'
-        ? [{ root: surface.root, owner: agent.id }]
+  const projected = HARNESSES.flatMap((harness) =>
+    harness.surfaces.flatMap((surface) =>
+      surface.kind === 'harnessFiles'
+        ? [{ root: surface.root, owner: harness.id }]
         : [],
     ),
   )
@@ -26,7 +26,7 @@ test('the nativeFiles projection yields exactly the seven native roots (byte-ide
   expect(new Set(projected)).toEqual(
     new Set([
       { root: '.opencode', owner: 'opencode' },
-      { root: '.claude', owner: 'claudeCode' },
+      { root: '.claude', owner: 'claude-code' },
       { root: '.codex', owner: 'codex' },
       { root: '.cursor', owner: 'cursor' },
       { root: '.junie', owner: 'junie' },
@@ -44,7 +44,7 @@ test('the attribution battery is unchanged after the derived→declared promotio
   // half of the byte-identity oracle (the structural half is the seven-root
   // projection above).
   expect(attributeNativeTarget('.claude/statusline.sh')).toEqual({
-    owner: 'claudeCode',
+    owner: 'claude-code',
     readers: [],
   })
   expect(attributeNativeTarget('.opencode/x')).toEqual({
@@ -77,11 +77,11 @@ test('a file under a harness dot-dir attributes to that harness with no readers'
 
 test('a statusline and a nested output style both attribute to Claude Code', () => {
   expect(attributeNativeTarget('.claude/statusline.sh')).toEqual({
-    owner: 'claudeCode',
+    owner: 'claude-code',
     readers: [],
   })
   expect(attributeNativeTarget('.claude/output-styles/base.md')).toEqual({
-    owner: 'claudeCode',
+    owner: 'claude-code',
     readers: [],
   })
 })
@@ -185,13 +185,27 @@ test('a non-canonical alias cannot bypass the cross-read-agent-dir rejection', (
   })
 })
 
+test('a case variant cannot bypass the owned-entry or cross-read-agent-dir rejection', () => {
+  // macOS and Windows volumes are case-insensitive by default, so these name
+  // the same files as their lowercase spellings.
+  expect(attributeNativeTarget('.claude/Settings.json')).toEqual({
+    rejected: 'owned-entry',
+  })
+  expect(attributeNativeTarget('.Cursor/MCP.json')).toEqual({
+    rejected: 'owned-entry',
+  })
+  expect(attributeNativeTarget('.claude/Agents/foo.md')).toEqual({
+    rejected: 'cross-read-agent-dir',
+  })
+})
+
 test('a trailing slash and a leading ./ do not change attribution', () => {
   expect(attributeNativeTarget('./.claude/statusline.sh')).toEqual({
-    owner: 'claudeCode',
+    owner: 'claude-code',
     readers: [],
   })
   expect(attributeNativeTarget('.claude/output-styles/')).toEqual({
-    owner: 'claudeCode',
+    owner: 'claude-code',
     readers: [],
   })
 })
@@ -208,16 +222,16 @@ test('an unresolved crossReadsSurfaceId fails loud rather than weakening the exc
         name: { kind: 'field', key: 'name' },
         description: { kind: 'field', key: 'description' },
         readonly: { kind: 'unsupported' },
-        surface: { kind: 'unsupported' },
+        launchable: { kind: 'unsupported' },
       },
       // References a surfaceId that no surface in this list defines.
-      crossReadsSurfaceIds: ['claudeCode'],
+      crossReadsSurfaceIds: ['claude-code'],
       ownDirWins: true,
       extensionSignal: null,
     },
   ]
 
   expect(() => crossReadAgentDirsFrom(surfaces)).toThrow(
-    /unknown customAgents surfaceId "claudeCode"/,
+    /unknown customAgents surfaceId "claude-code"/,
   )
 })

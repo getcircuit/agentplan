@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 
+import { parse } from './vendor/jsonc-parser.mjs'
 import { editConfig } from './config-edit.ts'
 
 const base = `{
@@ -13,7 +14,7 @@ const base = `{
 test('skill.set inserts a preference, preserving comments', () => {
   const result = editConfig(base, {
     kind: 'skill.set',
-    key: 'frontend:demo',
+    key: 'frontend/.agents/skills/demo',
     state: 'disabled',
   })
 
@@ -21,7 +22,7 @@ test('skill.set inserts a preference, preserving comments', () => {
   if (!result.ok) return
   expect(result.text).toContain('keep me')
   expect(result.text).toContain('// and me')
-  expect(result.text).toContain('"frontend:demo": "disabled"')
+  expect(result.text).toContain('"frontend/.agents/skills/demo": "disabled"')
   expect(result.changed).toBe(true)
 })
 
@@ -41,7 +42,7 @@ test('skill.set replaces an existing value in place', () => {
 test('skill.unset removes a preference key', () => {
   const withKey = editConfig(base, {
     kind: 'skill.set',
-    key: 'frontend:demo',
+    key: 'frontend/.agents/skills/demo',
     state: 'disabled',
   })
 
@@ -49,12 +50,12 @@ test('skill.unset removes a preference key', () => {
   if (!withKey.ok) return
   const removed = editConfig(withKey.text, {
     kind: 'skill.unset',
-    key: 'frontend:demo',
+    key: 'frontend/.agents/skills/demo',
   })
 
   expect(removed.ok).toBe(true)
   if (!removed.ok) return
-  expect(removed.text).not.toContain('frontend:demo')
+  expect(removed.text).not.toContain('frontend/.agents/skills/demo')
   expect(removed.text).toContain('keep me')
 })
 
@@ -70,30 +71,30 @@ test('skillset.set writes a skillset: key', () => {
   expect(result.text).toContain('"skillset:product-web": "enabled"')
 })
 
-test('target.set creates the targets section when absent', () => {
+test('harness.set creates the harnesses section when absent', () => {
   const result = editConfig(base, {
-    kind: 'target.set',
-    agentId: 'cursor',
+    kind: 'harness.set',
+    harnessId: 'cursor',
     state: 'disabled',
   })
 
   expect(result.ok).toBe(true)
   if (!result.ok) return
-  expect(result.text).toMatch(/"targets":\s*\{[\s\S]*"cursor":\s*"disabled"/)
+  expect(result.text).toMatch(/"harnesses":\s*\{[\s\S]*"cursor":\s*"disabled"/)
 })
 
-test('target.unset removes the gate key, reverting to inherit', () => {
+test('harness.unset removes the gate key, reverting to inherit', () => {
   const withGate = editConfig(base, {
-    kind: 'target.set',
-    agentId: 'cursor',
+    kind: 'harness.set',
+    harnessId: 'cursor',
     state: 'disabled',
   })
 
   expect(withGate.ok).toBe(true)
   if (!withGate.ok) return
   const reset = editConfig(withGate.text, {
-    kind: 'target.unset',
-    agentId: 'cursor',
+    kind: 'harness.unset',
+    harnessId: 'cursor',
   })
 
   expect(reset.ok).toBe(true)
@@ -102,14 +103,40 @@ test('target.unset removes the gate key, reverting to inherit', () => {
   expect(reset.text).toContain('keep me')
 })
 
-test('rejects an unknown agent id', () => {
+test('rejects an unknown harness id', () => {
   const result = editConfig(base, {
-    kind: 'target.set',
-    agentId: 'nope',
+    kind: 'harness.set',
+    harnessId: 'nope',
     state: 'enabled',
   })
 
-  expect(result).toEqual({ ok: false, error: 'Unknown agent: nope' })
+  expect(result).toEqual({ ok: false, error: 'Unknown harness: nope' })
+})
+
+test('skill.set rejects a key with a namespace and names its replacement', () => {
+  expect(
+    editConfig(base, {
+      kind: 'skill.set',
+      key: 'frontend:*',
+      state: 'enabled',
+    }),
+  ).toEqual({
+    ok: false,
+    error:
+      'Skill key "frontend:*" has the unknown prefix "frontend:"; a skill key is a name, a path from the project root, or skillset:<name>. agentplan 2.0 removed skill namespaces; use "frontend/**". To upgrade the whole project, run agentplan docs migrating-to-2.0 and follow its steps. Commit first: the first generate overwrites hand edits to generated files',
+  })
+})
+
+test('skill.unset removes a key with a namespace, which generate rejects', () => {
+  const withKey = '{\n  "skills": {\n    "frontend:*": "disabled"\n  }\n}\n'
+  const removed = editConfig(withKey, {
+    kind: 'skill.unset',
+    key: 'frontend:*',
+  })
+
+  expect(removed.ok).toBe(true)
+  if (!removed.ok) return
+  expect(removed.text).not.toContain('frontend:*')
 })
 
 test('rejects an invalid skill key without touching the text', () => {
@@ -199,23 +226,23 @@ test('source.instruction.add appends a pattern', () => {
   expect(result.text).toContain('docs/**/*.md')
 })
 
-test('source.instruction add and remove preserve a targeted entry as one value', () => {
+test('source.instruction add and remove preserve a bridge-only entry as one value', () => {
   const added = editConfig(base, {
     kind: 'source.instruction.add',
     pattern: 'CLAUDE.overlay.md',
-    targets: ['claudeCode'],
+    harnesses: ['claude-code'],
   })
 
   expect(added.ok).toBe(true)
   if (!added.ok) return
   expect(added.text).toContain('"include": "CLAUDE.overlay.md"')
-  expect(added.text).toContain('"targets"')
-  expect(added.text).toContain('"claudeCode"')
+  expect(added.text).toContain('"harnesses"')
+  expect(added.text).toContain('"claude-code"')
 
   const removed = editConfig(added.text, {
     kind: 'source.instruction.remove',
     pattern: 'CLAUDE.overlay.md',
-    targets: ['claudeCode'],
+    harnesses: ['claude-code'],
   })
 
   expect(removed.ok).toBe(true)
@@ -227,7 +254,7 @@ test('source.instruction matches targeted entries semantically across property a
   const config = `{
     "sources": {
       "instructions": [
-        { "targets": ["gemini", "claudeCode"], "include": "overlay.md" }
+        { "harnesses": ["gemini", "claude-code"], "include": "overlay.md" }
       ]
     }
   }`
@@ -235,14 +262,14 @@ test('source.instruction matches targeted entries semantically across property a
   const duplicate = editConfig(config, {
     kind: 'source.instruction.add',
     pattern: 'overlay.md',
-    targets: ['claudeCode', 'gemini'],
+    harnesses: ['claude-code', 'gemini'],
   })
   expect(duplicate).toEqual({ ok: true, text: config, changed: false })
 
   const removed = editConfig(config, {
     kind: 'source.instruction.remove',
     pattern: 'overlay.md',
-    targets: ['claudeCode', 'gemini'],
+    harnesses: ['claude-code', 'gemini'],
   })
   expect(removed.ok).toBe(true)
   if (!removed.ok) return
@@ -278,7 +305,7 @@ test('removing a repeated instruction pattern removes all includes for that audi
         { include: ['a.md', 'b.md', 'a.md'] },
         { include: ['a.md', 'a.md'] },
         'a.md',
-        { include: 'a.md', targets: ['claudeCode'] },
+        { include: 'a.md', harnesses: ['claude-code'] },
       ],
     },
   })
@@ -292,30 +319,30 @@ test('removing a repeated instruction pattern removes all includes for that audi
   if (!result.ok) return
   expect(JSON.parse(result.text).sources.instructions).toEqual([
     { include: ['b.md'] },
-    { include: 'a.md', targets: ['claudeCode'] },
+    { include: 'a.md', harnesses: ['claude-code'] },
   ])
 })
 
-test('source.instruction.add rejects empty, duplicate, and non-bridge targets', () => {
+test('source.instruction.add rejects empty, duplicate, and non-bridge harnesses', () => {
   expect(
     editConfig(base, {
       kind: 'source.instruction.add',
       pattern: 'x.md',
-      targets: [],
+      harnesses: [],
     }).ok,
   ).toBe(false)
   expect(
     editConfig(base, {
       kind: 'source.instruction.add',
       pattern: 'x.md',
-      targets: ['claudeCode', 'claudeCode'],
+      harnesses: ['claude-code', 'claude-code'],
     }).ok,
   ).toBe(false)
   expect(
     editConfig(base, {
       kind: 'source.instruction.add',
       pattern: 'x.md',
-      targets: ['codex'],
+      harnesses: ['codex'],
     }).ok,
   ).toBe(false)
 })
@@ -390,7 +417,7 @@ test('config.reset removes every override but keeps extends and $schema', () => 
   "$schema": "./schema.json",
   "extends": "base.json",
   "skills": { "frontend:*": "disabled" },
-  "targets": { "cursor": "disabled" },
+  "harnesses": { "cursor": "disabled" },
   "mcp": { "knip": { "command": "npx" } },
   "sources": { "instructions": ["docs/*.md"] }
 }
@@ -408,6 +435,33 @@ test('config.reset removes every override but keeps extends and $schema', () => 
   expect(result.text).not.toContain('knip')
   expect(result.text).not.toContain('docs/*.md')
   expect(result.changed).toBe(true)
+})
+
+test('config.reset keeps the sources the dashboard does not manage', () => {
+  const config = `{
+  "extends": "base.json",
+  "sources": {
+    "skills": { "project": ["skills"] },
+    "instructions": ["docs/*.md"],
+    "harnessFiles": { "claude": ["CLAUDE.local.md"] },
+    "settings": ["settings/base.json"],
+    "customAgents": ["agents"]
+  }
+}
+`
+
+  const result = editConfig(config, { kind: 'config.reset' })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(parse(result.text)).toEqual({
+    extends: 'base.json',
+    sources: {
+      harnessFiles: { claude: ['CLAUDE.local.md'] },
+      settings: ['settings/base.json'],
+      customAgents: ['agents'],
+    },
+  })
 })
 
 test('config.reset on an already-clean config is a no-op', () => {
@@ -428,4 +482,29 @@ test('mcp.edit rejects an empty env key', () => {
   })
 
   expect(result).toEqual({ ok: false, error: 'Empty env key' })
+})
+
+test('skill.set updates the existing key that spells the same path with ./', () => {
+  const result = editConfig(`{ "skills": { "./skills/review": "disabled" } }`, {
+    kind: 'skill.set',
+    key: 'skills/review',
+    state: 'enabled',
+  })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(JSON.parse(result.text)).toEqual({
+    skills: { './skills/review': 'enabled' },
+  })
+})
+
+test('skill.unset removes every spelling of the same path key', () => {
+  const result = editConfig(
+    `{ "skills": { "./skills/review": "disabled", "skills/review": "enabled", "pr": "enabled" } }`,
+    { kind: 'skill.unset', key: 'skills/review' },
+  )
+
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  expect(JSON.parse(result.text)).toEqual({ skills: { pr: 'enabled' } })
 })

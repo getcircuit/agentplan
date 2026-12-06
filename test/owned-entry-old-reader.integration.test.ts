@@ -66,7 +66,7 @@ function parsePreChangeArtifacts(value: unknown): PreChangeOwnedArtifact[] {
 test('the pre-change parser drops owned-entry records without hard-failing', () => {
   const migratedLockArtifacts = [
     {
-      id: 'instructions:claudeCode',
+      id: 'instructions:claude-code',
       path: 'CLAUDE.md',
       kind: 'file',
       contentHash: 'aaa',
@@ -90,7 +90,7 @@ test('the pre-change parser drops owned-entry records without hard-failing', () 
   // will leave both user-owned. Only the whole-file record survives.
   expect(parsed).toEqual([
     {
-      id: 'instructions:claudeCode',
+      id: 'instructions:claude-code',
       path: 'CLAUDE.md',
       kind: 'file',
       contentHash: 'aaa',

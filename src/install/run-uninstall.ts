@@ -113,7 +113,7 @@ function printSummary(result: UninstallResult, tui?: Tui): void {
   }
 
   console.log('')
-  console.log('Kept (these live in your workspaces, not the install):')
+  console.log('Kept (these live in your projects, not the install):')
   for (const item of result.kept) console.log(`  ${item}`)
 }
 

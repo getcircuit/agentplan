@@ -68,7 +68,7 @@ test('selecting an agent shows its per-harness target rows', async () => {
       name: 'reviewer',
       harnesses: [
         {
-          surfaceId: 'claudeCode',
+          surfaceId: 'claude-code',
           label: 'Claude Code',
           status: 'written',
           artifactPath: '.claude/agents/reviewer.md',

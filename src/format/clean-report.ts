@@ -105,10 +105,26 @@ export function formatCleanReportText(result: CleanResult): string {
     return 'Nothing to clean (no lock found). Run agentplan generate first.'
   }
 
+  if (result.status === 'lock-older-version') {
+    return stdoutColor(
+      `agentplan.lock.json has ${result.lockVersion}, so it proves ownership of nothing. Nothing was removed. ` +
+        'Run agentplan generate first so this version records what it owns, then run agentplan clean.',
+      'red',
+    )
+  }
+
+  if (result.status === 'lock-newer-version') {
+    return stdoutColor(
+      `agentplan.lock.json has ${result.lockVersion}, so this version cannot read what it owns. Nothing was removed. ` +
+        "Upgrade agentplan with 'agentplan update', then run agentplan clean.",
+      'red',
+    )
+  }
+
   if (result.status === 'lock-unreadable') {
     return stdoutColor(
       'Lock is unreadable (corrupt or malformed). Nothing was removed. ' +
-        'Fix or delete agentplan.lock.json, then run agentplan generate.',
+        'Restore agentplan.lock.json from version control, or delete it and run agentplan generate to rebuild ownership from scratch.',
       'red',
     )
   }
@@ -164,14 +180,14 @@ export function formatCleanReportText(result: CleanResult): string {
     }
   }
 
-  if (result.agents.state === 'removed') {
+  if (result.agentsMd.state === 'removed') {
     lines.push(
       '',
       `${stdoutColor('removed', 'yellow')} AGENTS.md (matched generated)`,
     )
-  } else if (result.agents.state === 'preserved') {
+  } else if (result.agentsMd.state === 'preserved') {
     const why =
-      result.agents.reason === 'drifted'
+      result.agentsMd.reason === 'drifted'
         ? 'you edited it'
         : 'cannot verify it is generated'
 

@@ -1,5 +1,6 @@
-import { defineAgent } from './define-agent.ts'
-import type { McpConfig, McpOAuthConfig } from '../mcp/validator.ts'
+import { defineHarness } from './define-agent.ts'
+import type { McpConfig } from '../mcp/validator.ts'
+import { migrateOpencodeMcpEntries } from './opencode-mcp-migration.ts'
 import {
   activeFields,
   field,
@@ -8,36 +9,35 @@ import {
   mappedField,
 } from '../custom-agents/trait-bindings.ts'
 import type { Diagnostic } from '../diagnostics.ts'
-import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
+import type { HarnessMcpDiagnosticInput } from './mcp-diagnostics.ts'
 
 type OpencodeLocalMcpEntry = {
   type: 'local'
-  command?: string[]
+  command: string[]
   cwd?: string
   environment?: Record<string, string>
-  enabled: boolean
-  timeout?: number
+  disabled: boolean
+  timeout?: OpencodeMcpTimeout
 }
 
 type OpencodeRemoteMcpEntry = {
   type: 'remote'
-  url?: string
+  url: string
   headers?: Record<string, string>
-  oauth?: McpOAuthConfig
-  enabled: boolean
-  timeout?: number
+  oauth?: false | { scope: string }
+  disabled: boolean
+  timeout?: OpencodeMcpTimeout
 }
 
-type OpencodeDisabledMcpEntry = {
-  enabled: false
+type OpencodeMcpTimeout = {
+  startup: number
+  catalog: number
+  execution: number
 }
 
-type OpencodeMcpEntry =
-  | OpencodeDisabledMcpEntry
-  | OpencodeLocalMcpEntry
-  | OpencodeRemoteMcpEntry
+type OpencodeMcpEntry = OpencodeLocalMcpEntry | OpencodeRemoteMcpEntry
 
-export const agent = defineAgent({
+export const harness = defineHarness({
   id: 'opencode',
   label: 'OpenCode',
   detection: {
@@ -50,8 +50,9 @@ export const agent = defineAgent({
         format: 'json',
         mcp: {
           containerKey: 'mcp',
+          nestedContainerKeys: ['servers'],
+          migrateEntries: migrateOpencodeMcpEntries,
           birth: { schema: 'https://opencode.ai/config.json' },
-          // opencode persists disabled servers as { enabled: false }.
           disabled: 'map',
           mapServer: mapOpencodeServerEntry,
           diagnostics: collectOpencodeMcpDiagnostics,
@@ -70,9 +71,9 @@ export const agent = defineAgent({
         traits: {
           name: filename(),
           description: field('description'),
-          surface: mappedField('mode', {
-            delegate: 'subagent',
-            primary: 'all',
+          launchable: mappedField('mode', {
+            false: 'subagent',
+            true: 'all',
           }),
           readonly: activeFields(
             literalMap('permission', {
@@ -91,7 +92,7 @@ export const agent = defineAgent({
         },
       },
     ],
-    nativeFiles: [{ root: '.opencode' }],
+    harnessFiles: [{ root: '.opencode' }],
   },
 })
 
@@ -100,38 +101,49 @@ export const agent = defineAgent({
  * provider lists opencode in its supported client set even when the JSON
  * contract matches. Emit one diagnostic per remote server that declares
  * OAuth so the user knows which entry to probe with
- * `opencode mcp debug <server>` before trusting the materialized config.
+ * `opencode mcp list` before relying on the generated config.
  *
  * The predicate is positive: `oauth === true` or an OAuth options object.
  * `oauth === false` is an explicit opt-out and `undefined` is the default
- * (no OAuth), neither of which warrants the warning.
- *
- * `input.servers` is already the set that will emit on opencode's artifact
- * (see AgentMcpDiagnosticInput), so this only narrows by transport + OAuth.
+ * (automatic OAuth), neither of which warrants the warning.
  */
 function collectOpencodeMcpDiagnostics(
-  input: AgentMcpDiagnosticInput,
+  input: HarnessMcpDiagnosticInput,
 ): Diagnostic[] {
-  return input.servers
+  const omitted = (input.omittedServers ?? []).map(
+    (name): Diagnostic => ({
+      severity: 'warning',
+      code: 'mcp-opencode-disable-needs-connection',
+      summary: 'OpenCode cannot disable this server by name alone',
+      detail:
+        'Provide its command or URL in agentplan to keep it off in OpenCode. An OpenCode definition from another file may still start.',
+      source: name,
+    }),
+  )
+  const oauth = input.servers
     .filter(
       ({ server }) =>
         server.type === 'remote' && hasOAuthDeclared(server.oauth),
     )
-    .map(({ name }) => ({
-      severity: 'warning' as const,
-      code: 'mcp-remote-oauth-runtime',
-      summary: 'Remote OAuth MCP server may need provider-side client support',
-      detail:
-        'opencode authorizes remote MCP servers at runtime, and provider OAuth compatibility can be client-specific. The generated opencode.json is syntactically valid but the handshake may still fail.',
-      source: name,
-      fix: {
-        kind: 'run' as const,
-        command: `opencode mcp debug ${name}`,
-      },
-    }))
+    .map(
+      ({ name }): Diagnostic => ({
+        severity: 'warning',
+        code: 'mcp-remote-oauth-runtime',
+        summary:
+          'Remote OAuth MCP server may need provider-side client support',
+        detail:
+          'opencode authorizes remote MCP servers at runtime, and provider OAuth compatibility can be client-specific. The generated opencode.json is syntactically valid but the handshake may still fail.',
+        source: name,
+        fix: {
+          kind: 'run',
+          command: 'opencode mcp list',
+        },
+      }),
+    )
+  return [...omitted, ...oauth]
 }
 
-function hasOAuthDeclared(oauth: McpOAuthConfig | undefined): boolean {
+function hasOAuthDeclared(oauth: unknown): boolean {
   if (oauth === true) return true
   if (typeof oauth === 'object' && oauth !== null) return true
   return false
@@ -145,19 +157,29 @@ function hasOAuthDeclared(oauth: McpOAuthConfig | undefined): boolean {
 // See docs/harnesses.md.
 function mapOpencodeServerEntry(
   server: McpConfig['servers'][string],
-): OpencodeMcpEntry {
-  if (!server.enabled) {
-    return { enabled: false }
-  }
+): OpencodeMcpEntry | undefined {
+  // OpenCode requires whole milliseconds; agentplan accepts positive numbers.
+  const timeoutMs =
+    server.timeoutMs === undefined
+      ? undefined
+      : Math.min(Math.ceil(server.timeoutMs), Number.MAX_SAFE_INTEGER)
+  const timeout =
+    timeoutMs === undefined
+      ? {}
+      : {
+          timeout: {
+            startup: timeoutMs,
+            catalog: timeoutMs,
+            execution: timeoutMs,
+          },
+        }
 
-  if (server.type === 'local') {
+  if (server.type === 'local' && server.command !== undefined) {
     const entry: OpencodeLocalMcpEntry = {
       type: 'local',
-      enabled: server.enabled,
-    }
-
-    if (server.command) {
-      entry.command = [server.command, ...server.args]
+      command: [server.command, ...server.args],
+      disabled: !server.enabled,
+      ...timeout,
     }
 
     if (server.cwd !== undefined) {
@@ -168,37 +190,32 @@ function mapOpencodeServerEntry(
       entry.environment = server.env
     }
 
-    if (server.timeoutMs !== undefined) {
-      entry.timeout = server.timeoutMs
-    }
-
     return entry
   }
 
-  if (server.type === 'remote') {
+  if (server.type === 'remote' && server.url !== undefined) {
     const entry: OpencodeRemoteMcpEntry = {
       type: 'remote',
-      enabled: server.enabled,
-    }
-
-    if (server.url) {
-      entry.url = server.url
+      url: server.url,
+      disabled: !server.enabled,
+      ...timeout,
     }
 
     if (server.headers) {
       entry.headers = server.headers
     }
 
-    if (server.oauth !== undefined) {
-      entry.oauth = server.oauth
-    }
-
-    if (server.timeoutMs !== undefined) {
-      entry.timeout = server.timeoutMs
+    if (server.oauth === false) {
+      entry.oauth = false
+    } else if (
+      typeof server.oauth === 'object' &&
+      server.oauth.scopes?.length
+    ) {
+      entry.oauth = { scope: server.oauth.scopes.join(' ') }
     }
 
     return entry
   }
 
-  return { enabled: false }
+  return undefined
 }

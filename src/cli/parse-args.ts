@@ -71,12 +71,46 @@ export function parseCommand(
     args: argv,
     allowPositionals: true,
     strict: true,
-    options: {
-      ...toParseArgsOptions(GLOBAL_FLAGS),
-      ...toParseArgsOptions(commandFlags ?? {}),
-    },
+    options: commandOptions(commandFlags),
   })
 
   // positionals[0] is the command name itself; the handler sees what follows.
   return { values, positionals: positionals.slice(1) }
+}
+
+/**
+ * The first option in `argv` that neither the global flags nor `commandFlags`
+ * declare, as the user wrote it (`--target`, `-x`), or null when every option
+ * is declared. Tokenizes exactly as {@link parseCommand} does, so short flags,
+ * grouped short flags and `--name=value` resolve the same way, and tokens after
+ * `--` are positionals.
+ */
+export function firstUnknownOption(
+  argv: string[],
+  commandFlags: FlagSpec | undefined,
+): string | null {
+  const options = commandOptions(commandFlags)
+  const { tokens } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+    options,
+  })
+
+  for (const token of tokens) {
+    if (token.kind === 'option' && !(token.name in options)) {
+      return token.rawName
+    }
+  }
+
+  return null
+}
+
+/** The parseArgs options for one command: the global flags plus its own. */
+function commandOptions(commandFlags: FlagSpec | undefined): ParseArgsOptions {
+  return {
+    ...toParseArgsOptions(GLOBAL_FLAGS),
+    ...toParseArgsOptions(commandFlags ?? {}),
+  }
 }

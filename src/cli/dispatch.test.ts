@@ -124,3 +124,24 @@ test('plain --version and --help still short-circuit with exit 0', async () => {
   expect(await run(['--version'])).toBe(0)
   expect(await run(['--help'])).toBe(0)
 })
+
+test.each([['--target', '1.2.0'], ['--target=1.2.0']])(
+  'update rejects the 1.x %s flag and names the version argument',
+  async (...flag) => {
+    const code = await run(['update', ...flag])
+
+    expect(code).toBe(1)
+    expect(captured.stderr.join('\n')).toMatch(
+      /^Unknown option '--target'.*agentplan 2\.0 removed --target; pass the version as an argument: agentplan update <version>\. To upgrade the whole project, run agentplan docs migrating-to-2\.0 and follow its steps\. Commit first: the first generate overwrites hand edits to generated files$/,
+    )
+  },
+)
+
+test('an unknown short flag before --target gets no --target hint', async () => {
+  const code = await run(['update', '-x', '--target', '1.2.0'])
+  const stderr = captured.stderr.join('\n')
+
+  expect(code).toBe(1)
+  expect(stderr).toMatch(/^Unknown option '-x'/)
+  expect(stderr).not.toContain('agentplan 2.0')
+})

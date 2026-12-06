@@ -5,7 +5,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import type { SettingsEntry } from '../declared-config.ts'
-import { resolveSettings } from './settings-resolve.ts'
+import * as v from '../vendor/valibot.mjs'
+import { resolveSettings, settingsEntriesSchema } from './settings-resolve.ts'
 import { SETTINGS_TARGETS } from './settings-targets.ts'
 
 let rootDir = ''
@@ -62,6 +63,18 @@ test('an entry with no keys owns every top-level key in the fragment', () => {
       from: 'base/claude.json',
     },
   ])
+})
+
+test('the editor schema rejects an empty keys list, as the resolver does', () => {
+  const entry = { from: 'base/claude.json', to: '.claude/settings.json' }
+
+  expect(
+    v.safeParse(settingsEntriesSchema, [{ ...entry, keys: [] }]).success,
+  ).toBe(false)
+  expect(
+    v.safeParse(settingsEntriesSchema, [{ ...entry, keys: ['outputStyle'] }])
+      .success,
+  ).toBe(true)
 })
 
 test('an empty keys list is an error', () => {

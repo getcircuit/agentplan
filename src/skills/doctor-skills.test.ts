@@ -20,6 +20,7 @@ beforeEach(() => {
 
 import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
 import type { SkillGeneratorOptions } from './generate-skills.ts'
+import { doctorConfig } from '../doctor.ts'
 import { doctorSkills } from './doctor-skills.ts'
 import { listSkills } from './list-skills.ts'
 import {
@@ -35,12 +36,16 @@ import { doctorOwnedArtifactsOnDisk } from '../artifacts/doctor.ts'
 
 type GenerateSkillOptions = SkillGeneratorOptions
 
+/** Runs what `agentplan skills doctor` runs: doctor's config check, then the skills doctor. */
 function captureValidation({ configPath }: { configPath: string }) {
-  const result = doctorSkills({ configPath })
-  const status = result.diagnostics.some((d) => d.severity === 'error') ? 1 : 0
-  const messages = result.diagnostics.map((d) => d.summary)
+  const diagnostics = [
+    ...doctorConfig(configPath).diagnostics,
+    ...doctorSkills({ configPath }).diagnostics,
+  ]
+  const status = diagnostics.some((d) => d.severity === 'error') ? 1 : 0
+  const messages = diagnostics.map((d) => d.summary)
 
-  return { status, messages }
+  return { status, messages, diagnostics }
 }
 
 function writeUserConfig(
@@ -56,7 +61,7 @@ function writeUserConfig(
       $schema: './agentplan.schema.json',
       ...(options.extends ? { extends: options.extends } : {}),
       ...(options.sources ? { sources: { skills: options.sources } } : {}),
-      targets: {},
+      harnesses: {},
       skills: options.skills,
     },
     filePath: configPath,
@@ -77,7 +82,8 @@ function writeGeneratedArtifacts(result: {
 }): void {
   writeJson({
     data: {
-      schemaVersion: 1,
+      schemaVersion: 2,
+      instructions: { sources: [] },
       artifacts: result.runtime.ledger,
     },
     filePath: '/workspace/agentplan.lock.json',
@@ -185,27 +191,20 @@ test('verify warns about a reserved AGENTS.md in a skill package but stays exit 
   expect(diagnostics.some((d) => d.severity === 'error')).toBe(false)
 })
 
-test('validator fails malformed workspace skill manifest', () => {
+test('doctor reports an invalid base preference value once, as generate rejects it', () => {
   const { options } = createSkillWorkspace({
     userSkills: {},
-    policy: {
-      sources: { global: [123] },
-      skills: { '*': 'invalid' },
-      unexpected: true,
-    },
+    policy: { skills: { '*': 'invalid' } },
   })
 
   const configPath = writeUserConfig(options)
 
   const result = captureValidation({ configPath })
+  const errors = result.diagnostics.filter((d) => d.severity === 'error')
 
-  expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /.*agentplan\.default\.json has unknown key: unexpected/,
-  )
-  expect(result.messages.join('\n')).toMatch(
-    /sources\.global\[0\] must be a source path string/,
-  )
+  expect(errors).toHaveLength(1)
+  expect(errors[0]).toMatchObject({ code: 'config-shape-skills' })
+  expect(errors[0].summary).toMatch(/Invalid skill preference value for \*/)
 })
 
 test('skills doctor accepts a sources.customAgents key (owned by another surface)', () => {
@@ -238,7 +237,7 @@ test('skills doctor leaves targeted instruction validation to its owning surface
     data: {
       sources: {
         instructions: [
-          { include: 'CLAUDE.overlay.md', targets: ['claudeCode'] },
+          { include: 'CLAUDE.overlay.md', harnesses: ['claude-code'] },
         ],
         skills: { global: [], scoped: [] },
       },
@@ -256,7 +255,7 @@ test('skills doctor leaves targeted instruction validation to its owning surface
 
 test('validator fails invalid user preference values', () => {
   const { options } = createSkillWorkspace({
-    userSkills: { '*:*': 'yes', 'bad pattern': 'enabled' },
+    userSkills: { '*': 'yes', 'bad pattern': 'enabled' },
   })
 
   const configPath = writeUserConfig(options)
@@ -264,11 +263,69 @@ test('validator fails invalid user preference values', () => {
   const result = captureValidation({ configPath })
 
   expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.jsonc skills\.\*:\* must be "enabled", "disabled", or "file:<path>"/,
+  expect(
+    result.diagnostics
+      .filter((d) => d.severity === 'error')
+      .map((d) => [d.code, d.summary]),
+  ).toEqual([
+    [
+      'skills-policy-preference-key',
+      'skills.bad pattern must be a skill name, a skill path from the project root, a path glob, skillset:name, or *',
+    ],
+    [
+      'skills-config-unresolved',
+      expect.stringMatching(/Invalid skill preference value for \*/),
+    ],
+  ])
+})
+
+test('a key with a namespace fails doctor once and names its replacement', () => {
+  const { options } = createSkillWorkspace({
+    userSkills: { '*': 'enabled', 'frontend:*': 'disabled' },
+  })
+
+  const configPath = writeUserConfig(options)
+
+  const result = captureValidation({ configPath })
+
+  expect(result.status).toBe(1)
+  expect(
+    result.diagnostics
+      .filter((d) => d.severity === 'error')
+      .map((d) => [d.code, d.summary]),
+  ).toEqual([
+    [
+      'skill-preference-unknown-prefix',
+      'Skill key "frontend:*" has the unknown prefix "frontend:"; a skill key is a name, a path from the project root, or skillset:<name>. agentplan 2.0 removed skill namespaces; use "frontend/**". To upgrade the whole project, run agentplan docs migrating-to-2.0 and follow its steps. Commit first: the first generate overwrites hand edits to generated files',
+    ],
+  ])
+})
+
+test('doctor warns when one path appears with and without a leading ./', () => {
+  const { options } = createSkillWorkspace({
+    userSkills: {
+      '*': 'enabled',
+      './skills/team-ask': 'disabled',
+      'skills/team-ask': 'enabled',
+      './frontend/**': 'disabled',
+    },
+  })
+
+  const configPath = writeUserConfig(options)
+
+  const result = captureValidation({ configPath })
+  const pathFindings = result.diagnostics.filter(
+    (d) => d.code === 'skill-preference-duplicate-path',
   )
-  expect(result.messages.join('\n')).toMatch(
-    /agentplan\.jsonc skills\.bad pattern must be a skill name, namespace:skill-name key, namespace:path source key, skillset:name, or wildcard/,
+
+  expect(pathFindings.map((d) => [d.severity, d.summary])).toEqual([
+    [
+      'warning',
+      'skills keys "./skills/team-ask" and "skills/team-ask" name the same path',
+    ],
+  ])
+  expect(result.diagnostics.map((d) => d.code)).not.toContain(
+    'skills-policy-preference-key',
   )
 })
 
@@ -320,8 +377,8 @@ test('a deleted runtime package surfaces as a missing owned artifact', () => {
   expect(missingIssue).toBeDefined()
 })
 
-test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact', () => {
-  // Disk-state enforcement (diverged) is doctorOwnedArtifactsOnDisk's job.
+test('a post-generate SKILL.md overwrite surfaces as a drifted owned artifact', () => {
+  // Disk-state enforcement (drifted) is doctorOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
   })
@@ -355,7 +412,7 @@ test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact',
     /is not managed by agentplan; preserving existing runtime skill/,
   )
 
-  // The overwritten file's hash no longer matches the ledger proof -> diverged.
+  // The overwritten file's hash no longer matches the ledger proof -> drifted.
   const lock: unknown = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
@@ -365,16 +422,16 @@ test('a post-generate SKILL.md overwrite surfaces as a diverged owned artifact',
     '/workspace',
   )
 
-  const divergedIssue = issues.find(
+  const driftedIssue = issues.find(
     (issue) =>
-      issue.state === 'diverged' &&
+      issue.state === 'drifted' &&
       issue.entry.id === 'skill:frontend-customer-facing',
   )
 
-  expect(divergedIssue).toBeDefined()
+  expect(driftedIssue).toBeDefined()
 })
 
-test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => {
+test('a stale-source-path rewrite surfaces as a drifted owned artifact', () => {
   // Wrapper content enforcement is doctorOwnedArtifactsOnDisk's job.
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { '*': 'enabled' },
@@ -409,7 +466,7 @@ test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => 
     /SKILL\.md must point to frontend\/\.agents\/skills\/customer-facing\/SKILL\.md/,
   )
 
-  // The rewritten file's hash no longer matches the ledger proof -> diverged.
+  // The rewritten file's hash no longer matches the ledger proof -> drifted.
   const lock: unknown = JSON.parse(
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
@@ -419,13 +476,13 @@ test('a stale-source-path rewrite surfaces as a diverged owned artifact', () => 
     '/workspace',
   )
 
-  const divergedIssue = issues.find(
+  const driftedIssue = issues.find(
     (issue) =>
-      issue.state === 'diverged' &&
+      issue.state === 'drifted' &&
       issue.entry.id === 'skill:frontend-customer-facing',
   )
 
-  expect(divergedIssue).toBeDefined()
+  expect(driftedIssue).toBeDefined()
 })
 
 test('doctor stays clean and recomputes generated skillset decisions', () => {
@@ -438,7 +495,7 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
       skills: {
         '*': 'disabled',
         'skillset:product-web': 'enabled',
-        'frontend:*': 'disabled',
+        'frontend/**': 'disabled',
       },
     },
     repos: [
@@ -447,8 +504,8 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
       { name: 'libraries', github: 'example-org/libraries' },
     ],
     userSkills: {
-      'libraries:*': 'disabled',
-      'libraries:workspace-helper': 'enabled',
+      'libraries/**': 'disabled',
+      'libraries/source-skills/workspace-helper': 'enabled',
     },
   })
 
@@ -485,26 +542,26 @@ test('doctor stays clean and recomputes generated skillset decisions', () => {
   expect(
     computeResolvedSkills(options).map((skill) => [
       skill.name,
-      skill.source,
+      skill.sourcePath,
       skill.enabled,
     ]),
   ).toEqual([
     [
       'frontend-checkout-review',
-      'frontend:.agents/skills/checkout-review',
+      'frontend/.agents/skills/checkout-review',
       true,
     ],
     [
       'libraries-package-audit',
-      'libraries:.agents/skills/package-audit',
+      'libraries/.agents/skills/package-audit',
       false,
     ],
     [
       'libraries-workspace-helper',
-      'libraries:source-skills/workspace-helper',
+      'libraries/source-skills/workspace-helper',
       true,
     ],
-    ['project-coding', 'skills:project-coding', true],
+    ['project-coding', 'skills/project-coding', true],
   ])
 
   const result = captureValidation({ configPath })
@@ -584,8 +641,8 @@ test('validator passes when user * wildcard overrides base disabled patterns', (
   // Base disables pr skills
   writeJson({
     data: {
-      sources: { global: ['skills'], scoped: ['*/.agents/skills'] },
-      skills: { '*': 'enabled', '*:.agents/skills/pr': 'disabled' },
+      sources: { skills: { global: ['skills'], scoped: ['*/.agents/skills'] } },
+      skills: { '*': 'enabled', '*/.agents/skills/pr': 'disabled' },
     },
     filePath: path.posix.join(repoRoot, './agentplan.default.json'),
   })
@@ -645,7 +702,7 @@ test('validator rejects file: preference on selector keys', () => {
 
   config.skills = {
     ...config.skills,
-    'frontend:pr': 'file:./shared/dist/pr',
+    'skills/pr': 'file:./shared/dist/pr',
   }
   writeJson({ data: config, filePath: configPath })
 
@@ -653,7 +710,7 @@ test('validator rejects file: preference on selector keys', () => {
 
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /file:<path> can only be used with a plain skill name/,
+    /can only be used with a plain skill name/,
   )
 })
 
@@ -682,9 +739,7 @@ test('validator rejects file: preference with empty path', () => {
   const result = captureValidation({ configPath })
 
   expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(
-    /file:<path> must include a non-empty path/,
-  )
+  expect(result.messages.join('\n')).toMatch(/must include a non-empty path/)
 })
 
 test('generation and doctor accept JSONC syntax in an extended skill policy', () => {
@@ -699,7 +754,7 @@ test('generation and doctor accept JSONC syntax in an extended skill policy', ()
   writeText({
     text: `{
       // Shared skill policy
-      "sources": { "global": ["skills"], "scoped": ["*/.agents/skills"], },
+      "sources": { "skills": { "global": ["skills"], "scoped": ["*/.agents/skills"], }, },
       "skills": { "*": "disabled", },
     }`,
     filePath: path.posix.join(repoRoot, 'agentplan.default.jsonc'),
@@ -729,9 +784,6 @@ test('generation and doctor accept JSONC syntax in an extended skill policy', ()
   const result = captureValidation({ configPath })
 
   expect(result.status).toBe(0)
-  expect(result.messages.join('\n')).not.toContain(
-    'skills-policy-preference-required',
-  )
 })
 
 test('generation rejects malformed extended skill policies and doctor reports the error', () => {
@@ -754,14 +806,11 @@ test('generation rejects malformed extended skill policies and doctor reports th
   ).toThrow(/extends base failed to parse/)
 
   const before = vol.toJSON()
-  const result = doctorSkills({ configPath })
+  const result = captureValidation({ configPath })
 
-  expect(result.diagnostics).toContainEqual(
-    expect.objectContaining({
-      severity: 'error',
-      code: 'skills-config-malformed-jsonc',
-    }),
-  )
+  expect(result.diagnostics.filter((d) => d.severity === 'error')).toEqual([
+    expect.objectContaining({ code: 'config-base-malformed-json' }),
+  ])
   expect(vol.toJSON()).toEqual(before)
 })
 
@@ -774,7 +823,7 @@ test('doctor accepts a file: pin in an extends base policy', () => {
 
   writeJson({
     data: {
-      sources: { global: ['skills'] },
+      sources: { skills: { global: ['skills'] } },
       skills: { pinned: 'file:shared/skills/pinned' },
     },
     filePath: path.posix.join(repoRoot, 'agentplan.default.json'),
@@ -793,9 +842,9 @@ test('doctor accepts a file: pin in an extends base policy', () => {
   const result = doctorSkills({ configPath })
 
   // The base file: pin must not be rejected as an invalid preference value.
-  expect(
-    result.diagnostics.some((d) => d.code === 'skills-policy-preference-value'),
-  ).toBe(false)
+  expect(result.diagnostics.map((d) => d.summary).join('\n')).not.toMatch(
+    /Invalid skill preference value/,
+  )
 })
 
 test('doctor still rejects a malformed skills value even when extends is present', () => {
@@ -805,7 +854,7 @@ test('doctor still rejects a malformed skills value even when extends is present
 
   writeJson({
     data: {
-      sources: { global: ['skills'] },
+      sources: { skills: { global: ['skills'] } },
       skills: { '*': 'disabled' },
     },
     filePath: path.posix.join(repoRoot, 'agentplan.default.json'),
@@ -826,7 +875,7 @@ test('doctor still rejects a malformed skills value even when extends is present
 
   expect(result.status).toBe(1)
   expect(result.messages.join('\n')).toMatch(
-    /agentplan\.jsonc skills must be an object/,
+    /agentplan config "skills" must be an object/,
   )
 })
 
@@ -855,7 +904,9 @@ test('validator rejects file:// URL preference', () => {
   const result = captureValidation({ configPath })
 
   expect(result.status).toBe(1)
-  expect(result.messages.join('\n')).toMatch(/file:\/\/ URLs are not supported/)
+  expect(result.messages.join('\n')).toMatch(
+    /`file:\/\/` URLs are not supported/,
+  )
 })
 
 test('a copied skill whose source is deleted without regenerate is stale in list and doctor', () => {
@@ -899,7 +950,7 @@ test('a copied skill whose source is deleted without regenerate is stale in list
     listResult!.problems.some(
       (problem) =>
         problem.message ===
-        'stale managed runtime skill: .agents/skills/workspace-meta',
+        'orphaned managed runtime skill: .agents/skills/workspace-meta',
     ),
   ).toBe(true)
   // Exactly one stale-runtime problem for this path: no double-report between
@@ -907,7 +958,7 @@ test('a copied skill whose source is deleted without regenerate is stale in list
   expect(
     listResult!.problems.filter((problem) =>
       problem.message.startsWith(
-        'stale managed runtime skill: .agents/skills/workspace-meta',
+        'orphaned managed runtime skill: .agents/skills/workspace-meta',
       ),
     ),
   ).toHaveLength(1)
@@ -917,9 +968,9 @@ test('a copied skill whose source is deleted without regenerate is stale in list
   expect(
     doctorResult.diagnostics.filter(
       (d) =>
-        d.code === 'skills-runtime-stale' &&
+        d.code === 'skills-runtime-orphaned' &&
         d.summary ===
-          'stale managed runtime skill: .agents/skills/workspace-meta',
+          'orphaned managed runtime skill: .agents/skills/workspace-meta',
     ),
   ).toHaveLength(1)
 })
@@ -960,7 +1011,7 @@ test('a proxied skill whose source is deleted without regenerate is stale once, 
   expect(
     listResult!.problems.filter((problem) =>
       problem.message.startsWith(
-        'stale managed runtime skill: .agents/skills/frontend-customer-facing',
+        'orphaned managed runtime skill: .agents/skills/frontend-customer-facing',
       ),
     ),
   ).toHaveLength(1)
@@ -970,9 +1021,9 @@ test('a proxied skill whose source is deleted without regenerate is stale once, 
   expect(
     doctorResult.diagnostics.filter(
       (d) =>
-        d.code === 'skills-runtime-stale' &&
+        d.code === 'skills-runtime-orphaned' &&
         d.summary ===
-          'stale managed runtime skill: .agents/skills/frontend-customer-facing',
+          'orphaned managed runtime skill: .agents/skills/frontend-customer-facing',
     ),
   ).toHaveLength(1)
 })
@@ -982,7 +1033,7 @@ test('a disabled-but-materialized skill is reported once in both list and doctor
   // managed runtime entry and `skill:` ledger artifact survive. list's
   // per-skill loop reports the specific `disabled skill still has managed
   // runtime entry`; its ledger-drift block must NOT also report the same path
-  // as `stale managed runtime skill`. Both surfaces settle on exactly one
+  // as `orphaned managed runtime skill`. Both surfaces settle on exactly one
   // problem for the path so their counts agree.
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
@@ -1051,14 +1102,14 @@ test('a desired healthy skill produces no stale-runtime problem in list or docto
   expect(listResult).not.toBeNull()
   expect(
     listResult!.problems.some((problem) =>
-      problem.message.startsWith('stale managed runtime skill:'),
+      problem.message.startsWith('orphaned managed runtime skill:'),
     ),
   ).toBe(false)
 
   const doctorResult = doctorSkills({ configPath })
 
   expect(
-    doctorResult.diagnostics.some((d) => d.code === 'skills-runtime-stale'),
+    doctorResult.diagnostics.some((d) => d.code === 'skills-runtime-orphaned'),
   ).toBe(false)
   expect(doctorResult.diagnostics.some((d) => d.severity === 'error')).toBe(
     false,
@@ -1124,22 +1175,22 @@ test('doctor does not crash on a shape-invalid config; the drift check is skippe
     text: '{ "sources": "not-an-object" }\n',
   })
 
-  let doctorResult: ReturnType<typeof doctorSkills> | undefined
+  let result: ReturnType<typeof captureValidation> | undefined
 
   expect(() => {
-    doctorResult = doctorSkills({ configPath })
+    result = captureValidation({ configPath })
   }).not.toThrow()
 
-  // Doctor's own config-shape validators still emit the shape diagnostic, so the
-  // user is told what is wrong even though the drift check bailed.
+  // Doctor's config check emits the shape diagnostic once, so the user is told
+  // what is wrong even though the drift check bailed.
   expect(
-    doctorResult!.diagnostics.some(
-      (d) => d.code === 'skills-policy-sources-shape',
-    ),
-  ).toBe(true)
+    result!.diagnostics
+      .filter((d) => d.severity === 'error')
+      .map((d) => d.code),
+  ).toEqual(['config-shape-sources'])
   // The skipped drift check emits no stale-runtime finding of its own.
   expect(
-    doctorResult!.diagnostics.some((d) => d.code === 'skills-runtime-stale'),
+    result!.diagnostics.some((d) => d.code === 'skills-runtime-orphaned'),
   ).toBe(false)
 })
 
@@ -1173,7 +1224,7 @@ test('doctor surfaces an unresolvable file: pin instead of silently skipping', (
   // The recompute-backed drift check still bailed, so it emits no finding of its
   // own — the config error is the only diagnostic about this state.
   expect(
-    doctorResult!.diagnostics.some((d) => d.code === 'skills-runtime-stale'),
+    doctorResult!.diagnostics.some((d) => d.code === 'skills-runtime-orphaned'),
   ).toBe(false)
 })
 
@@ -1564,3 +1615,41 @@ test('a file:-pinned skill with correct autocomplete draws no preference-autocom
     /missing preference autocomplete/,
   )
 })
+
+test('an unknown top-level key gives one diagnostic across doctor and the skills doctor', () => {
+  const configPath = '/workspace/agentplan.jsonc'
+
+  writeJson({ data: { bogus: true, skills: {} }, filePath: configPath })
+
+  const result = captureValidation({ configPath })
+
+  expect(result.diagnostics.filter((d) => d.summary.includes('bogus'))).toEqual(
+    [expect.objectContaining({ code: 'config-unknown-key' })],
+  )
+})
+
+test.each([
+  [{ sources: { bogus: [] } }, 'sources.bogus'],
+  [{ sources: { global: ['skills'] } }, 'sources.global'],
+  [{ sources: { skills: { flat: ['skills'] } } }, 'sources.skills.flat'],
+])(
+  'an unknown key inside sources is reported once by doctor (%j)',
+  (config, label) => {
+    const configPath = '/workspace/agentplan.jsonc'
+
+    writeJson({ data: { ...config, skills: {} }, filePath: configPath })
+
+    const result = captureValidation({ configPath })
+
+    expect(result.diagnostics.filter((d) => d.summary.includes(label))).toEqual(
+      [
+        expect.objectContaining({
+          code: 'config-unknown-key',
+          summary: expect.stringContaining(
+            `agentplan config has unknown key: ${label}`,
+          ),
+        }),
+      ],
+    )
+  },
+)

@@ -9,10 +9,10 @@
   import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import Provenance from './lib/Provenance.svelte'
-  import type { Target } from './types'
+  import type { Harness } from './types'
 
   let {
-    target,
+    harness,
     on,
     inherited,
     overridden,
@@ -20,7 +20,7 @@
     onSelect,
     onToggle,
   }: {
-    target: Target
+    harness: Harness
     on: boolean
     inherited: boolean
     overridden: boolean
@@ -35,7 +35,7 @@
   class:selected
   role="button"
   tabindex="0"
-  aria-label={`Select harness ${target.label}`}
+  aria-label={`Select harness ${harness.label}`}
   aria-current={selected ? 'true' : undefined}
   onclick={onSelect}
   onkeydown={(event) => {
@@ -55,9 +55,9 @@
         lockTitle="Inherited gate; suppress only"
       />
     </span>
-    <span class="harness-name">{target.label}</span>
-    {#if target.active}
-      <Badge role="quiet" title="This tool looks installed and its bridge is active">
+    <span class="harness-name">{harness.label}</span>
+    {#if harness.detected}
+      <Badge role="quiet" title="This harness looks installed on this machine">
         detected
       </Badge>
     {:else}
@@ -69,7 +69,7 @@
 
   <Switch
     state={on ? 'on' : 'off'}
-    label={`Toggle harness ${target.label}`}
+    label={`Toggle harness ${harness.label}`}
     onToggle={onToggle}
   />
 </div>

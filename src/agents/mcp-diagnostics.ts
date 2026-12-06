@@ -6,17 +6,17 @@ import type { Diagnostic } from '../diagnostics.ts'
 import type { McpServer } from '../mcp/validator.ts'
 
 /**
- * Per-target input. Each adapter sees only the servers it will actually emit
- * on its artifact (enabled, included in the per-target plan). A server
- * disabled for one target via `mcp.targets` never reaches that target's
- * adapter, so the adapter never re-derives target membership.
+ * Per-surface input. Each adapter sees only the servers it will actually emit
+ * on its artifact (enabled, included in the per-surface plan), so the adapter
+ * never re-derives surface membership.
  */
-type AgentMcpDiagnosticInput = {
+type HarnessMcpDiagnosticInput = {
   servers: Array<{ name: string; server: McpServer }>
+  omittedServers?: string[]
 }
 
-type AgentMcpDiagnosticCollector = (
-  input: AgentMcpDiagnosticInput,
+type HarnessMcpDiagnosticCollector = (
+  input: HarnessMcpDiagnosticInput,
 ) => Diagnostic[]
 
-export type { AgentMcpDiagnosticCollector, AgentMcpDiagnosticInput }
+export type { HarnessMcpDiagnosticCollector, HarnessMcpDiagnosticInput }

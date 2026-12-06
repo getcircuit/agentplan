@@ -58,15 +58,15 @@ test('codex readonly:true skips instead of relying on an overridable sandbox def
   expect(out).toMatchObject({ kind: 'skip' })
 })
 
-test('codex surface: primary writes no surfacing key and carries the drop notice', () => {
-  const out = renderAgent({ ...baseAgent, surface: 'primary' }, codexSurface())
+test('codex launchable: true writes no launch key and carries the drop notice', () => {
+  const out = renderAgent({ ...baseAgent, launchable: true }, codexSurface())
 
   expect(out.kind).toBe('file')
   if (out.kind !== 'file') return
   expect(out.content).not.toContain('surface')
   expect(out.content).not.toContain('mode')
   const dropped = out.diagnostics.filter(
-    (diagnostic) => diagnostic.code === 'custom-agent-surface-dropped',
+    (diagnostic) => diagnostic.code === 'custom-agent-launchable-dropped',
   )
 
   expect(dropped).toHaveLength(1)

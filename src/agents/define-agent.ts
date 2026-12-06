@@ -2,8 +2,8 @@ import path from 'node:path'
 
 import { markdownCustomAgentRenderer } from '../custom-agents/renderers/markdown.ts'
 import type {
-  Agent,
-  AgentDefinition,
+  Harness,
+  HarnessDefinition,
   ConfigDefinition,
   McpSurface,
   OwnedEntryServerMapper,
@@ -13,33 +13,43 @@ import type {
 
 const CANONICAL_SKILLS_DIRECTORY = '.agents/skills'
 
-function surfaceId(agent: AgentDefinition, id: string | undefined): string {
-  return id ?? agent.id
+function surfaceId(harness: HarnessDefinition, id: string | undefined): string {
+  return id ?? harness.id
 }
 
 function configSurfaces(
-  agent: AgentDefinition,
+  harness: HarnessDefinition,
   config: ConfigDefinition,
 ): Surface[] {
   if (config.mcp === undefined && config.settingsTarget !== true) {
     throw new Error(
-      `${agent.id} config '${config.path}' must declare mcp, settingsTarget, or both`,
+      `${harness.id} config '${config.path}' must declare mcp, settingsTarget, or both`,
     )
   }
 
   if (config.mcp?.birth !== undefined && config.format !== 'json') {
     throw new Error(
-      `${agent.id} config '${config.path}' can declare MCP birth only for JSON`,
+      `${harness.id} config '${config.path}' can declare MCP birth only for JSON`,
     )
   }
 
   if (config.mcp?.fieldOrder !== undefined && config.format !== 'toml') {
     throw new Error(
-      `${agent.id} config '${config.path}' can declare MCP fieldOrder only for TOML`,
+      `${harness.id} config '${config.path}' can declare MCP fieldOrder only for TOML`,
     )
   }
 
-  const id = surfaceId(agent, config.id)
+  if (
+    (config.mcp?.nestedContainerKeys !== undefined ||
+      config.mcp?.migrateEntries !== undefined) &&
+    config.format !== 'json'
+  ) {
+    throw new Error(
+      `${harness.id} config '${config.path}' can declare nested MCP container keys or entry migrations only for JSON`,
+    )
+  }
+
+  const id = surfaceId(harness, config.id)
   const surfaces: Surface[] = []
 
   if (config.mcp !== undefined) {
@@ -60,8 +70,14 @@ function configSurfaces(
             format: 'toml',
           }
         : {
-            containerPath: [mcp.containerKey],
+            containerPath: [
+              mcp.containerKey,
+              ...(mcp.nestedContainerKeys ?? []),
+            ],
             ...(mcp.birth === undefined ? {} : { birth: mcp.birth }),
+            ...(mcp.migrateEntries === undefined
+              ? {}
+              : { migrateEntries: mcp.migrateEntries }),
             format: 'json',
           }
 
@@ -103,7 +119,9 @@ function configSurfaces(
  * records consumed by planners. Adapters describe native capabilities; this is
  * the only boundary that creates planner identities and mechanical defaults.
  */
-function defineAgent<const T extends AgentDefinition>(definition: T): Agent {
+function defineHarness<const T extends HarnessDefinition>(
+  definition: T,
+): Harness {
   const surfaces: Surface[] = [
     ...(definition.surfaces.instructions ?? []).map((instruction) => ({
       kind: 'instruction' as const,
@@ -134,10 +152,10 @@ function defineAgent<const T extends AgentDefinition>(definition: T): Agent {
       ownDirWins: customAgents.ownDirectoryWins ?? true,
       extensionSignal: customAgents.extension ?? null,
     })),
-    ...(definition.surfaces.nativeFiles ?? []).map((nativeFiles) => ({
-      kind: 'nativeFiles' as const,
-      surfaceId: surfaceId(definition, nativeFiles.id),
-      root: nativeFiles.root,
+    ...(definition.surfaces.harnessFiles ?? []).map((harnessFiles) => ({
+      kind: 'harnessFiles' as const,
+      surfaceId: surfaceId(definition, harnessFiles.id),
+      root: harnessFiles.root,
     })),
   ]
 
@@ -160,4 +178,4 @@ function defineAgent<const T extends AgentDefinition>(definition: T): Agent {
   }
 }
 
-export { defineAgent }
+export { defineHarness }

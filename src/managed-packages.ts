@@ -129,50 +129,6 @@ function managedPackageExecutableStateMatches(
   }
 }
 
-/**
- * Returns the source package hash for the marker-era shape that linked only
- * `SKILL.md` into the runtime. It is deliberately narrow: accepting any other
- * symlink would let an unowned runtime directory inherit source ownership.
- */
-function legacyLinkedPackageHash(
-  packageDir: string,
-  sourceDir: string,
-): string | null {
-  try {
-    if (!fs.lstatSync(packageDir).isDirectory()) return null
-
-    const entries = fs.readdirSync(packageDir).sort()
-    if (
-      entries.length !== 2 ||
-      entries[0] !== MANAGED_MARKER ||
-      entries[1] !== 'SKILL.md'
-    ) {
-      return null
-    }
-
-    const marker = JSON.parse(
-      fs.readFileSync(path.join(packageDir, MANAGED_MARKER), 'utf8'),
-    ) as ManagedRuntimeMarker
-    const skillPath = path.join(packageDir, 'SKILL.md')
-    const sourceHash = managedPackageHash(sourceDir)
-
-    if (
-      marker.schemaVersion !== 1 ||
-      marker.packageSha256 !== sourceHash ||
-      !fs.lstatSync(skillPath).isSymbolicLink()
-    ) {
-      return null
-    }
-
-    return path.resolve(packageDir, fs.readlinkSync(skillPath)) ===
-      path.join(sourceDir, 'SKILL.md')
-      ? sourceHash
-      : null
-  } catch {
-    return null
-  }
-}
-
 /** Shape of the JSON marker written inside managed runtime skill directories. */
 type ManagedRuntimeMarker = {
   schemaVersion?: unknown
@@ -187,6 +143,5 @@ export {
   managedPackageExecutableStateMatches,
   managedPackageHash,
   markerOwnedPackageHash,
-  legacyLinkedPackageHash,
   readManagedPackage,
 }

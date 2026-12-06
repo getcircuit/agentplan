@@ -11,28 +11,21 @@
 // dropped from MCP_TARGETS), so the owned-entry operation is the only thing that
 // touches the file, and the executor splices managed entries in place while
 // leaving the user's file otherwise intact.
-//
-// The lock the planner reads has already been through the pre-plan migration
-// (owned-entry-migration.ts), so a surface upgrading from whole-file ownership
-// arrives here with per-entry records in `previousHashes` — the planner never sees
-// a raw whole-file claim and needs no guard.
 
-import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
-import type { OwnedEntryHashes } from '../artifacts/ledger.ts'
+import type { OwnedArtifact, OwnedEntryHashes } from '../artifacts/ledger.ts'
 import type {
   OwnedEntryDesire,
   OwnedEntryOperation,
 } from '../artifacts/owned-entry.ts'
-import { resolveAgentGate } from '../gate.ts'
-import type { TargetPreference } from '../gate.ts'
-import { isRecord } from '../validation.ts'
-import type { AgentId } from '../agents/contract.ts'
+import { resolveHarnessGate } from '../gate.ts'
+import type { HarnessPreference } from '../gate.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import { OWNED_ENTRY_MCP_TARGETS } from './owned-entry-targets.ts'
 import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
 import {
   MCP_OWNED_ENTRIES_LEDGER_PREFIX,
   mcpOwnedEntriesLedgerId,
-} from './targets.ts'
+} from './ledger-ids.ts'
 import type { McpConfig } from './validator.ts'
 
 type OwnedEntryMcpPlan = {
@@ -46,14 +39,14 @@ type OwnedEntryMcpPlan = {
 
 type OwnedEntryMcpPlanInput = {
   mcp: McpConfig
-  targets: Record<string, TargetPreference>
-  detectedTargets: Set<AgentId>
+  harnesses: Record<string, HarnessPreference>
+  detectedHarnesses: Set<HarnessId>
   /**
-   * The parsed lock document, or null when absent / schema-gated. Already migrated
-   * (owned-entry-migration.ts), so each surface's prior per-entry hashes are read
-   * here for removal derivation and touch-time proofs.
+   * The prior lock's ownership records, empty when the lock grants none. Each
+   * surface's prior per-entry hashes are read here for removal derivation and
+   * touch-time proofs.
    */
-  lock: unknown
+  previousArtifacts: OwnedArtifact[]
   /**
    * The surfaces to plan over. Defaults to the registered owned-entry MCP
    * surfaces, so production behavior is unchanged. A test injects a synthetic
@@ -91,17 +84,15 @@ function desiredUpserts(
 
 /**
  * The per-entry hashes the surface claimed in the prior lock, or an empty map
- * when it has no prior owned-entry record. Read structurally through the shared
- * ledger parser (which drops escaping paths and proofless records), then matched
- * to this surface by its `mcp-entries:<surfaceId>` id and its artifact path — so
- * a record whose path was tampered to point elsewhere does not resolve here.
+ * when it has no prior owned-entry record. Matched to this surface by its
+ * `mcp-entries:<surfaceId>` id and its artifact path, so a record whose path was
+ * tampered to point elsewhere does not resolve here.
  */
 function previousEntryHashes(
   surfaceId: string,
   artifactPath: string,
-  lock: unknown,
+  artifacts: OwnedArtifact[],
 ): OwnedEntryHashes {
-  const artifacts = isRecord(lock) ? parseOwnedArtifacts(lock.artifacts) : []
   const wantedId = `${MCP_OWNED_ENTRIES_LEDGER_PREFIX}${surfaceId}`
 
   for (const record of artifacts) {
@@ -118,12 +109,12 @@ function previousEntryHashes(
  * Builds the owned-entry operations for every owned-entry MCP surface, applying
  * these lifecycle rules, which decouple file existence from having servers:
  *
- * - Surface gated DISABLED (explicit `targets.<id> = "disabled"`, or the default
+ * - Surface gated DISABLED (explicit `harnesses.<id> = "disabled"`, or the default
  *   for an undetected agent): remove every previously-claimed entry, upsert
  *   none. The file stays; only the surface's own entries leave. (This is the
- *   owned-entry analogue of "a disabled target removes its artifact" — but never
+ *   owned-entry analogue of "a disabled harness removes its artifact" — but never
  *   the file.) The SETTINGS planner MATCHES this exactly (`settings-plan.ts`):
- *   a disabled settings target removes every previously-owned key too, so the
+ *   a disabled settings surface removes every previously-owned key too, so the
  *   disable lifecycle is uniform across every surface.
  * - Surface ENABLED with desired servers: upsert each, remove any previously
  *   claimed entry no longer desired.
@@ -135,22 +126,26 @@ function previousEntryHashes(
 function buildOwnedEntryMcpPlan(
   input: OwnedEntryMcpPlanInput,
 ): OwnedEntryMcpPlan {
-  const { mcp, targets, detectedTargets, lock } = input
+  const { mcp, harnesses, detectedHarnesses, previousArtifacts } = input
   const surfaces = input.surfaces ?? OWNED_ENTRY_MCP_TARGETS
   const operations: OwnedEntryOperation[] = []
 
   for (const surface of surfaces) {
     const { surfaceId, targetId, artifactPath } = surface
 
-    const previousHashes = previousEntryHashes(surfaceId, artifactPath, lock)
-    // Gate on `targetId` (the `targets.<agentId>` key), NEVER on `surfaceId`.
+    const previousHashes = previousEntryHashes(
+      surfaceId,
+      artifactPath,
+      previousArtifacts,
+    )
+    // Gate on `targetId` (the `harnesses.<harnessId>` key), NEVER on `surfaceId`.
     // The lock record is keyed by `surfaceId`; the gate is keyed by the owning
     // agent. They coincide for every harness today but are deliberately
     // decoupled so one agent can own several surfaces.
-    const gate = resolveAgentGate(
+    const gate = resolveHarnessGate(
       targetId,
-      targets,
-      detectedTargets.has(targetId),
+      harnesses,
+      detectedHarnesses.has(targetId),
     )
 
     // A disabled surface upserts nothing; an enabled one upserts every desired
@@ -193,8 +188,7 @@ function buildOwnedEntryMcpPlan(
  * its gate is enabled, and which declared servers it emits as managed entries
  * versus omits (a disabled server on a harness that cannot persist
  * disablement). Pure config projection — no lock, no filesystem — so list can
- * show opencode/Gemini as desired/materialized targets even though they no
- * longer appear in the whole-file MCP plan.
+ * show opencode/Gemini as desired/materialized harnesses.
  */
 type OwnedEntryTargetProjection = {
   surfaceId: string
@@ -208,7 +202,7 @@ type OwnedEntryTargetProjection = {
 /** Projects every owned-entry MCP surface for the list/report views. */
 function projectOwnedEntryMcpTargets(
   mcp: McpConfig,
-  enabledTargets: Set<AgentId>,
+  enabledHarnesses: Set<HarnessId>,
 ): OwnedEntryTargetProjection[] {
   return OWNED_ENTRY_MCP_TARGETS.map((surface) => {
     const emittedServers: string[] = []
@@ -232,7 +226,7 @@ function projectOwnedEntryMcpTargets(
       // is labelled and enabled by its owning agent.
       targetId: surface.targetId,
       artifactPath: surface.artifactPath,
-      enabled: enabledTargets.has(surface.targetId),
+      enabled: enabledHarnesses.has(surface.targetId),
       emittedServers,
       omittedServers,
     }

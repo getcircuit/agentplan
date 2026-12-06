@@ -1,7 +1,7 @@
 // Shared, pure fixtures for the dashboard browser tests. No api mock, no store:
 // these build fresh, fully-valid domain objects that each test overrides slices
 // of before rendering. Building them fresh per test keeps tests independent.
-import type { CustomAgent, McpServer, ResolvedState, Skill } from './types'
+import type { CustomAgent, McpServer, ResolvedState, Skill, Source } from './types'
 
 // A full, valid ResolvedState. Tests override slices of the returned object
 // before rendering. Building it fresh per test keeps them independent.
@@ -10,7 +10,7 @@ export function seedState(): ResolvedState {
     config: {
       path: '/ws/agentplan.jsonc',
       skills: [],
-      targets: [],
+      harnesses: [],
       skillsets: [],
       mcp: [],
       sources: { skills: [], instructions: [] },
@@ -32,7 +32,7 @@ export function seedState(): ResolvedState {
     disk: {
       mcp: null,
     },
-    environment: { agents: [] },
+    environment: { harnesses: [] },
     customAgents: { sources: [], agents: [] },
     issues: [],
   }
@@ -47,7 +47,7 @@ export function seedCustomAgent(overrides: Partial<CustomAgent> = {}): CustomAge
     sourcePath: '.agents/agents/reviewer.md',
     harnesses: [
       {
-        surfaceId: 'claudeCode',
+        surfaceId: 'claude-code',
         label: 'Claude Code',
         status: 'written',
         artifactPath: '.claude/agents/reviewer.md',
@@ -57,25 +57,38 @@ export function seedCustomAgent(overrides: Partial<CustomAgent> = {}): CustomAge
   }
 }
 
-// A resolved skill with sensible defaults. `source` doubles as the exact
+// A resolved skill with sensible defaults. `sourcePath` doubles as the exact
 // preference key (matching the store's skillKeyOf), so a `reason.pattern` equal
 // to it reads as an exact user override.
 export function seedSkill(overrides: Partial<Skill> = {}): Skill {
-  const source = overrides.source ?? 'demo:demo'
-
   return {
     name: 'demo',
-    source,
-    // Core tags namespace from the same authoritative source the key is minted
-    // from, so default it from the effective source; an explicit override wins.
-    namespace: source.split(':')[0] || 'demo',
+    sourcePath: 'skills/demo',
+    sourceRoot: 'skills',
     enabled: true,
     description: 'A demo skill.',
     skillsets: [],
-    reason: { pattern: 'demo:demo', via: 'manifest', kind: 'exact', label: 'demo' },
+    reason: { pattern: 'skills/demo', kind: 'path', label: 'demo' },
     provenance: 'inherited',
     ...overrides,
   }
+}
+
+// The declared skill roots that claim these skills, one global root per distinct
+// `sourceRoot`, each with the `<root>/**` key its group master writes.
+export function skillRoots(skills: Skill[]): Source[] {
+  const roots = [...new Set(skills.map((skill) => skill.sourceRoot ?? null))].filter(
+    (root): root is string => root !== null,
+  )
+
+  return roots.map((root) => ({
+    path: root,
+    provenance: 'inherited',
+    exposure: 'global',
+    isGlob: false,
+    matched: [root],
+    ruleKey: `${root}/**`,
+  }))
 }
 
 export function localMcpServer(overrides: Partial<McpServer> = {}): McpServer {
@@ -84,7 +97,7 @@ export function localMcpServer(overrides: Partial<McpServer> = {}): McpServer {
     type: 'local',
     enabled: true,
     provenance: 'user',
-    materializedTargets: [],
+    materializedHarnesses: [],
     command: 'npx',
     args: ['@knip/mcp'],
     envKeys: ['GITHUB_TOKEN'],

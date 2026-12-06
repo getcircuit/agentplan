@@ -124,9 +124,8 @@ function generateResultWith(
   ownedEntryOperations: OwnedEntryOperation[],
 ): GenerateResult {
   const lock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [],
   }
 
@@ -155,12 +154,12 @@ function generateResultWith(
     harnesses: {},
     surfacePlans,
     mcp: { servers: {} },
-    orphanedMcpArtifacts: [],
     configCreated: false,
     defaultConfigContent: null,
-    detectedTargets: new Set(),
-    disabledTargets: new Set(),
-    enabledTargets: new Set(),
+    detectedHarnesses: new Set(),
+    disabledHarnesses: new Set(),
+    enabledHarnesses: new Set(),
+    previousArtifacts: [],
   }
 }
 
@@ -324,9 +323,8 @@ test('a sibling surface writing files beside the owned-entry file still passes d
   }
 
   const lock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [],
   }
 

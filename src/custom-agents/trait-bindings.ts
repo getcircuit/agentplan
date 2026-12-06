@@ -1,5 +1,5 @@
 /** The portable fields the custom-agent manifest accepts. */
-type CustomAgentField = 'name' | 'description' | 'readonly' | 'surface'
+type CustomAgentField = 'name' | 'description' | 'readonly' | 'launchable'
 
 type CustomAgentFieldBinding = { kind: 'field'; key: string }
 type CustomAgentFilenameBinding = { kind: 'filename' }
@@ -36,7 +36,7 @@ type CustomAgentTraitBinding =
 /**
  * A total harness binding for the shipped portable traits. Per-key unions keep
  * invalid adapter declarations out: description cannot use filename identity,
- * readonly cannot invoke a command, and surface cannot mirror a source field.
+ * readonly cannot invoke a command, and launchable cannot mirror a source field.
  */
 type CustomAgentTraitBindings = {
   name: CustomAgentFieldBinding | CustomAgentFilenameBinding
@@ -45,7 +45,7 @@ type CustomAgentTraitBindings = {
     | CustomAgentFieldBinding
     | CustomAgentActiveFieldsBinding
     | CustomAgentUnsupportedBinding
-  surface:
+  launchable:
     | CustomAgentMappedFieldBinding
     | CustomAgentInvocationBinding
     | CustomAgentUnsupportedBinding

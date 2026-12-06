@@ -42,7 +42,7 @@ function makeStandaloneWorkspace(): string {
       {
         $schema: './agentplan.schema.json',
         extends: './agentplan.default.json',
-        targets: {},
+        harnesses: {},
       },
       null,
       2,
@@ -113,7 +113,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
     realPath.join(workspaceRoot, 'agentplan.default.json'),
   )
   // The portable user config gates two harnesses on explicitly, so the proof is
-  // independent of what (if anything) is detected on the host: claudeCode gets
+  // independent of what (if anything) is detected on the host: claude-code gets
   // the mcpServers `.mcp.json` and a `.claude/agents` file; copilot gets the
   // vscodeServers `.vscode/mcp.json` and a `.github/agents` file. Both harness
   // ids exercise a different MCP output family.
@@ -123,7 +123,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
       {
         $schema: './agentplan.schema.json',
         extends: './agentplan.default.json',
-        targets: { claudeCode: 'enabled', copilot: 'enabled' },
+        harnesses: { 'claude-code': 'enabled', copilot: 'enabled' },
         // doctor requires a top-level `skills` object on the user config (it does
         // not inherit the requirement from `extends` the way generate does; see
         // the doctor/generate asymmetry noted in the standalone-extraction
@@ -170,7 +170,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
   // No part of the standalone run depends on a workspace layout.
   expect(`${first.stdout}${first.stderr}`).not.toContain('.workspace')
 
-  // Per-harness MCP artifacts: claudeCode's mcpServers file and copilot's
+  // Per-harness MCP artifacts: claude-code's mcpServers file and copilot's
   // vscodeServers file, each in its own output family.
   const claudeMcp = JSON.parse(
     realFs.readFileSync(realPath.join(workspaceRoot, '.mcp.json'), 'utf8'),
@@ -194,7 +194,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
     args: ['scripts/mcp/docs.js'],
   })
 
-  // Per-harness custom-agent files: claudeCode uses `.claude/agents/<name>.md`,
+  // Per-harness custom-agent files: claude-code uses `.claude/agents/<name>.md`,
   // copilot uses `.github/agents/<name>.agent.md`.
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/agents/scout.md')),
@@ -205,7 +205,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
     ),
   ).toBe(true)
 
-  // A second run changes nothing on any surface (MCP + custom agents + AGENTS).
+  // A second run changes nothing on any surface (MCP + custom agents + HARNESSES).
   const second = run(['generate', '--text'])
 
   expect(second.status).toBe(0)

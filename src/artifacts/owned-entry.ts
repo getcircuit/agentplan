@@ -5,7 +5,11 @@ import { canonicalizeRootRelativePath } from '../paths.ts'
 import { writeAtomic } from '../write-atomic.ts'
 import type { OwnedEntryHashes, OwnedEntryArtifact } from './ledger.ts'
 import { serializeOwnedEntryRecord } from './ledger.ts'
-import { parentRealpathWithinRoot, staysWithinRoot } from './materialize.ts'
+import {
+  directoryCanExist,
+  parentRealpathWithinRoot,
+  staysWithinRoot,
+} from './materialize.ts'
 
 /**
  * The desired end state of one managed entry inside a user-owned native config
@@ -69,6 +73,12 @@ type OwnedEntryFormatStrategy = {
    * comparable for the touch-time proof.
    */
   extractEntryValue: (doc: ParsedDocument, name: string) => unknown | undefined
+
+  /** Distinguishes a legacy entry or ambiguous name from a current entry. */
+  entryPlacement?: (
+    doc: ParsedDocument,
+    name: string,
+  ) => 'previous' | 'conflict' | 'current'
 
   /**
    * Produces new file text with the given entries upserted (name -> canonical
@@ -218,6 +228,8 @@ type OwnedEntryResult = 'applied' | 'unchanged' | 'declined' | 'missing'
 type OwnedEntryChange = {
   name: string
   result: OwnedEntryResult
+  /** Explains a refusal that is not caused by a changed value. */
+  reason?: 'location-conflict'
   /**
    * Whether this entry's DESIRE was a removal (true) or an upsert (false),
    * copied from the operation so report layers can verb an `applied` outcome
@@ -263,6 +275,7 @@ function entryProofPasses(
   name: string,
   previousHash: string | undefined,
 ): boolean {
+  if (strategy.entryPlacement?.(doc, name) === 'conflict') return false
   const current = strategy.extractEntryValue(doc, name)
   if (current === undefined) return true
   if (previousHash === undefined) return false
@@ -468,7 +481,7 @@ function computeEdit(
   }
 
   // Touch-time re-proof per entry, PROVENANCE FIRST (the same
-  // squatter-protection-over-crash-recovery choice native files make). An
+  // squatter-protection-over-crash-recovery choice harness files make). An
   // entry is agentplan's to touch ONLY when it can
   // PROVE it wrote the current on-disk value: the entry is absent, or its
   // canonical value hashes to the ledger's previous hash. Semantic value-equality
@@ -500,6 +513,9 @@ function computeEdit(
         name: desire.name,
         result: 'declined',
         removed: desire.removed,
+        ...(strategy.entryPlacement?.(inputDoc, desire.name) === 'conflict'
+          ? { reason: 'location-conflict' }
+          : {}),
       })
       continue
     }
@@ -523,7 +539,8 @@ function computeEdit(
     // on-disk value), never adopts an unproven one.
     if (
       currentHash !== undefined &&
-      currentHash === strategy.hashCanonicalValue(desire.value)
+      currentHash === strategy.hashCanonicalValue(desire.value) &&
+      strategy.entryPlacement?.(inputDoc, desire.name) !== 'previous'
     ) {
       changes.push({ name: desire.name, result: 'unchanged', removed: false })
       continue
@@ -717,7 +734,8 @@ function executeFileSteps<P>(steps: FileStep<P>[], rootDir: string): P[] {
   const initialContent = existing.state === 'file' ? existing.text : null
   // The parent-path check the pure birth step cannot make for itself: only
   // relevant when the file is absent and a step wants to birth it.
-  const canBirth = initialContent !== null || parentCanHoldFile(absolutePath)
+  const canBirth =
+    initialContent !== null || directoryCanExist(path.dirname(absolutePath))
 
   let content = initialContent
   const payloads: P[] = []
@@ -770,18 +788,6 @@ function executeOwnedEntryOperation(
 }
 
 /**
- * True when the target's parent path is free to become the config's home: it does
- * not exist yet (mkdir will create it) or it already is a directory. A regular
- * file squatting where a directory should be (e.g. a file at `.gemini`) means the
- * config can have no home; the squatter is the user's, so birth must decline
- * rather than let `mkdirSync` throw. Mirrors the whole-file executor's parent check.
- */
-function parentCanHoldFile(absolutePath: string): boolean {
-  const parentDir = path.dirname(absolutePath)
-  return !(fs.existsSync(parentDir) && !fs.statSync(parentDir).isDirectory())
-}
-
-/**
  * True when every scheduled edit is observable in the spliced output: each
  * upsert's entry extracts to exactly the desired canonical value, and each
  * removal's entry is absent. This is the executor's edit-set postcondition —
@@ -796,8 +802,10 @@ function scheduledEditsLanded(
 ): boolean {
   for (const { name, value } of upserts) {
     const landed = strategy.extractEntryValue(outputDoc, name)
+    const placement = strategy.entryPlacement?.(outputDoc, name)
     if (
       landed === undefined ||
+      (placement !== undefined && placement !== 'current') ||
       strategy.hashCanonicalValue(landed) !== strategy.hashCanonicalValue(value)
     ) {
       return false
@@ -858,7 +866,17 @@ function readFileState(absolutePath: string): FileState {
 function buildOwnedEntryLedgerRecord(
   operation: OwnedEntryOperation,
   outcome: OwnedEntryOutcome,
+  options?: { retainOnFileDecline: boolean },
 ): OwnedEntryArtifact | undefined {
+  if (options?.retainOnFileDecline && outcome.fileResult === 'declined') {
+    if (Object.keys(operation.previousHashes).length === 0) return undefined
+    return serializeOwnedEntryRecord({
+      id: operation.ledgerId,
+      path: operation.rootRelativePath,
+      entries: operation.previousHashes,
+    })
+  }
+
   const { strategy } = operation
   const desiredValueByName = new Map(
     operation.desiredEntries

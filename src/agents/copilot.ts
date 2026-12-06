@@ -1,5 +1,5 @@
 import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
-import { defineAgent } from './define-agent.ts'
+import { defineHarness } from './define-agent.ts'
 import { mapVscodeServersEntry } from './vscode-servers.ts'
 import {
   activeFields,
@@ -15,7 +15,7 @@ const VSCODE_MCP_CONTAINER_KEY = 'servers'
  * VS Code stores enablement outside `.vscode/mcp.json`, so disabled servers have
  * no truthful in-file representation and are omitted.
  */
-export const agent = defineAgent({
+export const harness = defineHarness({
   // Copilot reads root AGENTS.md and `.agents/skills` natively, so neither
   // instruction nor skills needs a bridge.
   id: 'copilot',
@@ -52,11 +52,11 @@ export const agent = defineAgent({
         traits: {
           name: field('name'),
           description: field('description'),
-          surface: invocation('copilot --agent=<name>'),
+          launchable: invocation('copilot --agent=<name>'),
           readonly: activeFields(literal('tools', 'read, search')),
         },
       },
     ],
-    // No nativeFiles declaration: `.github` is shared repository infrastructure.
+    // No harnessFiles declaration: `.github` is shared repository infrastructure.
   },
 })

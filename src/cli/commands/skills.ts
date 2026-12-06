@@ -12,13 +12,18 @@ import {
 } from '../../skills/index.ts'
 import { applyConfigEdit } from '../../config-pipeline.ts'
 import { hasErrors } from '../../diagnostics.ts'
+import { doctorConfig, doctorSkillsLock } from '../../doctor.ts'
 import {
   emitDiagnostics,
   formatUserFacingError,
   formatVerdict,
 } from '../../format/diagnostics.ts'
 import { emitSkillsList } from '../format.ts'
-import { buildSkillGeneratorOptions, readDoctorInputs } from '../inputs.ts'
+import {
+  buildSkillGeneratorOptions,
+  readDoctorInputs,
+  reportInvalidConfig,
+} from '../inputs.ts'
 
 /** Regenerates skill schema, lock, and runtime surfaces, or plans the work on a dry run. */
 function runGenerate(ctx: CliContext): number {
@@ -37,19 +42,34 @@ function runGenerate(ctx: CliContext): number {
     return 1
   }
 
-  if (dryRun) console.log('Dry run complete. No files were written.')
+  // A preserved package is an update this run could not make. The diagnostics
+  // above name each one; the run fails, as generate does.
+  const blocked = result.blockedUpdates.length > 0
 
-  return 0
+  if (dryRun) {
+    console.log(
+      blocked
+        ? 'Dry run found blocked updates. No files were written.'
+        : 'Dry run complete. No files were written.',
+    )
+  } else if (blocked) {
+    console.log('Generate incomplete.')
+  }
+
+  return blocked ? 1 : 0
 }
 
 /** Verifies skill config, lock, and runtime surfaces. */
 function runDoctor(ctx: CliContext): number {
   const { configPath } = ctx
 
-  const { diagnostics } = doctorSkills({
-    configPath,
-    ...readDoctorInputs(configPath),
-  })
+  // The config is checked once, by doctor's config check, as in `doctor`.
+  const diagnostics = [
+    ...doctorConfig(configPath).diagnostics,
+    ...doctorSkillsLock(configPath).diagnostics,
+    ...doctorSkills({ configPath, ...readDoctorInputs(configPath) })
+      .diagnostics,
+  ]
 
   emitDiagnostics(diagnostics)
   console.error(formatVerdict(diagnostics, ctx.tui.style))
@@ -69,6 +89,8 @@ function runList(ctx: CliContext): number {
       ? 'disabled'
       : undefined
 
+  if (reportInvalidConfig(ctx.configPath)) return 1
+
   return emitSkillsList(ctx.configPath, filter, ctx.format)
 }
 
@@ -82,6 +104,8 @@ function runSources(ctx: CliContext): number {
 
     return 1
   }
+
+  if (reportInvalidConfig(configPath)) return 1
 
   const sources = resolvedSourcesFromConfig(skillOptions)
 
@@ -274,7 +298,7 @@ const SKILLS_SUBCOMMANDS: CommandSpec[] = [
 export const skillsCommand: CommandSpec = {
   name: 'skills',
   group: 'skills-runtime',
-  summary: 'Manage workspace skill packages',
+  summary: 'Manage project skill packages',
   usage: 'agentplan skills <subcommand> [options]',
   subcommands: SKILLS_SUBCOMMANDS,
 }

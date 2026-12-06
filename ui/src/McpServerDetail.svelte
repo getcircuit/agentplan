@@ -49,14 +49,14 @@
     </Badge>
     <Badge
       role="quiet"
-      title={server.materializedTargets.length
+      title={server.materializedHarnesses.length
         ? 'Built into at least one active harness'
         : 'Declared but not yet built into a harness'}
     >
-      {server.materializedTargets.length ? 'built' : 'not built'}
+      {server.materializedHarnesses.length ? 'built' : 'not built'}
     </Badge>
     {#if drifted}
-      <Badge role="danger" title="Materialized config diverged from the plan">drift</Badge>
+      <Badge role="danger" title="Materialized config drifted from the plan">drift</Badge>
     {/if}
   {/snippet}
 
@@ -120,8 +120,8 @@
 
       <dt>On disk</dt>
       <dd>
-        {#if server.materializedTargets.length}
-          Built into {server.materializedTargets.map((id) => store.harnessLabel(id)).join(', ')}.
+        {#if server.materializedHarnesses.length}
+          Built into {server.materializedHarnesses.map((id) => store.harnessLabel(id)).join(', ')}.
         {:else}
           <span class="muted">Not built into any active harness yet.</span>
         {/if}
@@ -134,7 +134,7 @@
   {/if}
 
   {#if drifted}
-    <p class="drift-msg">The materialized config drifted from the plan. Run <code>make generate</code> to restore it.</p>
+    <p class="drift-msg">This server's entry was edited by hand, so agentplan keeps it as yours and stops updating it. To hand it back, restore the generated value or delete the entry from the harness config, then run <code>agentplan generate</code>.</p>
   {/if}
 </div>
 

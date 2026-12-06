@@ -32,7 +32,7 @@ test('a clean run reports the green all-passed verdict', () => {
 
 test('errors drive a red count footer and leave the exit code at 1', () => {
   const diagnostics = [
-    error('agents-missing', 'missing AGENTS.md'),
+    error('agents-md-missing', 'missing AGENTS.md'),
     error('config-missing-file', 'missing config'),
     warning('lock-not-loaded', 'missing lock'),
   ]

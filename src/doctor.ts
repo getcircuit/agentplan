@@ -7,18 +7,12 @@ import { GENERATED_HEADER } from './instructions.ts'
 import type { InstructionContents } from './instructions.ts'
 import {
   resolveHarnesses,
-  HARNESSES,
+  HARNESS_BRIDGES,
   detectStaleHarnessConfigPaths,
 } from './harnesses.ts'
-import type { AgentId } from './agents/contract.ts'
-import { isAgentId } from './agents/index.ts'
-import type { TargetPreference } from './gate.ts'
-import { parseOwnedArtifacts } from './artifacts/ledger.ts'
-import type {
-  ArtifactLedgerRecord,
-  OwnedArtifact,
-  OwnedEntryArtifact,
-} from './artifacts/ledger.ts'
+import type { HarnessId } from './agents/contract.ts'
+import type { HarnessPreference } from './gate.ts'
+import type { OwnedArtifact, OwnedEntryArtifact } from './artifacts/ledger.ts'
 import {
   doctorOwnedArtifactsOnDisk,
   doctorOwnedEntriesOnDisk,
@@ -28,38 +22,50 @@ import type {
   OwnedEntryDoctorRow,
   OwnedEntryStrategyResolver,
 } from './artifacts/doctor.ts'
-import { hashText, parseJsonc } from './validation.ts'
-import { MANAGED_MARKER, managedPackageHash } from './managed-packages.ts'
-import { list } from './list.ts'
-import type { Lock, ResolvedInstructionSource } from './lock.ts'
+import { hashText, isRecord, parseJsonc } from './validation.ts'
+import { markerOwnedPackageHash } from './managed-packages.ts'
+import { buildHarnessBridges, list } from './list.ts'
+import type { HarnessBridgeEntry, HarnessListEntry } from './list.ts'
 import { loadInheritedConfig } from './declared-config.ts'
 import { SETTINGS_OWNED_ENTRIES_LEDGER_PREFIX } from './settings/settings-owned-entry.ts'
 import {
   error as diagError,
   warning as diagWarning,
   hasErrors,
+  ownedEntryLocationConflictDiagnostic,
 } from './diagnostics.ts'
 import type { Diagnostic, DiagnosticFix } from './diagnostics.ts'
 import {
   UserFacingError,
-  detectInstalledTargets,
+  detectInstalledHarnesses,
   expectedInstructionContents,
   planMcpCapabilities,
+  resolvedConfigDiagnostics,
 } from './generate.ts'
 import type { McpCapabilityPlan } from './generate.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
+import { isLock1x, lock1xTakeoverDetail } from './upgrade-from-1x/lock-1x.ts'
 import { resolveOwnedEntryStrategy as defaultOwnedEntryStrategy } from './owned-entry-resolver.ts'
 import { scanManagedEntryForSecrets } from './mcp/owned-entry-secrets.ts'
 import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
-import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/targets.ts'
+import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/ledger-ids.ts'
 import { siblingGeneratedPath } from './paths.ts'
+import { parseUserConfig } from './config-shape.ts'
 import {
-  isPlainObject,
-  validateUserConfig,
-  validateUserConfigShape,
-} from './config-shape.ts'
+  FOREIGN_LOCK_DETAIL,
+  foreignLockVersionText,
+  LOCK_SCHEMA_VERSION,
+  lockOwnedArtifacts,
+  parseLockDocument,
+  readLock,
+} from './lock.ts'
+import type {
+  LockDocument,
+  LockRead,
+  ResolvedInstructionSource,
+} from './lock.ts'
 
 type ValidatorOptions = {
   configPath: string
@@ -110,12 +116,32 @@ const RUN_GENERATE: DiagnosticFix = {
   command: 'agentplan generate',
 }
 
-function readJsonFile<T>(
+/**
+ * A file doctor read and parsed, holding whatever JSON value the file holds,
+ * or null when the file is missing or does not parse. The reader reports
+ * both of those itself, so a caller judges only the value.
+ */
+type ParsedFile = { value: unknown } | null
+
+/**
+ * The file a check judges: the preloaded value when one is given (null meaning
+ * missing), otherwise what `read` returns.
+ */
+function preloadedOrRead(
+  preloaded: Record<string, unknown> | null | undefined,
+  read: () => ParsedFile,
+): ParsedFile {
+  if (preloaded === undefined) return read()
+
+  return preloaded === null ? null : { value: preloaded }
+}
+
+function readJsonFile(
   ctx: DoctorContext,
   filePath: string,
   diagnostics: Diagnostic[],
   label: string,
-): T | null {
+): ParsedFile {
   const relativePath = path.relative(ctx.rootDir, filePath)
 
   if (!fs.existsSync(filePath)) {
@@ -130,7 +156,7 @@ function readJsonFile<T>(
   }
 
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
+    return { value: JSON.parse(fs.readFileSync(filePath, 'utf8')) }
   } catch (error) {
     diagnostics.push(
       diagError('config-malformed-json', `invalid JSON in ${relativePath}`, {
@@ -143,12 +169,12 @@ function readJsonFile<T>(
   }
 }
 
-function readJsoncFile<T>(
-  ctx: DoctorContext,
+function readJsoncFile(
+  ctx: Pick<DoctorContext, 'rootDir'>,
   filePath: string,
   diagnostics: Diagnostic[],
   label: string,
-): T | null {
+): ParsedFile {
   const relativePath = path.relative(ctx.rootDir, filePath)
 
   if (!fs.existsSync(filePath)) {
@@ -163,7 +189,7 @@ function readJsoncFile<T>(
   }
 
   try {
-    return parseJsonc<T>(fs.readFileSync(filePath, 'utf8'))
+    return { value: parseJsonc<unknown>(fs.readFileSync(filePath, 'utf8')) }
   } catch (error) {
     diagnostics.push(
       diagError('config-malformed-jsonc', `invalid JSONC in ${relativePath}`, {
@@ -186,14 +212,12 @@ function readJsoncFile<T>(
  */
 function validateOwnedArtifacts(
   ctx: DoctorContext,
-  lock: Record<string, unknown>,
+  parsed: OwnedArtifact[],
   diagnostics: Diagnostic[],
   instructions: InstructionContents | null,
   resolveOwnedEntryStrategy: OwnedEntryStrategyResolver,
   gitTracks: GitTrackedProbe,
 ): void {
-  const parsed = parseOwnedArtifacts(lock.artifacts)
-
   // Owned-entry records (per-server ownership inside user-owned native config
   // files) are judged per entry, not by a whole-file/symlink disk proof, so they
   // are split out and reported through validateOwnedEntries below.
@@ -209,17 +233,10 @@ function validateOwnedArtifacts(
     gitTracks,
   )
 
-  // MCP artifacts share the unified ledger but are judged solely by
-  // validateMcpState (below), which understands user-owned preservation and the
-  // output-family content checks. Excluding their `mcp:` ids here keeps that the
-  // sole judge, so a hand-edited but valid MCP file does not also draw a generic
-  // diverged/missing error from the on-disk proof check. Owned-entry records were
-  // already split out above.
+  // Owned-entry records were already split out above.
   const entries = parsed.filter(
     (entry) =>
-      !entry.id.startsWith('mcp:') &&
-      entry.kind !== 'owned-entries' &&
-      entry.kind !== 'owned-array-entries',
+      entry.kind !== 'owned-entries' && entry.kind !== 'owned-array-entries',
   )
 
   if (entries.length === 0) return
@@ -233,11 +250,11 @@ function validateOwnedArtifacts(
           { source: issue.entry.path, fix: RUN_GENERATE },
         ),
       )
-    } else if (issue.state === 'diverged') {
+    } else if (issue.state === 'drifted') {
       diagnostics.push(
         diagError(
-          'owned-artifact-diverged',
-          `diverged managed artifact ${issue.entry.path}`,
+          'owned-artifact-drifted',
+          `drifted managed artifact ${issue.entry.path}`,
           {
             source: issue.entry.path,
             detail:
@@ -253,7 +270,7 @@ function validateOwnedArtifacts(
       diagnostics.push(
         diagError(
           'owned-artifact-exec-drift',
-          `executable-bit drift on managed native file ${issue.entry.path}`,
+          `executable-bit drift on managed harness file ${issue.entry.path}`,
           {
             source: issue.entry.path,
             detail:
@@ -266,7 +283,7 @@ function validateOwnedArtifacts(
       diagnostics.push(
         diagError(
           'owned-symlink-retargeted',
-          `diverged managed symlink ${issue.entry.path}`,
+          `drifted managed symlink ${issue.entry.path}`,
           {
             source: issue.entry.path,
             detail: 'It no longer points at the managed target.',
@@ -289,10 +306,10 @@ function validateOwnedArtifacts(
   if (instructionEntries.length > 0) {
     const expectedHashes = instructions
       ? new Map([
-          ...Object.entries(HARNESSES).flatMap(([agentId, harness]) =>
+          ...Object.entries(HARNESS_BRIDGES).flatMap(([harnessId, harness]) =>
             harness.instructions.map((bridge): [string, string] => [
               bridge.ledgerId,
-              hashText(instructions.byAgent[agentId as AgentId]),
+              hashText(instructions.byHarness[harnessId as HarnessId]),
             ]),
           ),
           [CANONICAL_INSTRUCTIONS_ID, hashText(instructions.canonical)],
@@ -325,7 +342,7 @@ function validateOwnedArtifacts(
  * Reports the on-disk state of every managed owned-entry, per
  * {@link doctorOwnedEntriesOnDisk}. A `managed` entry is intact and silent; a
  * `drifted` entry warns that the user edited it (so it is theirs and updates
- * stop flowing, mirroring the whole-file MCP drift-preservation warning); an
+ * stop flowing); an
  * `absent` entry warns it was removed out from under the lock (generate re-adds
  * it); a `file-unreadable` file warns doctor could not read it; a
  * `strategy-unresolvable` record warns this build has no format strategy for it
@@ -422,6 +439,7 @@ function checkOwnedEntrySecrets(
     for (const name of Object.keys(record.entries).sort()) {
       const value = strategy.extractEntryValue(doc, name)
       if (value === undefined) continue
+      if (strategy.entryPlacement?.(doc, name) === 'conflict') continue
       // Only judge an entry that is still ours: a drifted entry (whose on-disk
       // value no longer hashes to the ledger) is the user's, out of scope.
       if (strategy.hashCanonicalValue(value) !== record.entries[name]) continue
@@ -500,7 +518,11 @@ function ownedEntryDiagnostic(
   const label = `${row.record.path} :: ${row.name}`
   const { noun, owned, unit } = ownedEntrySurfaceWording(row.record)
 
-  if (row.state === 'drifted') {
+  if (row.state === 'location-conflict') {
+    diagnostics.push(
+      ownedEntryLocationConflictDiagnostic(row.record.path, row.name),
+    )
+  } else if (row.state === 'drifted') {
     diagnostics.push(
       diagWarning(
         'owned-entry-drifted',
@@ -550,119 +572,92 @@ function ownedEntryDiagnostic(
   }
 }
 
-/** Validates the instruction lock structure: schema version, sources array, and harness entries. */
-function validateLock(lock: unknown, diagnostics: Diagnostic[]): void {
-  if (!isPlainObject(lock)) {
+/**
+ * Reports the lock's verdict from {@link parseLockDocument}, the one
+ * classification every command reads. An unreadable lock is an error, because
+ * generate, skills generate and clean refuse it. A lock a newer agentplan
+ * wrote is an error, because no command of this version may rewrite it. An
+ * older lock, such as agentplan 1.x's, is a warning that the next generate
+ * resolves. A current lock's records are judged by the owned-artifact checks.
+ */
+function validateLock(
+  parsed: LockDocument,
+  rootDir: string,
+  diagnostics: Diagnostic[],
+): void {
+  if (parsed.status === 'unreadable') {
     diagnostics.push(
       diagError(
-        'lock-shape-root',
-        'agentplan.lock.json must contain an object',
+        'lock-unreadable',
+        'agentplan.lock.json is not a lock this version can read',
+        {
+          fix: {
+            kind: 'note',
+            text: 'Restore it from version control, or delete it so agentplan generate rebuilds ownership from scratch.',
+          },
+        },
       ),
     )
-
-    return
   }
 
-  if (lock.schemaVersion !== 1) {
-    // A foreign schemaVersion is stale, not broken: agentplan.jsonc and its lock
-    // are per-checkout state shared across branch switches, so a lock a newer
-    // version wrote (a future schemaVersion bump) must not hard-fail an older
-    // checkout's doctor. Warn and point at regenerate, matching the unknown-key
-    // tolerance: a foreign lock degrades to warn-and-preserve, never a hard error.
+  if (parsed.status === 'newer-version') {
+    diagnostics.push(
+      diagError(
+        'lock-schema-version',
+        `agentplan.lock.json has ${foreignLockVersionText(parsed.schemaVersion)}`,
+        {
+          detail:
+            'This version cannot read its ownership records, and no command of this version rewrites it.',
+          fix: { kind: 'run', command: 'agentplan update' },
+        },
+      ),
+    )
+  }
+
+  if (parsed.status === 'older-version') {
     diagnostics.push(
       diagWarning(
         'lock-schema-version',
-        'agentplan.lock.json has an unrecognized schemaVersion (this version writes 1); treating the lock as stale',
-        { fix: RUN_GENERATE },
-      ),
-    )
-  }
-
-  if (!isPlainObject(lock.instructions)) {
-    diagnostics.push(
-      diagError(
-        'lock-shape-instructions',
-        'agentplan.lock.json instructions must be an object',
-      ),
-    )
-  } else {
-    const instructions = lock.instructions as Record<string, unknown>
-
-    if (!Array.isArray(instructions.sources)) {
-      diagnostics.push(
-        diagError(
-          'lock-shape-instructions-sources',
-          'agentplan.lock.json instructions.sources must be an array',
-        ),
-      )
-    } else {
-      for (const [index, source] of (
-        instructions.sources as unknown[]
-      ).entries()) {
-        if (!isPlainObject(source)) {
-          diagnostics.push(
-            diagError(
-              'lock-shape-instructions-source-entry',
-              `agentplan.lock.json instructions.sources[${index}] must be an object`,
-            ),
-          )
-          continue
-        }
-
-        if (typeof source.path !== 'string') {
-          diagnostics.push(
-            diagError(
-              'lock-shape-instructions-source-path',
-              `agentplan.lock.json instructions.sources[${index}].path must be a string`,
-            ),
-          )
-        }
-
-        if (source.origin !== 'base' && source.origin !== 'user') {
-          diagnostics.push(
-            diagError(
-              'lock-shape-instructions-source-origin',
-              `agentplan.lock.json instructions.sources[${index}].origin must be "base" or "user"`,
-            ),
-          )
-        }
-
-        if (source.targets !== undefined) {
-          if (
-            !Array.isArray(source.targets) ||
-            source.targets.length === 0 ||
-            !source.targets.every(
-              (target) =>
-                typeof target === 'string' &&
-                isAgentId(target) &&
-                HARNESSES[target]?.instructions.length > 0,
-            ) ||
-            new Set(source.targets).size !== source.targets.length
-          ) {
-            diagnostics.push(
-              diagError(
-                'lock-shape-instructions-source-targets',
-                `agentplan.lock.json instructions.sources[${index}].targets must be a non-empty, duplicate-free array of agents with dedicated instruction bridges`,
-              ),
-            )
-          }
-        }
-      }
-    }
-  }
-
-  if (lock.harnesses !== undefined && !isPlainObject(lock.harnesses)) {
-    diagnostics.push(
-      diagError(
-        'lock-shape-harnesses',
-        'agentplan.lock.json harnesses must be an object',
+        `agentplan.lock.json has ${foreignLockVersionText(parsed.schemaVersion)}; ignoring its ownership records until agentplan generate rewrites it`,
+        {
+          detail: isLock1x(parsed.document)
+            ? lock1xTakeoverDetail(parsed.document, rootDir)
+            : FOREIGN_LOCK_DETAIL,
+          fix: RUN_GENERATE,
+        },
       ),
     )
   }
 }
 
+/**
+ * Reports the lock states `skills generate` refuses: an unreadable lock, one
+ * a newer agentplan wrote, and one an older agentplan wrote. `skills generate`
+ * cannot rebuild ownership from an older lock, so that finding, a warning in
+ * `doctor`, is an error here; its fix is still a full `agentplan generate`. A
+ * missing or current lock yields nothing.
+ */
+function doctorSkillsLock(configPath: string): DoctorResult {
+  const read = readLock(siblingGeneratedPath(configPath, 'lock.json'))
+
+  if (read.status === 'missing' || read.status === 'current') {
+    return { diagnostics: [] }
+  }
+
+  const diagnostics: Diagnostic[] = []
+
+  validateLock(read, path.dirname(path.resolve(configPath)), diagnostics)
+
+  return {
+    diagnostics: diagnostics.map((diagnostic) => ({
+      ...diagnostic,
+      severity: 'error' as const,
+    })),
+  }
+}
+
 function validateSchema(schema: unknown, diagnostics: Diagnostic[]): void {
-  if (!isPlainObject(schema)) {
+  if (!isRecord(schema)) {
     diagnostics.push(
       diagError(
         'schema-shape-root',
@@ -710,17 +705,17 @@ function isRegularFile(absolutePath: string): boolean {
  */
 function validateAgentsFile(
   ctx: DoctorContext,
-  lock: Record<string, unknown> | null,
+  ownedArtifacts: OwnedArtifact[],
   diagnostics: Diagnostic[],
 ): void {
-  const isRecorded = parseOwnedArtifacts(lock?.artifacts).some(
+  const isRecorded = ownedArtifacts.some(
     (record) => record.id === CANONICAL_INSTRUCTIONS_ID,
   )
   if (isRecorded) return
 
   if (!fs.existsSync(ctx.agentsPath)) {
     diagnostics.push(
-      diagError('agents-missing', 'missing AGENTS.md', {
+      diagError('agents-md-missing', 'missing AGENTS.md', {
         source: 'AGENTS.md',
         fix: RUN_GENERATE,
       }),
@@ -731,7 +726,7 @@ function validateAgentsFile(
 
   if (!isRegularFile(ctx.agentsPath)) {
     diagnostics.push(
-      diagError('agents-not-managed', 'AGENTS.md is not a regular file', {
+      diagError('agents-md-not-managed', 'AGENTS.md is not a regular file', {
         source: 'AGENTS.md',
       }),
     )
@@ -744,7 +739,7 @@ function validateAgentsFile(
   if (!content.startsWith(GENERATED_HEADER)) {
     diagnostics.push(
       diagError(
-        'agents-not-managed',
+        'agents-md-not-managed',
         'AGENTS.md is not a generated file (missing agentplan header)',
         { source: 'AGENTS.md' },
       ),
@@ -752,57 +747,17 @@ function validateAgentsFile(
   }
 }
 
-/**
- * Reports orphaned MCP lock entries: paths the lock once owned at a location
- * that is no longer the current surface path (relocated or removed surfaces).
- * When the file still exists on disk and its content still matches the
- * recorded hash, generate would remove it; doctor warns the operator to
- * rerun generate to clean up. Files that are already gone or have drifted
- * content are not reported (nothing left to clean / no longer agentplan's).
- */
-function checkMcpOrphanedArtifacts(
-  ctx: DoctorContext,
-  orphaned: ArtifactLedgerRecord[],
-  diagnostics: Diagnostic[],
-): void {
-  for (const entry of orphaned) {
-    if (!entry.contentHash) continue
-    const artifactPath = path.join(ctx.rootDir, entry.artifactPath)
-    let diskContent: string
-
-    try {
-      diskContent = fs.readFileSync(artifactPath, 'utf8')
-    } catch {
-      continue
-    }
-
-    if (hashText(diskContent) !== entry.contentHash) continue
-    diagnostics.push(
-      diagWarning(
-        'mcp-stale-orphaned-artifact',
-        `stale agentplan-owned MCP artifact at old path ${entry.artifactPath}`,
-        {
-          source: entry.artifactPath,
-          detail:
-            'This file was written by agentplan at a path that is no longer the current surface location. It will be removed by agentplan generate.',
-          fix: RUN_GENERATE,
-        },
-      ),
-    )
-  }
-}
-
+/** Reports an MCP config the planner rejects as `mcp-config-invalid`. */
 function validateMcpState(
   ctx: DoctorContext,
   diagnostics: Diagnostic[],
-  detectedTargets: Set<AgentId>,
+  detectedHarnesses: Set<HarnessId>,
 ): void {
   let result: McpCapabilityPlan
-
   try {
     result = planMcpCapabilities({
       configPath: ctx.userConfigFilePath,
-      detectedTargets,
+      detectedHarnesses,
     })
   } catch (error) {
     if (error instanceof UserFacingError) {
@@ -816,44 +771,82 @@ function validateMcpState(
     throw error
   }
 
-  checkMcpOrphanedArtifacts(ctx, result.orphanedMcpArtifacts, diagnostics)
+  checkDesiredMcpLocationConflicts(
+    ctx.rootDir,
+    result.ownedEntryTargets,
+    diagnostics,
+  )
+}
 
-  // Owned-entry lock diagnostics raised by MCP planning must
-  // reach doctor's report, since those surfaces are outside the generic
-  // owned-artifact checks: a deferred Case C migration (an unparseable
-  // owned-entry config file whose whole-file record could not be split), and a
-  // stale whole-file claim over an owned-entry path (a malformed/renamed id the
-  // migration cannot recognize; generate preserves the file and drops the claim).
-  for (const diagnostic of result.diagnostics) {
-    if (
-      diagnostic.code === 'mcp-owned-entry-migration-deferred' ||
-      diagnostic.code === 'mcp-owned-entry-stale-claim'
-    ) {
-      diagnostics.push(diagnostic)
+/**
+ * Reports collisions for configured entries even when neither location is owned.
+ * The lock check separately covers entries the config no longer declares.
+ */
+function checkDesiredMcpLocationConflicts(
+  rootDir: string,
+  targets: McpCapabilityPlan['ownedEntryTargets'],
+  diagnostics: Diagnostic[],
+): void {
+  for (const target of targets) {
+    if (!target.enabled || target.emittedServers.length === 0) continue
+    const strategy = OWNED_ENTRY_MCP_TARGET_BY_ID.get(
+      target.surfaceId,
+    )?.createStrategy()
+    if (!strategy?.entryPlacement) continue
+
+    let doc: unknown
+    try {
+      const filePath = path.join(rootDir, target.artifactPath)
+      if (!fs.lstatSync(filePath).isFile()) continue
+      doc = strategy.parse(fs.readFileSync(filePath, 'utf8'))
+    } catch {
+      continue
+    }
+    if (doc === undefined) continue
+
+    for (const name of target.emittedServers) {
+      if (strategy.entryPlacement(doc, name) !== 'conflict') continue
+      const warning = ownedEntryLocationConflictDiagnostic(
+        target.artifactPath,
+        name,
+      )
+      if (
+        !diagnostics.some(
+          ({ code, summary }) =>
+            code === warning.code && summary === warning.summary,
+        )
+      ) {
+        diagnostics.push(warning)
+      }
     }
   }
 }
 
 /**
- * Merges the root `targets` gate from base (extends) and user config, mirroring
+ * Merges the root `harnesses` gate from base (extends) and user config, mirroring
  * generation. Structural validation of the values is the config-shape pass's
  * job; here we only need the merged map to resolve which bridges are active.
  */
-function resolveTargetsConfig(
+function resolveHarnessesConfig(
   ctx: DoctorContext,
   config: Record<string, unknown>,
-): Record<string, TargetPreference> {
+): Record<string, HarnessPreference> {
   // Resolve and merge every base reached via `extends` (string or array),
   // mirroring generation's single-level merge. Unreadable bases are skipped;
   // validation of extends is not this function's responsibility.
-  const baseTargets = loadInheritedConfig(ctx.rootDir, config.extends).targets
+  const baseHarnesses = loadInheritedConfig(
+    ctx.rootDir,
+    config.extends,
+  ).harnesses
 
-  const userTargets = isPlainObject(config.targets) ? config.targets : undefined
-  const merged: Record<string, TargetPreference> = {}
+  const userHarnesses = isRecord(config.harnesses)
+    ? config.harnesses
+    : undefined
+  const merged: Record<string, HarnessPreference> = {}
 
   for (const [key, value] of Object.entries({
-    ...baseTargets,
-    ...userTargets,
+    ...baseHarnesses,
+    ...userHarnesses,
   })) {
     if (value === 'enabled' || value === 'disabled') {
       merged[key] = value
@@ -868,13 +861,13 @@ function validateHarnessBridges(
   ctx: DoctorContext,
   config: Record<string, unknown> | null,
   diagnostics: Diagnostic[],
-  detectedTargets: Set<AgentId>,
+  detectedHarnesses: Set<HarnessId>,
 ): void {
-  const targets = config ? resolveTargetsConfig(ctx, config) : {}
-  const resolved = resolveHarnesses(targets, detectedTargets)
+  const harnesses = config ? resolveHarnessesConfig(ctx, config) : {}
+  const resolved = resolveHarnesses(harnesses, detectedHarnesses)
 
   for (const [name, resolution] of Object.entries(resolved)) {
-    const surface = HARNESSES[name]
+    const surface = HARNESS_BRIDGES[name]
 
     if (!surface || !resolution.active) continue
 
@@ -923,9 +916,9 @@ function validateHarnessBridges(
  */
 function validateHarnessConfigPaths(
   diagnostics: Diagnostic[],
-  detectedTargets: Set<AgentId>,
+  detectedHarnesses: Set<HarnessId>,
 ): void {
-  for (const stale of detectStaleHarnessConfigPaths(detectedTargets)) {
+  for (const stale of detectStaleHarnessConfigPaths(detectedHarnesses)) {
     diagnostics.push(
       diagWarning(
         'harness-config-path-stale',
@@ -936,10 +929,10 @@ function validateHarnessConfigPaths(
             .map((relative) => `~/${relative}`)
             .join(
               ', ',
-            )}, but the config location agentplan assumes (~/${stale.expectedPath}) is absent. The vendor may have moved or renamed it, so this harness adapter's hardcoded path likely needs updating.`,
+            )}, but ~/${stale.expectedPath}, where agentplan expects its config, is absent. ${stale.label} may have moved its config, so agentplan may stop detecting it.`,
           fix: {
             kind: 'note',
-            text: `Verify where ${stale.label} now stores its config and update the adapter's globalConfigPaths in src/agents/index.ts if the vendor path changed.`,
+            text: `Set harnesses.${stale.harnessId} to "enabled" or "disabled" in agentplan.jsonc so generate does not depend on detection. If ${stale.label} now keeps its config elsewhere, report the new location at https://github.com/getcircuit/agentplan/issues.`,
           },
         },
       ),
@@ -971,12 +964,12 @@ function readHomeFileDefault(homeRelativePath: string): string | undefined {
  */
 function validateConfigDoctorHooks(
   ctx: DoctorContext,
-  lock: Record<string, unknown>,
+  ownedArtifacts: OwnedArtifact[],
   diagnostics: Diagnostic[],
   readHomeFile: (homeRelativePath: string) => string | undefined,
   gitTracks: GitTrackedProbe,
 ): void {
-  for (const record of parseOwnedArtifacts(lock.artifacts)) {
+  for (const record of ownedArtifacts) {
     if (
       record.kind !== 'owned-entries' ||
       !record.id.startsWith(MCP_OWNED_ENTRIES_LEDGER_PREFIX)
@@ -1018,6 +1011,77 @@ function validateConfigDoctorHooks(
   }
 }
 
+/**
+ * Reads and validates agentplan.jsonc for doctor, once for every surface: its
+ * keys and shape through `parseUserConfig`, its `extends` bases through
+ * `loadInheritedConfig`, its `harnesses` and `mcp` sections through
+ * `resolvedConfigDiagnostics`, and the check that no source overlaps an output.
+ * `canPlan` says whether the config is sound enough to plan from.
+ */
+function doctorConfig(
+  configPath: string,
+  preloadedConfig?: Record<string, unknown> | null,
+): {
+  userConfig: Record<string, unknown> | null
+  canPlan: boolean
+  diagnostics: Diagnostic[]
+} {
+  const userConfigFilePath = path.resolve(configPath)
+  const rootDir = path.dirname(userConfigFilePath)
+  const diagnostics: Diagnostic[] = []
+  const file = preloadedOrRead(preloadedConfig, () =>
+    readJsoncFile(
+      { rootDir },
+      userConfigFilePath,
+      diagnostics,
+      'agentplan config',
+    ),
+  )
+
+  if (!file) {
+    if (preloadedConfig === null) {
+      diagnostics.push(
+        diagWarning('config-not-loaded', 'missing agentplan config'),
+      )
+    }
+
+    return { userConfig: null, canPlan: false, diagnostics }
+  }
+
+  const userConfig = isRecord(file.value) ? file.value : null
+  const parsed = parseUserConfig(file.value)
+
+  diagnostics.push(...parsed.diagnostics)
+  if (!parsed.config) return { userConfig, canPlan: false, diagnostics }
+
+  const contractDiagnostics: Diagnostic[] = []
+
+  loadInheritedConfig(rootDir, parsed.config.extends, contractDiagnostics)
+  if (!hasErrors(contractDiagnostics)) {
+    contractDiagnostics.push(
+      ...resolvedConfigDiagnostics(configPath, parsed.config),
+    )
+  }
+  diagnostics.push(...contractDiagnostics)
+
+  if (hasErrors(contractDiagnostics)) {
+    return { userConfig, canPlan: false, diagnostics }
+  }
+
+  // A configured source must never overlap a materialized output path. Doctor
+  // checks this before the lock, schema, AGENTS.md and bridge checks, which all
+  // assume sources and outputs are disjoint.
+  const guardDiagnostics = guardMaterializableSources(rootDir, userConfig)
+
+  diagnostics.push(...guardDiagnostics)
+
+  return {
+    userConfig,
+    canPlan: !hasErrors(guardDiagnostics),
+    diagnostics,
+  }
+}
+
 function doctor(options: ValidatorOptions): DoctorResult {
   const userConfigFilePath = path.resolve(options.configPath)
   const ctx: DoctorContext = {
@@ -1034,66 +1098,17 @@ function doctor(options: ValidatorOptions): DoctorResult {
     options.resolveOwnedEntryStrategy ?? defaultOwnedEntryStrategy
   const gitTracks = options.gitTracks ?? gitTracksPath
 
-  const diagnostics: Diagnostic[] = []
-  let configCanPlan = false
-
-  // Validate user config.
-  const userConfig =
-    options.preloadedConfig === undefined
-      ? readJsoncFile<Record<string, unknown>>(
-          ctx,
-          ctx.userConfigFilePath,
-          diagnostics,
-          'agentplan config',
-        )
-      : options.preloadedConfig
-
-  if (userConfig) {
-    const planDiagnostics: Diagnostic[] = []
-    const inheritedDiagnostics: Diagnostic[] = []
-
-    validateUserConfig(userConfig, diagnostics)
-    validateUserConfigShape(userConfig, planDiagnostics)
-    if (!hasErrors(planDiagnostics)) {
-      loadInheritedConfig(ctx.rootDir, userConfig.extends, inheritedDiagnostics)
-    }
-    diagnostics.push(...inheritedDiagnostics)
-    configCanPlan =
-      !hasErrors(planDiagnostics) && !hasErrors(inheritedDiagnostics)
-
-    // Safety gate, run early (before the lock/schema/AGENTS.md/bridge checks
-    // below, all of which assume sources and outputs are disjoint): a
-    // configured source must never overlap a materialized output path. Doctor
-    // must catch this exactly like generate does, or a dangerous config could
-    // sit undetected between generate runs.
-    if (configCanPlan) {
-      const guardDiagnostics = guardMaterializableSources(
-        ctx.rootDir,
-        userConfig,
-      )
-
-      diagnostics.push(...guardDiagnostics)
-      configCanPlan = !hasErrors(guardDiagnostics)
-    }
-  } else if (options.preloadedConfig === null) {
-    diagnostics.push(
-      diagWarning('config-not-loaded', 'missing agentplan config'),
-    )
-  }
+  const config = doctorConfig(options.configPath, options.preloadedConfig)
+  const diagnostics: Diagnostic[] = [...config.diagnostics]
+  const { userConfig, canPlan: configCanPlan } = config
 
   // Validate lock.
-  const lock =
-    options.preloadedLock === undefined
-      ? readJsonFile<Record<string, unknown>>(
-          ctx,
-          ctx.lockPath,
-          diagnostics,
-          'agentplan.lock.json',
-        )
-      : options.preloadedLock
+  const lockFile = preloadedOrRead(options.preloadedLock, () =>
+    readJsonFile(ctx, ctx.lockPath, diagnostics, 'agentplan.lock.json'),
+  )
 
   let expected: InstructionContents | null = null
-  if (userConfig || lock) {
+  if (userConfig || lockFile) {
     try {
       expected = expectedInstructionContents(options.configPath)
     } catch {
@@ -1101,11 +1116,14 @@ function doctor(options: ValidatorOptions): DoctorResult {
     }
   }
 
-  if (lock) {
-    validateLock(lock, diagnostics)
+  // Only a lock this version wrote carries ownership records to check.
+  const ownedArtifacts = lockOwnedArtifacts(lockFile?.value)
+
+  if (lockFile) {
+    validateLock(parseLockDocument(lockFile.value), ctx.rootDir, diagnostics)
     validateOwnedArtifacts(
       ctx,
-      lock,
+      ownedArtifacts,
       diagnostics,
       expected,
       resolveStrategy,
@@ -1113,7 +1131,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
     )
     validateConfigDoctorHooks(
       ctx,
-      lock,
+      ownedArtifacts,
       diagnostics,
       options.readHomeFile ?? readHomeFileDefault,
       gitTracks,
@@ -1127,18 +1145,12 @@ function doctor(options: ValidatorOptions): DoctorResult {
   }
 
   // Validate schema.
-  const schema =
-    options.preloadedSchema === undefined
-      ? readJsonFile<Record<string, unknown>>(
-          ctx,
-          ctx.schemaPath,
-          diagnostics,
-          'agentplan.schema.json',
-        )
-      : options.preloadedSchema
+  const schemaFile = preloadedOrRead(options.preloadedSchema, () =>
+    readJsonFile(ctx, ctx.schemaPath, diagnostics, 'agentplan.schema.json'),
+  )
 
-  if (schema) {
-    validateSchema(schema, diagnostics)
+  if (schemaFile) {
+    validateSchema(schemaFile.value, diagnostics)
   } else if (options.preloadedSchema === null) {
     diagnostics.push(
       diagWarning('schema-not-loaded', 'missing agentplan.schema.json', {
@@ -1148,12 +1160,12 @@ function doctor(options: ValidatorOptions): DoctorResult {
   }
 
   // Validate AGENTS.md.
-  validateAgentsFile(ctx, lock ?? null, diagnostics)
+  validateAgentsFile(ctx, ownedArtifacts, diagnostics)
 
   if (userConfig && expected) diagnostics.push(...expected.diagnostics)
 
-  // Check for content drift (AGENTS.md matches expected output).
-  // Skip for legacy-generated files since they were created by the old tool.
+  // Only a generated AGENTS.md, one that starts with the generated header, is
+  // compared with the rendered output; a file without the header is the user's.
   if (
     expected &&
     isRegularFile(ctx.agentsPath) &&
@@ -1164,7 +1176,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
     if (actual.startsWith(GENERATED_HEADER) && actual !== expected.canonical) {
       diagnostics.push(
         diagError(
-          'agents-drift',
+          'agents-md-stale',
           'AGENTS.md content is out of sync with sources',
           { source: 'AGENTS.md', fix: RUN_GENERATE },
         ),
@@ -1173,14 +1185,14 @@ function doctor(options: ValidatorOptions): DoctorResult {
   }
 
   // Probe host detection once, then thread it through the bridge check and the
-  // MCP plan so neither re-walks the filesystem per agent.
+  // MCP plan so neither re-walks the filesystem per harness.
   if (userConfig) {
-    const detectedTargets = detectInstalledTargets()
+    const detectedHarnesses = detectInstalledHarnesses()
 
-    validateHarnessBridges(ctx, userConfig, diagnostics, detectedTargets)
-    validateHarnessConfigPaths(diagnostics, detectedTargets)
+    validateHarnessBridges(ctx, userConfig, diagnostics, detectedHarnesses)
+    validateHarnessConfigPaths(diagnostics, detectedHarnesses)
     if (configCanPlan) {
-      validateMcpState(ctx, diagnostics, detectedTargets)
+      validateMcpState(ctx, diagnostics, detectedHarnesses)
     }
   }
 
@@ -1196,7 +1208,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
 type DoctorArtifactReport = {
   id: string
   path: string
-  kind: 'file' | 'symlink' | 'native-file' | 'package'
+  kind: 'file' | 'symlink' | 'harness-file' | 'package'
   ownerProof: string
   diskProof: string | null
   match: boolean
@@ -1207,12 +1219,13 @@ type DoctorArtifactReport = {
  * computes, shaped as one object for a no-telemetry tool's "paste your
  * doctor --json" debugging surface. `schemaVersion` is the lock's recorded
  * version (null when the lock is missing or unreadable); `sources` and
- * `harnesses` come from the resolved lock; `artifacts` pairs each owned
+ * `harnesses` is the `list` harness inventory; `artifacts` pairs each owned
  * artifact's recorded proof against its current on-disk proof; `verdict`
  * mirrors the text-mode footer and exit code. `reportError` is present only
  * when the full dry-run (source resolution / MCP planning) could not complete
  * because the config is invalid: the report is still emitted, deriving
- * `sources`/`harnesses` from the parsed lock, and this field carries the
+ * `sources` from the parsed lock and each harness's bridge status from its
+ * `artifacts` ledger (without `enabled`/`reason`), and this field carries the
  * failure so the JSON surface never goes silent on the exact unhealthy case
  * the command exists for.
  */
@@ -1235,11 +1248,18 @@ type DoctorOwnedEntryReport = {
   match: boolean
 }
 
+/**
+ * One harness in the doctor report. `enabled` and `reason` are absent when the
+ * config could not be resolved; detection and bridge status never need it.
+ */
+type DoctorHarnessReport = HarnessBridgeEntry &
+  Partial<Pick<HarnessListEntry, 'enabled' | 'reason'>>
+
 type DoctorReport = {
   configPath: string
   schemaVersion: number | null
   sources: ResolvedInstructionSource[]
-  harnesses: Record<string, { active: boolean; reason: string }>
+  harnesses: DoctorHarnessReport[]
   artifacts: DoctorArtifactReport[]
   /**
    * Per-entry rows for owned-entry records (managed servers inside user-owned
@@ -1274,10 +1294,10 @@ function readArtifactDiskProof(
 ): string | null {
   const absolutePath = path.join(rootDir, entry.path)
 
-  // A native file's whole-file ownership proof is a content hash, exactly like a
+  // A harness file's whole-file ownership proof is a content hash, exactly like a
   // plain file; only its exec-bit reconciliation differs, which this content
   // report does not cover.
-  if (entry.kind === 'file' || entry.kind === 'native-file') {
+  if (entry.kind === 'file' || entry.kind === 'harness-file') {
     try {
       if (!fs.lstatSync(absolutePath).isFile()) return null
 
@@ -1287,23 +1307,7 @@ function readArtifactDiskProof(
     }
   }
 
-  if (entry.kind === 'package') {
-    try {
-      if (!fs.lstatSync(absolutePath).isDirectory()) return null
-
-      const marker = JSON.parse(
-        fs.readFileSync(path.join(absolutePath, MANAGED_MARKER), 'utf8'),
-      ) as { schemaVersion?: unknown; packageSha256?: unknown }
-      const packageSha256 = managedPackageHash(absolutePath)
-
-      return marker.schemaVersion === 1 &&
-        marker.packageSha256 === packageSha256
-        ? packageSha256
-        : null
-    } catch {
-      return null
-    }
-  }
+  if (entry.kind === 'package') return markerOwnedPackageHash(absolutePath)
 
   try {
     return fs.readlinkSync(absolutePath)
@@ -1312,30 +1316,38 @@ function readArtifactDiskProof(
   }
 }
 
-/** Reads the lock's resolved `instructions.sources`, tolerating a missing/foreign shape. */
-function lockSources(
-  lock: Record<string, unknown> | null,
-): ResolvedInstructionSource[] {
-  const sources = (lock?.instructions as Lock['instructions'] | undefined)
-    ?.sources
-
-  return Array.isArray(sources) ? sources : []
+/** The lock's resolved instruction sources, or none unless it is this version's lock. */
+function lockSources(lockRead: LockRead): ResolvedInstructionSource[] {
+  return lockRead.status === 'current' ? lockRead.sources : []
 }
 
-/** Reads the lock's recorded `harnesses` map, tolerating a missing/foreign shape. */
-function lockHarnesses(
-  lock: Record<string, unknown> | null,
-): Record<string, { active: boolean; reason: string }> {
-  const harnesses = lock?.harnesses
+/**
+ * Each harness's live detection and bridge status from the lock's `artifacts`
+ * ledger, for when the config cannot be resolved.
+ */
+function lockHarnesses(lockRead: LockRead): DoctorHarnessReport[] {
+  return buildHarnessBridges(
+    lockRead.status === 'current' ? lockRead.artifacts : [],
+    detectInstalledHarnesses(),
+  )
+}
 
-  return isPlainObject(harnesses)
-    ? (harnesses as Record<string, { active: boolean; reason: string }>)
-    : {}
+/** The `schemaVersion` a lock file declares, or null when it has none. */
+function lockSchemaVersion(lockRead: LockRead): number | null {
+  if (lockRead.status === 'current') return LOCK_SCHEMA_VERSION
+  if (
+    lockRead.status === 'older-version' ||
+    lockRead.status === 'newer-version'
+  ) {
+    return lockRead.schemaVersion
+  }
+
+  return null
 }
 
 /**
  * Builds the {@link DoctorReport} for `doctor --json`. Reuses {@link list} for
- * the resolved sources and harnesses and the same owned-artifact ledger the
+ * the resolved sources and harness inventory and the same owned-artifact ledger the
  * text validators read, so the JSON surface and the text diagnostics describe
  * one underlying state. The verdict is derived from the passed diagnostics so
  * the JSON `ok`/counts match the text footer and the command's exit code.
@@ -1343,8 +1355,9 @@ function lockHarnesses(
  * `list()` re-runs the MCP planning dry-run, which throws a UserFacingError
  * when the config is invalid — the exact unhealthy case doctor exists for.
  * That throw is caught here (mirroring the tolerance `validateMcpState` uses in
- * text mode) so the JSON surface still emits one object: `sources`/`harnesses`
- * fall back to the already-parsed lock, and `reportError` carries the failure
+ * text mode) so the JSON surface still emits one object: `sources` falls back
+ * to the already-parsed lock, `harnesses` reports which bridges the
+ * `artifacts` ledger records, and `reportError` carries the failure
  * as structured data. Text-mode doctor already recorded the invalid-config
  * diagnostic, so the verdict and exit code stay health-appropriate.
  */
@@ -1357,38 +1370,31 @@ function buildDoctorReport(
   const rootDir = path.dirname(resolved)
   const lockPath = siblingGeneratedPath(resolved, 'lock.json')
 
-  let lock: Record<string, unknown> | null = null
-
-  try {
-    lock = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as Record<
-      string,
-      unknown
-    >
-  } catch {
-    // A missing or unreadable lock leaves schemaVersion null and the artifact
-    // list empty; the diagnostics already carry the "run generate" finding.
-  }
+  // A lock that is missing, unreadable or from another version lists no
+  // artifacts; the diagnostics already carry the "run generate" finding.
+  const lockRead = readLock(lockPath)
 
   let sources: ResolvedInstructionSource[]
-  let harnesses: Record<string, { active: boolean; reason: string }>
+  let harnesses: DoctorHarnessReport[]
   let reportError: string | undefined
 
   try {
     const listed = list({ configPath: resolved })
 
-    sources = listed?.sources ?? lockSources(lock)
-    harnesses = listed?.harnesses ?? lockHarnesses(lock)
+    sources = listed?.sources ?? lockSources(lockRead)
+    harnesses = listed?.harnesses ?? lockHarnesses(lockRead)
   } catch (error) {
     // The dry-run generate that `list` runs threw (an invalid config raises a
-    // UserFacingError). Fall back to the lock's own resolved sources/harnesses
-    // so the report stays complete, and capture the failure rather than letting
+    // UserFacingError). Fall back to the lock's own resolved sources and its
+    // recorded bridges so the report stays complete, and capture the failure rather than letting
     // it escape and leave stdout empty.
-    sources = lockSources(lock)
-    harnesses = lockHarnesses(lock)
+    sources = lockSources(lockRead)
+    harnesses = lockHarnesses(lockRead)
     reportError = error instanceof Error ? error.message : String(error)
   }
 
-  const parsedArtifacts = lock ? parseOwnedArtifacts(lock.artifacts) : []
+  const parsedArtifacts =
+    lockRead.status === 'current' ? lockRead.artifacts : []
 
   const artifacts: DoctorArtifactReport[] = parsedArtifacts
     // Owned-entry records carry a per-server proof map, not a single
@@ -1449,10 +1455,7 @@ function buildDoctorReport(
 
   return {
     configPath: resolved,
-    schemaVersion:
-      lock && typeof lock.schemaVersion === 'number'
-        ? lock.schemaVersion
-        : null,
+    schemaVersion: lockSchemaVersion(lockRead),
     sources,
     harnesses,
     artifacts,
@@ -1463,5 +1466,10 @@ function buildDoctorReport(
   }
 }
 
-export { doctor, buildDoctorReport }
-export type { DoctorArtifactReport, DoctorOwnedEntryReport, DoctorReport }
+export { buildDoctorReport, doctor, doctorConfig, doctorSkillsLock }
+export type {
+  DoctorArtifactReport,
+  DoctorHarnessReport,
+  DoctorOwnedEntryReport,
+  DoctorReport,
+}

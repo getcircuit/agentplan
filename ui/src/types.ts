@@ -10,17 +10,10 @@ export type Exposure = 'global' | 'scoped'
 
 // The cascade layer a preference rule belongs to. Classified once in core
 // (resolve-state.ts), carried on /state, and only rendered here.
-export type RuleKind =
-  | 'default'
-  | 'source'
-  | 'group'
-  | 'cross-cutting'
-  | 'skillset'
-  | 'exact'
+export type RuleKind = 'default' | 'path-glob' | 'name' | 'skillset' | 'path'
 
 export type SkillReason = {
   pattern: string
-  via: string
   kind: RuleKind
   label: string
 }
@@ -29,8 +22,10 @@ export type SkillReason = {
 // Lock fields are all optional because the lock entry shape is loose.
 export type Skill = {
   name?: string
-  source?: string
+  // The skill folder from the project root: its identity and exact-path key.
   sourcePath?: string
+  // The folder a scoped skill applies to, which prefixes its name.
+  scope?: string
   materialization?: string
   enabled?: boolean
   matchedBy?: string
@@ -38,18 +33,18 @@ export type Skill = {
   skillsets: string[]
   reason: SkillReason | null
   provenance: Provenance | null
-  // The authoritative namespace and source root, tagged in core. The UI groups by
-  // `namespace` and reads a source root's members by `sourceRoot`, never re-deriving.
-  namespace?: string
+  // The declared source root that claims this skill, tagged in core. The UI
+  // groups skills by it and reads a root's members by it, never re-deriving.
   sourceRoot?: string | null
 }
 
-export type Target = {
-  agentId: string
-  // The human-facing harness label from the registry (the agent id's `label`).
+export type Harness = {
+  harnessId: string
+  // The human-facing harness label from the registry.
   label: string
   state: PreferenceState
-  active: boolean
+  // Whether the harness looks installed on this machine right now.
+  detected: boolean
   provenance: Provenance
   // The effective enabled verdict the engine's gate computed (explicit-enabled
   // wins over detection, explicit-disabled loses, otherwise detection decides).
@@ -64,8 +59,8 @@ export type Skillset = {
 }
 
 // One merged skill preference rule. `key` is the raw preference key: `*`
-// (global), `<namespace>:*` (namespace wildcard, e.g. `base:*`), `source:<root>`
-// (a whole source root), `skillset:<name>`, or an exact skill key. The UI reads
+// (global), a path glob (eg. `skills/**`, a whole source root), a skill name,
+// `skillset:<name>`, or an exact skill path. The UI reads
 // this to show group-rule state and the user's override set, and to drive bulk
 // enable/disable (write a wildcard rule) and reset-to-default (unset a rule).
 export type Preference = {
@@ -82,7 +77,7 @@ export type McpServer = {
   type: 'local' | 'remote' | null
   enabled: boolean
   provenance: Provenance
-  materializedTargets: string[]
+  materializedHarnesses: string[]
   // Local transport, non-secret.
   command?: string
   args?: string[]
@@ -103,15 +98,19 @@ export type Source = {
   path: string
   provenance: Provenance
   // Instruction sources only: dedicated bridge audiences; absent means universal.
-  targets?: string[]
+  harnesses?: string[]
   // Instruction sources only: stable identity when a path has several audiences.
   key?: string
   // Custom-agent sources only: the tool-owned, always-on built-in root
   // (`.agentplan/agents`), read regardless of config and not removable, so the UI
   // marks it implicit rather than as a removable inherited source.
   implicit?: boolean
-  // Skill sources only: `global` links the skill directly, `scoped` namespaces it.
+  // Skill sources only: `global` links the skill directly, `scoped` prefixes its
+  // name with its folder.
   exposure?: Exposure
+  // Skill sources only: the path glob key selecting every skill under this root,
+  // which the group master writes.
+  ruleKey?: string
   // Skill sources only: whether `path` is a glob, decided once in core so the UI never re-tests it.
   isGlob?: boolean
   // Skill sources only: the workspace-relative directories this root resolves to.
@@ -160,7 +159,7 @@ export type SkillsPlan = {
 // declared servers drifted (to flag their rows); the raw per-target MCP
 // internals the engine carries never cross into a rendered UI fact.
 export type DiskMcp = {
-  // Names of declared MCP servers whose materialized artifact diverged from the plan.
+  // Names of declared MCP servers whose materialized artifact drifted from the plan.
   driftedServers: string[]
 }
 
@@ -219,12 +218,12 @@ export type ResolvedState = {
   config: {
     path: string
     skills: Skill[]
-    targets: Target[]
+    harnesses: Harness[]
     skillsets: Skillset[]
     mcp: McpServer[]
     sources: { skills: Source[]; instructions: Source[] }
-    // The merged skill rule map (global `*`, namespace `ns:*`, `source:`,
-    // `skillset:`, and exact keys), each with provenance. Reads group-rule state
+    // The merged skill rule map (`*`, path globs, names, `skillset:`, and exact
+    // paths), each with provenance. Reads group-rule state
     // and the user's override set; drives bulk control and reset-to-default.
     preferences: Preference[]
     // The state each group key falls back to with its own rule removed, so the
@@ -235,10 +234,10 @@ export type ResolvedState = {
   disk: {
     mcp: DiskMcp | null
   }
-  environment: { agents: Array<{ id: string; label: string; detected: boolean }> }
+  environment: { harnesses: Array<{ id: string; label: string; detected: boolean }> }
   // The custom-agents surface, read-only. `sources` are the declared source roots
   // (inherited and user, like skill sources); `agents` are the resolved canonical
-  // agents with their per-harness target rows. Empty arrays drive the empty state.
+  // agents with their per-harness rows. Empty arrays drive the empty state.
   customAgents: { sources: Source[]; agents: CustomAgent[] }
   // Every dashboard issue, projected by the engine from the same skills/MCP/
   // custom-agent facts the CLI formats. The UI renders it directly.
@@ -271,12 +270,12 @@ export type ConfigOp =
   | { kind: 'skill.set'; key: string; state: 'enabled' | 'disabled' }
   | { kind: 'skill.unset'; key: string }
   | { kind: 'skillset.set'; name: string; state: 'enabled' | 'disabled' }
-  | { kind: 'target.set'; agentId: string; state: 'enabled' | 'disabled' }
-  | { kind: 'target.unset'; agentId: string }
+  | { kind: 'harness.set'; harnessId: string; state: 'enabled' | 'disabled' }
+  | { kind: 'harness.unset'; harnessId: string }
   | { kind: 'source.skill.add'; exposure: Exposure; path: string }
   | { kind: 'source.skill.remove'; exposure: Exposure; path: string }
-  | { kind: 'source.instruction.add'; pattern: string; targets?: string[] }
-  | { kind: 'source.instruction.remove'; pattern: string; targets?: string[] }
+  | { kind: 'source.instruction.add'; pattern: string; harnesses?: string[] }
+  | { kind: 'source.instruction.remove'; pattern: string; harnesses?: string[] }
   | { kind: 'mcp.set'; name: string; server: McpServerDef }
   | { kind: 'mcp.edit'; name: string; changes: McpServerEdit }
   | { kind: 'mcp.remove'; name: string }

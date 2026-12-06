@@ -3,10 +3,7 @@ import fs from 'node:fs'
 
 import type { SkillGeneratorOptions } from '../../src/skills/generate-skills.ts'
 import { materializeArtifacts } from '../../src/artifacts/materialize.ts'
-import {
-  materializeManagedPackages,
-  removeLegacySkillPackages,
-} from '../../src/skills/runtime-artifacts.ts'
+import { materializeManagedPackages } from '../../src/skills/runtime-artifacts.ts'
 import type { SkillRuntimePlan } from '../../src/skills/runtime-artifacts.ts'
 
 type GenerateResult = {
@@ -70,6 +67,7 @@ type CreateSkillWorkspaceOptions = {
   /**
    * Base-level policy written to the extends file. Provides default sources
    * and skill preferences that the generator merges before user overrides.
+   * `sources` is written as the base's `sources.skills`.
    */
   policy?: {
     sources?: unknown
@@ -125,8 +123,13 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
 
   // Write the base config that the generator reads via `extends`.
   // This provides default sources and skill preferences.
+  const { sources: skillSources, ...basePolicy } = configPolicy
+
   writeJson({
-    data: configPolicy,
+    data:
+      skillSources === undefined
+        ? basePolicy
+        : { ...basePolicy, sources: { skills: skillSources } },
     filePath: path.posix.join(repoRoot, './agentplan.default.json'),
   })
 
@@ -146,8 +149,7 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
 }
 
 function executePlans(result: GenerateResult, rootDir = '/workspace'): void {
-  // Mirror applySkillRuntime exactly: legacy cleanup, then the engine ops.
-  removeLegacySkillPackages(rootDir, result.runtime.legacyRemovals)
+  // Mirror applySkillRuntime exactly: packages, then the engine ops.
   materializeManagedPackages({
     rootDir,
     writes: result.runtime.packageWrites,

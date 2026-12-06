@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A collapsible group header with a count, used for namespace buckets and the
+  // A collapsible group header with a count, used for source root groups and the
   // top config blocks (Sources, Skillsets). The body collapses, not the header,
   // so the structure stays legible when everything is folded.
   //

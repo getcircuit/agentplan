@@ -44,24 +44,24 @@ type ReleaseLookupOptions = {
 const RELEASE_TAG_PREFIX = 'agentplan@'
 
 /**
- * Normalize a release target into agentplan's release tag and version strings.
+ * Normalize a requested release version into agentplan's release tag and version strings.
  * Accepts a bare version (`0.2.1`), a `v`-prefixed version (`v0.2.1`), and the
  * raw `agentplan@0.2.1` release tag — the last so a user copying the tag they
  * see (e.g. from `agentplan update`'s output or a release page) still resolves,
  * instead of failing with "invalid agentplan version".
  */
-function normalizeReleaseTarget(target: string): {
+function normalizeReleaseTarget(requested: string): {
   tagName: string
   version: string
 } {
-  const trimmed = target.trim()
+  const trimmed = requested.trim()
   const withoutTagPrefix = trimmed.startsWith(RELEASE_TAG_PREFIX)
     ? trimmed.slice(RELEASE_TAG_PREFIX.length)
     : trimmed
   const version = withoutTagPrefix.replace(/^v/, '')
 
   if (!isSemverString(version)) {
-    throw new Error(`invalid agentplan version: ${target}`)
+    throw new Error(`invalid agentplan version: ${requested}`)
   }
 
   return { tagName: `${RELEASE_TAG_PREFIX}${version}`, version }
@@ -128,12 +128,12 @@ function defaultRunGh(
 
 /** Read agentplan release metadata through GitHub CLI, preserving private-repo auth behavior. */
 async function readAgentplanRelease(
-  target?: string,
+  version?: string,
   options: ReleaseLookupOptions = {},
 ): Promise<AgentplanRelease> {
   const repo = options.repo ?? DEFAULT_RELEASE_REPO
   const runGh = options.runGh ?? ((args) => defaultRunGh(args, options.spawn))
-  const normalized = target ? normalizeReleaseTarget(target) : null
+  const normalized = version ? normalizeReleaseTarget(version) : null
   const args = [
     'release',
     'view',
@@ -165,7 +165,7 @@ async function readAgentplanRelease(
   }
 
   // The release's tagName is bumpy's `agentplan@<version>` tag, not a bare
-  // version or a `v<version>` update target, so strip its prefix (not
+  // version or a `v<version>` update request, so strip its prefix (not
   // normalizeReleaseTarget's leading-`v` handling) before deriving the clean
   // version and re-deriving a canonical tagName.
   const release = normalizeReleaseTarget(stripReleaseTagPrefix(parsed.tagName))

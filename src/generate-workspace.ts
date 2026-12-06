@@ -1,13 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { generate, UserFacingError } from './generate.ts'
-import type {
-  GenerateResult,
-  UserConfig,
-  UserConfigSnapshot,
+import {
+  generate,
+  resolvedConfigDiagnostics,
+  UserFacingError,
 } from './generate.ts'
-import { validateUserConfigShape } from './config-shape.ts'
+import type { GenerateResult, UserConfigSnapshot } from './generate.ts'
+import type { UserConfig } from './user-config-contract.ts'
+import { parseUserConfig } from './config-shape.ts'
 import { loadInheritedConfig } from './declared-config.ts'
 import {
   computeResolvedSkillsAndSchema,
@@ -16,27 +17,30 @@ import {
 } from './skills/index.ts'
 import type {
   GenerateResult as SkillGenerateResult,
+  ShadowedSkill,
   SkillGeneratorOptions,
   SkillLockEntry,
 } from './skills/index.ts'
 import { generateCustomAgents } from './custom-agents/index.ts'
 import type { CustomAgentsResult } from './custom-agents/index.ts'
-import {
-  applyGenerateOutputs,
-  applySkillOutputs,
-  readLockOwnedArtifacts,
-} from './apply.ts'
+import { applyGenerateOutputs, applySkillOutputs } from './apply.ts'
+import { readLockOwnedArtifacts } from './lock.ts'
+import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type {
   ApplyResult,
-  NativeFilesOutputs,
+  HarnessFilesOutputs,
   SettingsOutputs,
   SkillOutputs,
 } from './apply.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
-import { buildNativeFilesOutputs } from './native-files-outputs.ts'
+import { buildHarnessFilesOutputs } from './harness-files-outputs.ts'
 import { buildSettingsOutputs } from './settings/settings-outputs.ts'
 import { parseJsonc } from './validation.ts'
-import { hasErrors } from './diagnostics.ts'
+import {
+  hasErrors,
+  ownedEntryLocationConflictDiagnostic,
+  warning,
+} from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedEntryOperation } from './artifacts/owned-entry.ts'
@@ -67,7 +71,7 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
     applied.harnessOutcomes,
     applied.skillOutcomes,
     applied.customAgentOutcomes,
-    applied.nativeFileOutcomes,
+    applied.harnessFileOutcomes,
   ]
 
   for (const outcomes of outcomeGroups) {
@@ -118,23 +122,45 @@ type SurfaceInputs = {
   skillOptions: SkillGeneratorOptions
   customAgentsSources: string[] | undefined
   extends?: string | string[]
-  previousArtifacts: ReturnType<typeof readLockOwnedArtifacts>
+  previousArtifacts: OwnedArtifact[]
 }
 
 /**
  * Reads + validates the user config file. The fallback for direct callers
  * (the skills-only fast path) that do not thread a shared snapshot; the full
  * generate path reads once in `generateWorkspace` and passes the parsed config
- * in instead. Returns null when the file is absent.
+ * in instead. Returns null when the file is absent and throws a
+ * `UserFacingError` for an unreadable file, malformed JSONC or an invalid shape, so read-only
+ * callers can degrade on one error type.
  */
 function readUserConfigForSurfaces(resolvedPath: string): UserConfig | null {
   if (!fs.existsSync(resolvedPath)) return null
-  const config = parseJsonc<UserConfig>(fs.readFileSync(resolvedPath, 'utf8'))
-  const shapeDiagnostics: Diagnostic[] = []
+  let text: string
+  let raw: unknown
 
-  validateUserConfigShape(config, shapeDiagnostics)
-  if (shapeDiagnostics.length > 0) {
-    const summary = shapeDiagnostics.map((d) => d.summary).join('\n')
+  try {
+    text = fs.readFileSync(resolvedPath, 'utf8')
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+
+    throw new UserFacingError(
+      `cannot read agentplan config ${resolvedPath}\n${reason}`,
+    )
+  }
+
+  try {
+    raw = parseJsonc<unknown>(text)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    throw new UserFacingError(
+      `invalid agentplan config in ${resolvedPath}\n${error.message}`,
+    )
+  }
+
+  const { config, diagnostics } = parseUserConfig(raw)
+
+  if (config === null) {
+    const summary = diagnostics.map((d) => d.summary).join('\n')
 
     throw new UserFacingError(
       `invalid agentplan config in ${resolvedPath}\n${summary}`,
@@ -147,13 +173,17 @@ function readUserConfigForSurfaces(resolvedPath: string): UserConfig | null {
 /**
  * Marshals surface inputs from a config. When `config` is provided it is used
  * verbatim (the shared single-read snapshot from `generateWorkspace`); when
- * omitted, the file is read here. The lock-derived input (`previousArtifacts`)
- * comes from sibling generated files, not the volatile user config, so reading
- * it per call is fine.
+ * omitted, the file is read here. `previousArtifacts`, when provided, are the
+ * prior ownership records `generate` already planned against; when omitted,
+ * the records of a current sibling lock are read here.
  */
 function buildSurfaceInputs(
   configPath: string,
-  overrides?: { dryRun?: boolean; config?: UserConfig },
+  overrides?: {
+    dryRun?: boolean
+    config?: UserConfig
+    previousArtifacts?: OwnedArtifact[]
+  },
 ): SurfaceInputs | null {
   const resolved = path.resolve(configPath)
   const config =
@@ -161,14 +191,15 @@ function buildSurfaceInputs(
 
   if (!config) return null
   const rootDir = path.dirname(resolved)
-  const previousArtifacts = readLockOwnedArtifacts(resolved)
+  const previousArtifacts =
+    overrides?.previousArtifacts ?? readLockOwnedArtifacts(resolved)
 
   return {
     rootDir,
     skillOptions: {
       rootDir,
       sources: config.sources?.skills,
-      skills: config.skills || {},
+      skills: config.skills ?? {},
       extends: config.extends,
       previousArtifacts,
       dryRun: overrides?.dryRun,
@@ -179,14 +210,21 @@ function buildSurfaceInputs(
   }
 }
 
-/** Rejects incomplete inheritance and unsafe sources before any mutation plan. */
+/**
+ * Rejects incomplete inheritance, a `harnesses` or `mcp` section that does not
+ * resolve, and unsafe sources, before any mutation plan.
+ */
 function validateGenerationInputs(
-  rootDir: string,
+  configPath: string,
   config: UserConfig,
 ): Diagnostic[] {
+  const rootDir = path.dirname(configPath)
   const diagnostics: Diagnostic[] = []
 
   loadInheritedConfig(rootDir, config.extends, diagnostics)
+  if (hasErrors(diagnostics)) return diagnostics
+
+  diagnostics.push(...resolvedConfigDiagnostics(configPath, config))
   if (hasErrors(diagnostics)) return diagnostics
 
   diagnostics.push(...guardMaterializableSources(rootDir, config))
@@ -202,7 +240,7 @@ function validateGenerationInputs(
  */
 function buildSkillOutputs(
   source: string | SurfaceInputs,
-  overrides?: { dryRun?: boolean },
+  overrides?: { dryRun?: boolean; previousArtifacts?: OwnedArtifact[] },
 ): SkillGenerateResult | null {
   const inputs =
     typeof source === 'string' ? buildSurfaceInputs(source, overrides) : source
@@ -213,7 +251,7 @@ function buildSkillOutputs(
 
 /**
  * Builds the custom-agents surface result from the shared surface inputs plus
- * the generate result (resolved enabled targets). The same detection that gates
+ * the generate result (resolved enabled harnesses). The same detection that gates
  * MCP and harness bridges gates the per-harness agent files, so the two cannot
  * disagree. Does NOT abort on an error diagnostic; the caller decides, after
  * emitting every diagnostic, so the CLI and dashboard share one abort point.
@@ -226,7 +264,7 @@ function buildCustomAgentsResult(
     rootDir: inputs.rootDir,
     sources: inputs.customAgentsSources,
     extends: inputs.extends,
-    enabledTargets: result.enabledTargets,
+    enabledHarnesses: result.enabledHarnesses,
     previousArtifacts: inputs.previousArtifacts,
   })
 }
@@ -240,13 +278,13 @@ function formatCustomAgentErrors(diagnostics: Diagnostic[]): string {
   return ['custom-agent generation failed', ...lines].join('\n')
 }
 
-/** Renders native-file error diagnostics into one UserFacingError message. */
-function formatNativeFileErrors(diagnostics: Diagnostic[]): string {
+/** Renders harness-file error diagnostics into one UserFacingError message. */
+function formatHarnessFileErrors(diagnostics: Diagnostic[]): string {
   const lines = diagnostics
     .filter((d) => d.severity === 'error')
     .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
 
-  return ['native-file generation failed', ...lines].join('\n')
+  return ['harness-file generation failed', ...lines].join('\n')
 }
 
 /** Renders settings error diagnostics into one UserFacingError message. */
@@ -273,7 +311,7 @@ function formatCustomAgentNotice(diagnostic: Diagnostic): string {
 type GenerateDryRunPlans = {
   skillOperations: ArtifactOperations
   customAgentOperations: ArtifactOperations
-  nativeFileOperations: ArtifactOperations
+  harnessFileOperations: ArtifactOperations
   /**
    * The settings surface's planned per-key owned-entry operations. Threaded here
    * (unlike the MCP operations, which ride the GenerateResult's surfacePlans) so
@@ -372,17 +410,13 @@ function generateWorkspace({
 
   // Read + validate agentplan.jsonc ONCE for the whole run, then thread that
   // single snapshot through generate and every surface builder, so all surfaces
-  // are assembled from the same bytes (no read-then-edit-then-read TOCTOU). The
-  // sibling lock and the inherited `extends` bases are separate, less-volatile
-  // files; buildSurfaceInputs still reads those per call.
+  // are assembled from the same bytes (no read-then-edit-then-read TOCTOU).
+  // Every surface also plans against the prior ownership generate read from the
+  // lock, so they agree on what an older lock hands over.
   let userConfig: UserConfig | null
-  let surfaceInputs: SurfaceInputs | null
 
   try {
     userConfig = readUserConfigForSurfaces(resolved)
-    surfaceInputs = userConfig
-      ? buildSurfaceInputs(resolved, { dryRun, config: userConfig })
-      : null
   } catch (error) {
     if (error instanceof UserFacingError) {
       return { ok: false, error: error.message, diagnostics: [] }
@@ -397,11 +431,8 @@ function generateWorkspace({
   // merged config (user + one-level extends) the surface generators do, so it
   // can reject a dangerous config before generate(), the skill generator, or
   // the custom-agents generator ever scan a source or plan a write.
-  if (surfaceInputs && userConfig) {
-    const overlapDiagnostics = validateGenerationInputs(
-      surfaceInputs.rootDir,
-      userConfig,
-    )
+  if (userConfig) {
+    const overlapDiagnostics = validateGenerationInputs(resolved, userConfig)
 
     if (hasErrors(overlapDiagnostics)) {
       return {
@@ -432,10 +463,21 @@ function generateWorkspace({
     throw error
   }
 
+  const { previousArtifacts } = result
+  const surfaceInputs = userConfig
+    ? buildSurfaceInputs(resolved, {
+        dryRun,
+        config: userConfig,
+        previousArtifacts,
+      })
+    : null
   let skillResult: SkillGenerateResult | null
 
   try {
-    skillResult = buildSkillOutputs(surfaceInputs ?? resolved, { dryRun })
+    skillResult = buildSkillOutputs(surfaceInputs ?? resolved, {
+      dryRun,
+      previousArtifacts,
+    })
   } catch (error) {
     // A skill UserFacingError aborts before any diagnostic is emitted and
     // before any write, exactly as the CLI did when it caught this inline: the
@@ -451,33 +493,33 @@ function generateWorkspace({
     ? buildCustomAgentsResult(surfaceInputs, result)
     : null
 
-  // The native-files surface: the fold-resolved `extends` chain
+  // The harness-files surface: the fold-resolved `extends` chain
   // planned into whole-file writes/removals plus the prior lock's native records.
   // Built here beside custom agents, using the same shared surface inputs, so its
   // errors abort before any write exactly as a custom-agent error does. Gated on
-  // the SAME resolved harness set every other surface uses (result.enabledTargets):
+  // the SAME resolved harness set every other surface uses (result.enabledHarnesses):
   // a `to` under a disabled harness's root is not materialized and any prior one
   // is cleaned up, like every whole-file surface.
-  const nativeFilesSurface =
+  const harnessFilesSurface =
     surfaceInputs && userConfig
-      ? buildNativeFilesOutputs({
+      ? buildHarnessFilesOutputs({
           rootDir: surfaceInputs.rootDir,
           userConfig,
           previousArtifacts: surfaceInputs.previousArtifacts,
-          enabledTargets: result.enabledTargets,
+          enabledHarnesses: result.enabledHarnesses,
         })
       : null
 
   // The settings surface: the `(to, key)` fold planned into per-key
   // owned-entry operations. Gated on the SAME resolved harness set generate
-  // computed (result.enabledTargets), and reading the same prior lock artifacts,
-  // so its errors abort before any write exactly as a native-file error does.
+  // computed (result.enabledHarnesses), and reading the same prior lock artifacts,
+  // so its errors abort before any write exactly as a harness-file error does.
   const settingsSurface =
     surfaceInputs && userConfig
       ? buildSettingsOutputs({
           rootDir: surfaceInputs.rootDir,
           userConfig,
-          enabledTargets: result.enabledTargets,
+          enabledHarnesses: result.enabledHarnesses,
           previousArtifacts: surfaceInputs.previousArtifacts,
         })
       : null
@@ -486,7 +528,7 @@ function generateWorkspace({
     ...result.diagnostics,
     ...(skillResult?.diagnostics ?? []),
     ...(customAgentsResult?.diagnostics ?? []),
-    ...(nativeFilesSurface?.diagnostics ?? []),
+    ...(harnessFilesSurface?.diagnostics ?? []),
     ...(settingsSurface?.diagnostics ?? []),
   ]
 
@@ -500,14 +542,14 @@ function generateWorkspace({
     }
   }
 
-  // A native-file config error (a reserved/unattributed `to`, a missing literal
+  // A harness-file config error (a reserved/unattributed `to`, a missing literal
   // source, a binary source, an expansion collision, a bad entry shape) aborts
   // before any write, mirroring the source↔output guard and the custom-agent
   // abort: nothing lands on disk on a rejected native config.
-  if (nativeFilesSurface && hasErrors(nativeFilesSurface.diagnostics)) {
+  if (harnessFilesSurface && hasErrors(harnessFilesSurface.diagnostics)) {
     return {
       ok: false,
-      error: formatNativeFileErrors(nativeFilesSurface.diagnostics),
+      error: formatHarnessFileErrors(harnessFilesSurface.diagnostics),
       diagnostics,
     }
   }
@@ -515,7 +557,7 @@ function generateWorkspace({
   // A settings config error (a reserved/unattributed `to`, a missing/unreadable
   // fragment, a missing key, a non-scalar value, a same-layer duplicate, or a
   // two-spelling target collision) aborts before any write, exactly like the
-  // native-file abort: nothing lands on disk on a rejected settings config.
+  // harness-file abort: nothing lands on disk on a rejected settings config.
   if (settingsSurface && hasErrors(settingsSurface.diagnostics)) {
     return {
       ok: false,
@@ -540,8 +582,8 @@ function generateWorkspace({
           skillResult?.runtime.operations ?? emptyArtifactOperations,
         customAgentOperations:
           customAgentsResult?.operations ?? emptyArtifactOperations,
-        nativeFileOperations:
-          nativeFilesSurface?.operations ?? emptyArtifactOperations,
+        harnessFileOperations:
+          harnessFilesSurface?.operations ?? emptyArtifactOperations,
         settingsOperations: settingsSurface?.operations ?? [],
         settingsMergeOperations: settingsSurface?.mergeOperations ?? [],
       },
@@ -554,11 +596,11 @@ function generateWorkspace({
   }
 
   const skillOutputs: SkillOutputs | null = skillResult
-  const nativeFilesOutputs: NativeFilesOutputs | null = nativeFilesSurface
+  const harnessFilesOutputs: HarnessFilesOutputs | null = harnessFilesSurface
     ? {
-        operations: nativeFilesSurface.operations,
-        desired: nativeFilesSurface.desired,
-        prior: nativeFilesSurface.prior,
+        operations: harnessFilesSurface.operations,
+        desired: harnessFilesSurface.desired,
+        prior: harnessFilesSurface.prior,
       }
     : null
   const settingsOutputs: SettingsOutputs | null = settingsSurface
@@ -578,7 +620,7 @@ function generateWorkspace({
           ledger: customAgentsResult.ledger,
         }
       : null,
-    nativeFilesOutputs,
+    harnessFilesOutputs,
     settingsOutputs,
   })
 
@@ -587,6 +629,32 @@ function generateWorkspace({
   // surface fed, so the CLI emits them through the one diagnostic channel.
   const appliedDiagnostics = [
     ...diagnostics,
+    ...applied.ownedEntryOutcomes
+      .filter(
+        (outcome) =>
+          outcome.surfaceId === 'mcp' && outcome.fileResult === 'declined',
+      )
+      .map(({ rootRelativePath }) =>
+        warning(
+          'mcp-owned-entry-write-declined',
+          `Could not safely update MCP entries in ${rootRelativePath}`,
+          {
+            source: rootRelativePath,
+            detail:
+              'agentplan kept the file and any existing ownership proofs. Check that the file is readable and its MCP server container is an object, then run generate again.',
+          },
+        ),
+      ),
+    ...applied.ownedEntryOutcomes.flatMap((outcome) =>
+      outcome.entries
+        .filter((entry) => entry.reason === 'location-conflict')
+        .map((entry) =>
+          ownedEntryLocationConflictDiagnostic(
+            outcome.rootRelativePath,
+            entry.name,
+          ),
+        ),
+    ),
     ...applied.settingsDeclinedDiagnostics,
     // One non-fatal warning per array element left to the user.
     ...applied.settingsArrayMergeDeclined.map((declined) =>
@@ -667,7 +735,7 @@ function blockedUpdates(
 }
 
 /**
- * Regenerates only the skill surface (runtime symlinks, skills lock, schema),
+ * Regenerates only the skill surface (runtime symlinks, skill lock records, schema),
  * leaving AGENTS.md, MCP files, and harness bridges untouched. Toggling a skill
  * preference or a skill source cannot change any of those, so a full generate
  * would only churn files and slow the round-trip. Returns the same `ok`/`error`
@@ -696,9 +764,7 @@ function generateSkillsWorkspace({
       }
     }
 
-    diagnostics.push(
-      ...validateGenerationInputs(path.dirname(resolved), config),
-    )
+    diagnostics.push(...validateGenerationInputs(resolved, config))
 
     if (hasErrors(diagnostics)) {
       return {
@@ -774,6 +840,7 @@ type ComputeResolvedSkillsResult =
   | {
       kind: 'computed'
       skills: SkillLockEntry[]
+      shadowed: ShadowedSkill[]
       skillsProperty: Record<string, unknown>
       runtimeDiagnostics: Diagnostic[]
     }

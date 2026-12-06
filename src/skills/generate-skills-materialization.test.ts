@@ -162,7 +162,7 @@ test('proxy frontmatter quotes descriptions that contain YAML-sensitive characte
   )
 })
 
-test('marker-era linked standalone packages are replaced with copied packages', () => {
+test("a runtime package that links SKILL.md into its source is the user's", () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
       sources: { global: ['skills'], scoped: [] },
@@ -174,7 +174,7 @@ test('marker-era linked standalone packages are replaced with copied packages', 
     name: 'workspace-meta',
     relativePath: 'skills/workspace-meta',
     root: repoRoot,
-    options: { body: 'Migrated source body.' },
+    options: { body: 'Source body.' },
   })
   const runtimeDir = '/workspace/.agents/skills/workspace-meta'
   const sourceDir = path.posix.join(repoRoot, 'skills/workspace-meta')
@@ -184,9 +184,6 @@ test('marker-era linked standalone packages are replaced with copied packages', 
     path.posix.relative(runtimeDir, path.posix.join(sourceDir, 'SKILL.md')),
     path.posix.join(runtimeDir, 'SKILL.md'),
   )
-  // The marker era linked only SKILL.md, but proved that link against the
-  // source package hash. Generate accepts precisely this old shape once, then
-  // materializes a self-contained copied package.
   fs.writeFileSync(
     path.posix.join(runtimeDir, '.agentplan-owned'),
     `${JSON.stringify({
@@ -195,18 +192,46 @@ test('marker-era linked standalone packages are replaced with copied packages', 
     })}\n`,
   )
 
-  executePlans(generateSkills(options))
+  const result = generateSkills(options)
 
-  expect(fs.lstatSync(runtimeDir).isSymbolicLink()).toBe(false)
+  executePlans(result)
+
+  // Only a copied package proves its marker, so the link stays and no claim
+  // is recorded.
   expect(
     fs.lstatSync(path.posix.join(runtimeDir, 'SKILL.md')).isSymbolicLink(),
-  ).toBe(false)
+  ).toBe(true)
   expect(
-    fs.readFileSync(path.posix.join(runtimeDir, 'SKILL.md'), 'utf8'),
-  ).toContain('Migrated source body.')
-  expect(fs.existsSync(path.posix.join(runtimeDir, '.agentplan-owned'))).toBe(
-    true,
-  )
+    result.runtime.ledger.some((entry) => entry.id === 'skill:workspace-meta'),
+  ).toBe(false)
+})
+
+test("a runtime symlink into a skill source is the user's", () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['skills'], scoped: [] },
+      skills: { '*': 'enabled' },
+    },
+  })
+
+  writeSkill({
+    name: 'workspace-meta',
+    relativePath: 'skills/workspace-meta',
+    root: repoRoot,
+  })
+  const runtimeDir = '/workspace/.agents/skills/workspace-meta'
+
+  fs.mkdirSync(path.posix.dirname(runtimeDir), { recursive: true })
+  fs.symlinkSync('../../skills/workspace-meta', runtimeDir)
+
+  const result = generateSkills(options)
+
+  executePlans(result)
+
+  expect(fs.readlinkSync(runtimeDir)).toBe('../../skills/workspace-meta')
+  expect(
+    result.runtime.ledger.some((entry) => entry.id === 'skill:workspace-meta'),
+  ).toBe(false)
 })
 
 test('generated proxies are refreshed without package-local markers', () => {
@@ -409,7 +434,7 @@ test('user-owned scoped-looking runtime packages are preserved', () => {
   )
 })
 
-test('generated schema includes concrete skill and wildcard autocomplete', () => {
+test('generated schema includes each skill name and path and each source root glob', () => {
   const { options, repoRoot } = createSkillWorkspace()
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
@@ -426,67 +451,21 @@ test('generated schema includes concrete skill and wildcard autocomplete', () =>
   executePlans(result)
 
   const schema = result.schema as UserSkillsSchema
+  const properties = schema.skillsProperty.properties
 
-  expectUserPreferenceSchemaProperty(schema.skillsProperty.properties['*'])
+  expectUserPreferenceSchemaProperty(properties['*'])
+  expectUserPreferenceSchemaProperty(properties['frontend/.agents/skills/**'])
+  expectUserPreferenceSchemaProperty(properties['frontend-customer-facing'])
   expectUserPreferenceSchemaProperty(
-    schema.skillsProperty.properties['frontend:*'],
+    properties['frontend/.agents/skills/customer-facing'],
   )
-  expectUserPreferenceSchemaProperty(
-    schema.skillsProperty.properties['frontend-customer-facing'],
-  )
-  expectUserPreferenceSchemaProperty(
-    schema.skillsProperty.properties['frontend:customer-facing'],
+  expect(properties['frontend-customer-facing'].description).toMatch(
+    /Public skill name\. Path: frontend\/\.agents\/skills\/customer-facing\./,
   )
   expect(
-    schema.skillsProperty.properties['frontend-customer-facing'].description,
-  ).toMatch(
-    /Public skill name\. Source: frontend:\.agents\/skills\/customer-facing\./,
-  )
-  expect(
-    schema.skillsProperty.properties['frontend:customer-facing'].description,
-  ).toMatch(/Source: frontend:\.agents\/skills\/customer-facing\./)
-  expect(
-    schema.skillsProperty.properties['frontend:.agents/skills/customer-facing'],
-  ).toBeUndefined()
-})
-
-test('generated schema suggests cross-repo skill wildcard only when useful', () => {
-  const { options, repoRoot } = createSkillWorkspace({
-    repos: [
-      { name: 'workspace', github: 'example-org/workspace' },
-      { name: 'frontend', github: 'example-org/frontend' },
-      { name: 'libraries', github: 'example-org/libraries' },
-    ],
-  })
-
-  fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
-  fs.mkdirSync(path.posix.join(repoRoot, 'libraries'), { recursive: true })
-  writeSkill({
-    name: 'shared',
-    relativePath: 'frontend/.agents/skills/shared',
-    root: repoRoot,
-  })
-  writeSkill({
-    name: 'shared',
-    relativePath: 'libraries/.agents/skills/shared',
-    root: repoRoot,
-  })
-  writeSkill({
-    name: 'only-frontend',
-    relativePath: 'frontend/.agents/skills/only-frontend',
-    root: repoRoot,
-  })
-
-  const result = generateWithInventory(options)
-
-  executePlans(result)
-
-  const schema = result.schema as UserSkillsSchema
-
-  expectUserPreferenceSchemaProperty(
-    schema.skillsProperty.properties['*:shared'],
-  )
-  expect(schema.skillsProperty.properties['*:only-frontend']).toBeUndefined()
+    properties['frontend/.agents/skills/customer-facing'].description,
+  ).toMatch(/Skill path\. Public name: frontend-customer-facing\./)
+  expect(Object.keys(properties).filter((key) => key.includes(':'))).toEqual([])
 })
 
 test('generated schema includes skillset keys from skill frontmatter', () => {
@@ -529,7 +508,7 @@ test('generated schema includes skillset keys from skill frontmatter', () => {
 
 test('disabled skills stay in the lock but are not materialized', () => {
   const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*:*': 'disabled' },
+    userSkills: { '*': 'disabled' },
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
@@ -548,7 +527,7 @@ test('disabled skills stay in the lock but are not materialized', () => {
   expect(result.lock).toMatchObject([
     {
       name: 'frontend-customer-facing',
-      source: 'frontend:.agents/skills/customer-facing',
+      sourcePath: 'frontend/.agents/skills/customer-facing',
       enabled: false,
       materialization: 'proxied',
     },
@@ -597,7 +576,7 @@ test('renamed source skills replace stale generated proxy surfaces', () => {
   expect(result.lock).toMatchObject([
     {
       name: 'frontend-new-name',
-      source: 'frontend:.agents/skills/new-name',
+      sourcePath: 'frontend/.agents/skills/new-name',
       enabled: true,
       materialization: 'proxied',
     },
@@ -880,7 +859,7 @@ test('deleted source skills are removed from lock and generated runtime links', 
 test('user-owned concrete preferences are preserved after a source skill is removed', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
-      'frontend:temporary': 'enabled',
+      'frontend/.agents/skills/temporary': 'enabled',
     },
   })
 
@@ -910,7 +889,7 @@ test('user-owned concrete preferences are preserved after a source skill is remo
 
   expect(result.lock).toEqual([])
   expect(options.skills).toMatchObject({
-    'frontend:temporary': 'enabled',
+    'frontend/.agents/skills/temporary': 'enabled',
   })
 })
 

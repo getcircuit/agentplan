@@ -38,15 +38,12 @@ export type CliContext = {
 }
 
 /** Walks upward from startDir to find the nearest agentplan config, stopping at home or filesystem root. */
-export function findWorkspaceConfig(
-  startDir = process.cwd(),
-  fileNames = defaultConfigFileNames,
-): string | null {
+export function findWorkspaceConfig(startDir = process.cwd()): string | null {
   let currentDir = path.resolve(startDir)
   const homeDir = path.resolve(os.homedir())
 
   while (true) {
-    for (const configFileName of fileNames) {
+    for (const configFileName of defaultConfigFileNames) {
       const configPath = path.join(currentDir, configFileName)
 
       if (fs.existsSync(configPath)) {

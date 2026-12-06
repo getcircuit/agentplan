@@ -4,7 +4,7 @@ agentplan turns one `agentplan.jsonc` into AGENTS.md, harness bridges, skills an
 
 ## Find the right doc
 
-- Config shape, CLI, `sources.files`, `sources.settings` -> [docs/usage.md](docs/usage.md)
+- Config shape, CLI, `sources.harnessFiles`, `sources.settings` -> [docs/usage.md](docs/usage.md)
 - Instruction sources, exclusions, globs -> [docs/instructions.md](docs/instructions.md)
 - Custom agents and trait translation -> [docs/custom-agents.md](docs/custom-agents.md)
 - How generate plans and writes, ownership, clean, failure model -> [docs/architecture.md](docs/architecture.md)
@@ -12,13 +12,15 @@ agentplan turns one `agentplan.jsonc` into AGENTS.md, harness bridges, skills an
 - Dashboard styling -> [ui/DESIGN.md](ui/DESIGN.md)
 - `src/vendor/` -> [docs/vendoring.md](docs/vendoring.md)
 - Releases -> [docs/releasing.md](docs/releasing.md)
+- Upgrading a 1.x project -> [docs/migrating-to-2.0.md](docs/migrating-to-2.0.md)
 
 ## Build and check
 
 - Use `yarn`, never `npm`.
 - Run `yarn check` before handing work back. CI also fails if `yarn vendor` changes `src/vendor/` or `install.sh` fails ShellCheck.
 - Commit a bump file from `yarn bumpy add` in every PR into `main`; use `--empty` when the change needs no release.
-- After changing the harness registry, run `yarn gen:support-table`.
+- After changing the harness registry, run `yarn gen:support-table` and `yarn gen:config-schema`.
+- After changing a valibot config schema, run `yarn gen:config-schema`; `src/user-config.schema.json` is its generated editor schema.
 
 ## Runtime constraints
 

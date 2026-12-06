@@ -6,9 +6,12 @@
 // matches what regenerating from current sources would own. State is projected,
 // never persisted beyond the ledger.
 
-import type { AgentId } from '../agents/contract.ts'
+import fs from 'node:fs'
+import path from 'node:path'
+
+import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
-import { error as diagError } from '../diagnostics.ts'
+import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { generateCustomAgents } from './generate.ts'
 import type { CustomAgentSources } from './sources.ts'
@@ -22,8 +25,8 @@ type DoctorCustomAgentsOptions = {
   sources: CustomAgentSources | undefined
   /** The user config's `extends` chain, so inherited sources resolve (fix #4). */
   extends?: string | string[]
-  /** The resolved enabled-harness set (resolveAgentGate verdict, fix #1). */
-  enabledTargets: Set<AgentId>
+  /** The resolved enabled-harness set (resolveHarnessGate verdict, fix #1). */
+  enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
   /** The raw `sources.customAgents` config slice, for shape validation. */
   rawCustomAgentsSource: unknown
@@ -62,7 +65,7 @@ function validateSourceShape(raw: unknown, diagnostics: Diagnostic[]): void {
 /**
  * Re-plans the custom-agents surface and reports drift: every ownership id the
  * fresh plan wants but the lock lacks (a regenerate is owed), and every
- * `custom-agent:*` lock entry the fresh plan no longer wants (stale). This is
+ * `custom-agent:*` lock entry the fresh plan no longer wants (orphaned). This is
  * the same drift the generic ledger check would surface after a regenerate;
  * surfacing it here lets `doctor` flag the need before any write.
  */
@@ -77,7 +80,7 @@ function doctorCustomAgents(
     rootDir: options.rootDir,
     sources: options.sources,
     extends: options.extends,
-    enabledTargets: options.enabledTargets,
+    enabledHarnesses: options.enabledHarnesses,
     previousArtifacts: options.previousArtifacts,
   })
 
@@ -91,26 +94,45 @@ function doctorCustomAgents(
       .map((entry) => entry.id),
   )
 
-  for (const id of desiredIds) {
-    if (!lockedIds.has(id)) {
+  for (const entry of result.ledger) {
+    if (lockedIds.has(entry.id)) continue
+
+    // generate never overwrites a file the lock does not claim, so rerunning it
+    // cannot fix an occupied path.
+    if (pathExists(path.join(options.rootDir, entry.path))) {
       diagnostics.push(
-        diagError(
-          'custom-agent-target-skipped',
-          `custom agent artifact not yet generated: ${id}`,
+        diagWarning(
+          'custom-agent-file-unowned',
+          `custom agent ${entry.id} is blocked by a file agentplan did not write`,
           {
-            fix: { kind: 'run', command: 'agentplan generate' },
+            source: entry.path,
+            fix: {
+              kind: 'note',
+              text: 'Delete the file if agentplan should write it, then run agentplan generate.',
+            },
           },
         ),
       )
+      continue
     }
+
+    diagnostics.push(
+      diagError(
+        'custom-agent-not-generated',
+        `custom agent artifact not yet generated: ${entry.id}`,
+        {
+          fix: { kind: 'run', command: 'agentplan generate' },
+        },
+      ),
+    )
   }
 
   for (const id of lockedIds) {
     if (!desiredIds.has(id)) {
       diagnostics.push(
         diagError(
-          'custom-agent-target-skipped',
-          `stale custom agent ownership in lock: ${id}`,
+          'custom-agent-orphaned-record',
+          `orphaned custom agent record in lock: ${id}`,
           {
             fix: { kind: 'run', command: 'agentplan generate' },
           },
@@ -120,6 +142,17 @@ function doctorCustomAgents(
   }
 
   return { diagnostics }
+}
+
+/** Reports whether anything, including a dangling symlink, sits at a path. */
+function pathExists(absolutePath: string): boolean {
+  try {
+    fs.lstatSync(absolutePath)
+
+    return true
+  } catch {
+    return false
+  }
 }
 
 export { doctorCustomAgents }

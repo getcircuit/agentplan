@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { agentLabel, AGENT_IDS, isAgentId } from './agents/index.ts'
-import type { AgentId } from './agents/contract.ts'
-import { readLockOwnedArtifacts } from './apply.ts'
+import { HARNESS_IDS, HARNESSES, harnessLabel } from './agents/index.ts'
+import type { HarnessId } from './agents/contract.ts'
+import { readLockOwnedArtifacts } from './lock.ts'
 import { doctorOwnedEntriesOnDisk } from './artifacts/doctor.ts'
 import {
   configLayer,
@@ -17,30 +17,46 @@ import {
   IMPLICIT_CUSTOM_AGENT_SOURCE,
   resolveCustomAgentSourcePaths,
 } from './custom-agents/sources.ts'
-import { resolveAgentGate } from './gate.ts'
-import type { TargetPreference } from './gate.ts'
+import { resolveHarnessGate } from './gate.ts'
+import type { HarnessPreference } from './gate.ts'
 import {
   excludesOutput,
   instructionSourceKey,
   resolveInstructionPath,
   resolveInstructions,
 } from './instructions.ts'
+import { configEditLockRefusal } from './config-pipeline.ts'
 import { projectIssues } from './issues.ts'
 import type { ProjectedIssue } from './issues.ts'
-import { inheritedConfigWarnings } from './generate.ts'
+import {
+  detectInstalledHarnesses,
+  inheritedConfigWarnings,
+} from './generate.ts'
 import { list } from './list.ts'
 import type { ListResult } from './list.ts'
 import { listSkills } from './skills/index.ts'
 import type { ListSkillsResult } from './skills/index.ts'
 import {
   classifyPreferenceKey,
+  mergeSkillPreferences,
   parseSkillFile,
+  pathGlobKeyUnder,
+  preferenceKeyIdentity,
   resolveSourcePath,
   ruleKeyLabel,
+  runtimeDirectoryName,
 } from './skills/skill-helpers.ts'
+import { isSafeRuntimeName } from './artifacts/ledger.ts'
+import type { OwnedEntryArtifact } from './artifacts/ledger.ts'
+import {
+  normalizedRelativePath,
+  resolveUserPath,
+  siblingGeneratedPath,
+} from './paths.ts'
 import type { RuleKind } from './skills/skill-helpers.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
-import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
+import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/ledger-ids.ts'
+import { resolveMcpOwnedEntryStrategy } from './mcp/owned-entry-resolver.ts'
 import type { McpServer } from './mcp/validator.ts'
 import { parse } from './vendor/jsonc-parser.mjs'
 import { isRecord } from './validation.ts'
@@ -72,13 +88,13 @@ type ResolvedState = {
   config: {
     path: string
     skills: ResolvedSkill[]
-    targets: ResolvedTarget[]
+    harnesses: ResolvedHarness[]
     skillsets: ResolvedSkillset[]
     mcp: ResolvedMcpServer[]
     sources: { skills: ResolvedSource[]; instructions: ResolvedSource[] }
     /**
-     * The merged skill preference rules (global `*`, namespace `ns:*`, `source:`,
-     * `skillset:`, and exact keys), each with provenance. The UI reads this to
+     * The merged skill preference rules (`*`, path globs, names, `skillset:`,
+     * and exact paths), each with provenance. The UI reads this to
      * show group-rule state and the user's override set, and to drive bulk
      * enable/disable (write a wildcard rule) and reset-to-default (unset a rule).
      */
@@ -95,14 +111,15 @@ type ResolvedState = {
   disk: {
     /**
      * The narrow UI-facing view of materialized MCP state: only the drift fact
-     * the dashboard renders (which declared servers' artifacts diverged from the
-     * plan), never the raw per-target MCP internals. Null when nothing is
+     * the dashboard renders (which declared servers' artifacts drifted from the
+     * plan), never the raw per-surface MCP internals. Null when nothing is
      * generated.
      */
     mcp: ResolvedMcpDisk | null
   }
   environment: {
-    agents: ResolvedUniversalAgent[]
+    /** Every registered harness and whether it looks installed right now. */
+    harnesses: ResolvedHarnessDetection[]
   }
   customAgents: ResolvedCustomAgents
   /**
@@ -135,54 +152,53 @@ type ResolvedMcpDisk = {
 type ResolvedCustomAgents = {
   /** Declared custom-agent source roots, inherited first then user. */
   sources: ResolvedSource[]
-  /** Resolved canonical agents with their per-harness target rows. */
+  /** Resolved canonical agents with their per-harness rows. */
   agents: CustomAgentRow[]
 }
 
-/** A natively-supported agent (reads AGENTS.md directly, no bridge), with its display name. */
-type ResolvedUniversalAgent = {
-  id: string
+/** A registered harness with its display name and live detection. */
+type ResolvedHarnessDetection = {
+  id: HarnessId
   label: string
   detected: boolean
 }
 
-/** A skill plus its authored description and the preference rule that resolved it. */
+/**
+ * A skill plus its authored description and the preference rule that resolved
+ * it. `materialization` is the planned mode (copied or proxied) only while the
+ * skill's runtime entry is on disk, and undefined otherwise; see
+ * {@link materializationOnDisk}.
+ */
 type ResolvedSkill = ListSkillsResult['skills'][number] & {
   description: string | null
   skillsets: string[]
-  /**
-   * The authoritative sourceOwner-derived namespace. The lock carries it (the
-   * same one `source` is minted from); older locks may lack it, so we fall back
-   * to the namespace half of `source`. The UI groups by this rather than
-   * re-splitting `source` itself.
-   */
-  namespace: string
   /** The matching preference rule, or null when nothing matched (default off). */
-  reason: { pattern: string; via: string; kind: RuleKind; label: string } | null
+  reason: { pattern: string; kind: RuleKind; label: string } | null
   /** Provenance of the winning rule; null when no rule matched (default off). */
   provenance: Provenance | null
   /**
    * The configured skill source root this skill was discovered under (its `path`,
-   * literal or glob), or null when no declared root claims it. The UI reads this
-   * to list a root's members instead of re-deriving membership from `sourcePath`.
+   * literal or glob), or null when no declared root claims it. The UI groups
+   * skills by this and lists a root's members instead of re-deriving membership
+   * from `sourcePath`.
    */
   sourceRoot: string | null
 }
 
-/** An agent gate keyed to its explicit config preference (or inherit when unset). */
-type ResolvedTarget = {
-  agentId: string
-  /** The human-facing harness label from the registry (the agent id's `label`). */
+/** A harness gate keyed to its explicit config preference (or inherit when unset). */
+type ResolvedHarness = {
+  harnessId: string
+  /** The human-facing harness label from the registry. */
   label: string
   state: 'disabled' | 'enabled' | 'inherit'
-  /** Best-effort: whether the tool looks installed and its bridge is active. */
-  active: boolean
+  /** Best-effort: whether the harness looks installed on this machine now. */
+  detected: boolean
   provenance: Provenance
   /**
-   * The effective enabled verdict the engine's gate computes (resolveAgentGate:
+   * The effective enabled verdict the engine's gate computes (resolveHarnessGate:
    * explicit-enabled wins over detection, explicit-disabled loses, otherwise
    * detection decides). The UI reads this instead of re-deriving the gate from
-   * `state` and `active`, then layers a pending optimistic toggle on top of it.
+   * `state` and `detected`, then layers a pending optimistic toggle on top of it.
    */
   effectiveEnabled: boolean
 }
@@ -195,7 +211,7 @@ type ResolvedSkillset = {
 
 /**
  * One merged skill preference rule. `key` is the raw preference key (`*`,
- * `frontend:*`, `source:./skills`, `skillset:x`, or an exact skill key). A
+ * `skills/**`, `team-ask`, `skillset:x`, or an exact skill path). A
  * `file:` pin reads as `enabled`. `provenance` is `user` when the key is in this
  * workspace's own file.
  */
@@ -220,7 +236,7 @@ type ResolvedMcpServer = {
   type: 'local' | 'remote' | null
   enabled: boolean
   provenance: Provenance
-  materializedTargets: string[]
+  materializedHarnesses: string[]
   /** Local transport, non-secret. */
   command?: string
   args?: string[]
@@ -245,7 +261,7 @@ type ResolvedSource = {
   path: string
   provenance: Provenance
   /** Instruction sources only: dedicated bridge audiences; absent means universal. */
-  targets?: AgentId[]
+  harnesses?: HarnessId[]
   /** Instruction sources only: stable identity when one path has several audiences. */
   key?: string
   /**
@@ -254,8 +270,13 @@ type ResolvedSource = {
    * so the UI marks it as implicit rather than as a removable inherited source.
    */
   implicit?: boolean
-  /** Skill sources only: `global` links the skill directly, `scoped` namespaces it. */
+  /** Skill sources only: `global` links the skill directly, `scoped` prefixes its name with its folder. */
   exposure?: 'global' | 'scoped'
+  /**
+   * Skill sources only: the path glob key that selects every skill under this
+   * root, which the group master writes.
+   */
+  ruleKey?: string
   /** Skill sources only: whether `path` is a glob, decided once in core so the UI never re-tests it. */
   isGlob?: boolean
   /**
@@ -295,29 +316,16 @@ type InstructionResolution =
   | 'matches-nothing'
   | 'not-found'
 
-/** Parses a lock `matchedBy` value (`manifest:frontend:*`) into its rule, origin, and the rule's cascade kind. */
+/** Reads a lock `matchedBy` value, the preference key that set a skill's state, into its rule and the rule's cascade kind. */
 function parseReason(
   matchedBy: unknown,
-): { pattern: string; via: string; kind: RuleKind; label: string } | null {
+): { pattern: string; kind: RuleKind; label: string } | null {
   if (typeof matchedBy !== 'string' || matchedBy === '') return null
-  const separator = matchedBy.indexOf(':')
-
-  if (separator === -1) {
-    return {
-      pattern: matchedBy,
-      via: '',
-      kind: classifyPreferenceKey(matchedBy),
-      label: ruleKeyLabel(matchedBy),
-    }
-  }
-
-  const pattern = matchedBy.slice(separator + 1)
 
   return {
-    via: matchedBy.slice(0, separator),
-    pattern,
-    kind: classifyPreferenceKey(pattern),
-    label: ruleKeyLabel(pattern),
+    pattern: matchedBy,
+    kind: classifyPreferenceKey(matchedBy),
+    label: ruleKeyLabel(matchedBy),
   }
 }
 
@@ -341,6 +349,32 @@ function recordAt(
   return isRecord(value) ? value : {}
 }
 
+/**
+ * The skill's materialization mode as it stands on disk: the planned mode when
+ * `.agents/skills/<name>/SKILL.md` exists, otherwise undefined. The skills plan
+ * always names a mode, even for a disabled or never-generated skill, so the
+ * dashboard reads this instead to tell which skills harnesses can see.
+ */
+function materializationOnDisk(
+  repoRoot: string,
+  skill: ListSkillsResult['skills'][number],
+): string | undefined {
+  if (typeof skill.name !== 'string') return undefined
+
+  const runtimeName = runtimeDirectoryName(skill.name)
+
+  if (!isSafeRuntimeName(runtimeName)) return undefined
+
+  const skillFile = path.join(
+    repoRoot,
+    '.agents/skills',
+    runtimeName,
+    'SKILL.md',
+  )
+
+  return fs.existsSync(skillFile) ? skill.materialization : undefined
+}
+
 /** Resolves one skill: its description, skillsets, the rule that matched, and that rule's provenance. */
 function resolveSkill(
   repoRoot: string,
@@ -356,9 +390,9 @@ function resolveSkill(
 
   const base: ResolvedSkill = {
     ...skill,
+    materialization: materializationOnDisk(repoRoot, skill),
     description: null,
     skillsets: [],
-    namespace: skill.namespace ?? (skill.source ?? '').split(':')[0] ?? '',
     reason,
     provenance,
     // Tagged after the skill sources resolve (resolveState), since membership
@@ -392,44 +426,29 @@ function resolveSkillsPlan(configPath: string): ListSkillsResult | null {
 }
 
 /**
- * Every known agent gate, keyed to its explicit user preference and best-effort
- * active state, plus the effective enabled verdict the engine's gate computes.
- * `preferences` is the user's own `targets` map (so `state`/`provenance` reflect
- * user intent); `mergedTargets` is the inherited-then-user map the gate runs on,
- * so `effectiveEnabled` matches what generation would write and the UI never
- * re-derives the gate.
+ * Every registered harness gate, keyed to its explicit user preference and live
+ * detection, plus the effective enabled verdict the engine's gate computes.
+ * `preferences` is the user's own `harnesses` map (so `state`/`provenance`
+ * reflect user intent); `mergedHarnesses` is the inherited-then-user map the
+ * gate runs on, so `effectiveEnabled` matches what generation would write and
+ * the UI never re-derives the gate.
  */
-function resolveTargets(
-  instruction: ListResult | null,
+function resolveHarnessRows(
+  detection: ResolvedHarnessDetection[],
   preferences: Record<string, unknown>,
-  mergedTargets: Record<string, TargetPreference>,
-): ResolvedTarget[] {
-  if (!instruction) return []
-  const activeById = new Map<string, boolean>()
-
-  for (const [agentId, harness] of Object.entries(instruction.harnesses)) {
-    activeById.set(agentId, harness.active)
-  }
-
-  for (const agent of instruction.universalAgents) {
-    activeById.set(agent.id, agent.detected)
-  }
-
-  return [...activeById.entries()].map(([agentId, active]) => {
-    const value = preferences[agentId]
+  mergedHarnesses: Record<string, HarnessPreference>,
+): ResolvedHarness[] {
+  return detection.map(({ id, label, detected }) => {
+    const value = preferences[id]
 
     return {
-      agentId,
-      label: agentLabel(agentId),
+      harnessId: id,
+      label,
       state: value === 'enabled' || value === 'disabled' ? value : 'inherit',
-      active,
-      provenance: agentId in preferences ? 'user' : 'inherited',
-      // The lock's harness keys are untrusted strings; only resolve the gate for
-      // ids the registry knows, so an unknown key reads as not-enabled without a
-      // blind cast to AgentId.
+      detected,
+      provenance: id in preferences ? 'user' : 'inherited',
       effectiveEnabled:
-        isAgentId(agentId) &&
-        resolveAgentGate(agentId, mergedTargets, active).value === 'enabled',
+        resolveHarnessGate(id, mergedHarnesses, detected).value === 'enabled',
     }
   })
 }
@@ -477,7 +496,7 @@ function resolveMcpServers(
   const materializedByName = new Map(
     (instruction?.mcp.servers ?? []).map((server) => [
       server.name,
-      server.materializedTargets,
+      server.materializedHarnesses,
     ]),
   )
 
@@ -492,7 +511,7 @@ function resolveMcpServers(
         type: def.type ?? null,
         enabled: def.enabled,
         provenance: provenanceOf(name),
-        materializedTargets: materializedByName.get(name) ?? [],
+        materializedHarnesses: materializedByName.get(name) ?? [],
         ...nonSecretDef(def),
       }))
   }
@@ -502,7 +521,7 @@ function resolveMcpServers(
     type: server.type ?? null,
     enabled: server.enabled,
     provenance: provenanceOf(server.name),
-    materializedTargets: server.materializedTargets,
+    materializedHarnesses: server.materializedHarnesses,
   }))
 }
 
@@ -628,21 +647,21 @@ function resolveSources(
   const instructions: ResolvedSource[] = plan.declarations.map(
     ({ source, isGlob, matches }) => {
       const key = instructionSourceKey(source)
-      const audience = source.targets ?? [null]
+      const audience = source.harnesses ?? [null]
       const files = matches
         .filter((match) => contributors.has(match))
         .map((match) => match.path)
       const matched = matches.map((match) => match.path)
       const excluded = matches
         .filter((match) =>
-          audience.every((target) => excludesOutput(match, target)),
+          audience.every((output) => excludesOutput(match, output)),
         )
         .map((match) => match.path)
       const covered = files.length === 0 && matched.length > excluded.length
 
       return {
         path: source.pattern,
-        ...(source.targets ? { key, targets: source.targets } : {}),
+        ...(source.harnesses ? { key, harnesses: source.harnesses } : {}),
         provenance: userKeys.has(key) ? 'user' : 'inherited',
         match: {
           files,
@@ -675,7 +694,14 @@ function resolveSources(
         userRoots: user.skillSources[exposure],
         exposure,
         repoRoot,
-      }),
+      }).map((source) => ({
+        ...source,
+        ruleKey: pathGlobKeyUnder(
+          normalizedRelativePath(
+            path.relative(repoRoot, resolveUserPath(repoRoot, source.path)),
+          ),
+        ),
+      })),
     )
   }
 
@@ -712,20 +738,18 @@ function sourceRootFor(
 }
 
 /**
- * The merged skill preference rules (inherited then user, user winning per key),
- * each tagged with provenance. A `file:` pin resolves to `enabled`. Keeps the
- * raw key so the UI can classify it (`*`, `ns:*`, `source:`, `skillset:`, exact).
+ * The merged skill preference rules, each tagged with provenance: `user` when
+ * the user config declares the key, else `inherited`. A `file:` pin resolves
+ * to `enabled`. Keeps the raw key and its classified kind.
  */
 function resolvePreferences(
-  inherited: Record<string, unknown>,
+  merged: Record<string, unknown>,
   user: Record<string, unknown>,
 ): ResolvedPreference[] {
-  const keys = new Set([...Object.keys(inherited), ...Object.keys(user)])
   const out: ResolvedPreference[] = []
 
-  for (const key of keys) {
+  for (const [key, raw] of Object.entries(merged)) {
     const provenance: Provenance = key in user ? 'user' : 'inherited'
-    const raw = key in user ? user[key] : inherited[key]
     // Anything that is not the literal "disabled" enables the skill: "enabled"
     // and any `file:<path>` pin both mean on.
     const state = raw === 'disabled' ? 'disabled' : 'enabled'
@@ -737,67 +761,40 @@ function resolvePreferences(
 }
 
 /**
- * The state each group key falls back to with its own rule removed, so the UI
- * can write group rules minimally without re-deriving the cascade. For each
- * group key the ambient is the winning rule among the keys STRICTLY BELOW it:
- *
- * - A namespace group `<ns>:*` (tier 2) sits above the global default (`*`,
- *   tier 0) and any `source:<root>` rule (tier 1) whose root owns that namespace
- *   (some skill has that namespace and source root). A matching `source:` rule
- *   beats `*`, so the ambient is that source rule's state, else the global
- *   default, else `'disabled'`.
- * - A source-root group `source:<root>` (tier 1) has only the global default
- *   below it, so its ambient is the global default's state, else `'disabled'`.
- *
- * Higher tiers (cross-cutting, skillset, exact) are at or above the group tiers
- * and are member-level, so they are correctly not part of a group's ambient.
+ * The state each source root's group key falls back to with the user's own
+ * rule for that key removed, so the UI can write group rules minimally
+ * without re-deriving the cascade. The user rule goes in either `./` spelling;
+ * what remains is an inherited rule for the same key (in either spelling),
+ * else the merged default `*`, else `'disabled'`. Names, skillsets and exact
+ * paths rank above a group key and are member-level, so they are not part of
+ * a group's ambient.
  */
 function groupAmbients(
-  preferences: Array<Pick<ResolvedPreference, 'key' | 'state' | 'kind'>>,
-  skills: Array<Pick<ResolvedSkill, 'namespace' | 'sourceRoot'>>,
-  sources: { skills: Array<Pick<ResolvedSource, 'path'>> },
+  inheritedSkills: Record<string, unknown>,
+  userSkills: Record<string, unknown>,
+  sources: { skills: Array<Pick<ResolvedSource, 'ruleKey'>> },
 ): Record<string, 'enabled' | 'disabled'> {
-  const globalDefault =
-    preferences.find((preference) => preference.kind === 'default')?.state ??
-    'disabled'
-
-  const nsRoots = new Map<string, Set<string>>()
-
-  for (const skill of skills) {
-    if (skill.sourceRoot === null) continue
-    const roots = nsRoots.get(skill.namespace) ?? new Set<string>()
-
-    roots.add(skill.sourceRoot)
-    nsRoots.set(skill.namespace, roots)
-  }
-
-  const sourcePrefs = new Map<string, 'enabled' | 'disabled'>()
-
-  for (const preference of preferences) {
-    if (preference.kind === 'source') {
-      sourcePrefs.set(preference.key.slice('source:'.length), preference.state)
-    }
-  }
-
   const ambients: Record<string, 'enabled' | 'disabled'> = {}
 
-  for (const ns of nsRoots.keys()) {
-    let state = globalDefault
-
-    for (const root of nsRoots.get(ns) ?? []) {
-      const sourceState = sourcePrefs.get(root)
-
-      if (sourceState !== undefined) {
-        state = sourceState
-        break
-      }
-    }
-
-    ambients[`${ns}:*`] = state
-  }
-
   for (const root of sources.skills) {
-    ambients[`source:${root.path}`] = globalDefault
+    if (root.ruleKey === undefined) continue
+    const identity = preferenceKeyIdentity(root.ruleKey)
+    const userWithoutGroup = Object.fromEntries(
+      Object.entries(userSkills).filter(
+        ([key]) => preferenceKeyIdentity(key) !== identity,
+      ),
+    )
+    const merged = mergeSkillPreferences(inheritedSkills, userWithoutGroup)
+    const fallbackKey =
+      Object.keys(merged).find(
+        (key) => preferenceKeyIdentity(key) === identity,
+      ) ?? ('*' in merged ? '*' : undefined)
+
+    // Anything other than the literal "disabled" enables, as in resolvePreferences.
+    ambients[root.ruleKey] =
+      fallbackKey !== undefined && merged[fallbackKey] !== 'disabled'
+        ? 'enabled'
+        : 'disabled'
   }
 
   return ambients
@@ -829,43 +826,45 @@ function resolveSkillsets(
 }
 
 /**
- * The resolved enabled-harness set, derived exactly as generation derives it
- * (resolveAgentGate per agent id: explicit-enabled wins over detection,
- * explicit-disabled loses, otherwise detection decides). Merged targets are
- * inherited-then-user; detection comes from the same lock-backed `list()`
- * projection the rest of resolveState reads, so the custom-agents surface gate
- * here agrees with what generate would compute.
+ * Every registered harness with its live detection, in registry order. Neither
+ * depends on the lock, so the list is complete before the first generate and
+ * beside a lock from another version.
  */
-function resolveEnabledTargets(
-  instruction: ListResult | null,
-  mergedTargets: Record<string, TargetPreference>,
-): Set<AgentId> {
-  const detected = new Map<string, boolean>()
+function resolveHarnessDetection(
+  detected: Set<HarnessId>,
+): ResolvedHarnessDetection[] {
+  return HARNESSES.map((harness) => ({
+    id: harness.id,
+    label: harnessLabel(harness.id),
+    detected: detected.has(harness.id),
+  }))
+}
 
-  for (const [agentId, harness] of Object.entries(
-    instruction?.harnesses ?? {},
-  )) {
-    detected.set(agentId, harness.active)
-  }
-
-  for (const agent of instruction?.universalAgents ?? []) {
-    detected.set(agent.id, agent.detected)
-  }
-
-  return new Set<AgentId>(
-    AGENT_IDS.filter(
-      (agentId) =>
-        resolveAgentGate(agentId, mergedTargets, detected.get(agentId) ?? false)
+/**
+ * The resolved enabled-harness set, derived exactly as generation derives it
+ * (resolveHarnessGate per harness id: explicit-enabled wins over detection,
+ * explicit-disabled loses, otherwise detection decides). Merged harnesses are
+ * inherited-then-user and `detected` is the live probe, so the custom-agents
+ * surface gate here agrees with what generate would compute.
+ */
+function resolveEnabledHarnesses(
+  detected: Set<HarnessId>,
+  mergedHarnesses: Record<string, HarnessPreference>,
+): Set<HarnessId> {
+  return new Set<HarnessId>(
+    HARNESS_IDS.filter(
+      (harnessId) =>
+        resolveHarnessGate(harnessId, mergedHarnesses, detected.has(harnessId))
           .value === 'enabled',
     ),
   )
 }
 
-/** Keeps only the `'enabled' | 'disabled'` target preference values; ignores the rest. */
-function targetPreferenceMap(
+/** Keeps only the `'enabled' | 'disabled'` harness preference values; ignores the rest. */
+function harnessPreferenceMap(
   raw: Record<string, unknown>,
-): Record<string, TargetPreference> {
-  const out: Record<string, TargetPreference> = {}
+): Record<string, HarnessPreference> {
+  const out: Record<string, HarnessPreference> = {}
 
   for (const [key, value] of Object.entries(raw)) {
     if (value === 'enabled' || value === 'disabled') out[key] = value
@@ -933,7 +932,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const user = configLayer(userConfig)
   const inherited = loadInheritedConfig(repoRoot, userConfig.extends)
   const skillPreferences = recordAt(userConfig, 'skills')
-  const targetPreferences = user.targets
+  const harnessPreferences = user.harnesses
   const userMcp = user.mcp
   const userSkillKeys = new Set(Object.keys(skillPreferences))
 
@@ -958,19 +957,29 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
       : resolved
   })
 
-  const preferences = resolvePreferences(inherited.skills, user.skills)
+  // The preferences generation applies, so a base key a user `*` drops is
+  // not shown.
+  const preferences = resolvePreferences(
+    mergeSkillPreferences(inherited.skills, user.skills),
+    user.skills,
+  )
 
   // The custom-agents surface is gated by the same resolved enabled-harness set
-  // generation uses (merged targets through resolveAgentGate), so a written /
+  // generation uses (merged harnesses through resolveHarnessGate), so a written /
   // disabled / not-detected verdict here matches what generate would write. The
   // engine projection (listCustomAgents) decides every (agent, surface) cell;
   // this layer only reshapes it and joins the declared source roots.
-  const mergedTargets = targetPreferenceMap({
-    ...inherited.targets,
-    ...user.targets,
+  const mergedHarnesses = harnessPreferenceMap({
+    ...inherited.harnesses,
+    ...user.harnesses,
   })
 
-  const enabledTargets = resolveEnabledTargets(instruction, mergedTargets)
+  const detectedHarnesses = detectInstalledHarnesses()
+  const harnessDetection = resolveHarnessDetection(detectedHarnesses)
+  const enabledHarnesses = resolveEnabledHarnesses(
+    detectedHarnesses,
+    mergedHarnesses,
+  )
   // One lock read feeds both the custom-agents projection and the MCP
   // per-entry drift derivation below.
   const lockArtifacts = readLockOwnedArtifacts(configPath)
@@ -978,7 +987,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
     rootDir: repoRoot,
     sources: user.customAgentSources,
     extends: normalizeExtends(userConfig.extends),
-    enabledTargets,
+    enabledHarnesses,
     previousArtifacts: lockArtifacts,
   })
 
@@ -996,9 +1005,13 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const driftedServers = [
     ...new Set(
       doctorOwnedEntriesOnDisk(
-        lockArtifacts.filter((record) => record.kind === 'owned-entries'),
+        lockArtifacts.filter(
+          (record): record is OwnedEntryArtifact =>
+            record.kind === 'owned-entries' &&
+            record.id.startsWith(MCP_OWNED_ENTRIES_LEDGER_PREFIX),
+        ),
         repoRoot,
-        resolveOwnedEntryStrategy,
+        resolveMcpOwnedEntryStrategy,
       )
         .filter((row) => row.state === 'drifted')
         .map((row) => row.name),
@@ -1007,9 +1020,16 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
 
   // The structured issue list the UI renders directly, projected here from the
   // same facts the CLI formats. The narrow disk.mcp carries only the drift fact
-  // a server row reads; the per-server diagnostics and stale/diverged arrays feed
+  // a server row reads; the per-server diagnostics and orphaned/drifted arrays feed
   // the issue list rather than crossing the wire raw.
+  const lockMessage = configEditLockRefusal(configPath)
   const issues = projectIssues({
+    lockRefusal: lockMessage
+      ? {
+          file: path.basename(siblingGeneratedPath(configPath, 'lock.json')),
+          message: lockMessage,
+        }
+      : null,
     skillProblems: skillsPlan?.problems ?? [],
     mcp: instruction ? { diagnostics: instruction.mcp.diagnostics } : null,
     servers: mcpServers,
@@ -1021,24 +1041,22 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
     config: {
       path: path.resolve(configPath),
       skills,
-      targets: resolveTargets(instruction, targetPreferences, mergedTargets),
+      harnesses: resolveHarnessRows(
+        harnessDetection,
+        harnessPreferences,
+        mergedHarnesses,
+      ),
       skillsets: resolveSkillsets(skills, skillPreferences),
       mcp: mcpServers,
       sources,
       preferences,
-      groupAmbients: groupAmbients(preferences, skills, sources),
+      groupAmbients: groupAmbients(inherited.skills, user.skills, sources),
     },
     plan: { skills: skillsPlan },
     disk: {
       mcp: instruction ? { driftedServers } : null,
     },
-    environment: {
-      agents: (instruction?.universalAgents ?? []).map((agent) => ({
-        id: agent.id,
-        label: agentLabel(agent.id),
-        detected: agent.detected,
-      })),
-    },
+    environment: { harnesses: harnessDetection },
     customAgents: {
       sources: resolveCustomAgentSources(user, inherited, repoRoot),
       agents: customAgents.resolvedAgents,
@@ -1049,16 +1067,15 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
 
 export {
   resolveState,
-  groupAmbients,
   type ResolvedState,
   type ResolvedSkill,
-  type ResolvedTarget,
+  type ResolvedHarness,
   type ResolvedSkillset,
   type ResolvedMcpServer,
   type ResolvedMcpDisk,
   type ResolvedSource,
   type ResolvedPreference,
-  type ResolvedUniversalAgent,
+  type ResolvedHarnessDetection,
   type ResolvedCustomAgents,
   type Provenance,
 }

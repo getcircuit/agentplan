@@ -3,8 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import { AGENT_IDS } from './agents/index.ts'
-import { applyGenerateOutputs, readLockOwnedArtifacts } from './apply.ts'
+import { HARNESS_IDS } from './agents/index.ts'
+import { applyGenerateOutputs } from './apply.ts'
+import { readLockOwnedArtifacts } from './lock.ts'
 import { cleanWorkspace } from './clean.ts'
 import { doctor } from './doctor.ts'
 import { generate } from './generate.ts'
@@ -25,13 +26,18 @@ function workspace() {
 
   directories.push(root)
   const configPath = path.join(root, 'agentplan.jsonc')
-  const targets = Object.fromEntries(AGENT_IDS.map((id) => [id, 'disabled']))
+  const harnesses = Object.fromEntries(
+    HARNESS_IDS.map((id) => [id, 'disabled']),
+  )
   const configure = (enabled = true) =>
     fs.writeFileSync(
       configPath,
       JSON.stringify({
         sources: { instructions: ['base.md'] },
-        targets: { ...targets, claudeCode: enabled ? 'enabled' : 'disabled' },
+        harnesses: {
+          ...harnesses,
+          'claude-code': enabled ? 'enabled' : 'disabled',
+        },
       }),
     )
 
@@ -96,8 +102,8 @@ test('a fresh dry run reports canonical work without a harness row or writes', (
     {
       dryRun: true,
       noOp: false,
-      agents: 'planned',
-      harnessArtifacts: [],
+      agentsMd: 'planned',
+      bridgeArtifacts: [],
     },
   )
   expect(fs.existsSync(path.join(fixture.root, 'AGENTS.md'))).toBe(false)
@@ -111,8 +117,8 @@ test('settled instruction verification emits no harness changes in real or dry r
 
   expect(settled).toMatchObject({
     noOp: true,
-    agents: 'unchanged',
-    harnessArtifacts: [],
+    agentsMd: 'unchanged',
+    bridgeArtifacts: [],
   })
   const preview = generateWorkspace({
     configPath: fixture.configPath,
@@ -123,7 +129,7 @@ test('settled instruction verification emits no harness changes in real or dry r
   expect(buildGenerateReport(fixture.configPath, preview.report)).toMatchObject(
     {
       noOp: true,
-      harnessArtifacts: [],
+      bridgeArtifacts: [],
     },
   )
 })
@@ -191,7 +197,7 @@ test('disabling a bridge preserves its edited file and historical claim on every
     buildGenerateReport(
       fixture.configPath,
       preview.report,
-    ).harnessArtifacts.some((row) => row.artifactPath === 'CLAUDE.md'),
+    ).bridgeArtifacts.some((row) => row.artifactPath === 'CLAUDE.md'),
   ).toBe(false)
   fixture.run()
   const settled = buildGenerateReport(fixture.configPath, fixture.run())
@@ -220,7 +226,7 @@ test('a disabled bridge that is already deleted plans no removal and drops its c
     buildGenerateReport(
       fixture.configPath,
       preview.report,
-    ).harnessArtifacts.some((row) => row.artifactPath === 'CLAUDE.md'),
+    ).bridgeArtifacts.some((row) => row.artifactPath === 'CLAUDE.md'),
   ).toBe(false)
 
   fixture.run()
@@ -242,7 +248,7 @@ test('a directory at AGENTS.md is reported as blocked and never planned', () => 
   if (!preview.ok) throw new Error(preview.error)
   const previewReport = buildGenerateReport(fixture.configPath, preview.report)
 
-  expect(previewReport.agents).toBeNull()
+  expect(previewReport.agentsMd).toBeNull()
   expect(previewReport.incomplete).toBe(true)
 
   const report = buildGenerateReport(fixture.configPath, fixture.run())
@@ -330,7 +336,7 @@ test('doctor reports a directory at AGENTS.md without crashing', () => {
 
   expect(result.diagnostics).toContainEqual(
     expect.objectContaining({
-      code: 'agents-not-managed',
+      code: 'agents-md-not-managed',
       source: 'AGENTS.md',
     }),
   )
@@ -357,7 +363,7 @@ test('doctor distinguishes stale canonical sources from edited canonical output'
   expect(edited.diagnostics).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        code: 'owned-artifact-diverged',
+        code: 'owned-artifact-drifted',
         source: 'AGENTS.md',
       }),
     ]),
@@ -378,7 +384,7 @@ test.each(['changed', 'missing'])(
 
     expect(result.status).toBe('cleaned')
     if (result.status !== 'cleaned') return
-    expect(result.agents.state).toBe('removed')
+    expect(result.agentsMd.state).toBe('removed')
     expect(fs.existsSync(path.join(fixture.root, 'AGENTS.md'))).toBe(false)
     expect(fs.existsSync(path.join(fixture.root, 'agentplan.lock.json'))).toBe(
       false,
@@ -407,93 +413,74 @@ test('exact desired bytes without a lock are adopted without rewriting', () => {
   })
 })
 
-test('a lock with bridge records and no canonical record still updates an unedited AGENTS.md', () => {
+test('a lock with no AGENTS.md record preserves a header-marked AGENTS.md on every run', () => {
   const fixture = workspace()
 
   fixture.run()
   fixture.dropCanonicalRecord()
+  const file = path.join(fixture.root, 'AGENTS.md')
+  const generated = fs.readFileSync(file, 'utf8')
+
   fs.writeFileSync(path.join(fixture.root, 'base.md'), '# Updated source\n')
 
-  const report = fixture.run()
-
-  const file = path.join(fixture.root, 'AGENTS.md')
-
-  expect(report.applied?.agentsOutcome).toBe('updated')
-  expect(fs.readFileSync(file, 'utf8')).toContain('# Updated source')
-  expect(fixture.claims()).toContainEqual({
-    id: 'instructions:canonical',
-    path: 'AGENTS.md',
-    kind: 'file',
-    contentHash: hashText(fs.readFileSync(file, 'utf8')),
-  })
+  for (const report of [fixture.run(), fixture.run()]) {
+    expect(report.applied?.agentsOutcome).toBe('preserved')
+    expect(fs.readFileSync(file, 'utf8')).toBe(generated)
+  }
+  expect(fixture.claims().some((entry) => entry.path === 'AGENTS.md')).toBe(
+    false,
+  )
 })
 
-test('a lock with no AGENTS.md record takes over a header-marked AGENTS.md once', () => {
+test("overwrites the user's edits to CLAUDE.md on the first generate after a 1.x upgrade, then keeps later edits", () => {
   const fixture = workspace()
 
   fixture.run()
-  fixture.dropCanonicalRecord()
-  const file = path.join(fixture.root, 'AGENTS.md')
+  const lockPath = path.join(fixture.root, 'agentplan.lock.json')
+
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
+  // agentplan 1.x spelled the Claude Code harness id `claudeCode`.
+  fs.writeFileSync(
+    lockPath,
+    JSON.stringify({
+      ...lock,
+      schemaVersion: 1,
+      artifacts: lock.artifacts.map((entry: { id: string }) => ({
+        ...entry,
+        id: entry.id.replace(':claude-code', ':claudeCode'),
+      })),
+    }),
+  )
+  const file = path.join(fixture.root, 'CLAUDE.md')
 
   fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8')}\nUser notes\n`)
   fs.writeFileSync(path.join(fixture.root, 'base.md'), '# Updated source\n')
 
-  const upgrade = fixture.run()
+  const takeover = fixture.run()
+  const generated = fs.readFileSync(file, 'utf8')
 
-  expect(upgrade.applied?.agentsOutcome).toBe('updated')
-  expect(fs.readFileSync(file, 'utf8')).toContain('# Updated source')
-  expect(fs.readFileSync(file, 'utf8')).not.toContain('User notes')
+  expect(generated).toContain('# Updated source')
+  expect(generated).not.toContain('User notes')
+  expect(
+    takeover.diagnostics.map((diagnostic) => diagnostic.code),
+  ).not.toContain('bridge-preserve-drifted')
 
-  const edited = `${fs.readFileSync(file, 'utf8')}\nUser notes\n`
+  const edited = `${generated}\nLater notes\n`
 
   fs.writeFileSync(file, edited)
-  fs.writeFileSync(path.join(fixture.root, 'base.md'), '# Second update\n')
+  fs.writeFileSync(path.join(fixture.root, 'base.md'), '# Source again\n')
 
-  const next = fixture.run()
-
-  expect(next.applied?.agentsOutcome).toBe('preserved')
-  expect(fs.readFileSync(file, 'utf8')).toBe(edited)
-})
-
-test('upgrading with no instruction bridge keeps AGENTS.md updating', () => {
-  const fixture = workspace()
-
-  fixture.configure(false)
-  fixture.run()
-  fixture.dropCanonicalRecord()
   expect(
-    fixture.claims().some((entry) => entry.id.startsWith('instructions:')),
-  ).toBe(false)
-  fs.writeFileSync(path.join(fixture.root, 'base.md'), '# Updated source\n')
-
-  const report = fixture.run()
-
-  const file = path.join(fixture.root, 'AGENTS.md')
-
-  expect(report.applied?.agentsOutcome).toBe('updated')
-  expect(fs.readFileSync(file, 'utf8')).toContain('# Updated source')
-  expect(fixture.claims()).toContainEqual({
-    id: 'instructions:canonical',
-    path: 'AGENTS.md',
-    kind: 'file',
-    contentHash: hashText(fs.readFileSync(file, 'utf8')),
-  })
-})
-
-test('clean after an upgrade removes an unrecorded AGENTS.md that matches generated output', () => {
-  const fixture = workspace()
-
-  fixture.configure(false)
-  fixture.run()
-  fixture.dropCanonicalRecord()
-  const file = path.join(fixture.root, 'AGENTS.md')
-
-  cleanWorkspace({ configPath: fixture.configPath })
-
-  expect(fs.existsSync(file)).toBe(false)
-  expect(fs.existsSync(path.join(fixture.root, 'agentplan.lock.json'))).toBe(
-    false,
-  )
+    fixture
+      .run()
+      .diagnostics.filter(
+        (diagnostic) =>
+          diagnostic.code === 'bridge-preserve-drifted' &&
+          diagnostic.source === 'CLAUDE.md',
+      ),
+  ).toHaveLength(1)
+  expect(fs.readFileSync(file, 'utf8')).toBe(edited)
 })
 
 test('clean after an upgrade keeps an unrecorded AGENTS.md the user edited', () => {
@@ -514,12 +501,12 @@ test('clean after an upgrade keeps an unrecorded AGENTS.md the user edited', () 
 
 test.each([
   [
-    'a lock from another version',
-    (lock: Record<string, unknown>) => ({ ...lock, schemaVersion: 2 }),
+    'a lock a newer agentplan wrote',
+    (lock: Record<string, unknown>) => ({ ...lock, schemaVersion: 3 }),
   ],
   ['an unreadable lock', () => '{'],
 ])(
-  '%s never lets the generated header overwrite an edited bridge',
+  '%s stops generate before it touches an edited bridge',
   (_label, rewrite) => {
     const fixture = workspace()
 
@@ -531,41 +518,18 @@ test.each([
       lockPath,
       typeof rewritten === 'string' ? rewritten : JSON.stringify(rewritten),
     )
+    const lockBefore = fs.readFileSync(lockPath, 'utf8')
     const file = path.join(fixture.root, 'CLAUDE.md')
     const edited = `${fs.readFileSync(file, 'utf8')}\nUser notes\n`
 
     fs.writeFileSync(file, edited)
     fs.writeFileSync(path.join(fixture.root, 'base.md'), '# Updated source\n')
 
-    fixture.run()
-
+    expect(fixture.run).toThrow()
     expect(fs.readFileSync(file, 'utf8')).toBe(edited)
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBefore)
   },
 )
-
-test('a claim recorded under an earlier ledger id still protects an edited bridge', () => {
-  const fixture = workspace()
-
-  fixture.run()
-  const lockPath = path.join(fixture.root, 'agentplan.lock.json')
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
-
-  lock.artifacts = lock.artifacts.map((entry: { id: string }) =>
-    entry.id === 'instructions:claudeCode'
-      ? { ...entry, id: 'instructions:claude' }
-      : entry,
-  )
-  fs.writeFileSync(lockPath, JSON.stringify(lock))
-  const file = path.join(fixture.root, 'CLAUDE.md')
-  const edited = `${fs.readFileSync(file, 'utf8')}\nUser notes\n`
-
-  fs.writeFileSync(file, edited)
-  fs.writeFileSync(path.join(fixture.root, 'base.md'), '# Updated source\n')
-
-  fixture.run()
-
-  expect(fs.readFileSync(file, 'utf8')).toBe(edited)
-})
 
 test('a lock with no AGENTS.md record preserves an AGENTS.md without the generated header', () => {
   const fixture = workspace()
@@ -602,14 +566,14 @@ test.each(['AGENTS.md', 'CLAUDE.md'])(
     if (!preview.ok) throw new Error(preview.error)
     expect(
       buildGenerateReport(fixture.configPath, preview.report),
-    ).toMatchObject({ noOp: true, harnessArtifacts: [] })
+    ).toMatchObject({ noOp: true, bridgeArtifacts: [] })
 
     const recovered = fixture.run()
 
     expect(recovered.diagnostics).toEqual([])
     expect(buildGenerateReport(fixture.configPath, recovered)).toMatchObject({
       noOp: true,
-      agents: 'unchanged',
+      agentsMd: 'unchanged',
     })
     expect(fixture.claims().find((entry) => entry.path === name)).toMatchObject(
       { contentHash: hashText(fs.readFileSync(file, 'utf8')) },

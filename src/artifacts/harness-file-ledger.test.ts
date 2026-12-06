@@ -1,15 +1,15 @@
 import { expect, test } from 'vitest'
 
-import { deriveNativeFileLedger } from './native-file-ledger.ts'
-import type { NativeFileArtifact } from './native-file-ledger.ts'
+import { deriveHarnessFileLedger } from './harness-file-ledger.ts'
+import type { HarnessFileArtifact } from './harness-file-ledger.ts'
 
-/** A native-file record with sensible defaults for the field under test. */
+/** A harness-file record with sensible defaults for the field under test. */
 function record(
-  overrides: Partial<NativeFileArtifact> & { path: string },
-): NativeFileArtifact {
+  overrides: Partial<HarnessFileArtifact> & { path: string },
+): HarnessFileArtifact {
   return {
     id: `native:${overrides.path}`,
-    kind: 'native-file',
+    kind: 'harness-file',
     contentHash: 'hash',
     executable: false,
     ...overrides,
@@ -18,7 +18,7 @@ function record(
 
 test('a user squatter at a fresh path records nothing (squatter protection)', () => {
   const desired = record({ path: '.cursor/sandbox.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [],
     desired: [desired],
     writeOutcomes: [{ path: '.cursor/sandbox.json', result: 'declined' }],
@@ -29,7 +29,7 @@ test('a user squatter at a fresh path records nothing (squatter protection)', ()
 
 test('a fresh applied write records the desired proof', () => {
   const desired = record({ path: '.claude/statusline.sh', contentHash: 'abc' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [],
     desired: [desired],
     writeOutcomes: [{ path: '.claude/statusline.sh', result: 'applied' }],
@@ -40,7 +40,7 @@ test('a fresh applied write records the desired proof', () => {
 
 test('a fresh unchanged write (bytes already on disk from this run) records the desired proof', () => {
   const desired = record({ path: '.vscode/settings.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [],
     desired: [desired],
     writeOutcomes: [{ path: '.vscode/settings.json', result: 'unchanged' }],
@@ -52,7 +52,7 @@ test('a fresh unchanged write (bytes already on disk from this run) records the 
 test('an owned file re-applied records the updated proof, replacing the prior', () => {
   const prior = record({ path: '.cursor/sandbox.json', contentHash: 'old' })
   const desired = record({ path: '.cursor/sandbox.json', contentHash: 'new' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [desired],
     writeOutcomes: [{ path: '.cursor/sandbox.json', result: 'applied' }],
@@ -64,7 +64,7 @@ test('an owned file re-applied records the updated proof, replacing the prior', 
 test('an owned file that is unchanged this run keeps the desired proof', () => {
   const prior = record({ path: '.cursor/sandbox.json', contentHash: 'same' })
   const desired = record({ path: '.cursor/sandbox.json', contentHash: 'same' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [desired],
     writeOutcomes: [{ path: '.cursor/sandbox.json', result: 'unchanged' }],
@@ -73,7 +73,7 @@ test('an owned file that is unchanged this run keeps the desired proof', () => {
   expect(next).toEqual([desired])
 })
 
-test('a user edit on a managed native file keeps its ledger record so it stays visible', () => {
+test('a user edit on a managed harness file keeps its ledger record so it stays visible', () => {
   // Write declined on drift: the on-disk bytes no longer match the recorded
   // proof, so the write was refused. The prior record is RETAINED (not the
   // unproven desired proof) so doctor and future runs still see it.
@@ -85,7 +85,7 @@ test('a user edit on a managed native file keeps its ledger record so it stays v
     path: '.cursor/sandbox.json',
     contentHash: 'wanted',
   })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [desired],
     writeOutcomes: [{ path: '.cursor/sandbox.json', result: 'declined' }],
@@ -96,7 +96,7 @@ test('a user edit on a managed native file keeps its ledger record so it stays v
 
 test('a removal that applied drops the record', () => {
   const prior = record({ path: '.cursor/sandbox.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [],
     writeOutcomes: [],
@@ -107,7 +107,7 @@ test('a removal that applied drops the record', () => {
 
 test('a removal that found nothing (missing) drops the record', () => {
   const prior = record({ path: '.cursor/sandbox.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [],
     writeOutcomes: [],
@@ -118,7 +118,7 @@ test('a removal that found nothing (missing) drops the record', () => {
 
 test('a declined removal (user edited the file we were about to orphan) retains the prior record', () => {
   const prior = record({ path: '.cursor/sandbox.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [],
     writeOutcomes: [],
@@ -130,7 +130,7 @@ test('a declined removal (user edited the file we were about to orphan) retains 
 test('an exec-bit-only flip is captured: the applied write records executable:true', () => {
   const prior = record({ path: '.claude/statusline.sh', executable: false })
   const desired = record({ path: '.claude/statusline.sh', executable: true })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [desired],
     writeOutcomes: [{ path: '.claude/statusline.sh', result: 'applied' }],
@@ -144,7 +144,7 @@ test('a prior record with no outcome at all is retained (nothing touched it)', (
   // Caller-contract behavior: an absent outcome means the file was never part
   // of this run's plan, so its claim stands unchanged rather than being dropped.
   const prior = record({ path: '.cursor/sandbox.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [],
     writeOutcomes: [],
@@ -156,7 +156,7 @@ test('a prior record with no outcome at all is retained (nothing touched it)', (
 test('the emitted ledger is sorted by path regardless of input order', () => {
   const zed = record({ path: 'z.json' })
   const alpha = record({ path: 'a.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [],
     desired: [zed, alpha],
     writeOutcomes: [
@@ -179,7 +179,7 @@ test('a desired write over a prior path with no outcome retains the prior, does 
     path: '.cursor/sandbox.json',
     contentHash: 'wanted',
   })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [desired],
     writeOutcomes: [],
@@ -197,7 +197,7 @@ test('a desired write reporting missing over a prior path retains the prior (nev
     path: '.cursor/sandbox.json',
     contentHash: 'wanted',
   })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [desired],
     writeOutcomes: [{ path: '.cursor/sandbox.json', result: 'missing' }],
@@ -208,7 +208,7 @@ test('a desired write reporting missing over a prior path retains the prior (nev
 
 test('a removal reporting unchanged (neither applied nor missing) retains the prior record', () => {
   const prior = record({ path: '.cursor/sandbox.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [prior],
     desired: [],
     writeOutcomes: [],
@@ -219,7 +219,7 @@ test('a removal reporting unchanged (neither applied nor missing) retains the pr
 
 test('a fresh desired write with no outcome records nothing (does not adopt the unproven desired)', () => {
   const desired = record({ path: '.cursor/sandbox.json' })
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [],
     desired: [desired],
     writeOutcomes: [],
@@ -230,7 +230,7 @@ test('a fresh desired write with no outcome records nothing (does not adopt the 
 
 test('a duplicate path within writeOutcomes throws, naming the path and list', () => {
   expect(() =>
-    deriveNativeFileLedger({
+    deriveHarnessFileLedger({
       prior: [],
       desired: [record({ path: '.cursor/sandbox.json' })],
       writeOutcomes: [
@@ -239,12 +239,14 @@ test('a duplicate path within writeOutcomes throws, naming the path and list', (
       ],
       removalOutcomes: [],
     }),
-  ).toThrow('duplicate native-file path in writeOutcomes: .cursor/sandbox.json')
+  ).toThrow(
+    'duplicate harness-file path in writeOutcomes: .cursor/sandbox.json',
+  )
 })
 
 test('a duplicate path within desired throws, naming the path and list', () => {
   expect(() =>
-    deriveNativeFileLedger({
+    deriveHarnessFileLedger({
       prior: [],
       desired: [
         record({ path: '.cursor/sandbox.json', contentHash: 'a' }),
@@ -253,7 +255,7 @@ test('a duplicate path within desired throws, naming the path and list', () => {
       writeOutcomes: [{ path: '.cursor/sandbox.json', result: 'applied' }],
       removalOutcomes: [],
     }),
-  ).toThrow('duplicate native-file path in desired: .cursor/sandbox.json')
+  ).toThrow('duplicate harness-file path in desired: .cursor/sandbox.json')
 })
 
 test('mixed writes and removals in one run each follow their own row', () => {
@@ -262,7 +264,7 @@ test('mixed writes and removals in one run each follow their own row', () => {
   const removedPrior = record({ path: '.vscode/settings.json' })
   const retainedPrior = record({ path: '.claude/output-styles/x.md' })
 
-  const next = deriveNativeFileLedger({
+  const next = deriveHarnessFileLedger({
     prior: [removedPrior, retainedPrior],
     desired: [written, squatter],
     writeOutcomes: [

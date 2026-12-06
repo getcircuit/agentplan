@@ -33,8 +33,6 @@ type DiagnosticSeverity = 'error' | 'warning' | 'notice'
  * both sides.
  */
 type DiagnosticCode =
-  // CLI-level (cli.ts)
-  | 'cli-config-read-failed'
   // Instruction verify: user config (verify.ts)
   | 'config-malformed-json'
   | 'config-malformed-jsonc'
@@ -44,56 +42,46 @@ type DiagnosticCode =
   | 'config-base-malformed-json'
   | 'config-base-truncated-extends'
   | 'config-shape-extends'
-  | 'config-shape-target-value'
-  | 'config-shape-targets'
+  | 'config-shape-harness-value'
+  | 'config-shape-harnesses'
+  | 'config-harnesses-invalid'
   | 'config-shape-root'
   | 'config-shape-sources'
   | 'config-shape-sources-instructions'
   | 'config-shape-sources-skills'
   | 'config-shape-sources-custom-agents'
-  | 'config-shape-sources-files'
+  | 'config-shape-sources-harness-files'
   | 'config-shape-sources-settings'
+  | 'config-shape-skills'
   | 'config-unknown-key'
   // Instruction verify: lock (verify.ts)
   | 'lock-not-loaded'
   | 'lock-schema-version'
-  | 'lock-shape-harnesses'
-  | 'lock-shape-instructions'
-  | 'lock-shape-instructions-source-entry'
-  | 'lock-shape-instructions-source-origin'
-  | 'lock-shape-instructions-source-path'
-  | 'lock-shape-instructions-source-targets'
-  | 'lock-shape-instructions-sources'
-  | 'lock-shape-root'
+  | 'lock-unreadable'
   // Instruction verify: schema (verify.ts)
   | 'schema-not-loaded'
   | 'schema-shape-draft'
   | 'schema-shape-root'
   | 'schema-shape-type'
   // Instruction verify: AGENTS.md (verify.ts)
-  | 'agents-drift'
-  | 'agents-missing'
-  | 'agents-not-managed'
+  | 'agents-md-stale'
+  | 'agents-md-missing'
+  | 'agents-md-not-managed'
   // Owned-artifact ledger (verify.ts)
-  | 'owned-artifact-diverged'
+  | 'owned-artifact-drifted'
   | 'owned-artifact-exec-drift'
   | 'owned-artifact-missing'
   | 'owned-artifact-stale'
   | 'owned-symlink-retargeted'
   // Owned-entry ledger (per-server ownership in user-owned native config files)
   | 'owned-entry-drifted'
+  | 'owned-entry-location-conflict'
   | 'owned-entry-absent'
   | 'owned-entry-unreadable'
   | 'owned-entry-strategy-unresolvable'
-  // Owned-entry migration (owned-entry-migration.ts): a whole-file lock claim
-  // could not be split into per-entry records because the file did not parse, so
-  // migration was deferred for that surface this run.
-  | 'mcp-owned-entry-migration-deferred'
-  // Orphan cleanup (generate.ts): a whole-file lock claim with an unrecognized
-  // id points at an owned-entry surface path. The file is user-owned by
-  // declaration and is never whole-file-removed; the stale claim is
-  // dropped from the rebuilt lock.
-  | 'mcp-owned-entry-stale-claim'
+  // MCP owned-entry write (generate-workspace.ts): the file or its server
+  // container could not be updated safely, so it was left as it was.
+  | 'mcp-owned-entry-write-declined'
   // Owned-entry secrets gate (doctor): a secret-looking literal in a managed
   // entry of a git-tracked user-owned config file.
   | 'mcp-owned-entry-secret-literal'
@@ -106,7 +94,6 @@ type DiagnosticCode =
   | 'harness-config-path-stale'
   // MCP, fixed codes (verify.ts, generate.ts)
   | 'mcp-config-invalid'
-  | 'mcp-stale-orphaned-artifact'
   // Instruction generate: source resolution (generate.ts)
   | 'no-instruction-sources'
   | 'source-file-not-found'
@@ -116,17 +103,14 @@ type DiagnosticCode =
   // instructions, or custom agents) overlaps a materialized output path.
   | 'source-output-overlap'
   // Skill generate (generate-skills.ts)
-  | 'skill-duplicate-name'
+  | 'skill-preference-duplicate-path'
+  | 'skill-preference-unknown-prefix'
   | 'skill-invalid-frontmatter'
   | 'skill-reserved-instruction-file'
   | 'skill-selector-overrides-file-pin'
   // Skill verify: config + lock + schema + frontmatter + runtime
   // (verify-skills.ts)
   | 'skills-config-malformed-json'
-  | 'skills-config-malformed-jsonc'
-  | 'skills-config-missing'
-  | 'skills-config-unknown-key'
-  | 'skills-frontmatter-invalid-description'
   | 'skills-frontmatter-invalid-name'
   | 'skills-frontmatter-missing-body'
   | 'skills-frontmatter-missing-description'
@@ -154,24 +138,12 @@ type DiagnosticCode =
   | 'skills-lock-source-shape'
   | 'skills-lock-source-unknown'
   | 'skills-lock-unknown-key'
-  | 'skills-policy-file-empty-path'
-  | 'skills-policy-file-selector'
-  | 'skills-policy-file-url'
   | 'skills-policy-preference-key'
-  | 'skills-policy-preference-required'
-  | 'skills-policy-preference-shape'
-  | 'skills-policy-preference-value'
-  | 'skills-policy-shape-root'
-  | 'skills-policy-sources-shape'
-  | 'skills-policy-string-array-duplicate'
-  | 'skills-policy-string-array-item'
-  | 'skills-policy-string-array-shape'
-  | 'skills-policy-user-shape'
   | 'skills-config-unresolved'
   | 'skills-reserved-instruction-file'
   | 'skills-runtime-proxy-unexpected-entry'
   | 'skills-runtime-missing-ledger'
-  | 'skills-runtime-stale'
+  | 'skills-runtime-orphaned'
   | 'skills-runtime-preserved'
   | 'skills-source-package-unreadable'
   | 'skills-schema-draft-version'
@@ -195,45 +167,46 @@ type DiagnosticCode =
   | 'custom-agent-duplicate-name'
   | 'custom-agent-reserved-file'
   | 'custom-agent-capability-dropped'
-  | 'custom-agent-target-skipped'
+  | 'custom-agent-not-generated'
+  | 'custom-agent-file-unowned'
+  | 'custom-agent-orphaned-record'
+  | 'custom-agent-several-definitions'
   | 'custom-agent-name-filename-mismatch'
   | 'custom-agent-invalid-readonly'
-  | 'custom-agent-invalid-surface'
-  | 'custom-agent-surface-afford'
-  | 'custom-agent-surface-dropped'
-  // A prior custom-agent lock record over an owned-entry surface path (a forged/
-  // corrupt/migrated claim) preserved instead of whole-file removed, mirroring
-  // the native-files and MCP orphan-cleanup guards.
-  | 'custom-agent-owned-entry-stale-claim'
+  | 'custom-agent-invalid-launchable'
+  | 'custom-agent-launchable-afford'
+  | 'custom-agent-launchable-dropped'
+  // A prior custom-agent lock record over an owned-entry surface path (a forged
+  // or corrupt claim) preserved instead of whole-file removed, mirroring the
+  // harness-files guard.
   // Adapter-owned MCP runtime compatibility (agents/opencode.ts, agents/claude-code.ts).
   // Emitter-agnostic codes: the harness identity already rides in each
   // diagnostic's message/source, so the code names the condition, not the harness.
   | 'mcp-remote-oauth-runtime'
+  | 'mcp-opencode-disable-needs-connection'
   | 'mcp-pending-approval'
   // Codex owned-entry MCP surface (agents/codex/*).
   | 'codex-project-untrusted'
   | 'codex-secret-literal'
-  // nativeFiles extends-resolution fold (native-files-resolve.ts).
+  // harnessFiles extends-resolution fold (harness-files-resolve.ts).
   // Structural and fold-level config errors, raised before any expansion.
-  | 'native-file-entry-shape'
-  | 'native-file-duplicate-to'
-  | 'native-file-drop-no-match'
-  // nativeFiles planner (native-files-plan.ts). Source-classification,
+  | 'harness-file-entry-shape'
+  | 'harness-file-duplicate-to'
+  | 'harness-file-drop-no-match'
+  // harnessFiles planner (harness-files-plan.ts). Source-classification,
   // expansion, and expanded-set validation errors, raised after the fold.
-  | 'native-file-source-missing'
-  | 'native-file-source-is-dir'
-  | 'native-file-source-unreadable'
-  | 'native-file-source-empty-match'
-  | 'native-file-source-binary'
-  | 'native-file-dir-to-file'
-  | 'native-file-target-uncontained'
-  | 'native-file-target-reserved'
-  | 'native-file-target-rejected'
-  | 'native-file-expanded-collision'
-  // A prior native-file lock record over an owned-entry surface path (a forged/
-  // corrupt/migrated claim) preserved instead of whole-file removed, mirroring
-  // the MCP path's `mcp-owned-entry-stale-claim`.
-  | 'native-file-owned-entry-stale-claim'
+  | 'harness-file-source-missing'
+  | 'harness-file-source-is-dir'
+  | 'harness-file-source-unreadable'
+  | 'harness-file-source-empty-match'
+  | 'harness-file-source-binary'
+  | 'harness-file-dir-to-file'
+  | 'harness-file-target-uncontained'
+  | 'harness-file-target-reserved'
+  | 'harness-file-target-rejected'
+  | 'harness-file-expanded-collision'
+  // A prior harness-file lock record over an owned-entry surface path (a forged
+  // or corrupt claim) preserved instead of whole-file removed.
   // settings extends-resolution fold (settings/settings-resolve.ts).
   // Structural, target-attribution, and per-key semantic errors raised while
   // folding `sources.settings` into the effective owned `(to, key)` set.
@@ -250,7 +223,7 @@ type DiagnosticCode =
   // settings planner (settings/settings-plan.ts). Raised after the
   // fold, when two DECLARED `to` spellings of one config layer canonicalize to
   // the same settings file — an ambiguous ownership identity the fold cannot
-  // dedupe (it keys on the exact declared `to`), mirroring the nativeFiles
+  // dedupe (it keys on the exact declared `to`), mirroring the harnessFiles
   // expansion collision.
   | 'settings-target-collision'
   // settings apply (apply.ts). Raised AFTER execution when a settings
@@ -327,5 +300,26 @@ function hasErrors(diagnostics: Diagnostic[]): boolean {
   return diagnostics.some((d) => d.severity === 'error')
 }
 
-export { error, hasErrors, notice, warning }
+/** Explains why agentplan left both locations of a managed name untouched. */
+function ownedEntryLocationConflictDiagnostic(
+  path: string,
+  name: string,
+): Diagnostic {
+  return warning(
+    'owned-entry-location-conflict',
+    `MCP entry ${path} :: ${name} exists in both the old and new locations`,
+    {
+      source: path,
+      detail: `agentplan left both definitions alone. Review mcp.${name} and mcp.servers.${name} and keep only the one you intend to use.`,
+    },
+  )
+}
+
+export {
+  error,
+  hasErrors,
+  notice,
+  ownedEntryLocationConflictDiagnostic,
+  warning,
+}
 export type { Diagnostic, DiagnosticCode, DiagnosticFix, DiagnosticSeverity }

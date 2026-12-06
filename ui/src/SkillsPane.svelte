@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Skills working column, an orchestrator. Below a full-width PaneHeader sits
   // a MasterDetail: the LIST column holds the whole index top to bottom (the
-  // Sources block, the controls bar, the Skillsets block, then the namespace
+  // Sources block, the controls bar, the Skillsets block, then the source root
   // groups, each a SkillGroup whose body is selectable skill rows), and the DETAIL
   // column on the right shows EITHER the SkillDetail for the selected skill OR the
   // SourceDetail for the selected source root. The two share the single detail
@@ -21,6 +21,7 @@
   import SkillDetail from './SkillDetail.svelte'
   import SourceDetail from './SourceDetail.svelte'
   import { skillKey } from './skills'
+  import { skillGroupCollapseKey } from './store-selectors'
 
   const config = $derived(store.config)
   const plan = $derived(store.plan)
@@ -57,7 +58,8 @@
   // Whether every shown group is collapsed, so the controls button reads expand
   // vs collapse.
   const allCollapsed = $derived(
-    groups.length > 0 && groups.every((group) => store.isGroupCollapsed('ns:' + group.namespace)),
+    groups.length > 0 &&
+      groups.every((group) => store.isGroupCollapsed(skillGroupCollapseKey(group.sourceRoot))),
   )
 
   // Whether any filter is narrowing the list, so the empty state can explain it.
@@ -71,7 +73,7 @@
 </script>
 
 {#if config}
-  <PaneHeader description="Toggle a skill, or set a whole namespace with its master control. An individual rule always wins over a group default." />
+  <PaneHeader description="Toggle a skill, or set a whole source with its master control. An individual rule always wins over a group default." />
 
   <MasterDetail
     selected={selectedSkill != null || selectedSource != null || addingSource}
@@ -110,8 +112,8 @@
               {/if}
             </div>
           {:else}
-            {#each groups as group (group.namespace)}
-              <SkillGroup namespace={group.namespace} skills={group.skills} />
+            {#each groups as group (group.sourceRoot)}
+              <SkillGroup sourceRoot={group.sourceRoot} ruleKey={group.ruleKey} skills={group.skills} />
             {/each}
           {/if}
         </div>
@@ -139,7 +141,7 @@
 
 <style>
   /* The list column reads as three distinct blocks: (a) Sources, (b) the skills
-     controls + summary, (c) the namespace groups. A subtle divider sets each zone
+     controls + summary, (c) the source root groups. A subtle divider sets each zone
      off from the next. Breathability: every divider gets equal room on BOTH sides
      (space-5 above via the zone's margin, space-5 below via its padding), so no
      line ever hugs the content above or below it. The two margins collapse against

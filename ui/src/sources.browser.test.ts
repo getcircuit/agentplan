@@ -80,9 +80,9 @@ test('selecting a source root opens a detail listing the skills it loads', async
   // Two skills tagged with this root and one tagged elsewhere, so membership is by
   // the core sourceRoot tag, not just any skill.
   state.config.skills = [
-    seedSkill({ name: 'domain-pr', source: 'domain:pr', sourceRoot: '*/.agents/skills' }),
-    seedSkill({ name: 'frontend-pr', source: 'frontend:pr', sourceRoot: '*/.agents/skills' }),
-    seedSkill({ name: 'unrelated', source: 'skills:unrelated', sourceRoot: 'other/skills' }),
+    seedSkill({ name: 'domain-pr', sourcePath: 'domain/.agents/skills/pr', sourceRoot: '*/.agents/skills' }),
+    seedSkill({ name: 'frontend-pr', sourcePath: 'frontend/.agents/skills/pr', sourceRoot: '*/.agents/skills' }),
+    seedSkill({ name: 'unrelated', sourcePath: 'other/skills/unrelated', sourceRoot: 'other/skills' }),
   ]
   store.state = state
   store.section = 'skills'
@@ -94,7 +94,7 @@ test('selecting a source root opens a detail listing the skills it loads', async
   await expect.element(page.getByText('2 skills')).toBeInTheDocument()
 
   // Selecting the source opens its detail, which lists the skills the root loads,
-  // by name. The `.source-skill` class is unique to the detail, so the namespace
+  // by name. The `.source-skill` class is unique to the detail, so the source root
   // groups below do not leak into this assertion.
   await page.getByRole('button', { name: 'Select source */.agents/skills' }).click()
   await vi.waitFor(() => {
@@ -185,7 +185,7 @@ test('the add form carries one help line explaining global vs scoped', async () 
   await page.getByRole('button', { name: 'Add source' }).click()
 
   await expect.element(page.getByText(/links a skill by its own name/)).toBeInTheDocument()
-  await expect.element(page.getByText(/namespaces it by its folder/)).toBeInTheDocument()
+  await expect.element(page.getByText(/prefixes it with its folder/)).toBeInTheDocument()
 })
 
 // With no declared roots the table is replaced by a single muted line, so the
@@ -261,9 +261,9 @@ test('the sources list aligns its columns across rows of differing widths', asyn
     { path: 'gone', provenance: 'user', exposure: 'global', matched: [], isGlob: false },
   ]
   state.config.skills = [
-    seedSkill({ name: 's1', source: 'x:s1', sourceRoot: 'x' }),
-    seedSkill({ name: 's2', source: 'l:s2', sourceRoot: 'a/much/longer/path/.agents/skills' }),
-    seedSkill({ name: 's3', source: 'l:s3', sourceRoot: 'a/much/longer/path/.agents/skills' }),
+    seedSkill({ name: 's1', sourcePath: 'x/s1', sourceRoot: 'x' }),
+    seedSkill({ name: 's2', sourcePath: 'a/much/longer/path/.agents/skills/s2', sourceRoot: 'a/much/longer/path/.agents/skills' }),
+    seedSkill({ name: 's3', sourcePath: 'a/much/longer/path/.agents/skills/s3', sourceRoot: 'a/much/longer/path/.agents/skills' }),
   ]
   store.state = state
   store.section = 'skills'

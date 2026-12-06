@@ -2,7 +2,7 @@
   // The SOURCES list: one selectable row per declared skill root, inherited roots
   // first and the user's own after (the order the user reads them in: the base,
   // then what you added). Each row shows the provenance marker, the root path, an
-  // exposure tag (global links the skill by its own name, scoped namespaces it),
+  // exposure tag (global links the skill by its own name, scoped prefixes it with its folder),
   // and how many skills the root loads (or the matches-nothing / not-found
   // verdict). The row IS the selectable item, so it is a single `role="button"`
   // element with no nested interactive controls: selecting it opens the source's
@@ -100,7 +100,7 @@
 
 <style>
   /* No left padding: the rows sit on the collapse body's own left rail, the same
-     rail the namespace group rows use, so source paths and skill names align. */
+     rail the source group rows use, so source paths and skill names align. */
   .sources {
     display: flex;
     flex-direction: column;

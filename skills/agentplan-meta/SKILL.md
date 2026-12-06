@@ -1,11 +1,12 @@
 ---
 name: agentplan-meta
-description: Use agentplan in a consuming workspace to configure, diagnose, review, or regenerate instructions, skills, subagents, MCP, and other harness files.
+description: Use agentplan in a consuming project to configure, diagnose, review, or regenerate instructions, skills, subagents, MCP, and other harness files.
 ---
 
-Use this skill when a task changes or checks the agent setup that agentplan
-generates in a workspace: its `agentplan.jsonc`, instruction sources, skills,
-custom agents, MCP servers, or harness files. For changes to agentplan itself,
+Use this skill when a task changes or checks the harness setup that agentplan
+generates in a project: its `agentplan.jsonc`, instruction sources, skills,
+custom agents, MCP servers, or harness files. A harness is a tool such as
+Claude Code or Codex; `harnesses` in the config turns each one on or off. For changes to agentplan itself,
 follow the source repository's [contributor instructions](https://github.com/getcircuit/agentplan/blob/main/AGENTS.md).
 
 Run `agentplan docs` to choose a guide for the installed version.
@@ -16,7 +17,7 @@ commands and flags. If the installed CLI has no `docs` command, use the
 [agentplan documentation](https://github.com/getcircuit/agentplan/tree/main/docs)
 at the release tag matching `agentplan --version`.
 
-1. Read the workspace's `agentplan.jsonc` and any files it extends. Use the
+1. Read the project's `agentplan.jsonc` and any files it extends. Use the
    declared source paths. For missing skills, inspect `agentplan skills sources`
    and `agentplan skills list` before running `agentplan doctor`.
 2. Edit the config or declared source. Never edit generated files, runtime

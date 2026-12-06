@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 
 import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 import type { McpServer } from '../mcp/validator.ts'
-import { defineAgent } from './define-agent.ts'
+import { defineHarness } from './define-agent.ts'
 
 const enabledServer: McpServer = {
   enabled: true,
@@ -14,12 +14,12 @@ const disabledServer: McpServer = { enabled: false }
 const syntheticTraits = {
   name: field('name'),
   description: field('description'),
-  surface: unsupported(),
+  launchable: unsupported(),
   readonly: unsupported(),
 }
 
 test('normalizes adapter defaults and one co-hosted config into runtime surfaces', () => {
-  const agent = defineAgent({
+  const harness = defineHarness({
     id: 'pi',
     label: 'Synthetic',
     detection: null,
@@ -45,11 +45,11 @@ test('normalizes adapter defaults and one co-hosted config into runtime surfaces
           traits: syntheticTraits,
         },
       ],
-      nativeFiles: [{ root: '.pi' }],
+      harnessFiles: [{ root: '.pi' }],
     },
   })
 
-  expect(agent.surfaces).toMatchObject([
+  expect(harness.surfaces).toMatchObject([
     {
       kind: 'instruction',
       surfaceId: 'pi',
@@ -89,16 +89,16 @@ test('normalizes adapter defaults and one co-hosted config into runtime surfaces
       ownDirWins: true,
       extensionSignal: null,
     },
-    { kind: 'nativeFiles', surfaceId: 'pi', root: '.pi' },
+    { kind: 'harnessFiles', surfaceId: 'pi', root: '.pi' },
   ])
 
-  const mcp = agent.surfaces.find((surface) => surface.kind === 'mcp')
+  const mcp = harness.surfaces.find((surface) => surface.kind === 'mcp')
   expect(mcp?.mapServer(disabledServer, 'off')).toBeUndefined()
   expect(mcp?.mapServer(enabledServer, 'on')).toBe('local')
 })
 
 test('preserves explicit ids and mapped disabled servers', () => {
-  const agent = defineAgent({
+  const harness = defineHarness({
     id: 'pi',
     label: 'Synthetic',
     detection: null,
@@ -124,13 +124,13 @@ test('preserves explicit ids and mapped disabled servers', () => {
   })
 
   expect(
-    agent.surfaces.map((surface) => [surface.kind, surface.surfaceId]),
+    harness.surfaces.map((surface) => [surface.kind, surface.surfaceId]),
   ).toEqual([
     ['instruction', 'pi.instructions.one'],
     ['instruction', 'pi.instructions.two'],
     ['mcp', 'pi.enterprise'],
   ])
-  const mcp = agent.surfaces.find((surface) => surface.kind === 'mcp')
+  const mcp = harness.surfaces.find((surface) => surface.kind === 'mcp')
   expect(mcp?.entryLocation).toEqual({
     containerPath: ['mcp'],
     format: 'toml',
@@ -139,8 +139,35 @@ test('preserves explicit ids and mapped disabled servers', () => {
   expect(mcp?.mapServer(disabledServer, 'off')).toEqual({ enabled: false })
 })
 
+test('keeps the full entry path for a nested JSON MCP map', () => {
+  const harness = defineHarness({
+    id: 'pi',
+    label: 'Synthetic',
+    detection: null,
+    surfaces: {
+      configs: [
+        {
+          path: 'opencode.json',
+          format: 'json',
+          mcp: {
+            containerKey: 'mcp',
+            nestedContainerKeys: ['servers'],
+            mapServer: (server) => server,
+          },
+        },
+      ],
+    },
+  })
+
+  const mcp = harness.surfaces.find((surface) => surface.kind === 'mcp')
+  expect(mcp?.entryLocation).toEqual({
+    containerPath: ['mcp', 'servers'],
+    format: 'json',
+  })
+})
+
 test('normalizes a settings-only config into one settings surface', () => {
-  const agent = defineAgent({
+  const harness = defineHarness({
     id: 'pi',
     label: 'Synthetic',
     detection: null,
@@ -155,7 +182,7 @@ test('normalizes a settings-only config into one settings surface', () => {
     },
   })
 
-  expect(agent.surfaces).toEqual([
+  expect(harness.surfaces).toEqual([
     {
       kind: 'settings',
       surfaceId: 'pi',
@@ -166,7 +193,7 @@ test('normalizes a settings-only config into one settings surface', () => {
 })
 
 test('preserves explicit custom-agent reads and a precedence exception', () => {
-  const agent = defineAgent({
+  const harness = defineHarness({
     id: 'pi',
     label: 'Synthetic',
     detection: null,
@@ -175,7 +202,7 @@ test('preserves explicit custom-agent reads and a precedence exception', () => {
         {
           id: 'pi.work',
           directory: '.pi/work-agents',
-          reads: ['claudeCode.work'],
+          reads: ['claude-code.work'],
           ownDirectoryWins: false,
           traits: syntheticTraits,
         },
@@ -183,11 +210,11 @@ test('preserves explicit custom-agent reads and a precedence exception', () => {
     },
   })
 
-  expect(agent.surfaces).toMatchObject([
+  expect(harness.surfaces).toMatchObject([
     {
       kind: 'customAgents',
       surfaceId: 'pi.work',
-      crossReadsSurfaceIds: ['claudeCode.work'],
+      crossReadsSurfaceIds: ['claude-code.work'],
       ownDirWins: false,
     },
   ])
@@ -195,7 +222,7 @@ test('preserves explicit custom-agent reads and a precedence exception', () => {
 
 test('rejects duplicate default ids within one surface kind', () => {
   expect(() =>
-    defineAgent({
+    defineHarness({
       id: 'pi',
       label: 'Synthetic',
       detection: null,
@@ -208,7 +235,7 @@ test('rejects duplicate default ids within one surface kind', () => {
 
 test('rejects invalid config capability combinations', () => {
   expect(() =>
-    defineAgent({
+    defineHarness({
       id: 'pi',
       label: 'Synthetic',
       detection: null,
@@ -218,7 +245,7 @@ test('rejects invalid config capability combinations', () => {
     }),
   ).toThrow('must declare mcp, settingsTarget, or both')
   expect(() =>
-    defineAgent({
+    defineHarness({
       id: 'pi',
       label: 'Synthetic',
       detection: null,
@@ -238,7 +265,7 @@ test('rejects invalid config capability combinations', () => {
     }),
   ).toThrow('can declare MCP birth only for JSON')
   expect(() =>
-    defineAgent({
+    defineHarness({
       id: 'pi',
       label: 'Synthetic',
       detection: null,

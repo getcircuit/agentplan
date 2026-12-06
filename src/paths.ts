@@ -97,7 +97,7 @@ function normalizedRelativePath(value: string): string {
  * Whether `candidate` is `dir` itself or a path nested under it, tested on
  * SEGMENT boundaries (not a naive substring prefix). Both inputs are
  * root-relative POSIX paths, so `.claude/x` is under `.claude` while `.clauderc`
- * is not. Shared by native-file target attribution and path validation.
+ * is not. Shared by harness-file target attribution and path validation.
  */
 function isUnderDir(candidate: string, dir: string): boolean {
   return candidate === dir || candidate.startsWith(`${dir}/`)
@@ -113,7 +113,7 @@ function isUnderDir(candidate: string, dir: string): boolean {
  * and `//`; the leading-`./` and trailing-`/` trims fold the remaining spellings
  * of one location. Matching stays CASE-SENSITIVE by design (a case-insensitive
  * volume could still alias `.MCP.json`; case folding is deferred to the caller's
- * containment layer). Shared by native-file target attribution and settings-target
+ * containment layer). Shared by harness-file target attribution and settings-target
  * attribution so both fold path aliases identically.
  */
 function canonicalizeRootRelativePath(to: string): string {
@@ -143,7 +143,7 @@ function canonicalizeRootRelativePath(to: string): string {
  * probe with) or the resolve throws, it returns case-SENSITIVE — the assumption
  * that never invents a false collision between two genuinely distinct paths.
  *
- * Shared by the nativeFiles expansion-collision check and apply's cross-surface
+ * Shared by the harnessFiles expansion-collision check and apply's cross-surface
  * disjointness preflight so both fold path case identically to the real
  * filesystem: two targets differing only in case are the SAME file on a
  * case-insensitive volume and must collide.

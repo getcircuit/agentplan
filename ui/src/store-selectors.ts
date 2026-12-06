@@ -10,7 +10,7 @@ import type {
   ProjectedIssue,
   ResolvedState,
   Skill,
-  Target,
+  Harness,
 } from './types'
 
 // The four concept destinations. Overview is folded into the header, so it is
@@ -43,20 +43,20 @@ export type SkillFacets = { on: boolean; off: boolean; mine: boolean; unmaterial
 export type Optimistic = Map<string, boolean>
 
 /**
- * Whether a target's gate is effectively on. The engine resolved this via its
+ * Whether a harness gate is effectively on. The engine resolved this via its
  * gate logic and projected it as `effectiveEnabled`, so the UI reads it directly
- * instead of re-deriving from `state` and `active`. A pending optimistic toggle
+ * instead of re-deriving from `state` and `detected`. A pending optimistic toggle
  * is layered on top of this by the store readers.
  */
-export const targetReallyOn = (target: Target): boolean => target.effectiveEnabled
+export const harnessReallyOn = (harness: Harness): boolean => harness.effectiveEnabled
 
 /** The stable preference key for a skill, matching SkillRow's row key. */
-export const skillKeyOf = (skill: Skill): string => skill.source ?? skill.name ?? ''
+export const skillKeyOf = (skill: Skill): string => skill.sourcePath ?? skill.name ?? ''
 
 // Stable keys for the optimistic-intent map, one namespace per toggle kind.
 export const skillIntentKey = (key: string): string => `skill:${key}`
 export const skillsetIntentKey = (name: string): string => `skillset:${name}`
-export const targetIntentKey = (agentId: string): string => `target:${agentId}`
+export const harnessIntentKey = (harnessId: string): string => `harness:${harnessId}`
 export const mcpIntentKey = (name: string): string => `mcp:${name}`
 
 /** A stable, query-safe DOM id for the row an issue points at. */
@@ -75,15 +75,15 @@ export const skillOn = (skill: Skill, optimistic: Optimistic): boolean =>
   optimisticOn(optimistic, skillIntentKey(skillKeyOf(skill)), skill.enabled === true)
 
 /**
- * Whether a skill's winning rule is the user's own exact-key rule (an "edited"
- * row). The `exact` kind is classified in core, so this also catches alias key
- * forms (`ns:./path`) that a raw string compare against the source key missed.
+ * Whether a skill's winning rule is the user's own exact-path rule (an "edited"
+ * row). The `path` kind is classified in core, so this also catches the `./`
+ * form of the key that a raw string compare against the skill path would miss.
  */
 export const isSkillOverridden = (skill: Skill): boolean =>
-  skill.provenance === 'user' && skill.reason?.kind === 'exact'
+  skill.provenance === 'user' && skill.reason?.kind === 'path'
 
 function skillMatchesFilter(skill: Skill, query: string): boolean {
-  const haystack = `${skill.name ?? ''} ${skill.source ?? ''} ${skill.description ?? ''}`
+  const haystack = `${skill.name ?? ''} ${skill.sourcePath ?? ''} ${skill.description ?? ''}`
 
   return haystack.toLowerCase().includes(query)
 }
@@ -114,11 +114,11 @@ export function indexPreferences(preferences: Preference[]): Map<string, Prefere
   return map
 }
 
-/** agentId -> human harness name, sourced from config.targets. */
+/** harnessId -> human harness name, sourced from config.harnesses. */
 export function harnessLabels(state: ResolvedState | null): Map<string, string> {
   const map = new Map<string, string>()
 
-  for (const target of state?.config.targets ?? []) map.set(target.agentId, target.label)
+  for (const harness of state?.config.harnesses ?? []) map.set(harness.harnessId, harness.label)
 
   return map
 }
@@ -162,35 +162,73 @@ export function sectionCounts(state: ResolvedState | null): Record<SectionId, nu
     skills: config?.skills.length ?? 0,
     mcp: config?.mcp.length ?? 0,
     instructions: config?.sources.instructions.length ?? 0,
-    harnesses: config?.targets.length ?? 0,
+    harnesses: config?.harnesses.length ?? 0,
     'custom-agents': state?.customAgents.agents.length ?? 0,
   }
 }
 
-/** Skills grouped by namespace, sorted, after the text filter and facets. */
+/**
+ * One group of the skills list: the skills a declared source root claims, with
+ * the path glob key its master writes. Skills no declared root claims (eg. a
+ * `file:` pin) form a group with a null root and no master.
+ */
+export type SkillGroupView = {
+  sourceRoot: string | null
+  ruleKey: string | null
+  skills: Skill[]
+}
+
+/** Skills grouped by source root in declared order, after the text filter and facets. */
 export function skillGroups(
   state: ResolvedState | null,
   filter: string,
   facets: SkillFacets,
   optimistic: Optimistic,
-): Array<{ namespace: string; skills: Skill[] }> {
+): SkillGroupView[] {
   const config = state?.config
 
   if (!config) return []
-  const byNamespace = new Map<string, Skill[]>()
+  const byRoot = new Map<string | null, Skill[]>()
 
   for (const skill of config.skills) {
     if (!skillPassesFilters(skill, filter, facets, optimistic)) continue
-    const namespace = skill.namespace ?? 'other'
-    const bucket = byNamespace.get(namespace) ?? []
+    const root = skill.sourceRoot ?? null
+    const bucket = byRoot.get(root) ?? []
 
     bucket.push(skill)
-    byNamespace.set(namespace, bucket)
+    byRoot.set(root, bucket)
   }
 
-  return [...byNamespace.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([namespace, skills]) => ({ namespace, skills }))
+  const declaredOrder = config.sources.skills.map((source) => source.path)
+  const rank = (root: string | null): number => {
+    const index = root === null ? -1 : declaredOrder.indexOf(root)
+
+    return index === -1 ? declaredOrder.length : index
+  }
+
+  return [...byRoot.entries()]
+    .sort((a, b) => rank(a[0]) - rank(b[0]))
+    .map(([sourceRoot, skills]) => ({
+      sourceRoot,
+      ruleKey:
+        config.sources.skills.find((source) => source.path === sourceRoot)?.ruleKey ?? null,
+      skills,
+    }))
+}
+
+/** The collapse key for one skill group. */
+export const skillGroupCollapseKey = (sourceRoot: string | null): string =>
+  `root:${sourceRoot ?? ''}`
+
+/**
+ * The path glob key of the group a skill sits under, or null when no declared
+ * root claims it.
+ */
+export function groupKeyOf(state: ResolvedState | null, skill: Skill): string | null {
+  return (
+    state?.config.sources.skills.find((source) => source.path === skill.sourceRoot)?.ruleKey ??
+    null
+  )
 }
 
 /** A summary line for the skills header: total, shown, enabled, and override counts. */
@@ -235,7 +273,7 @@ export function skillsetMembers(state: ResolvedState | null): Map<string, Skill[
 }
 
 /**
- * Names of MCP servers whose materialized artifact diverged from the plan. The
+ * Names of MCP servers whose materialized artifact drifted from the plan. The
  * engine resolved the artifact-to-server membership and projected the drifted
  * server names, so this is a plain read of `disk.mcp.driftedServers`.
  */
@@ -259,7 +297,7 @@ export function allInherited(state: ResolvedState | null): boolean {
 /**
  * Whether the user has ANY override across every surface: skill preferences,
  * harness gates, MCP servers, and both source kinds. This is the complete answer
- * `allInherited` only approximates (it ignores preferences and targets), so it
+ * `allInherited` only approximates (it ignores preferences and harness gates), so it
  * gates the global "Reset changes" control.
  */
 export function hasOverrides(state: ResolvedState | null): boolean {
@@ -268,7 +306,7 @@ export function hasOverrides(state: ResolvedState | null): boolean {
   if (!config) return false
   return (
     config.preferences.some((preference) => preference.provenance === 'user') ||
-    config.targets.some((target) => target.provenance === 'user') ||
+    config.harnesses.some((harness) => harness.provenance === 'user') ||
     config.mcp.some((server) => server.provenance === 'user') ||
     config.sources.skills.some((source) => source.provenance === 'user') ||
     config.sources.instructions.some((source) => source.provenance === 'user')
@@ -277,8 +315,8 @@ export function hasOverrides(state: ResolvedState | null): boolean {
 
 /**
  * The state a group key falls back to with its own rule removed, used to decide
- * whether writing that rule is redundant. Core resolves the full cascade
- * (resolve-state.ts) including the `source:` layer, so this is a plain lookup
+ * whether writing that rule is redundant. Core resolves the cascade
+ * (resolve-state.ts), so this is a plain lookup
  * against the precomputed map, defaulting to `'disabled'`.
  */
 export function ambientGroupState(

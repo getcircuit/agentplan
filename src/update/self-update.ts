@@ -88,7 +88,7 @@ type RunInstallOptions = {
 /** Inputs and test seams for running the self-update workflow. */
 type SelfUpdateOptions = {
   currentVersion: string | null
-  target?: string
+  version?: string
   force?: boolean
   repo?: string
   /** Sink for human-facing guidance. Defaults to `console.log`. */
@@ -100,7 +100,7 @@ type SelfUpdateOptions = {
    */
   tui?: Tui
   readRelease?: (
-    target?: string,
+    version?: string,
   ) => AgentplanRelease | Promise<AgentplanRelease>
   /**
    * Fetch a release asset. May report streamed bytes through `onProgress`
@@ -424,8 +424,8 @@ async function runSelfUpdate(
       () =>
         (
           options.readRelease ??
-          ((target) => readAgentplanRelease(target, { repo }))
-        )(options.target),
+          ((version) => readAgentplanRelease(version, { repo }))
+        )(options.version),
     )
   } catch (error) {
     throw releaseLookupError(error)
@@ -458,7 +458,7 @@ async function runSelfUpdate(
   if (versionComparison != null && versionComparison > 0 && !options.force) {
     throw new UpdateError(
       'downgrade_rejected',
-      `Installed agentplan v${currentVersion} is newer than target v${release.version}.`,
+      `Installed agentplan v${currentVersion} is newer than the requested v${release.version}.`,
       'Pass --force only if you intentionally want to reinstall or downgrade.',
     )
   }

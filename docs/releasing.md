@@ -18,7 +18,7 @@ flowchart LR
   U -->|failed| D["release stays a draft; job fails"]
 ```
 
-Every pull request into `main` carries a bump file from `yarn bumpy add`. The `bumpy-check` job in [`ci.yml`](../.github/workflows/ci.yml) fails a pull request into `main` without one. Merging runs [`release.yml`](../.github/workflows/release.yml): when bump files are pending, one job pushes the version commit to `main`, creates a draft release, uploads the assets to it, and publishes it. There is no "Version Packages" pull request.
+Every pull request into `main` carries a bump file from `yarn bumpy add`. The `bumpy-check` job in [`ci.yml`](../.github/workflows/ci.yml) fails a pull request into `main` without one. Its `Validate` job also runs the release dry run, so a guide or notice missing from the packed tarball fails the pull request. Merging runs [`release.yml`](../.github/workflows/release.yml): when bump files are pending, one job pushes the version commit to `main`, creates a draft release, uploads the assets to it, and publishes it. There is no "Version Packages" pull request.
 
 `package.json` is `"private": true`, and bumpy skips private packages unless they define a `publishCommand`. `.bumpy/_config.json` sets it to `node scripts/release/release.ts --publish --upload`. bumpy runs it from the repository root with the job's environment, after the version commit and the draft exist, so `release.ts` reads the new version from `package.json` and uploads to the `agentplan@<version>` draft. The command must never create a release itself, or it would collide with bumpy's draft.
 

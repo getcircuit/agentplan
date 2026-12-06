@@ -6,7 +6,7 @@ import path from 'node:path'
 import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { hasErrors, warning as diagWarning } from '../diagnostics.ts'
-import { readConfigFile } from '../declared-config.ts'
+import { loadInheritedConfig } from '../declared-config.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import {
   emptySkillRuntimePlan,
@@ -15,33 +15,40 @@ import {
 import type { SkillRuntimePlan } from './runtime-artifacts.ts'
 import {
   bestPolicyMatch,
+  classifyPreferenceKey,
   implicitSourcePathsFromFilePreferences,
   listSkillDirectories,
+  mergeSkillPreferences,
   mergeSources,
   normalizeSources,
   parseSkillFile,
+  pathGlobKeyUnder,
   preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
   runtimeDirectoryName,
-  sourceKey,
-  sourceOwner,
+  scopeOfScopedSource,
+  skillFrontmatterProblems,
 } from './skill-helpers.ts'
 import type {
+  SkillFrontmatterProblem,
   ResolvedSources,
   SkillContext,
   SkillFrontmatter,
+  SkillIdentity,
   SkillSources,
   SourceExposure,
 } from './skill-helpers.ts'
 import {
-  shortSkillReference,
-  skillReferenceAliases,
-} from './skill-references.ts'
-import {
-  skillPreferenceKeyPatternSource,
-  skillPreferenceValues,
-} from '../user-config-contract.ts'
+  checkSkillPreferences,
+  firstGenerationProblem,
+  skillPreferenceProblemMessage,
+} from './skill-preferences.ts'
+import type {
+  FilePreference,
+  SkillPreferenceValue,
+} from './skill-preferences.ts'
+import userConfigJsonSchema from '../user-config.schema.json' with { type: 'json' }
 import { isRecord } from '../validation.ts'
 import { generatedProxySkillFile } from './runtime-skill-state.ts'
 import {
@@ -55,8 +62,11 @@ type GeneratorOptions = {
   rootDir: string
   /** Skill source roots to discover from. */
   sources?: SkillSources
-  /** Skill enablement preferences. */
-  skills: Record<string, UserSkillPreferenceValue>
+  /**
+   * Skill enablement preferences, as declared. The config read guarantees an
+   * object; each key and value is checked before use.
+   */
+  skills: unknown
   /** Base config paths to resolve (extends chain). */
   extends?: string | string[]
   /**
@@ -70,7 +80,7 @@ type GeneratorOptions = {
 
 type ResolvedPolicy = {
   sources: ResolvedSources
-  skills: Record<string, UserSkillPreferenceValue>
+  skills: Record<string, SkillPreferenceValue>
 }
 
 /**
@@ -81,11 +91,6 @@ type WorkspacePolicy = {
   skills?: Record<string, SkillState>
 }
 
-type FilePreference = `file:${string}`
-
-/** User-authored preference state for one skill key. */
-type UserSkillPreferenceValue = 'disabled' | 'enabled' | FilePreference
-
 /**
  * Preference that pins a skill to one exact package path (implies enabled).
  * The value points to the directory containing the skill package (with SKILL.md).
@@ -95,16 +100,19 @@ type UserSkillPreferenceValue = 'disabled' | 'enabled' | FilePreference
  * Example: `"file:shared/skills/project-reference/dist/project-reference"`
  */
 
-type SkillState = UserSkillPreferenceValue
+type SkillState = SkillPreferenceValue
 
 /** Raw discovered source package before SKILL.md frontmatter has been resolved. */
 type DiscoveredSkill = {
   exposure: SourceExposure
-  relativePath: string
+  /** The skill folder from the project root, POSIX: the skill's identity. */
+  skillPath: string
   sourceRootPath: string
   resolvedSourcePath: string
+  /** The absolute skill folder. */
   sourcePath: string
-  namespace: string
+  /** The folder a scoped skill applies to; null for a global skill. */
+  scope: string | null
 }
 
 /** Discovered skill after public naming, description, and skillsets are known. */
@@ -124,23 +132,36 @@ type ResolvedSkillEntry = SkillEntry & {
 }
 
 /** Generation result returned to tests and the CLI wrapper. */
-/** One entry in the skill lock output. */
+/** One resolved skill as `skills list` and the lock's skill records report it. */
 type SkillLockEntry = {
   name: string
-  /** The authoritative sourceOwner-derived namespace, the same one `source` is minted from. */
-  namespace: string
-  source: string
+  /** The skill folder from the project root, POSIX: the skill's identity. */
   sourcePath: string
   enabled: boolean
   materialization: 'copied' | 'proxied'
+  /** The folder a proxied skill applies to, which prefixes its name. */
+  scope?: string
   matchedBy?: string
   skillsets?: string[]
   note?: string
 }
 
 /**
+ * A skill copy skipped because an earlier or preferred copy has the same
+ * public name. It is never materialized and has no runtime record.
+ */
+type ShadowedSkill = {
+  name: string
+  /** The skipped copy's folder from the project root. */
+  sourcePath: string
+  status: 'shadowed'
+  /** The folder of the copy that is used instead. */
+  shadowedBy: string
+}
+
+/**
  * JSON Schema properties for the `skills` key in the agentplan config schema.
- * Contains concrete `namespace:skill-name` keys and wildcards for autocomplete.
+ * Contains each skill's name and path and the wildcards for autocomplete.
  */
 type SkillSchemaData = {
   /** Schema for the `skills` preferences object. */
@@ -168,7 +189,7 @@ type GenerateResult = {
   /**
    * Every signal this run produces, in one channel. Severity, code, summary,
    * source, and fix all live on the item. Warnings about invalid frontmatter
-   * and duplicate names use the same shape; the CLI renders via `emitDiagnostics`.
+   * use the same shape; the CLI renders via `emitDiagnostics`.
    */
   diagnostics: Diagnostic[]
   /** Schema data for the orchestrator to merge into agentplan.schema.json. Empty on dry run. */
@@ -177,28 +198,24 @@ type GenerateResult = {
   runtime: SkillRuntimePlan
 }
 
-const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
-const emptySources: ResolvedSources = { global: [], scoped: [] }
-
 function isFilePreference(value: unknown): value is FilePreference {
   return typeof value === 'string' && value.startsWith('file:')
-}
-
-function isStringPreference(value: unknown): value is 'enabled' | 'disabled' {
-  return value === 'enabled' || value === 'disabled'
 }
 
 function pathFromFilePreference(value: FilePreference): string {
   return value.slice('file:'.length)
 }
 
-/** Warns when broader selectors overlap a skill name pinned by an exact file: preference. */
+/**
+ * Warns when an exact path key names a skill folder pinned by a `file:`
+ * preference. The exact path outranks the pin's name key, so it decides
+ * whether the skill is on: "disabled" turns the pinned skill off, and
+ * "enabled" repeats what the pin already does.
+ */
 function appendFilePreferenceSelectorWarnings(
-  skills: Record<string, UserSkillPreferenceValue> | undefined,
+  skills: Record<string, SkillPreferenceValue>,
   diagnostics: Diagnostic[],
 ): void {
-  if (!skills) return
-
   const filePreferenceNames = new Set<string>()
 
   for (const [key, value] of Object.entries(skills)) {
@@ -208,17 +225,11 @@ function appendFilePreferenceSelectorWarnings(
   }
 
   for (const [key, value] of Object.entries(skills)) {
-    if (isFilePreference(value)) {
+    if (isFilePreference(value) || classifyPreferenceKey(key) !== 'path') {
       continue
     }
 
-    const colonIndex = key.indexOf(':')
-
-    if (colonIndex === -1) {
-      continue
-    }
-
-    const skillNamePart = key.slice(colonIndex + 1)
+    const skillNamePart = key.split('/').filter(Boolean).pop() ?? key
 
     if (filePreferenceNames.has(skillNamePart)) {
       diagnostics.push(
@@ -227,7 +238,10 @@ function appendFilePreferenceSelectorWarnings(
           `Selector \`${key}\` overlaps a skill pinned by a \`file:\` preference`,
           {
             source: key,
-            detail: `\`${skillNamePart}\`'s \`file:\` value wins; \`${key}\` is redundant.`,
+            detail:
+              value === 'disabled'
+                ? `\`${key}\` is an exact path, which outranks the \`${skillNamePart}\` pin, so it disables the skill. Remove it to let the pin enable the skill.`
+                : `The \`${skillNamePart}\` pin already enables the skill, so \`${key}\` is redundant.`,
             fix: {
               kind: 'edit',
               path: 'agentplan.jsonc',
@@ -243,56 +257,12 @@ function appendFilePreferenceSelectorWarnings(
 /** Error type for invalid skill config, ambiguous file: pins, or preference conflicts. */
 class UserFacingError extends Error {}
 
-function entrySourceKey(entry: {
-  relativePath: string
-  namespace: string
-}): string {
-  return sourceKey(entry.namespace, entry.relativePath)
-}
-
-function entryPreferenceKey(entry: {
-  namespace: string
-  sourceSkillName: string
-}): string {
-  return shortSkillReference({
-    repoName: entry.namespace,
-    skillName: entry.sourceSkillName,
-  })
-}
-
-function entryPreferenceKeys(entry: SkillEntry): string[] {
-  return skillReferenceAliases({
-    relativePath: entry.relativePath,
-    repoName: entry.namespace,
-    skillName: entry.sourceSkillName,
-  })
-}
-
-/** Converts an on-disk skill directory into the source identity used by the lock. */
-function discoveredSkill({
-  exposure,
-  namespace,
-  namespaceRoot,
-  sourceRootPath,
-  resolvedSourcePath,
-  sourcePath,
-}: {
-  exposure: SourceExposure
-  namespace: string
-  namespaceRoot: string
-  sourceRootPath: string
-  resolvedSourcePath: string
-  sourcePath: string
-}): DiscoveredSkill {
+/** The facts preference keys match a skill entry by. */
+function entryIdentity(entry: SkillEntry): SkillIdentity {
   return {
-    exposure,
-    namespace,
-    relativePath: normalizedRelativePath(
-      path.relative(namespaceRoot, sourcePath),
-    ),
-    sourceRootPath,
-    resolvedSourcePath,
-    sourcePath,
+    name: entry.publicName,
+    sourcePath: entry.skillPath,
+    skillsets: entry.skillsets,
   }
 }
 
@@ -339,28 +309,29 @@ function discoverSourceSkills({
       }
 
       for (const resolvedDir of resolvedDirs) {
-        const owner = sourceOwner(ctx, resolvedDir, exposure)
+        const scope =
+          exposure === 'scoped' ? scopeOfScopedSource(ctx, resolvedDir) : null
 
         for (const sourcePath of listSkillDirectories(resolvedDir)) {
-          const skill = discoveredSkill({
-            exposure: owner.exposure,
-            namespace: owner.namespace,
-            namespaceRoot: owner.namespaceRoot,
+          const skillPath = normalizedRelativePath(
+            path.relative(ctx.rootDir, sourcePath),
+          )
+
+          if (discoveredSources.has(skillPath)) {
+            continue
+          }
+
+          discoveredSources.add(skillPath)
+          discovered.push({
+            exposure,
+            skillPath,
             sourceRootPath,
             resolvedSourcePath: normalizedRelativePath(
               path.relative(ctx.rootDir, resolvedDir),
             ),
             sourcePath,
+            scope,
           })
-
-          const source = sourceKey(skill.namespace, skill.relativePath)
-
-          if (discoveredSources.has(source)) {
-            continue
-          }
-
-          discoveredSources.add(source)
-          discovered.push(skill)
         }
       }
     }
@@ -414,7 +385,7 @@ function resolveSkillEntries({
       fs.readFileSync(path.join(entry.sourcePath, 'SKILL.md'), 'utf8'),
     )
 
-    const source = sourceKey(entry.namespace, entry.relativePath)
+    const source = entry.skillPath
     const issues = generationSkillIssues(parsed)
 
     if (issues.length > 0) {
@@ -444,9 +415,9 @@ function resolveSkillEntries({
 
     const sourceSkillName = parsed.name || path.basename(entry.sourcePath)
     const publicName =
-      entry.exposure === 'global'
+      entry.scope === null
         ? sourceSkillName
-        : publicNameForFolderScopedSkill(entry.namespace, sourceSkillName)
+        : publicNameForFolderScopedSkill(entry.scope, sourceSkillName)
 
     return [
       {
@@ -462,25 +433,19 @@ function resolveSkillEntries({
   })
 }
 
+/** The generation wording for each reason a SKILL.md cannot be generated. */
+const generationSkillIssueText: Record<SkillFrontmatterProblem, string> = {
+  'missing-name': 'missing frontmatter name',
+  'invalid-name': 'frontmatter name is not a valid skill name',
+  'missing-description': 'missing frontmatter description',
+  'missing-body': 'missing body instructions',
+}
+
 /** Returns source SKILL.md issues that make a package unsafe to generate. */
 function generationSkillIssues(parsed: SkillFrontmatter): string[] {
-  const issues = []
-
-  if (!parsed.name) {
-    issues.push('missing frontmatter name')
-  } else if (!skillNamePattern.test(parsed.name)) {
-    issues.push('frontmatter name is not a valid skill name')
-  }
-
-  if (!parsed.description) {
-    issues.push('missing frontmatter description')
-  }
-
-  if (!parsed.body.trim()) {
-    issues.push('missing body instructions')
-  }
-
-  return issues
+  return skillFrontmatterProblems(parsed).map(
+    (problem) => generationSkillIssueText[problem],
+  )
 }
 
 /**
@@ -625,99 +590,55 @@ function validatePathPreferences(
   }
 }
 
-/** Keeps the first source for duplicate public names so source order decides precedence.
- *  When the earlier source is disabled and the later one is enabled, the enabled
- *  entry wins — a disabled skill should not block its enabled counterpart.
- *  When a `file:<path>` preference exists, the entry discovered from
- *  that path wins regardless of source order. */
+/**
+ * Splits entries that share a public name into the one copy that is
+ * materialized and the copies it shadows. The first copy in source order
+ * wins, except that an enabled copy replaces a disabled one (a disabled skill
+ * never blocks its enabled counterpart) and a `file:<path>` pin picks its
+ * copy regardless of order.
+ */
 function filterUniqueSkillNames({
   ctx,
   entries,
   policy,
-  diagnostics,
 }: {
   ctx: GeneratorContext
   entries: SkillEntry[]
   policy: WorkspacePolicy
-  diagnostics: Diagnostic[]
-}): SkillEntry[] {
-  const sourceByName = new Map<string, string>()
+}): { unique: SkillEntry[]; shadowed: SkillEntry[] } {
   const entryByName = new Map<string, SkillEntry>()
-  const uniqueEntries: SkillEntry[] = []
+  const shadowed: SkillEntry[] = []
 
   for (const entry of entries) {
-    const currentSource = sourceKey(entry.namespace, entry.relativePath)
-    const existingSource = sourceByName.get(entry.publicName)
-    const preferredSourcePath = findPathPreference(entry.publicName, policy)
+    const existingEntry = entryByName.get(entry.publicName)
 
-    if (existingSource) {
-      const existingEntry = entryByName.get(entry.publicName)!
-
-      // If a path preference exists, it overrides source order.
-      if (preferredSourcePath) {
-        const existingMatchesSource = entryMatchesSourcePath(
-          ctx,
-          existingEntry,
-          preferredSourcePath,
-        )
-
-        const currentMatchesSource = entryMatchesSourcePath(
-          ctx,
-          entry,
-          preferredSourcePath,
-        )
-
-        if (!existingMatchesSource && currentMatchesSource) {
-          const idx = uniqueEntries.indexOf(existingEntry)
-
-          uniqueEntries[idx] = entry
-          sourceByName.set(entry.publicName, currentSource)
-          entryByName.set(entry.publicName, entry)
-          continue
-        }
-      }
-
-      const existingEnabled = isEntryEnabled(existingEntry, policy)
-      const currentEnabled = isEntryEnabled(entry, policy)
-
-      // If the existing entry is disabled and the new one is enabled, replace it.
-      if (!existingEnabled && currentEnabled) {
-        const idx = uniqueEntries.indexOf(existingEntry)
-
-        uniqueEntries[idx] = entry
-        sourceByName.set(entry.publicName, currentSource)
-        entryByName.set(entry.publicName, entry)
-        continue
-      }
-
-      // Otherwise keep first-seen: skip the later duplicate silently when
-      // it's disabled, or warn when both are enabled.
-      if (currentEnabled && existingEnabled) {
-        diagnostics.push(
-          diagWarning(
-            'skill-duplicate-name',
-            `Skipping duplicate public skill name \`${entry.publicName}\``,
-            {
-              source: currentSource,
-              detail: `Using: ${existingSource}; Skipped: ${currentSource}`,
-              fix: {
-                kind: 'note',
-                text: 'Reorder sources or rename one of the skills if this was not intended.',
-              },
-            },
-          ),
-        )
-      }
-
+    if (!existingEntry) {
+      entryByName.set(entry.publicName, entry)
       continue
     }
 
-    sourceByName.set(entry.publicName, currentSource)
-    entryByName.set(entry.publicName, entry)
-    uniqueEntries.push(entry)
+    const preferredSourcePath = findPathPreference(entry.publicName, policy)
+    const pinnedReplacesExisting =
+      preferredSourcePath !== null &&
+      !entryMatchesSourcePath(ctx, existingEntry, preferredSourcePath) &&
+      entryMatchesSourcePath(ctx, entry, preferredSourcePath)
+    const pinKeepsExisting =
+      preferredSourcePath !== null &&
+      entryMatchesSourcePath(ctx, existingEntry, preferredSourcePath)
+    const enabledReplacesDisabled =
+      !pinKeepsExisting &&
+      !isEntryEnabled(existingEntry, policy) &&
+      isEntryEnabled(entry, policy)
+
+    if (pinnedReplacesExisting || enabledReplacesDisabled) {
+      entryByName.set(entry.publicName, entry)
+      shadowed.push(existingEntry)
+    } else {
+      shadowed.push(entry)
+    }
   }
 
-  return uniqueEntries
+  return { unique: [...entryByName.values()], shadowed }
 }
 
 /**
@@ -737,22 +658,9 @@ function entryMatchesSourcePath(
 
 /** Checks whether an entry would be enabled under the current policy. */
 function isEntryEnabled(entry: SkillEntry, policy: WorkspacePolicy): boolean {
-  const policyMatch = bestPolicyMatch(
-    policy.skills,
-    entry.publicName,
-    entryPreferenceKeys(entry),
-    entry.skillsets,
-    entrySourceKeys(entry),
-  )
+  const policyMatch = bestPolicyMatch(policy.skills, entryIdentity(entry))
 
   return policyMatch ? preferenceValueToBoolean(policyMatch.enabled) : false
-}
-
-function entrySourceKeys(entry: {
-  sourceRootPath: string
-  resolvedSourcePath: string
-}): string[] {
-  return [entry.sourceRootPath, entry.resolvedSourcePath]
 }
 
 /** Applies the resolved skill policy to produce one lock entry. */
@@ -763,64 +671,39 @@ function effectiveEntry({
   entry: SkillEntry
   policy: WorkspacePolicy
 }): ResolvedSkillEntry {
-  const policyMatch = bestPolicyMatch(
-    policy.skills,
-    entry.publicName,
-    entryPreferenceKeys(entry),
-    entry.skillsets,
-    entrySourceKeys(entry),
-  )
+  const policyMatch = bestPolicyMatch(policy.skills, entryIdentity(entry))
 
   return {
     ...entry,
     enabled: policyMatch
       ? preferenceValueToBoolean(policyMatch.enabled)
       : false,
-    matchedBy: policyMatch ? `manifest:${policyMatch.pattern}` : null,
+    matchedBy: policyMatch ? policyMatch.pattern : null,
   }
 }
 
 /**
- * Validates skill preferences from the caller-provided options. Throws
- * UserFacingError for invalid preference values.
+ * Checks skill preferences and returns them typed. Throws a UserFacingError
+ * for the first invalid value in key order. Generation does not judge
+ * preference keys; doctor reports a key no selector form matches.
  */
 function validateSkillPreferences(
-  skills: Record<string, unknown>,
-): asserts skills is Record<string, UserSkillPreferenceValue> {
-  for (const [key, value] of Object.entries(skills)) {
-    if (isStringPreference(value)) {
-      continue
-    }
+  skills: unknown,
+): Record<string, SkillPreferenceValue> {
+  const { preferences, findings } = checkSkillPreferences(skills)
+  const firstProblem = firstGenerationProblem(findings)
 
-    if (isFilePreference(value)) {
-      const preferredPath = pathFromFilePreference(value)
-
-      if (!preferredPath.trim()) {
-        throw new UserFacingError(
-          `Invalid file preference for ${key}: \`file:<path>\` must include a non-empty path`,
-        )
-      }
-
-      if (preferredPath.startsWith('//')) {
-        throw new UserFacingError(
-          `Invalid file preference for ${key}: \`file://\` URLs are not supported here` +
-            `\nNext: use \`file:relative/path\` for workspace-relative paths or \`file:/absolute/path\` for absolute paths.`,
-        )
-      }
-
-      if (key.includes(':') || key.includes('*')) {
-        throw new UserFacingError(
-          `Invalid file preference for ${key}: \`file:<path>\` can only be used with a plain skill name, not selectors or wildcards`,
-        )
-      }
-
-      continue
-    }
-
-    throw new UserFacingError(
-      `Invalid skill preference value for ${key}: expected "enabled", "disabled", or "file:<path>"\nNext: use a plain string value like \`"file:./shared/skills/example"\` when pinning one exact skill package.`,
-    )
+  if (firstProblem) {
+    throw new UserFacingError(skillPreferenceProblemMessage(firstProblem))
   }
+
+  // The config read rejects a non-object `skills` with the other config shape
+  // errors, so only a caller that skipped that read gets here.
+  if (preferences === null) {
+    throw new Error('skill preferences must be an object')
+  }
+
+  return preferences
 }
 
 /**
@@ -848,7 +731,7 @@ type DesiredRuntimeEntry =
       materialization: 'proxied'
       runtimeName: string
       proxyName: string
-      proxyNamespace: string
+      proxyScope: string
       proxySourcePath: string
       runtimeDir: string
       skillFile: string
@@ -861,7 +744,7 @@ function desiredRuntimeEntry(
   const runtimeName = runtimeDirectoryName(entry.publicName)
   const runtimeDir = path.join(ctx.runtimeSkillsRoot, runtimeName)
 
-  if (entry.exposure === 'global') {
+  if (entry.scope === null) {
     return {
       materialization: 'copied',
       runtimeName,
@@ -878,54 +761,39 @@ function desiredRuntimeEntry(
     materialization: 'proxied',
     runtimeName,
     proxyName: entry.publicName,
-    proxyNamespace: entry.namespace,
+    proxyScope: entry.scope,
     proxySourcePath,
     runtimeDir,
     skillFile: generatedProxySkillFile({
       description: entry.description,
       name: entry.publicName,
-      namespace: entry.namespace,
+      scope: entry.scope,
       sourcePath: proxySourcePath,
     }),
   }
 }
 
-/**
- * Rebuilds lock-owned entries directly under `.agents/skills`. User-owned
- * directories or symlinks with the same name are preserved rather than taken over.
- */
-
 /** Builds useful autocomplete wildcard keys from the current discovered skill set. */
 function wildcardSuggestions(entries: SkillEntry[]): string[] {
   const suggestions = new Set(['*'])
-  const namespacesBySkillName = new Map<string, Set<string>>()
-  const skillsetNames = new Set<string>()
 
   for (const entry of entries) {
-    suggestions.add(`${entry.namespace}:*`)
-    const namespaces =
-      namespacesBySkillName.get(entry.sourceSkillName) || new Set<string>()
-
-    namespaces.add(entry.namespace)
-    namespacesBySkillName.set(entry.sourceSkillName, namespaces)
+    suggestions.add(pathGlobKeyUnder(entry.resolvedSourcePath))
 
     for (const skillset of entry.skillsets) {
-      skillsetNames.add(skillset)
+      suggestions.add(`skillset:${skillset}`)
     }
-  }
-
-  for (const [skillName, namespaces] of namespacesBySkillName.entries()) {
-    if (namespaces.size > 1) {
-      suggestions.add(`*:${skillName}`)
-    }
-  }
-
-  for (const skillset of skillsetNames) {
-    suggestions.add(`skillset:${skillset}`)
   }
 
   return Array.from(suggestions).sort()
 }
+
+/**
+ * The static `skills` schema `yarn gen:config-schema` renders from the
+ * preference schema. Generation keeps its value and key rules and adds the
+ * discovered completions.
+ */
+const staticSkillsSchema = userConfigJsonSchema.properties.skills
 
 /**
  * Builds the JSON Schema property definition for the `skills` preferences
@@ -938,32 +806,21 @@ function buildSkillsSchemaProperty(
   return {
     type: 'object',
     description:
-      'Local enablement preferences by skill name, namespace:skill-name key, namespace:path source key, skillset:name, or glob wildcard.',
+      'Local enablement preferences by skill name, skill path from the project root, path glob, skillset:name, or `*`.',
     properties: {
       ...wildcardProperties,
       ...concreteProperties,
     },
-    additionalProperties: {
-      oneOf: [
-        { enum: [...skillPreferenceValues] },
-        {
-          type: 'string',
-          pattern: '^file:',
-          description:
-            'Exact file: path to one skill package directory containing SKILL.md. Implies enabled and auto-discovers the skill.',
-        },
-      ],
-    },
-    propertyNames: {
-      pattern: skillPreferenceKeyPatternSource,
-    },
+    additionalProperties: structuredClone(
+      staticSkillsSchema.additionalProperties,
+    ),
+    propertyNames: structuredClone(staticSkillsSchema.propertyNames),
   }
 }
 
 type UserPreferenceSchemaProperty = {
   description: string
-  oneOf: Array<Record<string, unknown>>
-}
+} & typeof staticSkillsSchema.additionalProperties
 
 /** Creates one generated JSON Schema property for a skill preference key. */
 function userPreferenceSchemaProperty(
@@ -971,19 +828,11 @@ function userPreferenceSchemaProperty(
 ): UserPreferenceSchemaProperty {
   return {
     description,
-    oneOf: [
-      { enum: [...skillPreferenceValues] },
-      {
-        type: 'string',
-        pattern: '^file:',
-        description:
-          'Exact file: path to one skill package directory containing SKILL.md. Implies enabled and auto-discovers the skill.',
-      },
-    ],
+    ...structuredClone(staticSkillsSchema.additionalProperties),
   }
 }
 
-/** Enumerates concrete `namespace:skill-name` completions for discovered skills. */
+/** Enumerates each discovered skill's name and path as completions. */
 function userSchemaSkillProperties(
   entries: SkillEntry[],
 ): Record<string, UserPreferenceSchemaProperty> {
@@ -991,13 +840,11 @@ function userSchemaSkillProperties(
 
   for (const entry of entries) {
     properties[entry.publicName] = userPreferenceSchemaProperty(
-      `${entry.description} Public skill name. Source: ${entrySourceKey(entry)}.`,
+      `${entry.description} Public skill name. Path: ${entry.skillPath}.`,
     )
 
-    const preferenceKey = entryPreferenceKey(entry)
-
-    properties[preferenceKey] = userPreferenceSchemaProperty(
-      `${entry.description} Source: ${entrySourceKey(entry)}. Public name: ${entry.publicName}.`,
+    properties[entry.skillPath] = userPreferenceSchemaProperty(
+      `${entry.description} Skill path. Public name: ${entry.publicName}.`,
     )
   }
 
@@ -1023,79 +870,53 @@ function userSchemaWildcardProperties(
 }
 
 /**
- * Extracts skill sources from a base config object read from disk. Supports
- * both the standalone shape (`{ sources: { global, scoped } }`) and the merged
- * agentplan shape (`{ sources: { skills: { global, scoped } } }`).
+ * The skill sources and preferences in effect after `extends`: the bases' skill
+ * roots followed by the user's, and the preferences merged by
+ * {@link mergeSkillPreferences}. Package paths named by `file:<path>`
+ * preferences are added as global sources so the pointed-to skill is
+ * discovered without a separate sources entry. Preferences are not validated
+ * here. A missing or malformed base is reported into `diagnostics` when given.
  */
-function extractBaseSkillSources(base: Record<string, unknown>): unknown {
-  if (!isRecord(base.sources)) return undefined
-  if (isRecord(base.sources.skills)) return base.sources.skills
+function mergedSkillPolicy(
+  rootDir: string,
+  user: {
+    sources?: unknown
+    skills: Record<string, unknown>
+    extends?: unknown
+  },
+  diagnostics?: Diagnostic[],
+): { sources: ResolvedSources; skills: Record<string, unknown> } {
+  const inherited = loadInheritedConfig(rootDir, user.extends, diagnostics)
+  const skills = mergeSkillPreferences(inherited.skills, user.skills)
+  const sources = mergeSources(
+    mergeSources(normalizeSources(inherited.skillSources), user.sources),
+    { global: implicitSourcePathsFromFilePreferences(skills) },
+  )
 
-  return base.sources
+  return { sources, skills }
 }
 
 /**
- * Resolves the workspace policy by merging base configs declared in `extends`.
- * Supports a single path or an array of paths (like tsconfig). Each base is
- * merged left-to-right: later bases override earlier ones for `skills` keys,
- * and `sources` arrays are concatenated.
- *
- * Skill preferences using `file:<path>` are injected as implicit
- * global sources so the pointed-to skill gets discovered automatically.
+ * Resolves the workspace policy from {@link mergedSkillPolicy} and validates
+ * the merged preferences. A missing or malformed base is an error diagnostic:
+ * generation stops on it, and read-only inventory callers show the skills that
+ * remain.
  */
 function resolvePolicy(
   ctx: GeneratorContext,
   options: GeneratorOptions,
+  userSkills: Record<string, unknown>,
   diagnostics: Diagnostic[],
 ): ResolvedPolicy {
-  const extendsPaths = options.extends
-    ? Array.isArray(options.extends)
-      ? options.extends
-      : [options.extends]
-    : []
-
-  let baseSkills: Record<string, unknown> = {}
-  let mergedSources: ResolvedSources = { ...emptySources }
-
-  for (const extendsPath of extendsPaths) {
-    const absolutePath = resolveUserPath(ctx.rootDir, extendsPath)
-    const base = readConfigFile(absolutePath, extendsPath, diagnostics)
-
-    // A missing or malformed base is an error diagnostic. Generation stops on
-    // it; read-only inventory callers show the skills that remain.
-    if (!isRecord(base)) continue
-
-    mergedSources = mergeSources(mergedSources, extractBaseSkillSources(base))
-
-    // Defaults: later wins per key
-    if (isRecord(base.skills)) {
-      baseSkills = { ...baseSkills, ...base.skills }
-    }
-  }
-
-  mergedSources = mergeSources(mergedSources, options.sources)
-
-  // When the user declares a universal wildcard (`*`), they are resetting the
-  // default enablement policy. Base skill preferences should not leak through
-  // and override the user's intent with higher-specificity patterns.
-  const userDeclaresUniversalDefault = options.skills && '*' in options.skills
-  const mergedSkills = userDeclaresUniversalDefault
-    ? { ...options.skills }
-    : { ...baseSkills, ...options.skills }
-
-  validateSkillPreferences(mergedSkills)
-
-  // Inject package paths from file preferences as implicit
-  // global sources so the skill is discovered without a separate sources entry.
-  const implicitPaths = implicitSourcePathsFromFilePreferences(mergedSkills)
-
-  if (implicitPaths.length > 0) {
-    mergedSources = mergeSources(mergedSources, { global: implicitPaths })
-  }
+  const merged = mergedSkillPolicy(
+    ctx.rootDir,
+    { sources: options.sources, skills: userSkills, extends: options.extends },
+    diagnostics,
+  )
 
   return {
-    sources: mergedSources,
-    skills: mergedSkills,
+    sources: merged.sources,
+    skills: validateSkillPreferences(merged.skills),
   }
 }
 
@@ -1106,24 +927,21 @@ function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
     runtimeSkillsRoot: runtimeSkillsRoot(options.rootDir),
   }
 
-  return allSourcePaths(resolvePolicy(ctx, options, []).sources)
+  // The config read guarantees an object, and the merged preferences are
+  // checked inside resolvePolicy, which is the check this read needs.
+  const userSkills = isRecord(options.skills) ? options.skills : {}
+
+  return allSourcePaths(resolvePolicy(ctx, options, userSkills, []).sources)
 }
 
 /** Maps one resolved entry to its lock/inventory shape. Pure. */
-function skillLockEntry(
-  ctx: GeneratorContext,
-  entry: ResolvedSkillEntry,
-): SkillLockEntry {
+function skillLockEntry(entry: ResolvedSkillEntry): SkillLockEntry {
   return {
     name: entry.publicName,
-    namespace: entry.namespace,
-    source: sourceKey(entry.namespace, entry.relativePath),
-    sourcePath: normalizedRelativePath(
-      path.relative(ctx.rootDir, entry.sourcePath),
-    ),
+    sourcePath: entry.skillPath,
     enabled: entry.enabled,
-    materialization:
-      entry.exposure === 'global' ? ('copied' as const) : ('proxied' as const),
+    materialization: entry.scope === null ? 'copied' : 'proxied',
+    scope: entry.scope ?? undefined,
     matchedBy: entry.matchedBy || undefined,
     skillsets: entry.skillsets.length > 0 ? entry.skillsets : undefined,
     note: entry.note || undefined,
@@ -1136,6 +954,7 @@ type ResolvedSkills = {
   diagnostics: Diagnostic[]
   entries: SkillEntry[]
   resolvedEntries: ResolvedSkillEntry[]
+  shadowed: ShadowedSkill[]
 }
 
 /**
@@ -1155,24 +974,40 @@ function resolveSkills(options: GeneratorOptions): ResolvedSkills {
 
   const diagnostics: Diagnostic[] = []
 
-  validateSkillPreferences(options.skills)
-  appendFilePreferenceSelectorWarnings(options.skills, diagnostics)
-  const policy = resolvePolicy(ctx, options, diagnostics)
+  const userSkills = validateSkillPreferences(options.skills)
+  appendFilePreferenceSelectorWarnings(userSkills, diagnostics)
+  const policy = resolvePolicy(ctx, options, userSkills, diagnostics)
 
   const discovered = discoverSkills({ ctx, policy })
   const sourceEntries = resolveSkillEntries({ ctx, discovered, diagnostics })
 
   validatePathPreferences(ctx, sourceEntries, policy)
-  const entries = filterUniqueSkillNames({
+  const { unique, shadowed } = filterUniqueSkillNames({
     ctx,
     entries: sourceEntries,
     policy,
-    diagnostics,
-  }).sort((left, right) => left.publicName.localeCompare(right.publicName))
+  })
+  const entries = unique.sort((left, right) =>
+    left.publicName.localeCompare(right.publicName),
+  )
 
   const resolvedEntries = effectiveEntries({ entries, policy })
+  const winnerPathByName = new Map(
+    entries.map((entry) => [entry.publicName, entry.skillPath]),
+  )
 
-  return { ctx, diagnostics, entries, resolvedEntries }
+  return {
+    ctx,
+    diagnostics,
+    entries,
+    resolvedEntries,
+    shadowed: shadowed.map((entry) => ({
+      name: entry.publicName,
+      sourcePath: entry.skillPath,
+      status: 'shadowed',
+      shadowedBy: winnerPathByName.get(entry.publicName) ?? '',
+    })),
+  }
 }
 
 /**
@@ -1183,9 +1018,7 @@ function resolveSkills(options: GeneratorOptions): ResolvedSkills {
  * pipeline `generate` uses to decide enablement and materialization.
  */
 function computeResolvedSkills(options: GeneratorOptions): SkillLockEntry[] {
-  const { ctx, resolvedEntries } = resolveSkills(options)
-
-  return resolvedEntries.map((entry) => skillLockEntry(ctx, entry))
+  return resolveSkills(options).resolvedEntries.map(skillLockEntry)
 }
 
 /** Derives the canonical `properties.skills` schema fragment from resolved entries. */
@@ -1206,6 +1039,7 @@ function skillsSchemaPropertyFromEntries(
 type ResolvedSkillsAndSchema = {
   runtimeDiagnostics: Diagnostic[]
   skills: SkillLockEntry[]
+  shadowed: ShadowedSkill[]
   skillsProperty: Record<string, unknown>
 }
 
@@ -1223,10 +1057,11 @@ type ResolvedSkillsAndSchema = {
 function computeResolvedSkillsAndSchema(
   options: GeneratorOptions,
 ): ResolvedSkillsAndSchema {
-  const { ctx, entries, resolvedEntries } = resolveSkills(options)
+  const { ctx, entries, resolvedEntries, shadowed } = resolveSkills(options)
 
   return {
-    skills: resolvedEntries.map((entry) => skillLockEntry(ctx, entry)),
+    skills: resolvedEntries.map(skillLockEntry),
+    shadowed,
     skillsProperty: skillsSchemaPropertyFromEntries(entries),
     runtimeDiagnostics: planResolvedRuntime(options, ctx, resolvedEntries)
       .diagnostics,
@@ -1297,12 +1132,14 @@ function planResolvedRuntime(
 export {
   type GeneratorOptions as SkillGeneratorOptions,
   type GenerateResult,
+  type ShadowedSkill,
   type SkillLockEntry,
   type ResolvedSkillsAndSchema,
   UserFacingError,
   computeResolvedSkills,
   computeResolvedSkillsAndSchema,
   generateSkills,
+  mergedSkillPolicy,
   resolvedSourcesFromConfig,
   runtimeSkillsRoot,
 }

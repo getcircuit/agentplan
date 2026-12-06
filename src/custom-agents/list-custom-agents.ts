@@ -4,8 +4,8 @@
 // decides each (agent, surface) cell's fate, and this module surfaces that
 // verdict directly so neither the CLI nor the UI re-derives it.
 
-import { agentLabel } from '../agents/index.ts'
-import type { AgentId } from '../agents/contract.ts'
+import { harnessLabel } from '../agents/index.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { resolveCustomAgents } from './sources.ts'
 import type { CustomAgentSources } from './sources.ts'
@@ -16,7 +16,7 @@ import type { CustomAgentTargetStatus } from './runtime-artifacts.ts'
 /** One harness's fate for one agent, for the dashboard's per-agent detail. */
 type CustomAgentHarnessRow = {
   surfaceId: string
-  /** Human-facing harness name (`claudeCode` renders as "Claude Code"). */
+  /** Human-facing harness name (`claude-code` renders as "Claude Code"). */
   label: string
   status: CustomAgentTargetStatus
   /** The root-relative file path, present only when the status is `written`. */
@@ -28,19 +28,18 @@ type CustomAgentRow = {
   name: string
   description: string
   /**
-   * The effective surfacing intent. `primary` exposes the agent on a harness's
-   * primary surface; `delegate` keeps it delegation-only. An omitted source
-   * `surface` resolves to `delegate` here, because absence renders identically
-   * to `delegate` downstream, so the list always shows a concrete value.
+   * Whether a session can also start with this agent as its main agent. An
+   * omitted source `launchable` is `false` here, so the list always shows a
+   * concrete value.
    */
-  surface: 'delegate' | 'primary'
+  launchable: boolean
   /** Root-relative source file the agent was parsed from. */
   sourcePath: string
   harnesses: CustomAgentHarnessRow[]
 }
 
 type ListCustomAgentsResult = {
-  /** One row per resolved canonical agent, with its per-harness target rows. */
+  /** One row per resolved canonical agent, with its per-harness rows. */
   resolvedAgents: CustomAgentRow[]
 }
 
@@ -49,21 +48,21 @@ function listCustomAgents({
   rootDir,
   sources,
   extends: extendsValue,
-  enabledTargets,
+  enabledHarnesses,
   previousArtifacts,
 }: {
   rootDir: string
   sources: CustomAgentSources | undefined
   extends?: string | string[]
-  /** The resolved enabled-harness set (resolveAgentGate verdict, fix #1). */
-  enabledTargets: Set<AgentId>
+  /** The resolved enabled-harness set (resolveHarnessGate verdict, fix #1). */
+  enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
 }): ListCustomAgentsResult {
   const mergedSources = mergeCustomAgentSources(rootDir, extendsValue, sources)
   const resolved = resolveCustomAgents({ rootDir, sources: mergedSources })
   const plan = planCustomAgentArtifacts({
     agents: resolved.agents,
-    enabledTargets,
+    enabledHarnesses,
     previousArtifacts,
   })
 
@@ -85,31 +84,29 @@ function listCustomAgents({
   // Group the planner's per-cell statuses by agent so each agent carries its own
   // harness rows. The planner reports every (agent, surface) pair it considered,
   // so this is a faithful regroup, not a re-derivation.
-  const harnessRowsByAgent = new Map<string, CustomAgentHarnessRow[]>()
+  const harnessRowsById = new Map<string, CustomAgentHarnessRow[]>()
 
   for (const report of plan.targetStatuses) {
-    const rows = harnessRowsByAgent.get(report.agentName) ?? []
+    const rows = harnessRowsById.get(report.agentName) ?? []
 
     rows.push({
       surfaceId: report.surfaceId,
-      label: agentLabel(report.targetId),
+      label: harnessLabel(report.targetId),
       status: report.status,
       artifactPath:
         report.status === 'written'
           ? (pathByCell.get(`${report.surfaceId}:${report.agentName}`) ?? null)
           : null,
     })
-    harnessRowsByAgent.set(report.agentName, rows)
+    harnessRowsById.set(report.agentName, rows)
   }
 
   const resolvedAgents: CustomAgentRow[] = resolved.agents.map((agent) => ({
     name: agent.name,
     description: agent.description,
-    // An omitted source `surface` is treated as `delegate` everywhere downstream,
-    // so the projected row carries the effective value, never undefined.
-    surface: agent.surface ?? 'delegate',
+    launchable: agent.launchable ?? false,
     sourcePath: agent.sourcePath,
-    harnesses: harnessRowsByAgent.get(agent.name) ?? [],
+    harnesses: harnessRowsById.get(agent.name) ?? [],
   }))
 
   return { resolvedAgents }

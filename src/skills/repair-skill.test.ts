@@ -40,7 +40,11 @@ test.for([false, true])(
     executePlans(generateSkills(options))
     fs.writeFileSync(
       path.join(repoRoot, 'agentplan.lock.json'),
-      JSON.stringify({ schemaVersion: 1, artifacts: [] }),
+      JSON.stringify({
+        schemaVersion: 2,
+        instructions: { sources: [] },
+        artifacts: [],
+      }),
     )
     const runtime = path.join(repoRoot, '.agents/skills/demo')
 

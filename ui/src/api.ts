@@ -8,10 +8,21 @@ const qs = `?token=${encodeURIComponent(token)}`
 /** A request that came back with a non-2xx status and a server-provided message. */
 export class ApiError extends Error {}
 
+/**
+ * Loads the resolved dashboard state. On failure the error carries the
+ * server's plain-text message (for example, why agentplan.jsonc did not parse),
+ * or the status code when the body is empty.
+ */
 export async function fetchState(): Promise<ResolvedState> {
   const res = await fetch(`/state${qs}`)
 
-  if (!res.ok) throw new ApiError(`Failed to load state (${res.status})`)
+  if (!res.ok) {
+    const message = (await res.text()).trim()
+
+    throw new ApiError(
+      message ? `Failed to load state: ${message}` : `Failed to load state (${res.status})`,
+    )
+  }
   return res.json()
 }
 

@@ -20,8 +20,8 @@ beforeEach(() => {
   vol.reset()
   fs.mkdirSync('/workspace', { recursive: true })
   // `.cursor` is the marker that detection-defaults the `cursor` MCP surface,
-  // so tests exercising the MCP lifecycle can omit an explicit targets gate.
-  // `.config/opencode` still marks opencode as a detected universal agent.
+  // so tests exercising the MCP lifecycle can omit an explicit harnesses gate.
+  // `.config/opencode` still marks opencode as a detected native harness.
   // Every MCP surface owns its server entries inside a user-owned file:
   // there is no whole-file MCP planner/materializer path, so
   // the MCP tests below assert owned-entry behavior (entries spliced in place,
@@ -32,8 +32,8 @@ beforeEach(() => {
 })
 
 import { generate } from './generate.ts'
-import { AGENT_IDS } from './agents/index.ts'
-import { hashText } from './validation.ts'
+import { generateWorkspace } from './generate-workspace.ts'
+import { HARNESS_IDS } from './agents/index.ts'
 import {
   createAgentplanWorkspace,
   executeGenerateResult,
@@ -61,8 +61,8 @@ const instructionListFormatter = new Intl.ListFormat(undefined, {
 /**
  * The whole-file MCP ownership entries from a lock's unified `artifacts[]`.
  * Every MCP surface is owned-entries now, so production locks never
- * carry these; the helper remains so migration tests can assert the legacy
- * `mcp:<surfaceId>` records are GONE after a run.
+ * carry these; the helper lets tests assert a forged `mcp:<surfaceId>` record
+ * is GONE after a run.
  */
 function mcpLedgerSurfaceIds(lock: {
   artifacts?: Array<{ id?: unknown }>
@@ -153,6 +153,32 @@ test('formats unmatched instruction patterns as a locale-aware list', () => {
   expect(warning?.detail).toBe(
     `Configured patterns matched no files: ${instructionListFormatter.format(['first.md', 'second.md'])}`,
   )
+})
+
+test('names the bridges when every instruction source is bridge-only', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: {
+        instructions: [{ include: 'claude.md', harnesses: ['claude-code'] }],
+      },
+    },
+    sourceFiles: { 'claude.md': '# Claude only\n' },
+  })
+
+  const warning = generate({ configPath }).diagnostics.find(
+    (diagnostic) => diagnostic.code === 'no-instruction-sources',
+  )
+
+  expect(warning?.detail).toBe(
+    'Every instruction source lists "harnesses", so it reaches only those harnesses and none goes to AGENTS.md: claude.md',
+  )
+  expect(warning?.fix).toEqual({
+    kind: 'edit',
+    path: 'agentplan.jsonc',
+    instruction:
+      'remove "harnesses" from a source that every harness should read, or add a source without "harnesses"',
+  })
 })
 
 test('warns and regenerates only the header when every instruction is excluded', () => {
@@ -254,7 +280,7 @@ test('does not warn no-instruction-sources when at least one resolved source has
   ).toBeUndefined()
 })
 
-test('generates lock file with schemaVersion 1', () => {
+test('generates lock file with schemaVersion 2', () => {
   const { configPath } = createAgentplanWorkspace()
 
   generateToFs(configPath)
@@ -263,7 +289,7 @@ test('generates lock file with schemaVersion 1', () => {
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
 
-  expect(lock.schemaVersion).toBe(1)
+  expect(lock.schemaVersion).toBe(2)
   expect(lock.instructions.sources).toEqual([])
 })
 
@@ -279,7 +305,7 @@ test('writes the lock strictly after every artifact (non-clobber ownership invar
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
       mcp: { docs: { command: 'node' } },
     },
     sourceFiles: { 'doc.md': '# Hello' },
@@ -330,7 +356,7 @@ test('generates schema file', () => {
   expect(schema.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
   expect(schema.type).toBe('object')
   expect(schema.properties).toHaveProperty('sources')
-  expect(schema.properties).toHaveProperty('targets')
+  expect(schema.properties).toHaveProperty('harnesses')
   expect(schema.properties).toHaveProperty('skills')
   expect(schema.properties).toHaveProperty('mcp')
   // mcp is a bare server map: servers validated by additionalProperties, no
@@ -338,15 +364,17 @@ test('generates schema file', () => {
   expect(schema.properties.mcp.additionalProperties).toBeDefined()
   expect(schema.properties.mcp.properties).toBeUndefined()
   // The gate spans every surface, so it enumerates all agent ids (Gemini gates
-  // its instruction bridge even though it has no MCP target).
-  expect(Object.keys(schema.properties.targets.properties)).toEqual(AGENT_IDS)
+  // its instruction bridge even though it has no MCP surface).
+  expect(Object.keys(schema.properties.harnesses.properties)).toEqual(
+    HARNESS_IDS,
+  )
   const instructionItems =
     schema.properties.sources.properties.instructions.items
   expect(instructionItems.oneOf[0]).toEqual({ type: 'string', minLength: 1 })
-  expect(instructionItems.oneOf[1].properties.targets).toMatchObject({
+  expect(instructionItems.oneOf[1].properties.harnesses).toMatchObject({
     minItems: 1,
     uniqueItems: true,
-    items: { enum: ['claudeCode', 'junie', 'gemini'] },
+    items: { enum: ['claude-code', 'junie', 'gemini'] },
   })
 })
 
@@ -775,11 +803,11 @@ test('targeted instructions reach only matching dedicated bridges in declaration
       sources: {
         instructions: [
           'first.md',
-          { include: 'claude-overlay.md', targets: ['claudeCode'] },
+          { include: 'claude-overlay.md', harnesses: ['claude-code'] },
           'last.md',
         ],
       },
-      targets: { claudeCode: 'enabled', gemini: 'enabled' },
+      harnesses: { 'claude-code': 'enabled', gemini: 'enabled' },
     },
     sourceFiles: {
       'first.md': '# First',
@@ -804,7 +832,7 @@ test('targeted instructions reach only matching dedicated bridges in declaration
   expect(result.lock?.instructions.sources).toContainEqual({
     path: 'claude-overlay.md',
     origin: 'user',
-    targets: ['claudeCode'],
+    harnesses: ['claude-code'],
   })
 })
 
@@ -813,10 +841,13 @@ test('one targeted instruction can feed several dedicated bridges', () => {
     userConfig: {
       sources: {
         instructions: [
-          { include: 'shared-overlay.md', targets: ['claudeCode', 'gemini'] },
+          {
+            include: 'shared-overlay.md',
+            harnesses: ['claude-code', 'gemini'],
+          },
         ],
       },
-      targets: { claudeCode: 'enabled', gemini: 'enabled' },
+      harnesses: { 'claude-code': 'enabled', gemini: 'enabled' },
     },
     sourceFiles: { 'shared-overlay.md': '# Shared overlay' },
   })
@@ -840,7 +871,7 @@ test('targeted sources preserve base-to-user order and dedupe per output', () =>
       sources: {
         instructions: [
           'base.md',
-          { include: 'shared.md', targets: ['claudeCode'] },
+          { include: 'shared.md', harnesses: ['claude-code'] },
         ],
       },
     },
@@ -849,10 +880,10 @@ test('targeted sources preserve base-to-user order and dedupe per output', () =>
       sources: {
         instructions: [
           'shared.md',
-          { include: 'user-overlay.md', targets: ['claudeCode'] },
+          { include: 'user-overlay.md', harnesses: ['claude-code'] },
         ],
       },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
     sourceFiles: {
       'base.md': '# Base',
@@ -876,12 +907,12 @@ test('targeted sources preserve base-to-user order and dedupe per output', () =>
   )
 })
 
-test('reversed target order is one declaration across base and user layers', () => {
+test('reversed bridge order is one declaration across base and user layers', () => {
   const { configPath } = createAgentplanWorkspace({
     baseConfig: {
       sources: {
         instructions: [
-          { include: 'overlay.md', targets: ['gemini', 'claudeCode'] },
+          { include: 'overlay.md', harnesses: ['gemini', 'claude-code'] },
         ],
       },
     },
@@ -889,10 +920,10 @@ test('reversed target order is one declaration across base and user layers', () 
       extends: './agentplan.default.json',
       sources: {
         instructions: [
-          { include: 'overlay.md', targets: ['claudeCode', 'gemini'] },
+          { include: 'overlay.md', harnesses: ['claude-code', 'gemini'] },
         ],
       },
-      targets: { claudeCode: 'enabled', gemini: 'enabled' },
+      harnesses: { 'claude-code': 'enabled', gemini: 'enabled' },
     },
     sourceFiles: { 'overlay.md': '# Overlay once' },
   })
@@ -906,7 +937,7 @@ test('reversed target order is one declaration across base and user layers', () 
     {
       path: 'overlay.md',
       origin: 'base',
-      targets: ['claudeCode', 'gemini'],
+      harnesses: ['claude-code', 'gemini'],
     },
   ])
   expect(
@@ -923,10 +954,10 @@ test('a disabled targeted bridge is omitted and materializes correctly when enab
       sources: {
         instructions: [
           'base.md',
-          { include: 'overlay.md', targets: ['claudeCode'] },
+          { include: 'overlay.md', harnesses: ['claude-code'] },
         ],
       },
-      targets: { claudeCode: 'disabled' },
+      harnesses: { 'claude-code': 'disabled' },
     },
     sourceFiles: {
       'base.md': '# Base',
@@ -943,10 +974,10 @@ test('a disabled targeted bridge is omitted and materializes correctly when enab
       sources: {
         instructions: [
           'base.md',
-          { include: 'overlay.md', targets: ['claudeCode'] },
+          { include: 'overlay.md', harnesses: ['claude-code'] },
         ],
       },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
   generateToFs(configPath)
@@ -958,14 +989,14 @@ test('rejects targeted instructions for an agent without a dedicated bridge', ()
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       sources: {
-        instructions: [{ include: 'codex.md', targets: ['codex'] }],
+        instructions: [{ include: 'codex.md', harnesses: ['codex'] }],
       },
     },
     sourceFiles: { 'codex.md': '# Must not leak' },
   })
 
   expect(() => generate({ configPath })).toThrow(
-    /codex.*no dedicated instruction bridge/i,
+    /codex.*has no instruction file of its own/i,
   )
 })
 
@@ -973,23 +1004,23 @@ test('rejects an invalid targeted instruction inherited from a base config', () 
   const { configPath } = createAgentplanWorkspace({
     baseConfig: {
       sources: {
-        instructions: [{ include: 'codex.md', targets: ['codex'] }],
+        instructions: [{ include: 'codex.md', harnesses: ['codex'] }],
       },
     },
     userConfig: { extends: './agentplan.default.json' },
   })
 
   expect(() => generate({ configPath })).toThrow(
-    /agentplan\.default\.json.*no dedicated instruction bridge/is,
+    /agentplan\.default\.json.*has no instruction file of its own/is,
   )
 })
 
-test('a missing targeted source reports its audience', () => {
+test('a missing bridge-only source reports its audience', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       sources: {
         instructions: [
-          { include: 'missing-overlay.md', targets: ['claudeCode'] },
+          { include: 'missing-overlay.md', harnesses: ['claude-code'] },
         ],
       },
     },
@@ -1001,29 +1032,32 @@ test('a missing targeted source reports its audience', () => {
 
   expect(diagnostic).toMatchObject({
     source: 'missing-overlay.md',
-    detail: 'Targeted to: claudeCode',
+    detail: 'Bridges only: claude-code',
   })
 })
 
 test.each([
-  [{ from: 'x.md', targets: ['claudeCode'] }, /unknown key: from/i],
+  [{ from: 'x.md', harnesses: ['claude-code'] }, /unknown key: from/i],
   [{ include: [] }, /include must be a non-empty string or a non-empty array/i],
-  [{ include: 'x.md', targets: [] }, /targets must be a non-empty array/i],
+  [{ include: 'x.md', harnesses: [] }, /harnesses must be a non-empty array/i],
   [
-    { include: 'x.md', targets: ['claudeCode', 'claudeCode'] },
-    /duplicate target: claudeCode/i,
+    { include: 'x.md', harnesses: ['claude-code', 'claude-code'] },
+    /duplicate harness: claude-code/i,
   ],
   [
-    { include: 'x.md', targets: ['claudeCode'], extra: true },
+    { include: 'x.md', harnesses: ['claude-code'], extra: true },
     /unknown key: extra/i,
   ],
-] as const)('rejects malformed targeted instruction %j', (entry, message) => {
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: { sources: { instructions: [entry] } },
-  })
+] as const)(
+  'rejects malformed bridge-only instruction %j',
+  (entry, message) => {
+    const { configPath } = createAgentplanWorkspace({
+      userConfig: { sources: { instructions: [entry] } },
+    })
 
-  expect(() => generate({ configPath })).toThrow(message)
-})
+    expect(() => generate({ configPath })).toThrow(message)
+  },
+)
 
 test.each([
   [
@@ -1035,10 +1069,10 @@ test.each([
     { exclude: 'x.md', include: 'x.md' },
     /must contain exactly one of include or exclude/i,
   ],
-  [{ exclude: 'x.md', targets: [] }, /targets must be a non-empty array/i],
+  [{ exclude: 'x.md', harnesses: [] }, /harnesses must be a non-empty array/i],
   [
-    { exclude: 'x.md', targets: ['codex'] },
-    /codex, which has no dedicated instruction bridge/i,
+    { exclude: 'x.md', harnesses: ['codex'] },
+    /codex, which reads AGENTS.md and has no instruction file of its own/i,
   ],
 ] as const)('rejects malformed instruction exclusion %j', (entry, message) => {
   const { configPath } = createAgentplanWorkspace({
@@ -1048,26 +1082,28 @@ test.each([
   expect(() => generate({ configPath })).toThrow(message)
 })
 
-test('harnesses default to inactive when not detected', () => {
+test('undetected harnesses default to inactive with reason undetected', () => {
   const { configPath } = createAgentplanWorkspace()
 
-  generateToFs(configPath)
+  const result = generateToFs(configPath)
 
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  )
-
-  expect(lock.harnesses.claudeCode.active).toBe(false)
-  expect(lock.harnesses.junie.active).toBe(false)
-  expect(lock.harnesses.opencode).toBeUndefined()
+  expect(result.harnesses['claude-code']).toEqual({
+    active: false,
+    reason: 'undetected',
+  })
+  expect(result.harnesses.junie).toEqual({
+    active: false,
+    reason: 'undetected',
+  })
+  expect(result.harnesses.opencode).toBeUndefined()
 })
 
-test('harness config override forces active', () => {
+test('the lock records no harness state, only ownership', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
 
@@ -1077,7 +1113,28 @@ test('harness config override forces active', () => {
     fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
   )
 
-  expect(lock.harnesses.claudeCode).toEqual({ active: true, reason: 'config' })
+  expect(Object.keys(lock)).toEqual([
+    'schemaVersion',
+    'instructions',
+    'artifacts',
+  ])
+})
+
+test('harness config override forces active', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: [] },
+      harnesses: { 'claude-code': 'enabled' },
+    },
+  })
+
+  const result = generateToFs(configPath)
+
+  expect(result.harnesses['claude-code']).toEqual({
+    active: true,
+    reason: 'config',
+  })
 })
 
 test('harness config override forces inactive', () => {
@@ -1087,17 +1144,16 @@ test('harness config override forces inactive', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'disabled' },
+      harnesses: { 'claude-code': 'disabled' },
     },
   })
 
-  generateToFs(configPath)
+  const result = generateToFs(configPath)
 
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  )
-
-  expect(lock.harnesses.claudeCode).toEqual({ active: false, reason: 'config' })
+  expect(result.harnesses['claude-code']).toEqual({
+    active: false,
+    reason: 'config',
+  })
 })
 
 test('harness auto-detection works when tool directory exists', () => {
@@ -1105,13 +1161,9 @@ test('harness auto-detection works when tool directory exists', () => {
 
   const { configPath } = createAgentplanWorkspace()
 
-  generateToFs(configPath)
+  const result = generateToFs(configPath)
 
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  )
-
-  expect(lock.harnesses.claudeCode).toEqual({
+  expect(result.harnesses['claude-code']).toEqual({
     active: true,
     reason: 'detected',
   })
@@ -1119,7 +1171,7 @@ test('harness auto-detection works when tool directory exists', () => {
 
 test('a detected harness activates its instruction bridge end to end', () => {
   // Gemini's bridge must activate purely from detecting `.gemini`, with no MCP
-  // servers configured. This guards `detectInstalledTargets`, which keys
+  // servers configured. This guards `detectInstalledHarnesses`, which keys
   // detection on the agent id rather than on whether the agent owns an MCP
   // surface. (That distinction only changes behavior for an instruction-only
   // agent; every current agent also has an MCP surface, so this is end-to-end
@@ -1128,13 +1180,9 @@ test('a detected harness activates its instruction bridge end to end', () => {
 
   const { configPath } = createAgentplanWorkspace()
 
-  generateToFs(configPath)
+  const result = generateToFs(configPath)
 
-  const lock = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  )
-
-  expect(lock.harnesses.gemini).toEqual({ active: true, reason: 'detected' })
+  expect(result.harnesses.gemini).toEqual({ active: true, reason: 'detected' })
   expect(fs.existsSync('/workspace/GEMINI.md')).toBe(true)
 })
 
@@ -1148,7 +1196,7 @@ test('explicit disabled gate suppresses both the Gemini bridge and its MCP artif
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { gemini: 'disabled' },
+      harnesses: { gemini: 'disabled' },
       mcp: { docs: { command: 'node', args: ['scripts/mcp/docs.js'] } },
     },
   })
@@ -1185,7 +1233,7 @@ test('returns normalized MCP config from generate result', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
-      targets: { cursor: 'enabled' },
+      harnesses: { cursor: 'enabled' },
       mcp: {
         docs: {
           command: 'node',
@@ -1209,7 +1257,7 @@ test('returns normalized MCP config from generate result', () => {
   })
   // Cursor is an owned-entry surface: its desired state is the
   // owned-entry operation planned for its file, not a whole-file target.
-  expect(result.enabledTargets.has('cursor')).toBe(true)
+  expect(result.enabledHarnesses.has('cursor')).toBe(true)
   const mcpSurfacePlan = result.surfacePlans.find(
     (plan) => plan.surfaceId === 'mcp',
   )
@@ -1228,7 +1276,7 @@ test('writes secret-safe MCP metadata to lock', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
-      targets: { cursor: 'enabled' },
+      harnesses: { cursor: 'enabled' },
       mcp: {
         localDocs: {
           command: '/bin/secret-tool',
@@ -1272,10 +1320,10 @@ test('writes secret-safe MCP metadata to lock', () => {
   }
 })
 
-test('merges base and user MCP maps by target and server name', () => {
+test('merges base and user MCP maps by harness and server name', () => {
   const { configPath } = createAgentplanWorkspace({
     baseConfig: {
-      targets: { cursor: 'enabled', claudeCode: 'disabled' },
+      harnesses: { cursor: 'enabled', 'claude-code': 'disabled' },
       mcp: {
         github: {
           command: 'github-mcp',
@@ -1285,7 +1333,7 @@ test('merges base and user MCP maps by target and server name', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       extends: './agentplan.default.json',
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
       mcp: {
         docs: {
           command: 'node',
@@ -1296,16 +1344,16 @@ test('merges base and user MCP maps by target and server name', () => {
 
   const result = generate({ configPath })
 
-  // The root targets gate merges base and user: cursor stays enabled from
-  // base, claudeCode is flipped enabled by the user override. Both surfaces
+  // The root harnesses gate merges base and user: cursor stays enabled from
+  // base, claude-code is flipped enabled by the user override. Both surfaces
   // are owned-entries, so the merged gate shows up as an
   // owned-entry operation planned for each surface's file.
-  expect(result.enabledTargets.has('cursor')).toBe(true)
-  expect(result.enabledTargets.has('claudeCode')).toBe(true)
+  expect(result.enabledHarnesses.has('cursor')).toBe(true)
+  expect(result.enabledHarnesses.has('claude-code')).toBe(true)
   const mcpSurfacePlan = result.surfacePlans.find(
     (plan) => plan.surfaceId === 'mcp',
   )
-  for (const ledgerId of ['mcp-entries:cursor', 'mcp-entries:claudeCode']) {
+  for (const ledgerId of ['mcp-entries:cursor', 'mcp-entries:claude-code']) {
     expect(mcpSurfacePlan?.ownedEntryOperations).toContainEqual(
       expect.objectContaining({
         ledgerId,
@@ -1343,7 +1391,7 @@ test('supports disabled and re-enabled inherited MCP server overrides', () => {
       $schema: './agentplan.schema.json',
       extends: './agentplan.default.json',
       mcp: {
-        github: { enabled: false },
+        github: { enabled: false, timeoutMs: 5000 },
         docs: { enabled: true },
       },
     },
@@ -1351,12 +1399,54 @@ test('supports disabled and re-enabled inherited MCP server overrides', () => {
 
   const result = generate({ configPath })
 
-  expect(result.mcp.servers.github).toEqual({ enabled: false })
+  expect(result.mcp.servers.github).toEqual({
+    type: 'remote',
+    enabled: false,
+    timeoutMs: 5000,
+    url: 'https://api.githubcopilot.com/mcp/',
+  })
   expect(result.mcp.servers.docs).toEqual({
     type: 'local',
     enabled: true,
     command: 'node',
     args: ['scripts/mcp/docs.js'],
+  })
+})
+
+test('an enablement override in a later base keeps earlier connection settings', () => {
+  writeJson({
+    filePath: '/workspace/first.json',
+    data: {
+      mcp: {
+        docs: { command: 'node', args: ['docs.js'] },
+        other: { url: 'https://old.example', headers: { 'X-Test': 'old' } },
+      },
+    },
+  })
+  writeJson({
+    filePath: '/workspace/second.json',
+    data: {
+      mcp: { docs: { enabled: false }, other: { url: 'https://new.example' } },
+    },
+  })
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      extends: ['./first.json', './second.json'],
+      harnesses: { opencode: 'enabled' },
+    },
+  })
+  const result = generateToFs(configPath)
+  expect(result.mcp.servers).toEqual({
+    docs: { type: 'local', enabled: false, command: 'node', args: ['docs.js'] },
+    other: { type: 'remote', enabled: true, url: 'https://new.example' },
+  })
+  const opencode = JSON.parse(
+    fs.readFileSync('/workspace/opencode.json', 'utf8'),
+  )
+  expect(opencode).toHaveProperty('mcp.servers.docs', {
+    type: 'local',
+    command: ['node', 'docs.js'],
+    disabled: true,
   })
 })
 
@@ -1475,25 +1565,16 @@ test('ignores prior MCP lock entries with non-canonical artifact paths', () => {
   writeJson({
     filePath: '/workspace/agentplan.lock.json',
     data: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       instructions: { sources: [] },
-      harnesses: {},
-      targets: [
+      artifacts: [
         {
-          targetId: 'cursor',
-          artifactPath: 'not-cursor-mcp.json',
+          id: 'mcp:cursor',
+          path: 'not-cursor-mcp.json',
+          kind: 'file',
           contentHash: 'pretend-owned',
         },
       ],
-      mcp: {
-        targets: [
-          {
-            targetId: 'cursor',
-            artifactPath: 'not-cursor-mcp.json',
-            contentHash: 'pretend-owned',
-          },
-        ],
-      },
     },
   })
 
@@ -1516,7 +1597,7 @@ test('ignores prior MCP lock entries with non-canonical artifact paths', () => {
   expect(Object.keys(ownedEntryRecord(lock, 'cursor')?.entries ?? {})).toEqual([
     'docs',
   ])
-  // The stale whole-file/legacy records are gone from the rebuilt lock.
+  // The forged whole-file record is gone from the rebuilt lock.
   expect(mcpLedgerSurfaceIds(lock)).toEqual([])
   expect(lock.mcp).toBeUndefined()
 })
@@ -1650,7 +1731,188 @@ test('splices stale managed entries out of .cursor/mcp.json when MCP config is r
   expect(mcpLedgerSurfaceIds(lock)).toEqual([])
 })
 
-test('a lock with a foreign schemaVersion is not trusted: generate rebuilds ownership and does not mis-claim', () => {
+test('the first generate after a 1.x upgrade takes over every record, removes the skill the config disabled and claims the rest', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: {
+        instructions: ['doc.md'],
+        skills: { global: ['skills-src'] },
+        harnessFiles: [
+          { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+        ],
+        settings: [
+          { from: 'base/claude.keys.json', to: '.claude/settings.json' },
+        ],
+      },
+      harnesses: { 'claude-code': 'enabled' },
+      skills: { '*': 'enabled' },
+      mcp: { docs: { command: 'node' } },
+    },
+    sourceFiles: {
+      'doc.md': '# Doc',
+      'skills-src/demo/SKILL.md':
+        '---\nname: demo\ndescription: Demo.\n---\n\nBody.\n',
+      '.agentplan/agents/scout.md':
+        '---\nname: scout\ndescription: Scouts.\n---\n\nScout.\n',
+      'base/statusline.sh': 'echo status\n',
+      'base/claude.keys.json': '{ "outputStyle": "Explanatory" }\n',
+    },
+  })
+
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+
+  const lockPath = '/workspace/agentplan.lock.json'
+  const current = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+  const ownedIds = (current.artifacts as Array<{ id: string }>).map(
+    (entry) => entry.id,
+  )
+
+  expect(ownedIds).toEqual(
+    expect.arrayContaining([
+      'skill:demo',
+      'custom-agent:claude-code:scout',
+      'harness-file:.claude/statusline.sh',
+      'settings-entries:claude-code',
+      'mcp-entries:claude-code',
+    ]),
+  )
+
+  // The same records as agentplan 1.x spelled them: `claudeCode` as the
+  // harness id and `native-file` for harness files. Taking them over removes
+  // the skill the config no longer enables and keeps claiming everything else.
+  const artifacts1x = (
+    current.artifacts as Array<{ id: string; kind: string }>
+  ).map((entry) => {
+    const id = entry.id.replace(':claude-code', ':claudeCode')
+
+    return entry.kind === 'harness-file'
+      ? {
+          ...entry,
+          id: id.replace('harness-file:', 'native-file:'),
+          kind: 'native-file',
+        }
+      : { ...entry, id }
+  })
+
+  writeJson({
+    filePath: lockPath,
+    data: {
+      ...current,
+      schemaVersion: 1,
+      harnesses: { claudeCode: { active: true, reason: 'config' } },
+      artifacts: artifacts1x,
+    },
+  })
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'))
+
+  writeJson({
+    filePath: configPath,
+    data: { ...config, skills: { '*': 'enabled', demo: 'disabled' } },
+  })
+
+  const result = generateWorkspace({ configPath })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+
+  const warning = result.report.diagnostics.find(
+    (d) => d.code === 'lock-schema-version',
+  )
+
+  expect(warning).toMatchObject({
+    severity: 'warning',
+    summary:
+      'agentplan.lock.json has schemaVersion 1 from an older agentplan (this version writes 2); taking over and overwriting what it records',
+  })
+
+  const rewritten = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+  const rewrittenIds = (rewritten.artifacts as Array<{ id: string }>).map(
+    (entry) => entry.id,
+  )
+
+  expect(rewritten.schemaVersion).toBe(2)
+  expect(rewritten.harnesses).toBeUndefined()
+  expect(rewrittenIds).toEqual(
+    expect.arrayContaining([
+      'instructions:canonical',
+      'instructions:claude-code',
+      'custom-agent:claude-code:scout',
+      'harness-file:.claude/statusline.sh',
+      'settings-entries:claude-code',
+      'mcp-entries:claude-code',
+    ]),
+  )
+  expect(rewrittenIds).not.toContain('skill:demo')
+  expect(fs.existsSync('/workspace/.agents/skills/demo')).toBe(false)
+})
+
+test('an older lock without an artifacts list grants nothing: generate rebuilds ownership from scratch', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+      harnesses: { 'claude-code': 'enabled' },
+      mcp: { docs: { command: 'node' } },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+
+  const lockPath = '/workspace/agentplan.lock.json'
+  const current = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+
+  writeJson({
+    filePath: lockPath,
+    data: { ...current, schemaVersion: 1, artifacts: undefined },
+  })
+
+  const result = generateWorkspace({ configPath })
+
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+
+  expect(
+    result.report.diagnostics.find((d) => d.code === 'lock-schema-version'),
+  ).toMatchObject({
+    severity: 'warning',
+    summary:
+      'agentplan.lock.json has schemaVersion 1 from an older agentplan (this version writes 2); rebuilding ownership from scratch',
+  })
+
+  const rewrittenIds = (
+    JSON.parse(fs.readFileSync(lockPath, 'utf8')).artifacts as Array<{
+      id: string
+    }>
+  ).map((entry) => entry.id)
+
+  // Instruction files whose bytes match the new output are adopted; the MCP
+  // entry is preserved unclaimed.
+  expect(rewrittenIds).toEqual(
+    expect.arrayContaining([
+      'instructions:canonical',
+      'instructions:claude-code',
+    ]),
+  )
+  expect(rewrittenIds).not.toContain('mcp-entries:claude-code')
+  expect(
+    JSON.parse(fs.readFileSync('/workspace/.mcp.json', 'utf8')).mcpServers,
+  ).toHaveProperty('docs')
+})
+
+test.each([
+  [
+    'a lock a newer agentplan wrote',
+    (lock: Record<string, unknown>) => ({ ...lock, schemaVersion: 3 }),
+    "/workspace/agentplan.lock.json has schemaVersion 3 from a newer agentplan (this version writes 2). Upgrade agentplan with 'agentplan update', then rerun this command. No files were written.",
+  ],
+  [
+    'an unreadable lock',
+    (lock: Record<string, unknown>) => ({ ...lock, artifacts: undefined }),
+    'Cannot read /workspace/agentplan.lock.json. Restore it from version control, or delete it so agentplan generate rebuilds ownership from scratch. No files were written.',
+  ],
+])('generate stops on %s and writes nothing', (_label, rewrite, message) => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -1660,22 +1922,17 @@ test('a lock with a foreign schemaVersion is not trusted: generate rebuilds owne
     },
   })
 
-  // First run owns .cursor/mcp.json under a schemaVersion-1 lock.
   generateToFs(configPath)
-  expect(fs.existsSync('/workspace/.cursor/mcp.json')).toBe(true)
-
-  // A different agentplan version rewrote the lock with a schemaVersion this
-  // build does not recognize. The recorded ownership must not be trusted.
   const lockPath = '/workspace/agentplan.lock.json'
-  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
 
-  lock.schemaVersion = 99
-  writeJson({ filePath: lockPath, data: lock })
+  writeJson({
+    filePath: lockPath,
+    data: rewrite(JSON.parse(fs.readFileSync(lockPath, 'utf8'))),
+  })
+  const lockBefore = fs.readFileSync(lockPath, 'utf8')
+  const mcpBefore = fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')
 
-  // Drop the MCP server. With a TRUSTED lock this would remove the now-stale
-  // .cursor/mcp.json; with the foreign-schema lock discarded, generate has no
-  // proof it owns the file, so it must NOT delete it (no mis-claim) and must
-  // surface the schema mismatch.
+  // Dropping the server would remove its entry under a lock this version reads.
   writeJson({
     filePath: configPath,
     data: {
@@ -1684,337 +1941,29 @@ test('a lock with a foreign schemaVersion is not trusted: generate rebuilds owne
     },
   })
 
-  const result = generate({ configPath })
+  for (const dryRun of [true, false]) {
+    const result = generateWorkspace({ configPath, dryRun })
 
-  executeGenerateResult(configPath, result)
-
-  expect(result.diagnostics.some((d) => d.code === 'lock-schema-version')).toBe(
-    true,
-  )
-  // Ownership was rebuilt from scratch: the unproven file is left in place
-  // instead of being deleted on the strength of a mismatched-schema lock.
-  expect(fs.existsSync('/workspace/.cursor/mcp.json')).toBe(true)
-})
-
-// MCP lock format migration: an OLD lock recording WHOLE-FILE ownership of an
-// MCP file (legacy `mcp.targets[]`, no per-entry records) must not orphan or
-// clobber managed MCP files across the ownership change to owned-entries.
-// These tests rewrite a freshly generated owned-entry lock back
-// into the legacy whole-file shape — the recorded content hash is the REAL
-// on-disk file hash, exactly as an older whole-file agentplan wrote it — then
-// regenerate and assert the migration adopted the entries.
-
-const LOCK_PATH = '/workspace/agentplan.lock.json'
-
-/**
- * Rewrites the on-disk lock into the legacy whole-file shape: each owned-entry
- * `mcp-entries:` record is replaced by a `mcp.targets[]` entry claiming the
- * WHOLE file by its current on-disk content hash, exactly as a pre-migration
- * agentplan version recorded ownership. Returns the migrated surface ids for
- * assertions. `mutate` can tweak the legacy section (e.g. relocate a path)
- * before it is written.
- */
-function downgradeLockToLegacy(
-  mutate?: (
-    targets: Array<{
-      targetId: string
-      artifactPath: string
-      contentHash: string
-    }>,
-  ) => void,
-): string[] {
-  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-  const ownedEntryRecords = (
-    lock.artifacts as Array<{ id: string; path: string; kind: string }>
-  ).filter(
-    (entry) =>
-      entry.kind === 'owned-entries' && entry.id.startsWith('mcp-entries:'),
-  )
-  const legacyTargets = ownedEntryRecords.map((entry) => ({
-    targetId: entry.id.slice('mcp-entries:'.length),
-    artifactPath: entry.path,
-    contentHash: hashText(fs.readFileSync(`/workspace/${entry.path}`, 'utf8')),
-  }))
-
-  mutate?.(legacyTargets)
-  const downgraded = {
-    ...lock,
-    artifacts: (lock.artifacts as Array<{ id: string }>).filter(
-      (entry) => !entry.id.startsWith('mcp-entries:'),
-    ),
-    mcp: { targets: legacyTargets },
+    expect(result).toMatchObject({ ok: false, error: message })
   }
-
-  fs.writeFileSync(LOCK_PATH, `${JSON.stringify(downgraded, null, 2)}\n`)
-
-  return legacyTargets.map((target) => target.targetId)
-}
-
-test('migration (a): does not clobber an unchanged managed MCP file from a legacy lock', () => {
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      mcp: { docs: { command: 'node' } },
-    },
-  })
-
-  generateToFs(configPath)
-  const managedBefore = fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')
-
-  expect(downgradeLockToLegacy()).toContain('cursor')
-
-  const result = generate({ configPath })
-
-  executeGenerateResult(configPath, result)
-
-  // The unchanged file is re-adopted byte-identically (migration Case A:
-  // hash-matching whole-file claim converts to per-entry ownership), never
-  // rewritten or treated as user-owned.
-  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(
-    managedBefore,
-  )
-  expect(
-    result.diagnostics.find((d) =>
-      d.code.startsWith('mcp-owned-entry-migration'),
-    ),
-  ).toBeUndefined()
-  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-
-  expect(Object.keys(ownedEntryRecord(lock, 'cursor')?.entries ?? {})).toEqual([
-    'docs',
-  ])
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBefore)
+  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(mcpBefore)
 })
 
-test('migration (b): updates a managed MCP file whose desired bytes changed from a legacy lock', () => {
+test('generate treats a lock symlink to a missing file as unreadable and writes nothing', () => {
   const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      mcp: { docs: { command: 'node', args: ['old.js'] } },
-    },
+    userConfig: { $schema: './agentplan.schema.json' },
   })
+  const lockPath = '/workspace/agentplan.lock.json'
+  fs.symlinkSync('/workspace/missing-lock.json', lockPath)
 
-  generateToFs(configPath)
-  downgradeLockToLegacy()
+  const result = generateWorkspace({ configPath })
 
-  writeJson({
-    filePath: configPath,
-    data: {
-      $schema: './agentplan.schema.json',
-      mcp: { docs: { command: 'node', args: ['new.js'] } },
-    },
+  expect(result).toMatchObject({
+    ok: false,
+    error: expect.stringContaining(`Cannot read ${lockPath}`),
   })
-
-  const result = generate({ configPath })
-
-  executeGenerateResult(configPath, result)
-
-  // Ownership recovered from the legacy section (Case A adoption) lets the
-  // in-place entry update land instead of the entry being declined as the
-  // user's.
-  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toContain(
-    'new.js',
-  )
-  expect(
-    result.diagnostics.find((d) =>
-      d.code.startsWith('mcp-owned-entry-migration'),
-    ),
-  ).toBeUndefined()
-  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-
-  expect(ownedEntryRecord(lock, 'cursor')?.entries.docs).toMatch(
-    /^[a-f0-9]{64}$/,
-  )
-})
-
-test('migration (c): preserves a user-edited (drifted) MCP file across a legacy lock', () => {
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      mcp: { docs: { command: 'node' } },
-    },
-  })
-
-  generateToFs(configPath)
-  downgradeLockToLegacy()
-  // The user edits INSIDE the managed entry after the legacy lock recorded the
-  // whole file, so the file no longer hash-matches the legacy claim (Case B)
-  // and the edited entry does not match what the surface would generate.
-  const edited = fs
-    .readFileSync('/workspace/.cursor/mcp.json', 'utf8')
-    .replace('"node"', '"USER-EDITED"')
-  writeText({ filePath: '/workspace/.cursor/mcp.json', text: edited })
-
-  const result = generate({ configPath })
-
-  executeGenerateResult(configPath, result)
-
-  // Case B adopts only entries matching the surface's own output; the edited
-  // entry is not adopted and the regenerate declines it, so the user edit is
-  // preserved byte for byte, not overwritten.
-  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toBe(edited)
-  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-
-  // No per-entry claim is created over the user's edited entry, and the legacy
-  // whole-file claim is gone.
-  expect(ownedEntryRecord(lock, 'cursor')).toBeUndefined()
-  expect(mcpLedgerSurfaceIds(lock)).toEqual([])
-  expect(lock.mcp).toBeUndefined()
-})
-
-test('migration (d): a legacy claim at a relocated path migrates to the current file and never deletes the old one', () => {
-  // Under whole-file ownership, a legacy record for cursor at an old path was
-  // classified as an orphaned artifact and the old file deleted. Owned-entry
-  // migration works differently: a registered surface's legacy
-  // claim never reaches the whole-file orphan path (readUnifiedMcpOwnership
-  // excludes it); the migration keys the claim to the surface's CURRENT
-  // artifact path and adopts the current file's entries (Case A here, since
-  // the hash matches). The file at the old recorded path is not provably
-  // agentplan's through the per-entry model, so it is left untouched — the
-  // never-delete invariant wins over cleanup.
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      mcp: { docs: { command: 'node' } },
-    },
-  })
-
-  generateToFs(configPath)
-  const staleContent = fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')
-
-  // Simulate a relocated artifact: the legacy lock records cursor at an old
-  // path, and that old file still sits on disk with the recorded content.
-  writeText({ filePath: '/workspace/old-cursor-mcp.json', text: staleContent })
-  downgradeLockToLegacy((targets) => {
-    const cursor = targets.find((target) => target.targetId === 'cursor')
-
-    if (cursor) cursor.artifactPath = 'old-cursor-mcp.json'
-  })
-
-  const result = generate({ configPath })
-
-  executeGenerateResult(configPath, result)
-
-  // The old file is never deleted; the current file stays managed per entry.
-  expect(fs.existsSync('/workspace/old-cursor-mcp.json')).toBe(true)
-  expect(fs.readFileSync('/workspace/old-cursor-mcp.json', 'utf8')).toBe(
-    staleContent,
-  )
-  expect(fs.existsSync('/workspace/.cursor/mcp.json')).toBe(true)
-  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-
-  expect(ownedEntryRecord(lock, 'cursor')?.path).toBe('.cursor/mcp.json')
-  expect(lock.mcp).toBeUndefined()
-})
-
-test('migration (e): writes the new unified lock with mcp-entries records and no mcp section', () => {
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      mcp: { docs: { command: 'node' } },
-    },
-  })
-
-  generateToFs(configPath)
-  downgradeLockToLegacy()
-
-  const result = generate({ configPath })
-
-  executeGenerateResult(configPath, result)
-
-  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-
-  // Ownership lands under per-entry records; neither pre-migration shape (a
-  // whole-file mcp: record or the legacy mcp section) survives.
-  expect(ownedEntryRecord(lock, 'cursor')).toBeDefined()
-  expect(mcpLedgerSurfaceIds(lock)).toEqual([])
-  expect(lock.mcp).toBeUndefined()
-})
-
-test('migration union: a partially-migrated lock keeps both unified and legacy ownership', () => {
-  // claudeCode is detected so two MCP surfaces materialize; the lock is then
-  // split so one surface is recorded only in the unified ledger and the other
-  // only in the legacy section. Neither half may be orphaned.
-  fs.mkdirSync('/home/agent/.claude', { recursive: true })
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      targets: { cursor: 'enabled', claudeCode: 'enabled' },
-      mcp: { docs: { command: 'node' } },
-    },
-  })
-
-  generateToFs(configPath)
-
-  // Build a mixed PRE-MIGRATION lock: cursor's ownership becomes a unified
-  // whole-file `mcp:cursor` record, claudeCode's a legacy mcp.targets[]
-  // record — both proven by the real on-disk file hashes, exactly the two
-  // shapes an older whole-file agentplan could leave behind.
-  const lock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-  const mixed = {
-    ...lock,
-    artifacts: [
-      ...(lock.artifacts as Array<{ id: string }>).filter(
-        (entry) => !entry.id.startsWith('mcp-entries:'),
-      ),
-      {
-        id: 'mcp:cursor',
-        path: '.cursor/mcp.json',
-        kind: 'file',
-        contentHash: hashText(
-          fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8'),
-        ),
-      },
-    ],
-    mcp: {
-      targets: [
-        {
-          targetId: 'claudeCode',
-          artifactPath: '.mcp.json',
-          contentHash: hashText(
-            fs.readFileSync('/workspace/.mcp.json', 'utf8'),
-          ),
-        },
-      ],
-    },
-  }
-
-  fs.writeFileSync(LOCK_PATH, `${JSON.stringify(mixed, null, 2)}\n`)
-
-  // Change the desired content for BOTH surfaces (add a second server) so the
-  // re-adoption is load-bearing, not masked by byte-identical self-heal. Each
-  // surface can only be UPDATED if its ownership was recovered from its lock
-  // shape by the owned-entry migration; without it there would be no per-entry
-  // proof, the new `extra` entry insert would still land (absent entries may
-  // be claimed) but the docs entry would be declined and keep old content.
-  fs.writeFileSync(
-    configPath,
-    JSON.stringify({
-      $schema: './agentplan.schema.json',
-      targets: { cursor: 'enabled', claudeCode: 'enabled' },
-      mcp: { docs: { command: 'node' }, extra: { command: 'node' } },
-    }),
-  )
-
-  const result = generate({ configPath })
-
-  executeGenerateResult(configPath, result)
-
-  // Both surfaces are re-adopted (Case A per shape) and updated to the new
-  // desired content.
-  expect(fs.readFileSync('/workspace/.cursor/mcp.json', 'utf8')).toContain(
-    'extra',
-  )
-  expect(fs.readFileSync('/workspace/.mcp.json', 'utf8')).toContain('extra')
-  const finalLock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
-
-  for (const surfaceId of ['cursor', 'claudeCode']) {
-    expect(
-      Object.keys(ownedEntryRecord(finalLock, surfaceId)?.entries ?? {}).sort(),
-    ).toEqual(['docs', 'extra'])
-  }
-  // Neither pre-migration shape survives the rebuilt lock.
-  expect(mcpLedgerSurfaceIds(finalLock)).toEqual([])
-  expect(finalLock.mcp).toBeUndefined()
+  expect(fs.lstatSync(lockPath).isSymbolicLink()).toBe(true)
 })
 
 // Harness materialization
@@ -2024,7 +1973,7 @@ test('active claude harness creates CLAUDE.md copy', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
     sourceFiles: {
       'doc.md': '# Hello',
@@ -2045,7 +1994,7 @@ test('active claude harness creates .claude/skills symlink', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
 
@@ -2061,7 +2010,7 @@ test('active junie harness creates .junie/guidelines.md and .junie/skills symlin
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { junie: 'enabled' },
+      harnesses: { junie: 'enabled' },
     },
   })
 
@@ -2074,7 +2023,7 @@ test('active junie harness creates .junie/guidelines.md and .junie/skills symlin
 })
 
 test('an enabled serverless agent gets its bridge but no mcp artifact', () => {
-  // Constraint A asymmetry: targets.<agent> = "enabled" forces the agent's
+  // Constraint A asymmetry: harnesses.<harness> = "enabled" forces the harness's
   // gate on across every surface it owns, but each surface still ANDs its own
   // intrinsic precondition. The bridge surfaces have none, so CLAUDE.md and the
   // skills symlink are written. The MCP surface requires declared servers; with
@@ -2084,18 +2033,18 @@ test('an enabled serverless agent gets its bridge but no mcp artifact', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
     sourceFiles: { 'doc.md': '# Hello' },
   })
 
   const result = generateToFs(configPath)
 
-  expect(result.harnesses.claudeCode).toMatchObject({ active: true })
+  expect(result.harnesses['claude-code']).toMatchObject({ active: true })
   expect(fs.existsSync('/workspace/CLAUDE.md')).toBe(true)
   expect(fs.readlinkSync('/workspace/.claude/skills')).toBe('../.agents/skills')
   expect(fs.existsSync('/workspace/.mcp.json')).toBe(false)
-  // The owned-entry planner plans no operation for claudeCode's
+  // The owned-entry planner plans no operation for claude-code's
   // .mcp.json: with zero declared servers there is nothing to upsert and no
   // prior claim to remove, so no file is ever born.
   const mcpSurfacePlan = result.surfacePlans.find(
@@ -2103,20 +2052,20 @@ test('an enabled serverless agent gets its bridge but no mcp artifact', () => {
   )
   expect(
     mcpSurfacePlan?.ownedEntryOperations?.find(
-      (operation) => operation.ledgerId === 'mcp-entries:claudeCode',
+      (operation) => operation.ledgerId === 'mcp-entries:claude-code',
     ),
   ).toBeUndefined()
 })
 
 test('a disabled agent suppresses both its bridge and its mcp artifact', () => {
-  // The flip side of Constraint A: targets.<agent> = "disabled" forces the
+  // The flip side of Constraint A: harnesses.<harness> = "disabled" forces the
   // gate off, so neither the bridge surfaces nor the MCP surface materialize,
   // even with servers declared.
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      targets: { claudeCode: 'disabled' },
+      harnesses: { 'claude-code': 'disabled' },
       mcp: { docs: { command: 'node', args: ['docs.js'] } },
     },
     sourceFiles: { 'doc.md': '# Hello' },
@@ -2124,21 +2073,21 @@ test('a disabled agent suppresses both its bridge and its mcp artifact', () => {
 
   const result = generateToFs(configPath)
 
-  expect(result.harnesses.claudeCode).toMatchObject({ active: false })
+  expect(result.harnesses['claude-code']).toMatchObject({ active: false })
   expect(fs.existsSync('/workspace/CLAUDE.md')).toBe(false)
   expect(fs.existsSync('/workspace/.claude/skills')).toBe(false)
   expect(fs.existsSync('/workspace/.mcp.json')).toBe(false)
   // The disabled gate reaches the owned-entry planner too: the
   // surface is not enabled, so no upsert is planned even with servers declared
   // and no prior claim exists to remove — no file is ever born.
-  expect(result.enabledTargets.has('claudeCode')).toBe(false)
+  expect(result.enabledHarnesses.has('claude-code')).toBe(false)
   const mcpSurfacePlan = result.surfacePlans.find(
     (plan) => plan.surfaceId === 'mcp',
   )
   expect(
     mcpSurfacePlan?.ownedEntryOperations?.find(
       (operation) =>
-        operation.ledgerId === 'mcp-entries:claudeCode' &&
+        operation.ledgerId === 'mcp-entries:claude-code' &&
         operation.desiredEntries.some((entry) => !entry.removed),
     ),
   ).toBeUndefined()
@@ -2149,7 +2098,7 @@ test('inactive harness preserves a header-marked file without ownership', () => 
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'disabled' },
+      harnesses: { 'claude-code': 'disabled' },
     },
   })
 
@@ -2170,7 +2119,7 @@ test('inactive harness preserves non-generated instruction file', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'disabled' },
+      harnesses: { 'claude-code': 'disabled' },
     },
   })
 
@@ -2192,7 +2141,7 @@ test('inactive harness preserves a file with an unrecognized generated header', 
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'disabled' },
+      harnesses: { 'claude-code': 'disabled' },
     },
   })
 
@@ -2203,7 +2152,7 @@ test('inactive harness preserves a file with an unrecognized generated header', 
 
   expect(fs.readFileSync('/workspace/CLAUDE.md', 'utf8')).toBe(content)
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
-    'instructions:claudeCode',
+    'instructions:claude-code',
   )
 })
 
@@ -2212,7 +2161,7 @@ test('harness surfaces get ownership ledger entries in the lock', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
 
@@ -2220,21 +2169,21 @@ test('harness surfaces get ownership ledger entries in the lock', () => {
 
   const entries = result.lock?.artifacts ?? []
   const instructionEntry = entries.find(
-    (entry) => entry.id === 'instructions:claudeCode',
+    (entry) => entry.id === 'instructions:claude-code',
   )
 
   const bridgeEntry = entries.find(
-    (entry) => entry.id === 'skills-bridge:claudeCode',
+    (entry) => entry.id === 'skills-bridge:claude-code',
   )
 
   expect(instructionEntry).toEqual({
-    id: 'instructions:claudeCode',
+    id: 'instructions:claude-code',
     path: 'CLAUDE.md',
     kind: 'file',
     contentHash: expect.stringMatching(/^[a-f0-9]{64}$/),
   })
   expect(bridgeEntry).toEqual({
-    id: 'skills-bridge:claudeCode',
+    id: 'skills-bridge:claude-code',
     path: '.claude/skills',
     kind: 'symlink',
     linkTarget: '../.agents/skills',
@@ -2246,7 +2195,7 @@ test('a user-edited instruction copy is preserved with a warning, not clobbered'
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
 
@@ -2269,7 +2218,7 @@ test('a user-edited instruction copy is preserved with a warning, not clobbered'
   ).toBeDefined()
   // Historical proof remains so repeated generation continues to preserve it.
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).toContain(
-    'instructions:claudeCode',
+    'instructions:claude-code',
   )
 })
 
@@ -2278,7 +2227,7 @@ test('a header-marked copy with no ledger entry is adopted and updated', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
     sourceFiles: { 'doc.md': '# Hello' },
   })
@@ -2296,7 +2245,7 @@ test('a header-marked copy with no ledger entry is adopted and updated', () => {
   expect(content).toContain('# Hello')
   expect(content).not.toContain('stale copy')
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).toContain(
-    'instructions:claudeCode',
+    'instructions:claude-code',
   )
 })
 
@@ -2305,7 +2254,7 @@ test('a hand-written bridge with no ledger entry is left alone without a warning
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
     sourceFiles: { 'doc.md': '# Hello' },
   })
@@ -2322,7 +2271,7 @@ test('a hand-written bridge with no ledger entry is left alone without a warning
     ),
   ).toBe(false)
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
-    'instructions:claudeCode',
+    'instructions:claude-code',
   )
 })
 
@@ -2331,7 +2280,7 @@ test('a bridge symlink the user pointed elsewhere stays theirs', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
 
@@ -2343,107 +2292,30 @@ test('a bridge symlink the user pointed elsewhere stays theirs', () => {
 
   expect(fs.readlinkSync('/workspace/.claude/skills')).toBe('../my-skills')
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
-    'skills-bridge:claudeCode',
+    'skills-bridge:claude-code',
   )
 })
 
-test('re-adopts a v1 ledger keyed by instructions:claude under the claudeCode ids', () => {
-  // v2 keys the bridge registry by AgentId, so the ledger ids rename:
-  // instructions:claude -> instructions:claudeCode and the skills-bridge
-  // equivalent. No rename code exists: the byte-identical CLAUDE.md and the
-  // unchanged .claude/skills symlink are re-adopted under the new ids through
-  // the existing self-heal paths, and the stale v1 ids simply drop from the
-  // rewritten lock. See ADR 0002, Constraint C.
+test("an unclaimed absolute skills bridge link is the user's", () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
 
-  generateToFs(configPath)
-
-  // Rewrite the ledger so the bridge entries carry the v1 ids while the paths,
-  // hashes, and on-disk files stay exactly as the clean generate left them.
-  const lockRaw = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as { artifacts: Array<{ id: string }> }
-
-  lockRaw.artifacts = lockRaw.artifacts.map((entry) => {
-    if (entry.id === 'instructions:claudeCode') {
-      return { ...entry, id: 'instructions:claude' }
-    }
-
-    if (entry.id === 'skills-bridge:claudeCode') {
-      return { ...entry, id: 'skills-bridge:claude' }
-    }
-
-    return entry
-  })
-  writeJson({ data: lockRaw, filePath: '/workspace/agentplan.lock.json' })
-
-  const claudeBefore = fs.readFileSync('/workspace/CLAUDE.md', 'utf8')
-  const symlinkBefore = fs.readlinkSync('/workspace/.claude/skills')
+  fs.mkdirSync('/workspace/.claude', { recursive: true })
+  fs.symlinkSync('/workspace/.agents/skills', '/workspace/.claude/skills')
 
   const result = generateToFs(configPath)
 
-  // The rewritten lock carries only the new ids; the stale v1 ids do not reappear.
-  const ledgerIds = (result.lock?.artifacts ?? []).map((entry) => entry.id)
-
-  expect(ledgerIds).toContain('instructions:claudeCode')
-  expect(ledgerIds).toContain('skills-bridge:claudeCode')
-  expect(ledgerIds).not.toContain('instructions:claude')
-  expect(ledgerIds).not.toContain('skills-bridge:claude')
-
-  // No orphaning and no spurious rewrite: the files are untouched and no
-  // preserve/drift diagnostic fires for them.
-  expect(fs.readFileSync('/workspace/CLAUDE.md', 'utf8')).toBe(claudeBefore)
-  expect(fs.readlinkSync('/workspace/.claude/skills')).toBe(symlinkBefore)
-  expect(
-    result.diagnostics.filter(
-      (d) => d.source === 'CLAUDE.md' || d.source === '.claude/skills',
-    ),
-  ).toEqual([])
-})
-
-test('harness ownership survives a lock rewritten by another agentplan version', () => {
-  const { configPath } = createAgentplanWorkspace({
-    userConfig: {
-      $schema: './agentplan.schema.json',
-      sources: { instructions: [] },
-      targets: { claudeCode: 'enabled' },
-    },
-  })
-
-  generateToFs(configPath)
-
-  // A version without the artifacts section rewrites the lock; the copies on
-  // disk are byte-identical to what this version would write, so they are
-  // re-adopted and the ledger self-heals.
-  const lockRaw = JSON.parse(
-    fs.readFileSync('/workspace/agentplan.lock.json', 'utf8'),
-  ) as Record<string, unknown>
-
-  delete lockRaw.artifacts
-  writeJson({ data: lockRaw, filePath: '/workspace/agentplan.lock.json' })
-
-  const result = generateToFs(configPath)
-
-  expect(
-    (result.lock?.artifacts ?? []).map((entry) => entry.id).sort(),
-  ).toEqual([
-    'instructions:canonical',
-    'instructions:claudeCode',
-    'skills-bridge:claudeCode',
-  ])
-  expect(
-    result.diagnostics
-      .map((d) =>
-        [d.summary, d.detail || '', d.source || ''].filter(Boolean).join(' '),
-      )
-      .join('\n'),
-  ).not.toContain('preserving existing CLAUDE.md')
+  expect(fs.readlinkSync('/workspace/.claude/skills')).toBe(
+    '/workspace/.agents/skills',
+  )
+  expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
+    'skills-bridge:claude-code',
+  )
 })
 
 // Dry run
@@ -2453,7 +2325,7 @@ test('dry run does not write any files', () => {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: ['doc.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
     sourceFiles: {
       'doc.md': '# Hello',
@@ -2465,7 +2337,6 @@ test('dry run does not write any files', () => {
   expect(result.dryRun).toBe(true)
   expect(result.lock).toBeNull()
   expect(result.schema).toBeNull()
-  expect(result.orphanedMcpArtifacts).toBeDefined()
   expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
   expect(fs.existsSync('/workspace/agentplan.lock.json')).toBe(false)
   expect(fs.existsSync('/workspace/CLAUDE.md')).toBe(false)
@@ -2499,17 +2370,17 @@ test('starter config lists every registered harness, enabled only when detected'
 
   const result = generate({
     configPath: '/workspace/agentplan.jsonc',
-    detectedTargets: new Set(['claudeCode']),
+    detectedHarnesses: new Set(['claude-code']),
   })
   const starter = JSON.parse(result.defaultConfigContent ?? '') as {
-    targets: Record<string, string>
+    harnesses: Record<string, string>
   }
 
-  expect(Object.keys(starter.targets)).toEqual(AGENT_IDS)
-  for (const agentId of AGENT_IDS) {
-    const expected = agentId === 'claudeCode' ? 'enabled' : 'disabled'
+  expect(Object.keys(starter.harnesses)).toEqual(HARNESS_IDS)
+  for (const harnessId of HARNESS_IDS) {
+    const expected = harnessId === 'claude-code' ? 'enabled' : 'disabled'
 
-    expect(starter.targets[agentId]).toBe(expected)
+    expect(starter.harnesses[harnessId]).toBe(expected)
   }
 })
 
@@ -2533,17 +2404,77 @@ test('generate fails with UserFacingError when sources.instructions is a string'
   expect(fs.existsSync('/workspace/AGENTS.md')).toBe(false)
 })
 
-test('generate fails with UserFacingError when a targets value is not enabled or disabled', () => {
-  // A misspelled or wrong targets value must be rejected before generate
-  // silently ignores it or passes it to the gate resolver.
+test('generate rejects the 1.x root targets key and names harnesses', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({ targets: { 'claude-code': 'enabled' } }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    'agentplan config has unknown key: targets. agentplan 2.0 renamed it to "harnesses"',
+  )
+})
+
+test('generate rejects the 1.x claudeCode harness id and names claude-code', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfigText: JSON.stringify({
-      targets: { claudeCode: 'yes' },
+      sources: {
+        instructions: [{ include: 'x.md', harnesses: ['claudeCode'] }],
+      },
+      harnesses: { claudeCode: 'enabled' },
     }),
   })
 
   expect(() => generate({ configPath })).toThrow(
-    /targets\.claudeCode.*must be "enabled" or "disabled"/i,
+    'agentplan config sources.instructions[0].harnesses[0] must be a supported harness id. agentplan 2.0 renamed it to "claude-code"',
+  )
+
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({ harnesses: { claudeCode: 'enabled' } }),
+  )
+
+  expect(() => generate({ configPath })).toThrow(
+    'harnesses.claudeCode: is not a supported harness. agentplan 2.0 renamed it to "claude-code"',
+  )
+})
+
+test('generate rejects the 1.x sources.files key and names sources.harnessFiles', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      sources: { files: [{ from: 'a.sh', to: '.claude/a.sh' }] },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    'agentplan config has unknown key: sources.files. agentplan 2.0 renamed it to "sources.harnessFiles"',
+  )
+})
+
+test('generate rejects the 1.x instruction targets key and names harnesses', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      sources: {
+        instructions: [{ include: 'x.md', targets: ['claude-code'] }],
+      },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    'agentplan config sources.instructions[0] has unknown key: targets. agentplan 2.0 renamed it to "harnesses"',
+  )
+})
+
+test('generate fails with UserFacingError when a harnesses value is not enabled or disabled', () => {
+  // A misspelled or wrong harnesses value must be rejected before generate
+  // silently ignores it or passes it to the gate resolver.
+  const { configPath } = createAgentplanWorkspace({
+    userConfigText: JSON.stringify({
+      harnesses: { 'claude-code': 'yes' },
+    }),
+  })
+
+  expect(() => generate({ configPath })).toThrow(
+    /harnesses\.claude-code.*must be "enabled" or "disabled"/i,
   )
 })
 

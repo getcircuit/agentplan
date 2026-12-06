@@ -34,7 +34,7 @@ function seedWorkspace(): void {
 
   vol.fromJSON({
     [`${WORK}/base.json`]: pretty({
-      skills: { '*': 'enabled', 'base:*': 'disabled' },
+      skills: { '*': 'enabled', 'base/**': 'disabled' },
       mcp: { docs: { url: 'https://docs.example.com' } },
       sources: { instructions: ['AGENTS.*.md'] },
     }),
@@ -97,10 +97,10 @@ test('GET /state resolves the merged config from the in-memory workspace', async
 
   // Inherited preference rules surface with provenance.
   expect(state.config.preferences).toContainEqual({
-    key: 'base:*',
+    key: 'base/**',
     state: 'disabled',
     provenance: 'inherited',
-    kind: 'group',
+    kind: 'path-glob',
   })
   // The dashboard reports the current selection before a lock exists.
   const glob = state.config.sources.instructions.find(
@@ -120,28 +120,30 @@ test('GET /state resolves the merged config from the in-memory workspace', async
   expect(JSON.stringify(state)).not.toContain('super-secret')
 })
 
-test('a bulk namespace disable round-trips through the pipeline to disk and back', async () => {
+test('a bulk path-glob disable round-trips through the pipeline to disk and back', async () => {
   seedWorkspace()
   const port = await start()
 
   const res = await edit(port, {
     kind: 'skill.set',
-    key: 'frontend:*',
+    key: 'frontend/**',
     state: 'disabled',
   })
 
   expect(res.status).toBe(200)
 
   // Written to the in-memory config...
-  expect(vol.readFileSync(CONFIG, 'utf8')).toContain('"frontend:*": "disabled"')
+  expect(vol.readFileSync(CONFIG, 'utf8')).toContain(
+    '"frontend/**": "disabled"',
+  )
   // ...and reflected as a user preference in the freshly resolved state.
   const state = await res.json()
 
   expect(state.state.config.preferences).toContainEqual({
-    key: 'frontend:*',
+    key: 'frontend/**',
     state: 'disabled',
     provenance: 'user',
-    kind: 'group',
+    kind: 'path-glob',
   })
 })
 
@@ -168,8 +170,12 @@ test('config.reset strips every override, keeping extends, back to inherited', a
   const port = await start()
 
   // Make a few user overrides first.
-  await edit(port, { kind: 'skill.set', key: 'frontend:*', state: 'disabled' })
-  await edit(port, { kind: 'target.set', agentId: 'cursor', state: 'disabled' })
+  await edit(port, { kind: 'skill.set', key: 'frontend/**', state: 'disabled' })
+  await edit(port, {
+    kind: 'harness.set',
+    harnessId: 'cursor',
+    state: 'disabled',
+  })
 
   const res = await edit(port, { kind: 'config.reset' })
 
@@ -195,10 +201,14 @@ test('target.set then target.unset reverts the gate to inherit', async () => {
   seedWorkspace()
   const port = await start()
 
-  await edit(port, { kind: 'target.set', agentId: 'cursor', state: 'disabled' })
+  await edit(port, {
+    kind: 'harness.set',
+    harnessId: 'cursor',
+    state: 'disabled',
+  })
   expect(vol.readFileSync(CONFIG, 'utf8')).toContain('"cursor"')
 
-  const res = await edit(port, { kind: 'target.unset', agentId: 'cursor' })
+  const res = await edit(port, { kind: 'harness.unset', harnessId: 'cursor' })
 
   expect(res.status).toBe(200)
   expect(vol.readFileSync(CONFIG, 'utf8')).not.toContain('"cursor"')

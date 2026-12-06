@@ -1,4 +1,4 @@
-import { defineAgent } from './define-agent.ts'
+import { defineHarness } from './define-agent.ts'
 import { notice } from '../diagnostics.ts'
 import {
   activeFields,
@@ -7,7 +7,7 @@ import {
   literal,
 } from '../custom-agents/trait-bindings.ts'
 import { MCP_SERVERS_CONTAINER_KEY, mapMcpServersEntry } from './mcp-servers.ts'
-import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
+import type { HarnessMcpDiagnosticInput } from './mcp-diagnostics.ts'
 
 // Claude Code's project `.mcp.json` tags remote HTTP entries with
 // `type: "http"` (verified against https://code.claude.com/docs/en/mcp on
@@ -30,7 +30,7 @@ import type { AgentMcpDiagnosticInput } from './mcp-diagnostics.ts'
  * on first use; this surfaces the one-time reminder so users know to approve
  * them or whitelist them up front.
  */
-function collectClaudeCodeMcpDiagnostics(input: AgentMcpDiagnosticInput) {
+function collectClaudeCodeMcpDiagnostics(input: HarnessMcpDiagnosticInput) {
   if (input.servers.length === 0) return []
   return [
     notice(
@@ -45,8 +45,8 @@ function collectClaudeCodeMcpDiagnostics(input: AgentMcpDiagnosticInput) {
  * string value (code.claude.com/docs/en/mcp). It does NOT expand `$VAR` (no
  * braces) or `{env:VAR}`, so those stay literals and must not pass the gate here.
  */
-export const agent = defineAgent({
-  id: 'claudeCode',
+export const harness = defineHarness({
+  id: 'claude-code',
   label: 'Claude Code',
   detection: {
     globalConfigPaths: ['.claude', '.claude.json'],
@@ -82,11 +82,11 @@ export const agent = defineAgent({
         traits: {
           name: field('name'),
           description: field('description'),
-          surface: invocation('claude --agent <name>'),
+          launchable: invocation('claude --agent <name>'),
           readonly: activeFields(literal('tools', 'Read, Grep, Glob')),
         },
       },
     ],
-    nativeFiles: [{ root: '.claude' }],
+    harnessFiles: [{ root: '.claude' }],
   },
 })

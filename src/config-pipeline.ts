@@ -12,7 +12,43 @@ import { writeAtomic } from './write-atomic.ts'
 import { loadInheritedConfig } from './declared-config.ts'
 import { hasErrors } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import {
+  foreignLockVersionText,
+  newerLockRefusal,
+  readLock,
+  unreadableLockRefusal,
+} from './lock.ts'
+import { siblingGeneratedPath } from './paths.ts'
+import { UPGRADE_GUIDE_POINTER } from './upgrade-from-1x/index.ts'
+import { isLock1x } from './upgrade-from-1x/lock-1x.ts'
 import { isRecord, parseJsonc } from './validation.ts'
+
+/**
+ * Why a config edit or dashboard regenerate must not run for `configPath`, or
+ * null when its lock is missing or this version's.
+ *
+ * Only `agentplan generate` replaces a lock another version wrote: taking over
+ * a 1.x lock overwrites hand edits, and that run lists the files it
+ * overwrote. The edit pipeline checks this before it writes the config, so a
+ * refused edit leaves agentplan.jsonc unchanged.
+ */
+function configEditLockRefusal(configPath: string): string | null {
+  const lockPath = siblingGeneratedPath(configPath, 'lock.json')
+  const read = readLock(lockPath)
+
+  if (read.status === 'unreadable') return unreadableLockRefusal(lockPath)
+  if (read.status === 'newer-version') {
+    return newerLockRefusal(lockPath, read.schemaVersion)
+  }
+  if (read.status === 'older-version') {
+    const refusal = `${lockPath} has ${foreignLockVersionText(read.schemaVersion)}. Run agentplan generate once before editing the config this way; it replaces the lock and reports what it overwrites`
+    return isLock1x(read.document)
+      ? `${refusal}. ${UPGRADE_GUIDE_POINTER}.`
+      : `${refusal}.`
+  }
+
+  return null
+}
 
 /**
  * Pre-edit conflict warnings for the ops that set a skill preference; empty for
@@ -107,7 +143,7 @@ function applyConfigEdit({
   const resolved = path.resolve(configPath)
 
   if (!fs.existsSync(resolved)) {
-    return { ok: false, status: 400, error: 'No workspace config found.' }
+    return { ok: false, status: 400, error: 'No project config found.' }
   }
 
   const configText = fs.readFileSync(resolved, 'utf8')
@@ -125,6 +161,9 @@ function applyConfigEdit({
       preview: edited.text,
     }
   }
+
+  const lockRefusal = configEditLockRefusal(resolved)
+  if (lockRefusal) return { ok: false, status: 409, error: lockRefusal }
 
   // A missing or malformed extends base would block the regeneration below, so
   // refuse the edit before writing it instead of leaving a stale runtime.
@@ -198,4 +237,4 @@ function inheritedConfigError(
     .join('\n')
 }
 
-export { applyConfigEdit, type ConfigEditOutcome }
+export { applyConfigEdit, configEditLockRefusal, type ConfigEditOutcome }

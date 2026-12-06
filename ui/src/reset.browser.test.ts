@@ -28,7 +28,7 @@ test('reset changes confirms then calls config.reset once', async () => {
 
   // One user override is enough to enable the control.
   state.config.preferences = [
-    { key: 'frontend:*', state: 'disabled', provenance: 'user', kind: 'group' },
+    { key: 'frontend/**', state: 'disabled', provenance: 'user', kind: 'path-glob' },
   ]
   store.state = state
 

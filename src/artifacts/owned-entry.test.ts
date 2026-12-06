@@ -361,7 +361,7 @@ test('declines a same-value entry with no previous hash: a squatter is preserved
   // A pre-existing on-disk entry with NO ledger record whose value happens to
   // equal the desired canonical value is the USER'S: agentplan cannot prove it
   // wrote it. Provenance-first ownership (the same squatter-protection choice
-  // native files make) DECLINES it and
+  // harness files make) DECLINES it and
   // leaves it exactly as found — never adopts it. Adopting it would silently
   // claim a user key that a later declaration could then REMOVE. This is also
   // the crash-before-lock case: a write that landed before the lock did is
@@ -622,6 +622,34 @@ test('declines birth instead of throwing when a regular file squats on the paren
   expect(fs.readFileSync(path.join(rootDir, '.gemini'), 'utf8')).toBe(
     'not a directory\n',
   )
+})
+
+test('declines birth instead of throwing when a regular file squats on a grandparent directory', () => {
+  writeFile('.gemini', 'not a directory\n')
+
+  const outcome = run({
+    rootRelativePath: '.gemini/nested/settings.json',
+    desiredEntries: [upsert('linear', { url: 'new-linear' })],
+    previousHashes: {},
+  })
+
+  expect(outcome.fileResult).toBe('declined')
+  expect(fs.readFileSync(path.join(rootDir, '.gemini'), 'utf8')).toBe(
+    'not a directory\n',
+  )
+})
+
+test('declines birth instead of throwing when an ancestor is a dangling symlink', () => {
+  fs.symlinkSync('missing-target', path.join(rootDir, '.gemini'))
+
+  const outcome = run({
+    rootRelativePath: '.gemini/settings.json',
+    desiredEntries: [upsert('linear', { url: 'new-linear' })],
+    previousHashes: {},
+  })
+
+  expect(outcome.fileResult).toBe('declined')
+  expect(fs.readlinkSync(path.join(rootDir, '.gemini'))).toBe('missing-target')
 })
 
 test('declines birth when the birth builder omits a desired entry', () => {

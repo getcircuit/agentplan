@@ -126,7 +126,7 @@ test('hard-errors the v1 mcp.targets key', () => {
 
   expect(errors).toContainEqual({
     path: 'mcp.targets',
-    message: 'mcp.targets is removed in v2: use the root "targets" key',
+    message: 'mcp.targets is removed in v2: use the root "harnesses" key',
   })
 })
 

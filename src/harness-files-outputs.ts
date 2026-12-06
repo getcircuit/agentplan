@@ -1,14 +1,14 @@
-// Assembles the nativeFiles surface for a generate run:
+// Assembles the harnessFiles surface for a generate run:
 // it resolves the layer-tagged `extends` fold, reads the prior lock's
-// native-file records, and plans the whole-file writes/removals — the config→
+// harness-file records, and plans the whole-file writes/removals — the config→
 // plan half of the surface. The apply half (post-execution outcome-based ledger,
 // the hoisted disjointness preflight) lives in apply.ts; this module produces
-// exactly the inputs apply.ts's `nativeFilesOutputs` parameter consumes.
+// exactly the inputs apply.ts's `harnessFilesOutputs` parameter consumes.
 //
 // It reuses the same declared-config reader (`configLayer`/`loadInheritedConfig`/
 // `mergeLayers`) every other surface uses, so a base config's native entries are
 // inherited identically to its instructions, skills, and MCP servers. The fold
-// (`resolveNativeFiles`) is the one place native entries do NOT ride the blind
+// (`resolveHarnessFiles`) is the one place native entries do NOT ride the blind
 // array concat, because a downstream config must be able to repoint or drop an
 // inherited pair.
 
@@ -17,30 +17,31 @@ import {
   loadInheritedConfig,
   mergeLayers,
 } from './declared-config.ts'
-import type { AgentId } from './agents/contract.ts'
-import type { UserConfig } from './generate.ts'
-import { resolveNativeFiles } from './native-files-resolve.ts'
-import type { ResolvedNativeFile } from './native-files-resolve.ts'
-import { planNativeFiles } from './native-files-plan.ts'
-import type { NativeFileArtifact } from './artifacts/native-file-ledger.ts'
+import type { HarnessId } from './agents/contract.ts'
+import type { UserConfig } from './user-config-contract.ts'
+import { resolveHarnessFiles } from './harness-files-resolve.ts'
+import type { ResolvedHarnessFile } from './harness-files-resolve.ts'
+import { planHarnessFiles } from './harness-files-plan.ts'
+import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import { emptyOperations } from './artifacts/materialize.ts'
 import { hasErrors } from './diagnostics.ts'
+import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
 import type { Diagnostic } from './diagnostics.ts'
 
 /**
- * The nativeFiles surface's contribution to a generate run: the apply-time
+ * The harnessFiles surface's contribution to a generate run: the apply-time
  * operations (whole-file writes and stale removals), the desired ledger records
  * proving them, the prior records driving retain/drop transitions, and every
  * diagnostic the fold and the plan raised. `diagnostics` is fatal on an
  * error-severity member — the caller aborts before apply, exactly as it does for
  * the source↔output guard.
  */
-type NativeFilesOutputs = {
+type HarnessFilesOutputs = {
   operations: ArtifactOperations
-  desired: NativeFileArtifact[]
-  prior: NativeFileArtifact[]
+  desired: HarnessFileArtifact[]
+  prior: HarnessFileArtifact[]
   diagnostics: Diagnostic[]
 }
 
@@ -52,10 +53,10 @@ type NativeFilesOutputs = {
  * exact same effective set. The guard discards these diagnostics — they are
  * surfaced once, by the surface builder — and reads only the `from`/`to` pairs.
  */
-function resolveEffectiveNativeFiles(
+function resolveEffectiveHarnessFiles(
   rootDir: string,
   userConfig: unknown,
-): { effective: ResolvedNativeFile[]; diagnostics: Diagnostic[] } {
+): { effective: ResolvedHarnessFile[]; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = []
   const extendsValue =
     typeof userConfig === 'object' && userConfig !== null
@@ -71,7 +72,7 @@ function resolveEffectiveNativeFiles(
     configLayer(userConfig ?? {}),
   )
 
-  const resolved = resolveNativeFiles(merged.nativeFiles)
+  const resolved = resolveHarnessFiles(merged.harnessFiles)
 
   return {
     effective: resolved.effective,
@@ -80,25 +81,29 @@ function resolveEffectiveNativeFiles(
 }
 
 /**
- * The prior lock's native-file records, filtered from the unified ledger and
- * DEDUPED by path (first occurrence wins).
+ * The prior lock's harness-file records, filtered from the unified ledger and
+ * DEDUPED by path (first occurrence wins). A record at an owned-entry surface
+ * path is dropped.
  *
  * `parseOwnedArtifacts` keeps every syntactically valid record, so a
- * hand-edited or corrupted lock can carry two `native-file` records for one
- * path. Left as-is that duplicate would reach `deriveNativeFileLedger` (which
+ * hand-edited or corrupted lock can carry two `harness-file` records for one
+ * path. Left as-is that duplicate would reach `deriveHarnessFileLedger` (which
  * fail-loud-throws on a duplicate path) or produce two removals for one path —
  * but the throw fires AFTER AGENTS.md and every pre-lock surface already
  * executed, aborting mid-apply with no new lock written. Deduping here keeps a
  * malformed lock from ever poisoning planning or the ledger derivation; the
  * first record is a fine representative (both claim the same path).
  */
-function nativeFilePriorRecords(
+function harnessFilePriorRecords(
   previousArtifacts: OwnedArtifact[],
-): NativeFileArtifact[] {
-  const byPath = new Map<string, NativeFileArtifact>()
+): HarnessFileArtifact[] {
+  const byPath = new Map<string, HarnessFileArtifact>()
 
   for (const artifact of previousArtifacts) {
-    if (artifact.kind !== 'native-file') continue
+    if (artifact.kind !== 'harness-file') continue
+    // agentplan never writes a harness file at a path it owns per entry or per
+    // key, so such a record claims nothing and is not carried forward.
+    if (isOwnedEntrySurfacePath(artifact.path)) continue
     if (!byPath.has(artifact.path)) byPath.set(artifact.path, artifact)
   }
 
@@ -106,38 +111,38 @@ function nativeFilePriorRecords(
 }
 
 /**
- * Builds the nativeFiles surface from a config and the prior ledger, or null
+ * Builds the harnessFiles surface from a config and the prior ledger, or null
  * when there is nothing to do (no declared entries anywhere AND no prior
- * native-file records). The null short-circuit keeps a run without native files
+ * harness-file records). The null short-circuit keeps a run without harness files
  * operationally identical to before: no planning, no filesystem case probe, no
  * empty surface threaded into apply.
  *
  * Reads native source files from disk (to hash them and read their exec bit) but
  * writes nothing and touches no lock — apply.ts owns materialization. The prior
  * records come from the UNIFIED lock reader (`readLockOwnedArtifacts`) filtered
- * to `native-file`, never the narrow instructions-only reader, so a repoint or a
+ * to `harness-file`, never the narrow instructions-only reader, so a repoint or a
  * config removal correctly derives its removals against everything previously
  * owned.
  *
- * `enabledTargets` is the resolved harness gate (the SAME set the settings
+ * `enabledHarnesses` is the resolved harness gate (the SAME set the settings
  * surface gates on). A `to` whose owning harness is disabled is not-desired: it
  * is not materialized, and any prior one is orphan-removed — exactly like every
  * other whole-file surface.
  */
-function buildNativeFilesOutputs({
+function buildHarnessFilesOutputs({
   rootDir,
   userConfig,
   previousArtifacts,
-  enabledTargets,
+  enabledHarnesses,
 }: {
   rootDir: string
   userConfig: UserConfig
   previousArtifacts: OwnedArtifact[]
-  enabledTargets: Set<AgentId>
-}): NativeFilesOutputs | null {
+  enabledHarnesses: Set<HarnessId>
+}): HarnessFilesOutputs | null {
   const { effective, diagnostics: foldDiagnostics } =
-    resolveEffectiveNativeFiles(rootDir, userConfig)
-  const prior = nativeFilePriorRecords(previousArtifacts)
+    resolveEffectiveHarnessFiles(rootDir, userConfig)
+  const prior = harnessFilePriorRecords(previousArtifacts)
 
   if (hasErrors(foldDiagnostics)) {
     return {
@@ -162,11 +167,11 @@ function buildNativeFilesOutputs({
     return null
   }
 
-  const plan = planNativeFiles({
+  const plan = planHarnessFiles({
     rootDir,
     effective,
     priorRecords: prior,
-    enabledTargets,
+    enabledHarnesses,
   })
 
   return {
@@ -183,5 +188,5 @@ function buildNativeFilesOutputs({
   }
 }
 
-export { buildNativeFilesOutputs, resolveEffectiveNativeFiles }
-export type { NativeFilesOutputs }
+export { buildHarnessFilesOutputs, resolveEffectiveHarnessFiles }
+export type { HarnessFilesOutputs }

@@ -59,6 +59,33 @@ test('rejects a symlinked directory reached through an explicit ** glob', () => 
   )
 })
 
+test('rejects a folder source whose own folder is a symlink to a directory outside the project', () => {
+  const outsideDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'agentplan-outside-'),
+  )
+  try {
+    fs.writeFileSync(path.join(outsideDir, 'secret.md'), 'secret\n')
+    fs.symlinkSync(outsideDir, path.join(rootDir, 'linked'))
+
+    expect(() => resolveNativeSourceFiles(rootDir, 'linked/')).toThrow(
+      /symlinked directory/,
+    )
+    expect(() => resolveNativeSourceFiles(rootDir, 'linked/*.md')).toThrow(
+      /symlinked directory/,
+    )
+  } finally {
+    fs.rmSync(outsideDir, { force: true, recursive: true })
+  }
+})
+
+test('rejects a glob source whose literal prefix passes through a symlinked directory', () => {
+  buildTreeWithSymlinkedDir()
+
+  expect(() => resolveNativeSourceFiles(rootDir, 'src/link/*.md')).toThrow(
+    /symlinked directory/,
+  )
+})
+
 test('reads a valid UTF-8 source file as text', () => {
   const filePath = path.join(rootDir, 'statusline.sh')
   fs.writeFileSync(filePath, '#!/bin/sh\necho café\n')

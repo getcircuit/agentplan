@@ -3,7 +3,7 @@
 // settings own only disjoint root keys.
 
 import { settingsSurfaces } from '../agents/index.ts'
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import { OWNED_ENTRY_MCP_TARGETS } from '../mcp/owned-entry-targets.ts'
 import { canonicalizeRootRelativePath } from '../paths.ts'
 
@@ -13,7 +13,7 @@ type SettingsFormat = 'json' | 'toml'
 /** Consumer shape for one adapter-declared settings surface. */
 type SettingsTarget = {
   surfaceId: string
-  targetId: AgentId
+  targetId: HarnessId
   artifactPath: string
   format: SettingsFormat
   reservedKeys: string[]
@@ -43,9 +43,9 @@ function reservedKeysFor(artifactPath: string): string[] {
 /** Deterministic projection of every adapter-owned settings surface. */
 const SETTINGS_TARGETS: SettingsTarget[] = settingsSurfaces()
   .map(
-    ({ agent, surface }): SettingsTarget => ({
+    ({ harness, surface }): SettingsTarget => ({
       surfaceId: surface.surfaceId,
-      targetId: agent.id,
+      targetId: harness.id,
       artifactPath: surface.artifactPath,
       format: surface.format,
       reservedKeys: reservedKeysFor(surface.artifactPath),

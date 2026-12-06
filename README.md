@@ -2,10 +2,11 @@
 
 agentplan turns one `agentplan.jsonc` into the instruction files, skills,
 subagents, settings, and MCP server entries that Claude Code, Codex, Cursor,
-Junie, Gemini, GitHub Copilot, OpenCode, and Pi each read. You declare
-everything once; `agentplan generate` writes each tool's native format and
-records a hash of everything it writes, so later runs update its own output
-and leave your edits alone.
+Junie, Gemini, GitHub Copilot, OpenCode, and Pi each read. These tools are
+harnesses: each one runs agents, including the custom agents you write. You
+declare everything once; `agentplan generate` writes each harness's native
+format and records a hash of everything it writes, so later runs update its
+own output and leave your edits alone.
 
 ```mermaid
 flowchart LR
@@ -51,8 +52,8 @@ next to it:
     "instructions": ["AGENTS.base.md"],
   },
   "skills": {},
-  "targets": {
-    "claudeCode": "enabled",
+  "harnesses": {
+    "claude-code": "enabled",
     "opencode": "enabled",
     "codex": "disabled",
     "copilot": "disabled",
@@ -76,8 +77,11 @@ agentplan doctor
 
 - `AGENTS.md`, built from your instruction sources, which OpenCode reads
   directly
-- `CLAUDE.md`, the same instructions for Claude Code
-- `.agents/skills/`, the skills directory, and `.claude/skills`, a symlink to it
+- `CLAUDE.md`, a bridge: a copy of the same instructions at the path Claude
+  Code reads. agentplan writes a bridge only for a harness that does not read
+  `AGENTS.md` or `.agents/skills/` directly.
+- `.agents/skills/`, the skills directory, and `.claude/skills`, a bridge
+  symlink to it
 - `agentplan.lock.json`, the ownership record, and `agentplan.schema.json`, the
   editor schema
 
@@ -118,27 +122,30 @@ only what still matches the lock and never deletes `agentplan.jsonc`.
 | has no lock record           | never touches it                                  |
 
 One exception: an `AGENTS.md` or instruction bridge such as `CLAUDE.md` with no
-lock record is taken over when it starts with agentplan's generated header or
-already matches the output. From then on agentplan manages it like its own.
+lock record is taken over when it already matches the output, or when it
+starts with agentplan's generated header and there is no lock file yet. From
+then on agentplan manages it like its own.
 
 ## Supported harnesses
 
-`targets` turns each harness on or off. A harness you leave out of `targets`
-is on when its config directory exists in your home directory, so list every
-harness in a shared repository.
+`harnesses` turns each harness on or off. A harness you leave out of
+`harnesses` is on when its config directory exists in your home directory, so
+list every harness in a shared repository. The Bridge column says whether
+agentplan writes a bridge for the harness; the others read `AGENTS.md` and
+`.agents/skills/` natively.
 
 <!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
 
-| `AgentId`    | Instruction file       | Skills           | MCP artifact            | Settings                |
-| ------------ | ---------------------- | ---------------- | ----------------------- | ----------------------- |
-| `opencode`   | native `AGENTS.md`     | —                | `opencode.json`         | `opencode.json`         |
-| `claudeCode` | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `.claude/settings.json` |
-| `codex`      | native `AGENTS.md`     | —                | `.codex/config.toml`    | `.codex/config.toml`    |
-| `cursor`     | native `AGENTS.md`     | —                | `.cursor/mcp.json`      | —                       |
-| `junie`      | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | —                       |
-| `gemini`     | `GEMINI.md`            | —                | `.gemini/settings.json` | `.gemini/settings.json` |
-| `copilot`    | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `.vscode/settings.json` |
-| `pi`         | native `AGENTS.md`     | —                | —                       | `.pi/settings.json`     |
+| Harness       | Bridge | Instruction file       | Skills           | MCP artifact            | Settings                |
+| ------------- | ------ | ---------------------- | ---------------- | ----------------------- | ----------------------- |
+| `opencode`    | no     | native `AGENTS.md`     | —                | `opencode.json`         | `opencode.json`         |
+| `claude-code` | yes    | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `.claude/settings.json` |
+| `codex`       | no     | native `AGENTS.md`     | —                | `.codex/config.toml`    | `.codex/config.toml`    |
+| `cursor`      | no     | native `AGENTS.md`     | —                | `.cursor/mcp.json`      | —                       |
+| `junie`       | yes    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | —                       |
+| `gemini`      | yes    | `GEMINI.md`            | —                | `.gemini/settings.json` | `.gemini/settings.json` |
+| `copilot`     | no     | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `.vscode/settings.json` |
+| `pi`          | no     | native `AGENTS.md`     | —                | —                       | `.pi/settings.json`     |
 
 <!-- END GENERATED support-table -->
 
@@ -147,20 +154,20 @@ harness in a shared repository.
 A subagent is one Markdown file in `.agentplan/agents/`. agentplan writes it in
 each harness's own format; see [docs/custom-agents.md](docs/custom-agents.md).
 In the table, `Skip` means a `readonly: true` agent is withheld from that
-harness, and `Drop` means `surface: primary` is ignored there.
+harness, and `Drop` means `launchable: true` is ignored there.
 
 <!-- BEGIN GENERATED custom-agent-support-table (yarn gen:support-table) -->
 
-| `AgentId`    | Artifact                           | Name         | Description         | Surface                                                    | Read-only                                                                                                                                                                                                                                                                                                 | Reads                 | Extension gate                                                    |
-| ------------ | ---------------------------------- | ------------ | ------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------- |
-| `opencode`   | `.opencode/agents/<name>.md`       | filename     | field `description` | `mode`: `delegate` → `subagent`; `mode`: `primary` → `all` | `permission.*` = `deny`, `permission.read` = `allow`, `permission.glob` = `allow`, `permission.grep` = `allow`, `permission.list` = `allow`, `permission.lsp` = `allow`, `permission.webfetch` = `allow`, `permission.websearch` = `allow`, `permission.skill` = `allow`, `permission.question` = `allow` | —                     | —                                                                 |
-| `claudeCode` | `.claude/agents/<name>.md`         | field `name` | field `description` | `claude --agent <name>`                                    | `tools` = `Read, Grep, Glob`                                                                                                                                                                                                                                                                              | —                     | —                                                                 |
-| `codex`      | `.codex/agents/<name>.toml` (TOML) | field `name` | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | —                                                                 |
-| `cursor`     | `.cursor/agents/<name>.md`         | field `name` | field `description` | Drop                                                       | field `readonly`                                                                                                                                                                                                                                                                                          | `claudeCode`, `codex` | —                                                                 |
-| `junie`      | `.junie/agents/<name>.md`          | field `name` | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | —                                                                 |
-| `gemini`     | `.gemini/agents/<name>.md`         | field `name` | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | —                                                                 |
-| `copilot`    | `.github/agents/<name>.agent.md`   | field `name` | field `description` | `copilot --agent=<name>`                                   | `tools` = `read, search`                                                                                                                                                                                                                                                                                  | —                     | —                                                                 |
-| `pi`         | `.pi/agents/<name>.md`             | filename     | field `description` | Drop                                                       | Skip                                                                                                                                                                                                                                                                                                      | —                     | `.pi/agent/extensions/subagent/agents` or `PI_CODING_AGENT_DIR/…` |
+| Harness       | Artifact                           | Name         | Description         | Launchable                                           | Read-only                                                                                                                                                                                                                                                                                                 | Reads                  | Extension gate                                                    |
+| ------------- | ---------------------------------- | ------------ | ------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------- |
+| `opencode`    | `.opencode/agents/<name>.md`       | filename     | field `description` | `mode`: `false` → `subagent`; `mode`: `true` → `all` | `permission.*` = `deny`, `permission.read` = `allow`, `permission.glob` = `allow`, `permission.grep` = `allow`, `permission.list` = `allow`, `permission.lsp` = `allow`, `permission.webfetch` = `allow`, `permission.websearch` = `allow`, `permission.skill` = `allow`, `permission.question` = `allow` | —                      | —                                                                 |
+| `claude-code` | `.claude/agents/<name>.md`         | field `name` | field `description` | `claude --agent <name>`                              | `tools` = `Read, Grep, Glob`                                                                                                                                                                                                                                                                              | —                      | —                                                                 |
+| `codex`       | `.codex/agents/<name>.toml` (TOML) | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                 |
+| `cursor`      | `.cursor/agents/<name>.md`         | field `name` | field `description` | Drop                                                 | field `readonly`                                                                                                                                                                                                                                                                                          | `claude-code`, `codex` | —                                                                 |
+| `junie`       | `.junie/agents/<name>.md`          | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                 |
+| `gemini`      | `.gemini/agents/<name>.md`         | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                 |
+| `copilot`     | `.github/agents/<name>.agent.md`   | field `name` | field `description` | `copilot --agent=<name>`                             | `tools` = `read, search`                                                                                                                                                                                                                                                                                  | —                      | —                                                                 |
+| `pi`          | `.pi/agents/<name>.md`             | filename     | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | `.pi/agent/extensions/subagent/agents` or `PI_CODING_AGENT_DIR/…` |
 
 <!-- END GENERATED custom-agent-support-table -->
 
@@ -180,7 +187,7 @@ harness, and `Drop` means `surface: primary` is ignored there.
 | `skills enable <key>`  | Sets a skill preference to `enabled` and regenerates skills         |
 | `skills disable <key>` | Sets a skill preference to `disabled` and regenerates skills        |
 | `skills repair <name>` | Backs up a locally changed skill and regenerates it from its source |
-| `update`               | Installs the latest release, or `--target <version>`                |
+| `update [version]`     | Installs the latest release, or the given version                   |
 | `uninstall`            | Removes the agentplan install; your projects keep their files       |
 | `docs [topic]`         | Lists the bundled guides, or prints one                             |
 | `version`              | Prints the version                                                  |
@@ -193,8 +200,9 @@ full reference offline.
 ## Docs
 
 - [Usage](docs/usage.md): every config key, every command, and troubleshooting
+- [Migrating to 2.0](docs/migrating-to-2.0.md): upgrading a project from 1.x
 - [Instruction sources](docs/instructions.md): paths, globs, exclusions, and
-  per-harness targets
+  instructions for some harnesses only
 - [Custom agents](docs/custom-agents.md): writing subagents and what each
   harness receives
 

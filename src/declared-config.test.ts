@@ -17,21 +17,21 @@ test('configLayer extracts the declared sections, ignoring noise', () => {
       skills: { global: ['g'], scoped: ['s'], junk: 1 },
     },
     mcp: { knip: { command: 'npx' } },
-    targets: { cursor: 'disabled' },
+    harnesses: { cursor: 'disabled' },
   })
 
   expect(layer).toEqual({
     instructions: [
-      { pattern: 'AGENTS.md', targets: null, layer: 'self' },
-      { pattern: 'docs/*.md', targets: null, layer: 'self' },
+      { pattern: 'AGENTS.md', harnesses: null, layer: 'self' },
+      { pattern: 'docs/*.md', harnesses: null, layer: 'self' },
     ],
     instructionExclusions: [],
     skillSources: { global: ['g'], scoped: ['s'] },
     customAgentSources: [],
     skills: {},
     mcp: { knip: { command: 'npx' } },
-    targets: { cursor: 'disabled' },
-    nativeFiles: [],
+    harnesses: { cursor: 'disabled' },
+    harnessFiles: [],
     settings: [],
   })
 })
@@ -56,7 +56,7 @@ test('configLayer normalizes universal and targeted instructions into one ordere
       sources: {
         instructions: [
           'AGENTS.base.md',
-          { include: 'CLAUDE.overlay.md', targets: ['claudeCode'] },
+          { include: 'CLAUDE.overlay.md', harnesses: ['claude-code'] },
         ],
       },
     },
@@ -64,10 +64,10 @@ test('configLayer normalizes universal and targeted instructions into one ordere
   )
 
   expect(layer.instructions).toEqual([
-    { pattern: 'AGENTS.base.md', targets: null, layer: 'profile.jsonc' },
+    { pattern: 'AGENTS.base.md', harnesses: null, layer: 'profile.jsonc' },
     {
       pattern: 'CLAUDE.overlay.md',
-      targets: ['claudeCode'],
+      harnesses: ['claude-code'],
       layer: 'profile.jsonc',
     },
   ])
@@ -89,17 +89,17 @@ test('configLayer degrades to empty sections for a non-object', () => {
     customAgentSources: [],
     skills: {},
     mcp: {},
-    targets: {},
-    nativeFiles: [],
+    harnesses: {},
+    harnessFiles: [],
     settings: [],
   })
 })
 
-test('configLayer extracts sources.files tagged with the layer id, skipping malformed entries', () => {
+test('configLayer extracts sources.harnessFiles tagged with the layer id, skipping malformed entries', () => {
   const layer = configLayer(
     {
       sources: {
-        files: [
+        harnessFiles: [
           { from: 'src/statusline.sh', to: '.claude/statusline.sh' },
           { to: '.cursor/sandbox.json', drop: true },
           42, // non-object → skipped
@@ -111,7 +111,7 @@ test('configLayer extracts sources.files tagged with the layer id, skipping malf
     'base.jsonc',
   )
 
-  expect(layer.nativeFiles).toEqual([
+  expect(layer.harnessFiles).toEqual([
     {
       to: '.claude/statusline.sh',
       from: 'src/statusline.sh',
@@ -122,13 +122,13 @@ test('configLayer extracts sources.files tagged with the layer id, skipping malf
   ])
 })
 
-test('configLayer yields empty nativeFiles for a non-array and defaults the layer to self', () => {
-  expect(configLayer({ sources: { files: 'nope' } }).nativeFiles).toEqual([])
+test('configLayer yields empty harnessFiles for a non-array and defaults the layer to self', () => {
+  expect(configLayer({ sources: { files: 'nope' } }).harnessFiles).toEqual([])
 
   const selfLayer = configLayer({
-    sources: { files: [{ to: '.claude/x', from: 'y' }] },
+    sources: { harnessFiles: [{ to: '.claude/x', from: 'y' }] },
   })
-  expect(selfLayer.nativeFiles).toEqual([
+  expect(selfLayer.harnessFiles).toEqual([
     { to: '.claude/x', from: 'y', layer: 'self' },
   ])
 })
@@ -257,21 +257,21 @@ test('loadInheritedConfig preserves settings order and tags each base with its p
   ])
 })
 
-test('loadInheritedConfig preserves nativeFiles order and tags each base with its path', () => {
+test('loadInheritedConfig preserves harnessFiles order and tags each base with its path', () => {
   const dir = tempDir()
 
   fs.writeFileSync(
     path.join(dir, 'a.json'),
     JSON.stringify({
       sources: {
-        files: [{ from: 'a/status.sh', to: '.claude/statusline.sh' }],
+        harnessFiles: [{ from: 'a/status.sh', to: '.claude/statusline.sh' }],
       },
     }),
   )
   fs.writeFileSync(
     path.join(dir, 'b.json'),
     JSON.stringify({
-      sources: { files: [{ to: '.claude/statusline.sh', drop: true }] },
+      sources: { harnessFiles: [{ to: '.claude/statusline.sh', drop: true }] },
     }),
   )
 
@@ -279,7 +279,7 @@ test('loadInheritedConfig preserves nativeFiles order and tags each base with it
 
   // Order is base-array order (a then b), each tagged with its own path so the
   // fold can tell them apart.
-  expect(merged.nativeFiles).toEqual([
+  expect(merged.harnessFiles).toEqual([
     { to: '.claude/statusline.sh', from: 'a/status.sh', layer: 'a.json' },
     { to: '.claude/statusline.sh', drop: true, layer: 'b.json' },
   ])
@@ -306,13 +306,31 @@ test('loadInheritedConfig reads and merges the extends chain', () => {
   const merged = loadInheritedConfig(dir, ['a.json', 'b.json'])
 
   expect(merged.instructions).toEqual([
-    { pattern: 'A.md', targets: null, layer: 'a.json' },
-    { pattern: 'B.md', targets: null, layer: 'b.json' },
+    { pattern: 'A.md', harnesses: null, layer: 'a.json' },
+    { pattern: 'B.md', harnesses: null, layer: 'b.json' },
   ])
   expect(merged.skillSources.global).toEqual(['ga'])
   expect(merged.mcp).toEqual({
     one: { url: 'https://a' },
     two: { url: 'https://b' },
+  })
+})
+
+test('a later base replaces an earlier base skill key written with or without ./', () => {
+  const dir = tempDir()
+
+  fs.writeFileSync(
+    path.join(dir, 'a.json'),
+    JSON.stringify({ skills: { './shared/**': 'disabled', pr: 'enabled' } }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'b.json'),
+    JSON.stringify({ skills: { 'shared/**': 'enabled' } }),
+  )
+
+  expect(loadInheritedConfig(dir, ['a.json', 'b.json']).skills).toEqual({
+    pr: 'enabled',
+    'shared/**': 'enabled',
   })
 })
 
@@ -330,7 +348,7 @@ test('loadInheritedConfig tolerates a missing or string extends', () => {
   )
   // A bare string extends resolves the single base.
   expect(loadInheritedConfig(dir, 'base.json').instructions).toEqual([
-    { pattern: 'Base.md', targets: null, layer: 'base.json' },
+    { pattern: 'Base.md', harnesses: null, layer: 'base.json' },
   ])
 })
 
@@ -370,7 +388,7 @@ test('loadInheritedConfig warns when a declared base itself declares extends', (
 
   // The base's own content is inherited; only its inner extends is dropped.
   expect(merged.instructions).toEqual([
-    { pattern: 'Mid.md', targets: null, layer: 'mid.json' },
+    { pattern: 'Mid.md', harnesses: null, layer: 'mid.json' },
   ])
   expect(diagnostics).toHaveLength(1)
   expect(diagnostics[0]).toMatchObject({
@@ -401,4 +419,91 @@ test('loadInheritedConfig reports an error when a declared base is malformed', (
     code: 'config-base-malformed-json',
     source: 'broken.json',
   })
+})
+
+test('a base whose mcp is not a server map is an error naming that base', () => {
+  const dir = tempDir()
+  const diagnostics: Diagnostic[] = []
+
+  fs.writeFileSync(path.join(dir, 'base.json'), JSON.stringify({ mcp: 'bad' }))
+
+  loadInheritedConfig(dir, 'base.json', diagnostics)
+
+  expect(diagnostics).toEqual([
+    expect.objectContaining({
+      severity: 'error',
+      code: 'mcp-config-invalid',
+      source: 'base.json',
+    }),
+  ])
+})
+
+test('an invalid server in an earlier base is reported even when a later base redefines it', () => {
+  const dir = tempDir()
+  const diagnostics: Diagnostic[] = []
+
+  fs.writeFileSync(
+    path.join(dir, 'b1.json'),
+    JSON.stringify({ mcp: { srv: { url: 'https://a', bogus: true } } }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'b2.json'),
+    JSON.stringify({ mcp: { srv: { url: 'https://b' } } }),
+  )
+
+  loadInheritedConfig(dir, ['b1.json', 'b2.json'], diagnostics)
+
+  expect(diagnostics).toEqual([
+    expect.objectContaining({
+      severity: 'error',
+      code: 'mcp-config-invalid',
+      source: 'b1.json',
+    }),
+  ])
+})
+
+test('a later base may turn off a server an earlier base defines', () => {
+  const dir = tempDir()
+  const diagnostics: Diagnostic[] = []
+
+  fs.writeFileSync(
+    path.join(dir, 'b1.json'),
+    JSON.stringify({ mcp: { srv: { url: 'https://a' } } }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'b2.json'),
+    JSON.stringify({ mcp: { srv: { enabled: false } } }),
+  )
+
+  const merged = loadInheritedConfig(dir, ['b1.json', 'b2.json'], diagnostics)
+
+  expect(diagnostics).toEqual([])
+  expect(merged.mcp).toEqual({ srv: { url: 'https://a', enabled: false } })
+})
+
+test('a base with a 1.x skill namespace or a non-string skill value is an error naming that base', () => {
+  const dir = tempDir()
+  const diagnostics: Diagnostic[] = []
+
+  fs.writeFileSync(
+    path.join(dir, 'base.json'),
+    JSON.stringify({ skills: { 'frontend:*': 'enabled', review: 123 } }),
+  )
+
+  const merged = loadInheritedConfig(dir, 'base.json', diagnostics)
+
+  expect(merged.skills).toEqual({})
+  expect(diagnostics).toEqual([
+    expect.objectContaining({
+      severity: 'error',
+      code: 'skill-preference-unknown-prefix',
+      source: 'base.json',
+    }),
+    expect.objectContaining({
+      severity: 'error',
+      code: 'config-shape-skills',
+      source: 'base.json',
+      summary: expect.stringContaining('review'),
+    }),
+  ])
 })

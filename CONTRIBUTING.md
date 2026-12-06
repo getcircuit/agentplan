@@ -30,7 +30,7 @@ node cli.ts generate --dry-run --config /path/to/agentplan.jsonc
 ```
 
 Run `yarn test` for a fast loop over the unit and integration tests. Try
-changes against a scratch workspace, not a real project. For dashboard
+changes against a scratch project, not a real one. For dashboard
 work, run `yarn dev:ui` in one terminal to rebuild `dist/ui` on save, and
 `node cli.ts ui` in another to serve it.
 

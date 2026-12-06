@@ -11,7 +11,7 @@ function agent(
   return {
     name,
     description: '',
-    surface: 'delegate',
+    launchable: false,
     sourcePath: `${name}.md`,
     harnesses,
   }
@@ -20,6 +20,7 @@ function agent(
 test('an external-staleness skills problem reads as an actionable regenerate warning', () => {
   const issues = projectIssues({
     configDiagnostics: [],
+    lockRefusal: null,
     skillProblems: [
       {
         code: 'external-staleness',
@@ -50,6 +51,7 @@ test('classification keys off the code, not the message wording', () => {
   // code keeps it an actionable regenerate warning.
   const issues = projectIssues({
     configDiagnostics: [],
+    lockRefusal: null,
     skillProblems: [
       { code: 'external-staleness', message: 'lock is behind the user config' },
     ],
@@ -68,6 +70,7 @@ test('classification keys off the code, not the message wording', () => {
 test('any other skills problem stays a hard error verbatim with no action', () => {
   const issues = projectIssues({
     configDiagnostics: [],
+    lockRefusal: null,
     skillProblems: [{ code: 'error', message: 'lock is corrupt' }],
     mcp: null,
     servers: [],
@@ -87,6 +90,7 @@ test('any other skills problem stays a hard error verbatim with no action', () =
 test('a preserved skill shows its repair command in the dashboard issue', () => {
   const issues = projectIssues({
     configDiagnostics: [],
+    lockRefusal: null,
     skillProblems: [
       {
         code: 'error',
@@ -119,16 +123,17 @@ test('a notice-severity mcp diagnostic is dropped; an error one is flattened wit
       severity: 'error',
       code: 'mcp-config-invalid',
       summary: 'drift detected.',
-      source: 'claudeCode',
+      source: 'claude-code',
       fix: { kind: 'run', command: 'make generate' },
     },
   ]
 
   const issues = projectIssues({
     configDiagnostics: [],
+    lockRefusal: null,
     skillProblems: [],
     mcp: { diagnostics },
-    servers: [{ name: 'knip', materializedTargets: ['claudeCode'] }],
+    servers: [{ name: 'knip', materializedHarnesses: ['claude-code'] }],
     customAgents: [],
   })
 
@@ -139,7 +144,7 @@ test('a notice-severity mcp diagnostic is dropped; an error one is flattened wit
       id: 'mcp-diag-1',
       section: 'mcp',
       severity: 'error',
-      entity: 'claudeCode',
+      entity: 'claude-code',
       message: 'drift detected. Fix: make generate',
       anchorKey: 'knip',
     },
@@ -149,6 +154,7 @@ test('a notice-severity mcp diagnostic is dropped; an error one is flattened wit
 test('a reader-conflict is a custom-agents error, a capability skip a warning, others normal', () => {
   const issues = projectIssues({
     configDiagnostics: [],
+    lockRefusal: null,
     skillProblems: [],
     mcp: null,
     servers: [],
@@ -161,7 +167,7 @@ test('a reader-conflict is a custom-agents error, a capability skip a warning, o
           artifactPath: null,
         },
         {
-          surfaceId: 'claudeCode',
+          surfaceId: 'claude-code',
           label: 'Claude Code',
           status: 'skipped-capability',
           artifactPath: null,
@@ -208,6 +214,7 @@ test('a missing extends base becomes one Instructions issue, not a repeated MCP 
 
   const issues = projectIssues({
     configDiagnostics: [base],
+    lockRefusal: null,
     skillProblems: [],
     mcp: { diagnostics: [base] },
     servers: [],
@@ -220,5 +227,35 @@ test('a missing extends base becomes one Instructions issue, not a repeated MCP 
       severity: 'warning',
       entity: './base.json',
     }),
+  ])
+})
+
+test('a lock the dashboard cannot write replaces the regenerate shortcut with the refusal', () => {
+  const refusal =
+    'agentplan.lock.json was written by agentplan 1.x. Run agentplan generate once before editing the config this way.'
+
+  const issues = projectIssues({
+    configDiagnostics: [],
+    lockRefusal: { file: 'agentplan.lock.json', message: refusal },
+    skillProblems: [
+      {
+        code: 'external-staleness',
+        message: 'agentplan.jsonc changed after agentplan.lock.json',
+      },
+    ],
+    mcp: null,
+    servers: [],
+    customAgents: [],
+  })
+
+  expect(issues).toEqual([
+    {
+      id: 'lock-refusal',
+      section: 'instructions',
+      severity: 'error',
+      entity: 'agentplan.lock.json',
+      message: refusal,
+      anchorKey: null,
+    },
   ])
 })

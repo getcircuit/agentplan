@@ -57,7 +57,7 @@ function run(ctx: CliContext): number {
 export const generateCommand: CommandSpec = {
   name: 'generate',
   group: 'core',
-  summary: 'Resolve config and materialize all managed agent surfaces',
+  summary: 'Resolve config and materialize all managed harness surfaces',
   usage: 'agentplan generate [options]',
   flags: {
     'dry-run': {

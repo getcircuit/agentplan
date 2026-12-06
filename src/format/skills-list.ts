@@ -8,16 +8,22 @@ export function formatSkillsListText(result: ListSkillsResult): string {
     enabled,
     globalSkills,
     problems,
+    shadowed,
     skills,
     unmanagedRuntimeSkills,
   } = result
 
-  const nameW = Math.max(4, ...skills.map((skill) => String(skill.name).length))
+  const nameW = Math.max(
+    4,
+    ...skills.map((skill) => String(skill.name).length),
+    ...shadowed.map((skill) => skill.name.length),
+  )
   const statusW = 8
   const scopeW = 10
   const sourceW = Math.max(
     6,
-    ...skills.map((skill) => String(skill.source).length),
+    ...skills.map((skill) => String(skill.sourcePath).length),
+    ...shadowed.map((skill) => skill.sourcePath.length),
   )
 
   const statusText = (skill: ListSkillsResult['skills'][number]) =>
@@ -35,18 +41,15 @@ export function formatSkillsListText(result: ListSkillsResult): string {
 
     if (skill.materialization !== 'proxied') return name
 
-    const sourceRepo =
-      typeof skill.source === 'string' ? skill.source.split(':')[0] : ''
+    const prefix = `${skill.scope ?? ''}-`
 
-    const prefix = `${sourceRepo}-`
-
-    if (!sourceRepo || !String(skill.name).startsWith(prefix)) return name
+    if (!skill.scope || !String(skill.name).startsWith(prefix)) return name
 
     return stdoutColor(prefix, 'dim') + name.slice(prefix.length)
   }
 
   const matchedByText = (skill: ListSkillsResult['skills'][number]) => {
-    const matchedBy = skill.matchedBy?.replace(/^(manifest|skill):/, '') || '-'
+    const matchedBy = skill.matchedBy || '-'
 
     if (matchedBy !== '-') {
       return stdoutColor(matchedBy, 'cyan')
@@ -57,7 +60,7 @@ export function formatSkillsListText(result: ListSkillsResult): string {
 
   const lines = [
     stdoutColor(
-      `${'NAME'.padEnd(nameW)}  ${'STATUS'.padEnd(statusW)}  ${'SCOPE'.padEnd(scopeW)}  ${'SOURCE'.padEnd(sourceW)}  MATCHED BY`,
+      `${'NAME'.padEnd(nameW)}  ${'STATUS'.padEnd(statusW)}  ${'SCOPE'.padEnd(scopeW)}  ${'PATH'.padEnd(sourceW)}  MATCHED BY`,
       'bold',
     ),
     stdoutColor(
@@ -68,7 +71,13 @@ export function formatSkillsListText(result: ListSkillsResult): string {
 
   for (const skill of skills) {
     lines.push(
-      `${nameText(skill)}  ${statusText(skill)}  ${scopeText(skill)}  ${String(skill.source).padEnd(sourceW)}  ${matchedByText(skill)}`,
+      `${nameText(skill)}  ${statusText(skill)}  ${scopeText(skill)}  ${String(skill.sourcePath).padEnd(sourceW)}  ${matchedByText(skill)}`,
+    )
+  }
+
+  for (const skill of shadowed) {
+    lines.push(
+      `${skill.name.padEnd(nameW)}  ${stdoutColor('shadowed'.padEnd(statusW), 'yellow')}  ${'-'.padEnd(scopeW)}  ${skill.sourcePath.padEnd(sourceW)}  ${stdoutColor(`shadowed by ${skill.shadowedBy}`, 'dim')}`,
     )
   }
 

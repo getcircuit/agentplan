@@ -2,7 +2,7 @@ import type { CommandSpec } from '../registry.ts'
 import type { CliContext } from '../context.ts'
 import { runUninstall } from '../../install/run-uninstall.ts'
 
-/** Removes the self-hosted agentplan install (keeps your workspaces). */
+/** Removes the self-hosted agentplan install (keeps your projects). */
 function run(ctx: CliContext): Promise<number> {
   const installRoot = ctx.flags['install-root']
 
@@ -19,7 +19,7 @@ function run(ctx: CliContext): Promise<number> {
 export const uninstallCommand: CommandSpec = {
   name: 'uninstall',
   group: 'self-management',
-  summary: 'Remove the self-hosted agentplan install (keeps your workspaces)',
+  summary: 'Remove the self-hosted agentplan install (keeps your projects)',
   usage: 'agentplan uninstall [options]',
   flags: {
     'install-root': {

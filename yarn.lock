@@ -1692,6 +1692,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@valibot/to-json-schema@npm:1.8.0":
+  version: 1.8.0
+  resolution: "@valibot/to-json-schema@npm:1.8.0"
+  peerDependencies:
+    valibot: ^1.5.0
+  checksum: 10c0/8206940f4b892a34c2d78448541de926234bd97741ad72f4b75ce22bbe56172e46492d02efaf71d75cfc71cec6fa0c55d2edbd977aa4fd2cb2dc236f87005c04
+  languageName: node
+  linkType: hard
+
 "@varlock/bumpy@npm:1.17.0":
   version: 1.17.0
   resolution: "@varlock/bumpy@npm:1.17.0"
@@ -1840,6 +1849,7 @@ __metadata:
   dependencies:
     "@sveltejs/vite-plugin-svelte": "npm:^6.2.4"
     "@types/node": "npm:^24.13.2"
+    "@valibot/to-json-schema": "npm:1.8.0"
     "@varlock/bumpy": "npm:1.17.0"
     "@vitest/browser": "npm:^4.1.10"
     "@vitest/browser-playwright": "npm:^4.1.10"
@@ -1856,6 +1866,7 @@ __metadata:
     svelte-check: "npm:^4.7.6"
     tsdown: "npm:0.22.3"
     typescript: "npm:^5.9.0"
+    valibot: "npm:1.5.0"
     vite: "npm:^7.3.5"
     vitest: "npm:^4.1.10"
     vitest-browser-svelte: "npm:^1.1.0"
@@ -3521,6 +3532,18 @@ __metadata:
   version: 6.27.0
   resolution: "undici@npm:6.27.0"
   checksum: 10c0/f88c3dae3957dbf9d93cb481440aced317bd3c4941b5914fea5efba516d51138988cdb5c76006f0bb1337e41d56c3443351055d492e73af2428521c37ba2a76f
+  languageName: node
+  linkType: hard
+
+"valibot@npm:1.5.0":
+  version: 1.5.0
+  resolution: "valibot@npm:1.5.0"
+  peerDependencies:
+    typescript: ">=5"
+  peerDependenciesMeta:
+    typescript:
+      optional: true
+  checksum: 10c0/d49dab2b2fcbb477c894def73466de598b602859a47ab92b26d387c4d2a472cbfd4ef57b49eea91aeeff143c38f5a9523914dc5a73469ec93c7cfd4326eb5fbf
   languageName: node
   linkType: hard
 

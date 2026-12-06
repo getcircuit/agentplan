@@ -1,7 +1,9 @@
 /**
- * Generates the README "Supported harnesses" table FROM the `AGENTS` registry so
+ * Generates the README "Supported harnesses" table FROM the `HARNESSES` registry so
  * it can never silently go stale as harness surfaces change. Every cell derives
- * from an agent's declared surfaces:
+ * from a harness's declared surfaces:
+ *   - Bridge: `yes` when agentplan writes an instruction or skills bridge for
+ *     the harness, `no` when it reads `AGENTS.md` and `.agents/skills/` directly.
  *   - Instruction file: the instruction surface's path, shown as `native
  *     `AGENTS.md`` when it is the canonical root file, else the bridge path.
  *   - Skills: the skills bridge surface path, or `—`.
@@ -24,13 +26,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
-  AGENTS,
-  agentMcpSurfaces,
+  HARNESSES,
+  harnessMcpSurfaces,
+  harnessNeedsBridge,
   customAgentsSurfaces,
   skillsSurfaces,
 } from '../src/agents/index.ts'
 import { CANONICAL_AGENTS_FILENAME } from '../src/agents/contract.ts'
-import type { Agent, CustomAgentsSurface } from '../src/agents/contract.ts'
+import type { Harness, CustomAgentsSurface } from '../src/agents/contract.ts'
 import type { CustomAgentTraitBinding } from '../src/custom-agents/trait-bindings.ts'
 import { TRAITS } from '../src/custom-agents/renderers/traits.ts'
 import type { Trait } from '../src/custom-agents/renderers/traits.ts'
@@ -40,7 +43,7 @@ type CustomAgentLiteralField = Extract<
   { kind: 'activeFields' }
 >['fields'][number]
 
-/** Placeholder cell for a surface an agent does not declare. */
+/** Placeholder cell for a surface a harness does not declare. */
 const EMPTY_CELL = '—'
 
 const BEGIN_MARKER =
@@ -68,14 +71,14 @@ function valuesCell(values: string[]): string {
 }
 
 /**
- * The instruction-file cell. An agent with no instruction surface (opencode)
+ * The instruction-file cell. A harness with no instruction surface (opencode)
  * reads the canonical root file natively with no bridge, so it renders the same
- * `native `AGENTS.md`` as an agent whose instruction surface IS the canonical
+ * `native `AGENTS.md`` as a harness whose instruction surface IS the canonical
  * file; only a non-canonical bridge path (`CLAUDE.md`, `GEMINI.md`,
  * `.junie/guidelines.md`) shows the bridge.
  */
-function instructionCell(agent: Agent): string {
-  const surfaces = agent.surfaces.filter(
+function instructionCell(harness: Harness): string {
+  const surfaces = harness.surfaces.filter(
     (surface) => surface.kind === 'instruction',
   )
 
@@ -90,25 +93,27 @@ function instructionCell(agent: Agent): string {
   )
 }
 
-/** The five cells for one agent row, in column order. */
-function agentRow(agent: Agent): string[] {
-  const settings = agent.surfaces.filter(
+/** The six cells for one harness row, in column order. */
+function harnessRow(harness: Harness): string[] {
+  const settings = harness.surfaces.filter(
     (surface) => surface.kind === 'settings',
   )
 
   return [
-    code(agent.id),
-    instructionCell(agent),
-    valuesCell(skillsSurfaces(agent).map((surface) => code(surface.path))),
+    code(harness.id),
+    harnessNeedsBridge(harness) ? 'yes' : 'no',
+    instructionCell(harness),
+    valuesCell(skillsSurfaces(harness).map((surface) => code(surface.path))),
     valuesCell(
-      agentMcpSurfaces(agent).map((surface) => code(surface.artifactPath)),
+      harnessMcpSurfaces(harness).map((surface) => code(surface.artifactPath)),
     ),
     valuesCell(settings.map((surface) => code(surface.artifactPath))),
   ]
 }
 
 const HEADER = [
-  '`AgentId`',
+  'Harness',
+  'Bridge',
   'Instruction file',
   'Skills',
   'MCP artifact',
@@ -133,12 +138,14 @@ function renderTable(header: string[], rows: string[][]): string {
 }
 
 /**
- * The README "Supported harnesses" table, derived entirely from the `AGENTS`
+ * The README "Supported harnesses" table, derived entirely from the `HARNESSES`
  * registry. Pure: no filesystem or process access, so the gate test can compare
  * it against README's marked block.
  */
-export function renderSupportTable(agents: readonly Agent[] = AGENTS): string {
-  return renderTable(HEADER, agents.map(agentRow))
+export function renderSupportTable(
+  harnesses: readonly Harness[] = HARNESSES,
+): string {
+  return renderTable(HEADER, harnesses.map(harnessRow))
 }
 
 /** A readable rendering of one adapter binding for the README support matrix. */
@@ -210,12 +217,12 @@ function customAgentExtensionGateCell(surface: CustomAgentsSurface): string {
 const TRAIT_HEADERS: Record<Trait['field'], string> = {
   name: 'Name',
   description: 'Description',
-  surface: 'Surface',
+  launchable: 'Launchable',
   readonly: 'Read-only',
 }
 
 const CUSTOM_AGENT_HEADER = [
-  '`AgentId`',
+  'Harness',
   'Artifact',
   ...TRAITS.map((trait) => TRAIT_HEADERS[trait.field]),
   'Reads',
@@ -224,13 +231,13 @@ const CUSTOM_AGENT_HEADER = [
 
 /**
  * Custom-agent capabilities rendered from the inline `customAgents` surface in
- * each adapter's sole `agent` export.
+ * each adapter's sole `harness` export.
  */
 export function renderCustomAgentSupportTable(): string {
   return renderTable(
     CUSTOM_AGENT_HEADER,
-    customAgentsSurfaces().map(({ agent, surface }) => [
-      code(agent.id),
+    customAgentsSurfaces().map(({ harness, surface }) => [
+      code(harness.id),
       customAgentArtifactCell(surface),
       ...TRAITS.map((trait) =>
         traitBindingCell(trait, surface.traits[trait.field]),

@@ -12,16 +12,17 @@
 // may EVER plan a whole-file unlink of one of these paths — whatever a lock
 // record's id or kind says. The invariant is enforced by PATH, not by
 // recognizing a well-formed id, so a malformed or renamed ledger id (e.g.
-// `mcp:opencode-old`) pointing at `opencode.json`, or a stale `native-file`
+// `mcp:opencode-old`) pointing at `opencode.json`, or a stale `harness-file`
 // record pointing at `.claude/settings.json`, still cannot route the user's file
 // into a removal.
 //
-// Three consumers read this one set, so they can never disagree about which
+// These consumers read this one set, so they can never disagree about which
 // files are off-limits to a whole-file operation:
-//   - clean's never-whole-file-delete guard (both `file` AND `native-file`
+//   - clean's never-whole-file-delete guard (both `file` AND `harness-file`
 //     whole-file removals);
-//   - generate's MCP orphan-cleanup guard;
-//   - native-file target attribution (a `sources.files` whole-file copy may not
+//   - the harness-file and custom-agent planners, which never remove a record
+//     at one of these paths;
+//   - harness-file target attribution (a `sources.harnessFiles` whole-file copy may not
 //     target one of these co-authored files).
 //
 // The set lives in its OWN module, importing both registries, so the union has
@@ -35,41 +36,43 @@ import { SETTINGS_TARGETS } from './settings/settings-targets.ts'
 /**
  * The root-relative paths agentplan owns per entry or per key, never as a whole
  * file: every MCP owned-entry surface path unioned with every settings surface
- * path. Every member is stored CANONICAL so membership is decided on canonical
- * identity, not the exact spelling a caller happens to hold.
+ * path. Every member is stored as its `reservedPathKey`, so membership is
+ * decided on canonical, case-folded identity, not the exact spelling a caller
+ * happens to hold.
  */
 const OWNED_ENTRY_SURFACE_PATHS: ReadonlySet<string> = new Set([
   ...OWNED_ENTRY_MCP_TARGETS.map((surface) =>
-    canonicalizeRootRelativePath(surface.artifactPath),
+    reservedPathKey(surface.artifactPath),
   ),
-  ...SETTINGS_TARGETS.map((surface) =>
-    canonicalizeRootRelativePath(surface.artifactPath),
-  ),
+  ...SETTINGS_TARGETS.map((surface) => reservedPathKey(surface.artifactPath)),
 ])
+
+/**
+ * The comparison key for a reserved root-relative path: canonical and
+ * lowercased. macOS and Windows volumes are case-insensitive by default, so
+ * `.claude/Settings.json` there is the same file as `.claude/settings.json`.
+ * On a case-sensitive volume the fold can only over-match a reserved path, and
+ * refusing a whole-file write or removal there is the safe direction.
+ */
+function reservedPathKey(path: string): string {
+  return canonicalizeRootRelativePath(path).toLowerCase()
+}
 
 /**
  * Whether a root-relative path is one of the co-authored files agentplan owns
  * per entry/key and must NEVER whole-file remove or whole-file target.
  *
- * The argument is canonicalized before the membership test, so an aliased
- * spelling — a leading `./`, an embedded `.` segment, doubled slashes — resolves
- * to the same member as its canonical form. This is load-bearing: the set holds
- * canonical paths, but its consumers feed it paths of MIXED provenance. Native
- * attribution passes an already-canonical `to`, while clean and the MCP
- * orphan-cleanup pass a lock record's `path`/`artifactPath` VERBATIM — and the
- * ledger parser preserves whatever spelling a record carries (it only checks
- * containment, not canonical form). A raw `.has()` on such a path would let an
+ * The argument goes through `reservedPathKey` before the membership test, so
+ * an aliased spelling (a leading `./`, an embedded `.` segment, doubled
+ * slashes, different letter case) resolves to the same member. Consumers pass
+ * paths of mixed provenance: native attribution passes a canonical `to`, while
+ * clean and the planners pass a lock record's `path` verbatim, and the ledger
+ * parser keeps whatever spelling a record carries. A raw `.has()` would let an
  * aliased whole-file record (`./.claude/settings.json`) slip past the guard and
- * unlink the user's file. Canonicalizing here makes the by-path invariant hold
- * for every consumer regardless of the spelling it holds.
- *
- * ponytail: identity is canonical, not filesystem-aware. On a case-insensitive
- * filesystem a case-variant spelling (`.Claude/settings.json`) is a distinct
- * member and would still miss. agentplan never emits such a record; closing that
- * needs the repo's real filesystem path identity, out of scope for this guard.
+ * unlink the user's file.
  */
 function isOwnedEntrySurfacePath(path: string): boolean {
-  return OWNED_ENTRY_SURFACE_PATHS.has(canonicalizeRootRelativePath(path))
+  return OWNED_ENTRY_SURFACE_PATHS.has(reservedPathKey(path))
 }
 
-export { OWNED_ENTRY_SURFACE_PATHS, isOwnedEntrySurfacePath }
+export { OWNED_ENTRY_SURFACE_PATHS, isOwnedEntrySurfacePath, reservedPathKey }

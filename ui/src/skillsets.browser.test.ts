@@ -26,15 +26,15 @@ test('a skillset expands to reveal its members', async () => {
   state.config.skills = [
     seedSkill({
       name: 'react',
-      source: 'base:react',
+      sourcePath: 'base/react',
       skillsets: ['frontend'],
-      reason: { pattern: 'skillset:frontend', via: 'manifest', kind: 'skillset', label: 'frontend' },
+      reason: { pattern: 'skillset:frontend', kind: 'skillset', label: 'frontend' },
     }),
     seedSkill({
       name: 'svelte',
-      source: 'base:svelte',
+      sourcePath: 'base/svelte',
       skillsets: ['frontend'],
-      reason: { pattern: 'skillset:frontend', via: 'manifest', kind: 'skillset', label: 'frontend' },
+      reason: { pattern: 'skillset:frontend', kind: 'skillset', label: 'frontend' },
     }),
   ]
   store.state = state
@@ -45,12 +45,12 @@ test('a skillset expands to reveal its members', async () => {
   render(SkillsPane)
 
   // The set header shows its member count and expands on click. Its accessible
-  // name is the set name plus the member count, which the namespace rows lack.
+  // name is the set name plus the member count, which the source root rows lack.
   await expect.element(page.getByText('2 members')).toBeInTheDocument()
   await page.getByRole('button', { name: 'frontend 2 members' }).click()
 
   // Members are revealed, each shown as resolved via this set. The names also
-  // appear as namespace rows, so scope to the first match.
+  // appear as source root rows, so scope to the first match.
   await expect.element(page.getByText('react').first()).toBeInTheDocument()
   await expect.element(page.getByText('svelte').first()).toBeInTheDocument()
   await expect.element(page.getByText('via this set').first()).toBeInTheDocument()

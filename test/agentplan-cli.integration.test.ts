@@ -38,7 +38,7 @@ function makeMinimalWorkspace(options?: {
   fs.mkdirSync(path.join(tempRoot, '.workspace'), { recursive: true })
 
   const baseConfig = options?.baseConfig || {
-    sources: { global: [], scoped: [] },
+    sources: { skills: { global: [], scoped: [] } },
     skills: { '*': 'enabled' },
   }
 
@@ -52,7 +52,7 @@ function makeMinimalWorkspace(options?: {
     extends: './agentplan.default.json',
     sources: { instructions: [], skills: { global: [], scoped: [] } },
     skills: {},
-    targets: {},
+    harnesses: {},
   }
 
   fs.writeFileSync(
@@ -148,7 +148,7 @@ describe('top-level commands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -173,9 +173,9 @@ describe('top-level commands', () => {
       fs.readFileSync(path.join(tempRoot, 'agentplan.lock.json'), 'utf8'),
     )
 
-    expect(lock.schemaVersion).toBe(1)
+    expect(lock.schemaVersion).toBe(2)
     expect(lock.instructions).toBeDefined()
-    expect(lock.harnesses).toBeDefined()
+    expect(lock.harnesses).toBeUndefined()
   })
 
   test('generate --dry-run does not write files', () => {
@@ -188,7 +188,7 @@ describe('top-level commands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -217,7 +217,7 @@ describe('top-level commands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -249,7 +249,7 @@ describe('top-level commands', () => {
         extends: './agentplan.default.json',
         sources: { instructions: [], skills: { global: [], scoped: [] } },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
       sourceFiles: {
         'AGENTS.role.md': '# Role\n\nThe user is a backend engineer.\n',
@@ -288,7 +288,7 @@ describe('top-level commands', () => {
         extends: './agentplan.default.json',
         sources: { instructions: [], skills: { global: [], scoped: [] } },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -325,7 +325,7 @@ describe('top-level commands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
       sourceFiles: {
         'AGENTS.role.md': '# Role\n',
@@ -359,7 +359,7 @@ describe('top-level commands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -381,7 +381,7 @@ describe('top-level commands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -420,7 +420,7 @@ describe('top-level commands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -441,19 +441,19 @@ describe('top-level commands', () => {
     expect(output.harnesses).toBeDefined()
   })
 
-  test('targeted instructions stay bridge-only across generate, list, doctor, and clean', () => {
+  test('bridge-only instructions stay bridge-only across generate, list, doctor, and clean', () => {
     const tempRoot = makeMinimalWorkspace({
       agentplanConfig: {
         $schema: './agentplan.schema.json',
         sources: {
           instructions: [
             'shared.md',
-            { include: 'claude-overlay.md', targets: ['claudeCode'] },
+            { include: 'claude-overlay.md', harnesses: ['claude-code'] },
           ],
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: { claudeCode: 'enabled' },
+        harnesses: { 'claude-code': 'enabled' },
       },
       sourceFiles: {
         'shared.md': '# Shared\n',
@@ -484,7 +484,7 @@ describe('top-level commands', () => {
 
     expect(listed.status).toBe(0)
     expect(listed.stdout).toContain('AUDIENCE')
-    expect(listed.stdout).toMatch(/claude-overlay\.md\s+user\s+claudeCode/)
+    expect(listed.stdout).toMatch(/claude-overlay\.md\s+user\s+claude-code/)
 
     const healthy = runAgentplanCli(
       ['doctor', '--config', configPath],
@@ -527,7 +527,10 @@ describe('top-level commands', () => {
     },
     {
       audience: 'Claude only',
-      exclusion: { exclude: './docs/**/startup*.md', targets: ['claudeCode'] },
+      exclusion: {
+        exclude: './docs/**/startup*.md',
+        harnesses: ['claude-code'],
+      },
       includedElsewhere: true,
       excludesTransient: false,
     },
@@ -546,7 +549,7 @@ describe('top-level commands', () => {
           sources: {
             instructions: [exclusion, 'docs/startup.md', './docs/shared.md'],
           },
-          targets: { claudeCode: 'enabled', gemini: 'enabled' },
+          harnesses: { 'claude-code': 'enabled', gemini: 'enabled' },
         },
         sourceFiles: {
           'docs/startup.md': '# Start a session\n',
@@ -624,7 +627,7 @@ describe('agentplan skills subcommands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -654,7 +657,7 @@ describe('agentplan skills subcommands', () => {
     // no per-surface `skills` snapshot; list/doctor recompute the inventory.
     expect(lock.skills).toBeUndefined()
     expect(Array.isArray(lock.artifacts)).toBe(true)
-    expect(lock.schemaVersion).toBe(1)
+    expect(lock.schemaVersion).toBe(2)
   })
 
   test('skills doctor succeeds after full generate', () => {
@@ -667,7 +670,7 @@ describe('agentplan skills subcommands', () => {
           skills: { global: [], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -694,7 +697,7 @@ describe('agentplan skills subcommands', () => {
           skills: { global: ['./test-skills'], scoped: [] },
         },
         skills: {},
-        targets: {},
+        harnesses: {},
       },
     })
 
@@ -780,14 +783,14 @@ describe('agentplan skills subcommands', () => {
     )
 
     const enableResult = runAgentplanCli(
-      ['skills', 'enable', 'frontend:pr'],
+      ['skills', 'enable', 'frontend-pr'],
       tempRoot,
     )
 
     expect(enableResult.status).toBe(0)
     expect(
       fs.readFileSync(path.join(tempRoot, 'agentplan.jsonc'), 'utf8'),
-    ).toContain('"frontend:pr": "enabled"')
+    ).toContain('"frontend-pr": "enabled"')
   })
 
   test('skills disable writes preference to config', () => {
@@ -802,14 +805,14 @@ describe('agentplan skills subcommands', () => {
     )
 
     const result = runAgentplanCli(
-      ['skills', 'disable', 'frontend:pr'],
+      ['skills', 'disable', 'frontend-pr'],
       tempRoot,
     )
 
     expect(result.status).toBe(0)
     expect(
       fs.readFileSync(path.join(tempRoot, 'agentplan.jsonc'), 'utf8'),
-    ).toContain('"frontend:pr": "disabled"')
+    ).toContain('"frontend-pr": "disabled"')
   })
 
   test('skills enable without key prints usage and exits 1', () => {
@@ -847,7 +850,7 @@ function makeGeneratedInstructionWorkspace() {
   const root = makeMinimalWorkspace({
     agentplanConfig: {
       sources: { instructions: ['AGENTS.base.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
   expect(runAgentplanCli(['generate'], root).status).toBe(0)
@@ -904,7 +907,7 @@ test('a user-owned CLAUDE.md symlink leaves generate complete and settled', () =
   const root = makeMinimalWorkspace({
     agentplanConfig: {
       sources: { instructions: ['AGENTS.base.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     },
   })
   fs.symlinkSync('AGENTS.md', path.join(root, 'CLAUDE.md'))
@@ -923,7 +926,7 @@ function makePreservedSkillWorkspace() {
     agentplanConfig: {
       sources: { instructions: [], skills: { global: ['skills'], scoped: [] } },
       skills: { '*': 'enabled' },
-      targets: {},
+      harnesses: {},
     },
     sourceFiles: {
       'skills/demo/SKILL.md':
@@ -965,9 +968,11 @@ test('generation and both doctors explain preserved skills even after their lock
   ]) {
     const result = runAgentplanCli(command, root)
 
-    expect(result.status).toBe(command[0] === 'generate' ? 1 : 0)
+    expect(result.status).toBe(1)
 
-    if (command[0] === 'generate') {
+    if (command.includes('--dry-run')) {
+      expect(result.stdout).toContain('Dry run found blocked updates.')
+    } else {
       expect(result.stdout).toContain('Generate incomplete.')
       expect(result.stdout).not.toContain('Generate complete.')
     }
@@ -1257,4 +1262,131 @@ test('repair rejects a source nested in the runtime through a symlinked workspac
       'utf8',
     ),
   ).toContain('Body')
+})
+
+describe('doctor and the skills commands hold the generate contract', () => {
+  /** Builds a minimal workspace, generates it once, and returns its root. */
+  function generatedWorkspace(): string {
+    const root = makeMinimalWorkspace()
+    const generated = runAgentplanCli(['generate'], root)
+
+    expect(generated.status).toBe(0)
+
+    return root
+  }
+
+  /** Runs `doctor --json` and returns its exit code and parsed report. */
+  function doctorJson(root: string) {
+    const result = runAgentplanCli(['doctor', '--json'], root)
+
+    return {
+      status: result.status,
+      stderr: result.stderr,
+      report: JSON.parse(result.stdout),
+    }
+  }
+
+  test.each(['null', 'false', '0', '""'])(
+    'doctor fails when agentplan.jsonc holds %s instead of an object',
+    (content) => {
+      const root = generatedWorkspace()
+
+      fs.writeFileSync(path.join(root, 'agentplan.jsonc'), content)
+
+      const { status, report } = doctorJson(root)
+
+      expect(status).toBe(1)
+      expect(report.verdict.ok).toBe(false)
+      expect(report.diagnostics).toContainEqual(
+        expect.objectContaining({ code: 'config-shape-root' }),
+      )
+    },
+  )
+
+  test.each([
+    ['agentplan.lock.json', 'lock-unreadable'],
+    ['agentplan.schema.json', 'schema-shape-root'],
+  ])('doctor fails when %s holds null', (file, code) => {
+    const root = generatedWorkspace()
+
+    fs.writeFileSync(path.join(root, file), 'null')
+
+    const { status, report } = doctorJson(root)
+
+    expect(status).toBe(1)
+    expect(report.diagnostics).toContainEqual(expect.objectContaining({ code }))
+  })
+
+  test('doctor --json reports an unreadable agentplan.jsonc as JSON', () => {
+    const root = generatedWorkspace()
+    const configPath = path.join(root, 'agentplan.jsonc')
+
+    fs.rmSync(configPath)
+    fs.mkdirSync(configPath)
+
+    const result = runAgentplanCli(
+      ['doctor', '--json', '--config', configPath],
+      root,
+    )
+
+    expect(result.status).toBe(1)
+    expect(JSON.parse(result.stdout).verdict.ok).toBe(false)
+  })
+
+  test('doctor --json keeps a malformed agentplan.schema.json inside the JSON report', () => {
+    const root = generatedWorkspace()
+
+    fs.writeFileSync(path.join(root, 'agentplan.schema.json'), '{ not json')
+
+    const { status, stderr, report } = doctorJson(root)
+
+    expect(status).toBe(1)
+    expect(stderr).toBe('')
+    expect(report.verdict.ok).toBe(false)
+  })
+
+  test.each([
+    ['unreadable', '{ not json'],
+    ['from agentplan 1.x', JSON.stringify({ schemaVersion: 1, skills: [] })],
+    ['from a newer agentplan', JSON.stringify({ schemaVersion: 99 })],
+  ])(
+    'skills doctor fails when the lock is %s, as skills generate does',
+    (_label, lockText) => {
+      const root = generatedWorkspace()
+
+      fs.writeFileSync(path.join(root, 'agentplan.lock.json'), lockText)
+
+      expect(runAgentplanCli(['skills', 'generate'], root).status).toBe(1)
+
+      const doctor = runAgentplanCli(['skills', 'doctor'], root)
+
+      expect(doctor.status).toBe(1)
+      expect(doctor.stderr).toContain('agentplan.lock.json')
+    },
+  )
+
+  const invalidContracts: Array<[string, Record<string, unknown>]> = [
+    ['a 1.x harness id', { harnesses: { claudeCode: 'enabled' } }],
+    ['an invalid mcp server', { harnesses: {}, mcp: { docs: { bogus: 1 } } }],
+  ]
+  const skillsCommands = [
+    ['skills', 'generate'],
+    ['skills', 'doctor'],
+    ['skills', 'list'],
+    ['skills', 'sources'],
+  ]
+
+  describe.each(invalidContracts)('a config with %s', (_label, config) => {
+    test.each(skillsCommands)('fails %s %s, as generate does', (...args) => {
+      const root = makeMinimalWorkspace({
+        agentplanConfig: {
+          sources: { instructions: ['AGENTS.base.md'] },
+          ...config,
+        },
+      })
+
+      expect(runAgentplanCli(['generate'], root).status).toBe(1)
+      expect(runAgentplanCli(args, root).status).toBe(1)
+    })
+  })
 })

@@ -22,7 +22,6 @@ import type {
   ArtifactRemoval,
 } from './artifacts/materialize.ts'
 import {
-  parseOwnedArtifacts,
   serializeOwnedArrayEntryRecord,
   serializeOwnedEntryRecord,
 } from './artifacts/ledger.ts'
@@ -43,7 +42,7 @@ import type {
   OwnedEntryOperation,
   OwnedEntryResult,
 } from './artifacts/owned-entry.ts'
-import { hashText, isRecord } from './validation.ts'
+import { isRecord } from './validation.ts'
 import {
   computeSettingsMergeEdit,
   declinedSettingsMergeEdit,
@@ -54,18 +53,17 @@ import type {
 } from './settings/settings-merge.ts'
 import { resolveSettingsArrayCleanOperation } from './settings/settings-resolver.ts'
 import { resolveOwnedEntryStrategy } from './owned-entry-resolver.ts'
-import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
 import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
 import { canonicalizeRootRelativePath, siblingGeneratedPath } from './paths.ts'
 import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
-import { expectedInstructionContents } from './generate.ts'
+import { foreignLockVersionText, readLock } from './lock.ts'
 import { writeIfChanged } from './write-atomic.ts'
-import { MANAGED_MARKER, managedPackageHash } from './managed-packages.ts'
+import { markerOwnedPackageHash } from './managed-packages.ts'
 
 /** What happened (or, on a dry run, would happen) to one owned artifact. */
 type CleanArtifactReport = {
   path: string
-  kind: 'file' | 'symlink' | 'native-file' | 'package'
+  kind: 'file' | 'symlink' | 'harness-file' | 'package'
   /**
    * 'removed': the unlink ran (or would run) because ownership was proven.
    * 'preserved': the on-disk content no longer matches the ledger proof, so it
@@ -148,10 +146,10 @@ type ArrayCleanOperationResolver = (
 ) => SettingsMergeOperation | undefined
 
 /** What happened (or would happen) to canonical instructions. */
-type CleanAgentsReport =
+type CleanAgentsMdReport =
   /** On-disk bytes matched the historical ownership hash: safe to remove. */
   | { state: 'removed' }
-  /** On-disk bytes diverged (user edited it) or could not be proven: kept. */
+  /** On-disk bytes drifted (user edited it) or could not be proven: kept. */
   | { state: 'preserved'; reason: 'drifted' | 'unverifiable' }
   /** No AGENTS.md on disk. */
   | { state: 'missing' }
@@ -181,6 +179,18 @@ type CleanResult =
    * real generated files are never orphaned under a deleted lock. Fails closed.
    */
   | { status: 'lock-unreadable' }
+  /**
+   * An older agentplan version wrote the lock, so it proves ownership of
+   * nothing. Clean removed and deleted NOTHING. `lockVersion` describes the
+   * version for the report.
+   */
+  | { status: 'lock-older-version'; lockVersion: string }
+  /**
+   * A newer agentplan version wrote the lock, so this version cannot read its
+   * ownership or rewrite it. Clean removed and deleted NOTHING. `lockVersion`
+   * describes the version for the report.
+   */
+  | { status: 'lock-newer-version'; lockVersion: string }
   | {
       status: 'cleaned'
       dryRun: boolean
@@ -195,7 +205,7 @@ type CleanResult =
        * user-owned settings files, `.claude/settings.json` permissions, ...).
        */
       arrayEntries: CleanArrayEntryReport[]
-      agents: CleanAgentsReport
+      agentsMd: CleanAgentsMdReport
       meta: CleanMetaReport
     }
 
@@ -206,9 +216,14 @@ type CleanResult =
  * schema while the real generated files stayed on disk, orphaning them forever.
  *
  *  - 'missing': no lock file. There is nothing to clean.
- *  - 'unreadable': the lock file exists but JSON.parse threw, it is not an
- *    object, or its `artifacts` is not an array. Clean removes and deletes
- *    nothing and reports the lock could not be read.
+ *  - 'unreadable': the lock file exists but is not a lock this version can
+ *    read (see {@link LockRead}). Clean removes and deletes nothing and
+ *    reports the lock could not be read.
+ *  - 'older-version': an older agentplan version wrote the lock, so it
+ *    proves nothing. Clean removes and deletes nothing and asks for a
+ *    generate first.
+ *  - 'newer-version': a newer agentplan version wrote the lock. Clean removes
+ *    and deletes nothing and asks for an agentplan upgrade.
  *  - 'ok': `artifacts` is an array. `owned` is the entries that parsed with a
  *    usable proof; `unaccountedCount` is how many raw entries were dropped as
  *    malformed/proof-less/escaping. Those dropped entries may still be on disk
@@ -218,12 +233,14 @@ type CleanResult =
 type LockReadResult =
   | { status: 'missing' }
   | { status: 'unreadable' }
+  | { status: 'older-version'; schemaVersion: number }
+  | { status: 'newer-version'; schemaVersion: number }
   | {
       status: 'ok'
       owned: OwnedArtifact[]
       unaccountedCount: number
       /**
-       * The migrated lock document (all fields but `artifacts`), used as the base
+       * The parsed lock document (all fields but `artifacts`), used as the base
        * for a rewritten lock: clean replaces `artifacts` with the surviving records'
        * canonical serialization and preserves every other field. Never written on the
        * byte-for-byte fail-closed path, where the original file is left untouched.
@@ -401,7 +418,7 @@ function conflictingOwnershipCount(
 
     if (
       record.kind === 'file' ||
-      record.kind === 'native-file' ||
+      record.kind === 'harness-file' ||
       record.kind === 'symlink' ||
       record.kind === 'package'
     ) {
@@ -458,102 +475,22 @@ function readLockForClean(
   rootDir: string,
   resolveStrategy: OwnedEntryStrategyResolver,
 ): LockReadResult {
-  if (!fs.existsSync(lockPath)) {
-    return { status: 'missing' }
-  }
+  const read = readLock(lockPath)
 
-  let parsed: unknown
-  let lockBytes: string
+  if (read.status !== 'current') return read
 
-  try {
-    lockBytes = fs.readFileSync(lockPath, 'utf8')
-    parsed = JSON.parse(lockBytes)
-  } catch {
-    return { status: 'unreadable' }
-  }
-
-  if (!isRecord(parsed) || !Array.isArray(parsed.artifacts)) {
-    return { status: 'unreadable' }
-  }
-
-  // Pre-plan migration, degrade-to-preserve. clean has no config in
-  // scope, so it runs the migration with `mcp: undefined`: a whole-file `mcp:<id>`
-  // record for an owned-entry surface (opencode/Gemini/codex) that hash-matches an
-  // agentplan-authored file (Case A) is converted to per-entry ownership here, so
-  // the removal planning below splices ENTRIES out and never whole-file-deletes
-  // the user's config file; a drift-divorced (Case B) or unparseable (Case C)
-  // file cannot be judged without the config, so its whole-file claim is preserved
-  // and left untouched. Without this, a whole-file record whose hash still matches
-  // an unedited file would be planned as a normal file removal and DELETE the
-  // user-owned file, which agentplan must never do.
-  //
-  // `carryForward` carries the preserved Case B/C whole-file claims NORMALIZED to
-  // the unified shape (a legacy-only `mcp.targets[]` claim lives nowhere in
-  // `migrated.lock.artifacts`, only here). They are merged into the artifact list
-  // clean reasons over so the preserved claim is counted toward lock retention:
-  // deleting the lock/schema would drop the ownership the next generate needs to
-  // migrate. The path-level removal filter (cleanWorkspace) keeps them from ever
-  // being actioned as a whole-file unlink.
-  // Completeness is decided against the RAW artifact array before migration.
-  // A malformed or future record must keep the original lock byte-for-byte; a
-  // migration keyed by a sibling record's id must never hide that unknown entry.
-  const rawArtifacts = parsed.artifacts
-  const rawOwned = parseOwnedArtifacts(rawArtifacts)
-  const rawUnaccountedCount = rawArtifacts.length - rawOwned.length
-  const rawConflictCount = conflictingOwnershipCount(
-    rawOwned,
-    rootDir,
-    resolveStrategy,
-  )
-
-  if (rawUnaccountedCount > 0 || rawConflictCount > 0) {
-    return {
-      status: 'ok',
-      owned: rawOwned,
-      unaccountedCount: rawUnaccountedCount + rawConflictCount,
-      baseLock: parsed,
-      lockBytes,
-    }
-  }
-
-  const migrated = migrateOwnedEntryLock(parsed, undefined, rootDir)
-  const migratedLock = isRecord(migrated.lock) ? migrated.lock : parsed
-  const migratedArtifacts = Array.isArray(migratedLock.artifacts)
-    ? migratedLock.artifacts
-    : []
-
-  // Merge only carry-forward records not already present in the artifacts list.
-  // A unified Case C record stays in `migrated.lock.artifacts` AND is carried
-  // forward (a normalized copy), so a naive concat would double-count it; a
-  // legacy-only claim lives ONLY in carryForward (`parseOwnedArtifacts` never
-  // reads `mcp.targets[]`), so it must be added. Dedupe by (id, path) to keep
-  // exactly one record per preserved claim.
-  const presentKeys = new Set(
-    migratedArtifacts
-      .filter(isRecord)
-      .map((entry) => `${String(entry.id)}\0${String(entry.path)}`),
-  )
-
-  const uniqueCarryForward = migrated.carryForward.filter(
-    (record) => !presentKeys.has(`${record.id}\0${record.path}`),
-  )
-
-  const artifacts = [...migratedArtifacts, ...uniqueCarryForward]
-
-  const rawCount = artifacts.length
-  const owned = parseOwnedArtifacts(artifacts)
-  const migratedConflictCount = conflictingOwnershipCount(
-    owned,
-    rootDir,
-    resolveStrategy,
-  )
+  // A malformed or future record must keep the original lock byte-for-byte.
+  const unaccountedCount =
+    read.rawArtifacts.length -
+    read.artifacts.length +
+    conflictingOwnershipCount(read.artifacts, rootDir, resolveStrategy)
 
   return {
     status: 'ok',
-    owned,
-    unaccountedCount: rawCount - owned.length + migratedConflictCount,
-    baseLock: migratedLock,
-    lockBytes,
+    owned: read.artifacts,
+    unaccountedCount,
+    baseLock: read.document,
+    lockBytes: read.bytes,
   }
 }
 
@@ -575,16 +512,16 @@ function filePrune(id: string): Pick<ArtifactRemoval, 'prune' | 'pruneWithin'> {
 }
 
 /**
- * True for a WHOLE-PATH-removal record of ANY kind (`file`, `native-file`, OR
+ * True for a WHOLE-PATH-removal record of ANY kind (`file`, `harness-file`, OR
  * `symlink`) whose PATH is one agentplan owns per entry or per key (opencode.json
  * / .gemini/settings.json / .codex/config.toml / .claude/settings.json /
  * .vscode/settings.json). The check is on the PATH, not the ledger id or kind: a
  * record with a malformed or renamed id (e.g. `mcp:opencode-old`), a stale
- * `native-file` record, or a forged `symlink` record pointing at one of these
+ * `harness-file` record, or a forged `symlink` record pointing at one of these
  * files is still a whole-path claim over a user-owned co-authored file, and
  * removing it (unlinking the file OR the symlink) would destroy user content.
  * Every whole-path-removal kind routes to a removal below
- * (`fileRemovals` for file/native-file, `linkRemovals` for symlink), so all three
+ * (`fileRemovals` for file/harness-file, `linkRemovals` for symlink), so all three
  * must be caught here. Enforcing the invariant by path — not by recognizing a
  * well-formed id or a single kind — makes it hold by construction: NO lock state
  * can route one of these paths into a whole-path removal, whatever the id or kind.
@@ -645,19 +582,14 @@ function planPackageRemoval(
 
   if (!parentRealpathWithinRoot(rootDir, packageDir)) return 'declined'
   try {
-    if (!fs.lstatSync(packageDir).isDirectory()) return 'declined'
-    const marker = JSON.parse(
-      fs.readFileSync(path.join(packageDir, MANAGED_MARKER), 'utf8'),
-    ) as { schemaVersion?: unknown; packageSha256?: unknown }
-
-    return marker.schemaVersion === 1 &&
-      marker.packageSha256 === artifact.packageSha256 &&
-      managedPackageHash(packageDir) === artifact.packageSha256
-      ? 'applied'
-      : 'declined'
+    fs.lstatSync(packageDir)
   } catch {
-    return fs.existsSync(packageDir) ? 'declined' : 'unchanged'
+    return 'unchanged'
   }
+
+  return markerOwnedPackageHash(packageDir) === artifact.packageSha256
+    ? 'applied'
+    : 'declined'
 }
 
 /**
@@ -675,50 +607,14 @@ function artifactStateFromResult(
 }
 
 /**
- * Returns a removal proof for an AGENTS.md the lock does not record, when its
- * bytes exactly match what generate would write now. Locks from earlier
- * versions have no AGENTS.md record, so this lets clean remove their file.
- * Returns undefined when the bytes differ or the config no longer resolves.
- */
-function canonicalRemovalProof(
-  configPath: string,
-  rootDir: string,
-): Extract<OwnedArtifact, { kind: 'file' }> | undefined {
-  let expected: string
-
-  try {
-    expected = expectedInstructionContents(configPath).canonical
-  } catch {
-    return undefined
-  }
-
-  const agentsPath = path.join(rootDir, 'AGENTS.md')
-
-  try {
-    // Check the type first: reading a FIFO or device at AGENTS.md would block.
-    if (!fs.lstatSync(agentsPath).isFile()) return undefined
-    if (fs.readFileSync(agentsPath, 'utf8') !== expected) return undefined
-  } catch {
-    return undefined
-  }
-
-  return {
-    id: CANONICAL_INSTRUCTIONS_ID,
-    path: 'AGENTS.md',
-    kind: 'file',
-    contentHash: hashText(expected),
-  }
-}
-
-/**
  * Canonical cleanup uses the last successful write's hash. Current source
- * contents cannot prove historical ownership; an unclaimed file is preserved
- * unless `canonicalRemovalProof` found an exact match.
+ * contents cannot prove historical ownership, so an AGENTS.md the lock does
+ * not record is preserved, even when its bytes match generate's output.
  */
 function decideAgents(
   record: Extract<OwnedArtifact, { kind: 'file' }> | undefined,
   rootDir: string,
-): CleanAgentsReport {
+): CleanAgentsMdReport {
   const agentsPath = path.join(rootDir, 'AGENTS.md')
   // lstat, never exists/read: if the user replaced AGENTS.md with a symlink
   // (even one whose target bytes match the recorded hash), the proof must not
@@ -900,7 +796,7 @@ function planOwnedEntryRemovals(
 
 /**
  * Canonically serializes a SURVIVING record for the rewritten lock. `file` /
- * `native-file` / `symlink` records are already in their canonical raw shape and pass
+ * `harness-file` / `symlink` records are already in their canonical raw shape and pass
  * through; `owned-entries` and `owned-array-entries` records are re-serialized so
  * their proof maps stay sorted and the rewritten lock stays diff-clean.
  */
@@ -1371,8 +1267,10 @@ function executeCoauthoredCleanPlans(
  *
  * Fails closed on the lock read: a missing lock is `nothing-to-clean`; a lock
  * that exists but cannot be read as a manifest (corrupt JSON, not an object, or
- * no `artifacts` array) is `lock-unreadable` and removes and deletes NOTHING,
- * so the real generated files are never orphaned under a deleted lock.
+ * no `artifacts` array) is `lock-unreadable`, and a lock another agentplan
+ * version wrote is `lock-older-version` or `lock-newer-version`. These remove
+ * and delete NOTHING, so
+ * the real generated files are never orphaned under a deleted lock.
  *
  * Once the lock reads OK, every record kind (whole-file, symlink, MCP/settings
  * owned-entry, settings array) goes through ONE uniform transaction:
@@ -1434,10 +1332,7 @@ function cleanWorkspace({
 
   // Read the lock as a discriminated result so clean fails closed. A missing
   // lock is nothing to clean; an unreadable lock removes and deletes nothing
-  // (never orphan the real files); only an OK lock proceeds. The read runs the
-  // degrade-to-preserve owned-entry migration, so a whole-file record for an
-  // owned-entry surface is converted to per-entry (Case A) or preserved (Case
-  // B/C) before removals are planned, never whole-file-deleted.
+  // (never orphan the real files); only an OK lock proceeds.
   const lockRead = readLockForClean(lockPath, rootDir, resolveStrategy)
 
   if (lockRead.status === 'missing') {
@@ -1448,19 +1343,31 @@ function cleanWorkspace({
     return { status: 'lock-unreadable' }
   }
 
+  if (lockRead.status === 'older-version') {
+    return {
+      status: 'lock-older-version',
+      lockVersion: foreignLockVersionText(lockRead.schemaVersion),
+    }
+  }
+
+  if (lockRead.status === 'newer-version') {
+    return {
+      status: 'lock-newer-version',
+      lockVersion: foreignLockVersionText(lockRead.schemaVersion),
+    }
+  }
+
   const { unaccountedCount, owned: allOwned, baseLock, lockBytes } = lockRead
   const lockPathIdentity = ownershipPathIdentity(rootDir, lockRelativePath)
 
-  // A whole-path-removal record of ANY kind (`file`, `native-file`, OR `symlink`)
+  // A whole-path-removal record of ANY kind (`file`, `harness-file`, OR `symlink`)
   // whose PATH is an owned-entry surface path (opencode.json /
   // .gemini/settings.json / .codex/config.toml / .claude/settings.json /
   // .vscode/settings.json) must NEVER be actioned as a whole-path removal: those
   // files are user-owned by declaration, regardless of the record's
-  // id or kind. Such a record can survive clean's degrade-to-preserve migration as
-  // a Case B/C claim it could not convert, or as a malformed/renamed-id or forged
-  // record migration never recognized. It is set aside here: excluded from removals
-  // by PATH so no lock state can route it into a whole-path unlink, and its claim is
-  // KEPT (a preserved survivor) so a future generate can migrate it.
+  // id or kind, such as a malformed or forged record. It is set aside here:
+  // excluded from removals by PATH so no lock state can route it into a
+  // whole-path unlink, and its claim is KEPT (a preserved survivor).
   const preservedWholeFileRecords = allOwned.filter((artifact) =>
     isOwnedEntrySurfaceWholePathRecord(artifact, rootDir),
   )
@@ -1476,15 +1383,12 @@ function cleanWorkspace({
       artifact.path === 'AGENTS.md',
   )
 
-  const canonicalProof =
-    canonicalRecord ?? canonicalRemovalProof(configPath, rootDir)
-
   const fileRecords = owned.filter(
     (
       artifact,
-    ): artifact is Extract<OwnedArtifact, { kind: 'file' | 'native-file' }> =>
+    ): artifact is Extract<OwnedArtifact, { kind: 'file' | 'harness-file' }> =>
       artifact !== canonicalRecord &&
-      (artifact.kind === 'file' || artifact.kind === 'native-file'),
+      (artifact.kind === 'file' || artifact.kind === 'harness-file'),
   )
 
   const linkRecords = owned.filter((artifact) => artifact.kind === 'symlink')
@@ -1514,7 +1418,7 @@ function cleanWorkspace({
     ]),
   )
 
-  // A native file is an agentplan-owned whole-file output like a plain file; its
+  // A harness file is an agentplan-owned whole-file output like a plain file; its
   // removal proof is the same content hash, so clean removes it the same way.
   const fileRemovals = fileRecords.map((artifact) => fileRemoval(artifact))
   const linkRemovals = linkRecords.map((artifact) => symlinkRemoval(artifact))
@@ -1556,7 +1460,7 @@ function cleanWorkspace({
 
   // Canonical instructions have their own report row and share the ordinary
   // file-removal proof. Unclaimed canonical files are preserved too.
-  const agents = decideAgents(canonicalProof, rootDir)
+  const agents = decideAgents(canonicalRecord, rootDir)
   const agentsPathIdentity = ownershipPathIdentity(rootDir, 'AGENTS.md')
   const agentsPreserved = agents.state === 'preserved'
 
@@ -1573,7 +1477,7 @@ function cleanWorkspace({
       linkPredicted,
       ownedEntryReports: ownedEntryPlans.map((plan) => plan.report),
       arrayRecords,
-      agents,
+      agentsMd: agents,
       kindByPath,
       unaccountedCount,
       knownRecordCount: allOwned.length - (canonicalRecord ? 1 : 0),
@@ -1681,7 +1585,7 @@ function cleanWorkspace({
         linkPredicted,
         ownedEntryReports: ownedEntryPlans.map((plan) => plan.report),
         arrayRecords,
-        agents,
+        agentsMd: agents,
         kindByPath,
         unaccountedCount: Math.max(1, unaccountedCount),
         knownRecordCount: allOwned.length - (canonicalRecord ? 1 : 0),
@@ -1691,7 +1595,7 @@ function cleanWorkspace({
     // Refresh canonical content and directory-entry identity before revoking
     // its claim, so a replacement retains both the file and its prior proof.
     if (agents.state === 'removed') {
-      const touchTimeAgents = decideAgents(canonicalProof, rootDir)
+      const touchTimeAgents = decideAgents(canonicalRecord, rootDir)
       const sameAgentsPath = sameOwnershipPath(
         agentsPathIdentity,
         ownershipPathIdentity(rootDir, 'AGENTS.md'),
@@ -1725,12 +1629,12 @@ function cleanWorkspace({
 
     // Execute canonical removal immediately after revocation, using the same
     // historical hash and touch-time safeguards as other managed files.
-    if (agentsReport.state === 'removed' && canonicalProof) {
+    if (agentsReport.state === 'removed' && canonicalRecord) {
       const [outcome] = materializeArtifacts({
         rootDir,
         operations: {
           ...emptyOperations(),
-          removals: [fileRemoval(canonicalProof)],
+          removals: [fileRemoval(canonicalRecord)],
         },
       })
 
@@ -1888,7 +1792,7 @@ function cleanWorkspace({
     artifacts,
     ownedEntries,
     arrayEntries,
-    agents: agentsReport,
+    agentsMd: agentsReport,
     meta,
   }
 }
@@ -1909,7 +1813,7 @@ function retainedByteForByteResult(input: {
   linkPredicted: Array<ArtifactOutcome['result']>
   ownedEntryReports: CleanOwnedEntryReport[]
   arrayRecords: OwnedArrayArtifact[]
-  agents: CleanAgentsReport
+  agentsMd: CleanAgentsMdReport
   kindByPath: Map<string, CleanArtifactReport['kind']>
   unaccountedCount: number
   knownRecordCount: number
@@ -1955,8 +1859,8 @@ function retainedByteForByteResult(input: {
   )
 
   // AGENTS.md is left in place too: report its presence without claiming a removal.
-  const agents: CleanAgentsReport =
-    input.agents.state === 'missing'
+  const agentsMd: CleanAgentsMdReport =
+    input.agentsMd.state === 'missing'
       ? { state: 'missing' }
       : { state: 'preserved', reason: 'unverifiable' }
 
@@ -1966,11 +1870,11 @@ function retainedByteForByteResult(input: {
     artifacts,
     ownedEntries,
     arrayEntries,
-    agents,
+    agentsMd,
     meta: {
       state: 'retained',
       preservedCount:
-        input.knownRecordCount + (input.agents.state === 'missing' ? 0 : 1),
+        input.knownRecordCount + (input.agentsMd.state === 'missing' ? 0 : 1),
       unaccountedCount: input.unaccountedCount,
     },
   }
@@ -1978,7 +1882,7 @@ function retainedByteForByteResult(input: {
 
 export { cleanWorkspace }
 export type {
-  CleanAgentsReport,
+  CleanAgentsMdReport,
   CleanArrayEntryReport,
   CleanArtifactReport,
   CleanMetaReport,

@@ -99,7 +99,7 @@ test('keeps temporary bytes private before publishing the requested permissions'
   expect(fs.statSync(filePath).mode & 0o777).toBe(0o644)
 })
 
-test('an explicit native-file mode overrides existing permissions', () => {
+test('an explicit harness-file mode overrides existing permissions', () => {
   const filePath = path.join(rootDir, 'statusline.sh')
   fs.writeFileSync(filePath, 'old', { mode: 0o600 })
 

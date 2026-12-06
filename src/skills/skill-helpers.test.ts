@@ -4,20 +4,20 @@ import path from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import {
+  bestPolicyMatch,
   classifyPreferenceKey,
   isMoreSpecific,
   listSkillDirectories,
+  mergeSkillPreferences,
   mergeSources,
   normalizeSources,
   parseSkillFile,
-  preferenceKeyMatchesEntry,
-  preferenceKeySpecificity,
+  pathGlobKeyUnder,
+  preferenceKeyMatches,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
   ruleKeyLabel,
-  sourceKey,
-  sourceOwner,
-  wildcardMatches,
+  scopeOfScopedSource,
 } from './skill-helpers.ts'
 
 // FS-based test helpers
@@ -166,23 +166,6 @@ describe('normalizeSources', () => {
 
     expect(result).toEqual({ global: ['valid', 'also-valid'], scoped: ['ok'] })
   })
-
-  test('unwraps nested { skills: { global, scoped } } shape', () => {
-    const result = normalizeSources({
-      skills: { global: ['g1'], scoped: ['s1'] },
-    })
-
-    expect(result).toEqual({ global: ['g1'], scoped: ['s1'] })
-  })
-
-  test('unwraps nested { skills: { global, scoped } } and ignores sibling keys', () => {
-    const result = normalizeSources({
-      instructions: ['ignored'],
-      skills: { global: ['g1'] },
-    })
-
-    expect(result).toEqual({ global: ['g1'], scoped: [] })
-  })
 })
 
 // mergeSources
@@ -202,29 +185,6 @@ describe('mergeSources', () => {
   })
 })
 
-// wildcardMatches
-
-describe('wildcardMatches', () => {
-  test('returns false for undefined skillName', () => {
-    expect(wildcardMatches('*', undefined)).toBe(false)
-    expect(wildcardMatches('prefix-*', undefined)).toBe(false)
-  })
-
-  test('* matches any defined name', () => {
-    expect(wildcardMatches('*', 'anything')).toBe(true)
-  })
-
-  test('exact match without wildcard', () => {
-    expect(wildcardMatches('my-skill', 'my-skill')).toBe(true)
-    expect(wildcardMatches('my-skill', 'other')).toBe(false)
-  })
-
-  test('prefix wildcard', () => {
-    expect(wildcardMatches('web-*', 'web-router')).toBe(true)
-    expect(wildcardMatches('web-*', 'ios-router')).toBe(false)
-  })
-})
-
 // isMoreSpecific
 
 describe('isMoreSpecific', () => {
@@ -232,41 +192,31 @@ describe('isMoreSpecific', () => {
     expect(isMoreSpecific('*', null)).toBe(true)
   })
 
-  test('higher tier wins', () => {
-    expect(isMoreSpecific('frontend:project-router', '*')).toBe(true)
-    expect(isMoreSpecific('*', 'frontend:project-router')).toBe(false)
-  })
-
   test('same tier uses pattern specificity', () => {
-    expect(isMoreSpecific('frontend:project-*', 'frontend:*')).toBe(true)
-    expect(isMoreSpecific('frontend:*', 'frontend:project-*')).toBe(false)
+    expect(isMoreSpecific('team-ask-*', 'team-*')).toBe(true)
+    expect(isMoreSpecific('team-*', 'team-ask-*')).toBe(false)
   })
 
-  test('an exact skill key beats a whole-source disable regardless of length', () => {
-    // The bulk "disable this source" writes source:<root>; re-enabling one skill
-    // writes its exact namespace:path key. The exact key must always win, even
-    // when the source string is longer (which would flip a naive char-count tie).
-    const source = 'source:./skills/skills'
-    const exact = 'frontend:demo'
+  test('an exact path key beats a name key, and a name key beats a path glob', () => {
+    const exactPath = 'skills/skills/team-ask'
+    const name = 'team-ask'
+    const pathGlob = 'skills/skills/team-ask-extended/**'
 
-    expect(source.length).toBeGreaterThan(exact.length)
-    expect(isMoreSpecific(exact, source)).toBe(true)
-    expect(isMoreSpecific(source, exact)).toBe(false)
+    expect(isMoreSpecific(exactPath, name)).toBe(true)
+    expect(isMoreSpecific(name, exactPath)).toBe(false)
+    // The glob is longer, so only the tier keeps it below the name.
+    expect(pathGlob.length).toBeGreaterThan(name.length)
+    expect(isMoreSpecific(name, pathGlob)).toBe(true)
+    expect(isMoreSpecific(pathGlob, name)).toBe(false)
   })
 
-  test('a source disable still beats the global wildcard', () => {
-    expect(isMoreSpecific('source:./skills/skills', '*')).toBe(true)
-    expect(isMoreSpecific('*', 'source:./skills/skills')).toBe(false)
-  })
-
-  test('the cascade orders the layers: exact > skillset > name > namespace > source > *', () => {
+  test('the cascade orders the layers: path > skillset > name > path glob > *', () => {
     const ascending = [
-      '*', // 0
-      'source:./skills/skills', // 1
-      'frontend:*', // 2  namespace default
-      '*:.agents/skills/pr', // 3  cross-cutting name policy
-      'skillset:product-web', // 4
-      'frontend:demo', // 5  exact
+      '*',
+      'skills/skills/**',
+      'team-ask',
+      'skillset:product-web',
+      'skills/skills/team-ask',
     ]
 
     for (let i = 0; i < ascending.length - 1; i++) {
@@ -277,13 +227,6 @@ describe('isMoreSpecific', () => {
       expect(isMoreSpecific(lower, higher)).toBe(false)
     }
   })
-
-  test('a cross-cutting name policy beats a namespace default (the pr case)', () => {
-    // `*:.agents/skills/pr` (disable pr everywhere) must win over `libraries:*`
-    // by layer, not by accident of string length.
-    expect(isMoreSpecific('*:.agents/skills/pr', 'libraries:*')).toBe(true)
-    expect(isMoreSpecific('libraries:*', '*:.agents/skills/pr')).toBe(false)
-  })
 })
 
 // classifyPreferenceKey
@@ -291,111 +234,234 @@ describe('isMoreSpecific', () => {
 describe('classifyPreferenceKey', () => {
   test('maps every key shape to its cascade kind', () => {
     expect(classifyPreferenceKey('*')).toBe('default')
-    expect(classifyPreferenceKey('*:*')).toBe('default')
-    expect(classifyPreferenceKey('source:x')).toBe('source')
+    expect(classifyPreferenceKey('shared/**')).toBe('path-glob')
+    expect(classifyPreferenceKey('**')).toBe('path-glob')
+    expect(classifyPreferenceKey('*/.agents/skills/pr')).toBe('path-glob')
+    expect(classifyPreferenceKey('team-ask')).toBe('name')
+    expect(classifyPreferenceKey('team-*')).toBe('name')
     expect(classifyPreferenceKey('skillset:x')).toBe('skillset')
-    expect(classifyPreferenceKey('frontend:*')).toBe('group')
-    expect(classifyPreferenceKey('*:.agents/skills/pr')).toBe('cross-cutting')
-    expect(classifyPreferenceKey('pr')).toBe('cross-cutting')
-    expect(classifyPreferenceKey('frontend:pr')).toBe('exact')
-  })
-
-  test('the tier is derived from the kind, so `*` and `*:*` can never drift apart', () => {
-    // The motivating bug: the old lossy UI copy mis-classified `*:*` as a
-    // cross-cutting rule, disagreeing with the engine. Both are the default.
-    expect(preferenceKeySpecificity('*:*')).toBe(0)
-    expect(preferenceKeySpecificity('*:*')).toBe(preferenceKeySpecificity('*'))
+    expect(classifyPreferenceKey('skills/skills/team-ask')).toBe('path')
   })
 
   test('ruleKeyLabel surfaces the salient token', () => {
-    expect(ruleKeyLabel('frontend:*')).toBe('frontend')
-    expect(ruleKeyLabel('*:.agents/skills/pr')).toBe('pr')
-    expect(ruleKeyLabel('source:../skills')).toBe('skills')
+    expect(ruleKeyLabel('*')).toBe('')
+    expect(ruleKeyLabel('skillset:product-web')).toBe('product-web')
+    expect(ruleKeyLabel('team-*')).toBe('team-*')
+    expect(ruleKeyLabel('shared/**')).toBe('shared/**')
+    expect(ruleKeyLabel('skills/skills/team-ask')).toBe('team-ask')
+  })
+})
+
+// preferenceKeyMatches
+
+describe('preferenceKeyMatches', () => {
+  const skill = {
+    name: 'team-ask',
+    sourcePath: 'shared/skills/research/team-ask',
+    skillsets: ['product-web'],
+  }
+
+  test('a path glob with ** reaches nested skill folders, * stays in one segment', () => {
+    expect(preferenceKeyMatches('shared/**', skill)).toBe(true)
+    expect(preferenceKeyMatches('shared/skills/**', skill)).toBe(true)
+    expect(preferenceKeyMatches('shared/skills/*', skill)).toBe(false)
+    expect(preferenceKeyMatches('shared/skills/*/team-ask', skill)).toBe(true)
+  })
+
+  test('a trailing /** selects the skill rooted at its base folder and the skills under it', () => {
+    const atBase = { name: 'shared', sourcePath: 'shared', skillsets: [] }
+    const below = { name: 'review', sourcePath: 'shared/review', skillsets: [] }
+    const sibling = { name: 'other', sourcePath: 'sharedette', skillsets: [] }
+
+    for (const key of ['shared/**', './shared/**']) {
+      expect(preferenceKeyMatches(key, atBase)).toBe(true)
+      expect(preferenceKeyMatches(key, below)).toBe(true)
+      expect(preferenceKeyMatches(key, sibling)).toBe(false)
+    }
+
+    expect(preferenceKeyMatches('shared/*', atBase)).toBe(false)
+  })
+
+  test('an exact path key matches only that folder, ignoring a leading ./', () => {
+    expect(preferenceKeyMatches('shared/skills/research/team-ask', skill)).toBe(
+      true,
+    )
+    expect(
+      preferenceKeyMatches('./shared/skills/research/team-ask', skill),
+    ).toBe(true)
+    expect(preferenceKeyMatches('shared/skills/research', skill)).toBe(false)
+  })
+
+  test('a path key with a leading ./ matches like the same key without it', () => {
+    const pairs = [
+      ['shared/skills/research/team-ask', './shared/skills/research/team-ask'],
+      ['shared/**', './shared/**'],
+      ['*/skills/research/team-ask', './*/skills/research/team-ask'],
+    ]
+
+    for (const [bare, dotted] of pairs) {
+      expect(preferenceKeyMatches(dotted, skill)).toBe(
+        preferenceKeyMatches(bare, skill),
+      )
+      expect(classifyPreferenceKey(dotted)).toBe(classifyPreferenceKey(bare))
+      // Neither form outranks the other, so the first declared wins.
+      expect(isMoreSpecific(dotted, bare)).toBe(false)
+      expect(isMoreSpecific(bare, dotted)).toBe(false)
+      expect(
+        bestPolicyMatch({ [dotted]: 'disabled', [bare]: 'enabled' }, skill),
+      ).toEqual({ pattern: dotted, enabled: 'disabled' })
+    }
+  })
+
+  test('a name key matches the public name, with * globbing within it', () => {
+    expect(preferenceKeyMatches('team-ask', skill)).toBe(true)
+    expect(preferenceKeyMatches('team-*', skill)).toBe(true)
+    expect(preferenceKeyMatches('*-ask', skill)).toBe(true)
+    expect(preferenceKeyMatches('team', skill)).toBe(false)
+  })
+
+  test('a skillset key matches skills declaring that skillset', () => {
+    expect(preferenceKeyMatches('skillset:product-web', skill)).toBe(true)
+    expect(preferenceKeyMatches('skillset:product-ios', skill)).toBe(false)
+  })
+
+  test('a skill from a source outside the project root is matched by its ../ path', () => {
+    const outside = {
+      name: 'shared',
+      sourcePath: '../shared/skills/shared',
+      skillsets: [],
+    }
+
+    expect(preferenceKeyMatches('../shared/skills/shared', outside)).toBe(true)
+    expect(preferenceKeyMatches('../shared/**', outside)).toBe(true)
+    expect(preferenceKeyMatches('shared/**', outside)).toBe(false)
+  })
+})
+
+describe('bestPolicyMatch', () => {
+  const review = { name: 'review', sourcePath: 'shared/review', skillsets: [] }
+
+  test('** is the broadest path glob, so a narrower path glob beats it', () => {
+    expect(
+      bestPolicyMatch({ 'shared/**': 'disabled', '**': 'enabled' }, review),
+    ).toEqual({ pattern: 'shared/**', enabled: 'disabled' })
+    expect(
+      bestPolicyMatch({ '**': 'enabled', 'shared/**': 'disabled' }, review),
+    ).toEqual({ pattern: 'shared/**', enabled: 'disabled' })
+  })
+
+  test('an exact name beats a name glob in either declaration order', () => {
+    for (const preferences of [
+      { 'review*': 'disabled', review: 'enabled' },
+      { review: 'enabled', 'review*': 'disabled' },
+    ]) {
+      expect(bestPolicyMatch(preferences, review)).toEqual({
+        pattern: 'review',
+        enabled: 'enabled',
+      })
+    }
+  })
+
+  test('a one-folder path glob beats a ** glob with the same prefix in either order', () => {
+    for (const preferences of [
+      { 'shared/**': 'disabled', 'shared/*': 'enabled' },
+      { 'shared/*': 'enabled', 'shared/**': 'disabled' },
+    ]) {
+      expect(bestPolicyMatch(preferences, review)).toEqual({
+        pattern: 'shared/*',
+        enabled: 'enabled',
+      })
+    }
+  })
+
+  test('./** and ** select a skill at the project root', () => {
+    const atRoot = { name: 'root', sourcePath: '', skillsets: [] }
+
+    expect(preferenceKeyMatches('./**', atRoot)).toBe(true)
+    expect(preferenceKeyMatches('**', atRoot)).toBe(true)
+    expect(preferenceKeyMatches(pathGlobKeyUnder(''), atRoot)).toBe(true)
+  })
+})
+
+describe('mergeSkillPreferences', () => {
+  test("the user's path key beats the base's in every ./ spelling combination", () => {
+    const skill = {
+      name: 'review',
+      sourcePath: 'shared/review',
+      skillsets: [],
+    }
+    const spellings = [
+      ['./shared/**', 'shared/**'],
+      ['shared/**', './shared/**'],
+      ['./shared/**', './shared/**'],
+      ['shared/**', 'shared/**'],
+    ]
+
+    for (const [baseKey, userKey] of spellings) {
+      const merged = mergeSkillPreferences(
+        { [baseKey]: 'disabled' },
+        { [userKey]: 'enabled' },
+      )
+
+      expect(merged).toEqual({ [userKey]: 'enabled' })
+      expect(bestPolicyMatch(merged, skill)).toEqual({
+        pattern: userKey,
+        enabled: 'enabled',
+      })
+    }
+  })
+})
+
+describe('pathGlobKeyUnder', () => {
+  test('selects everything under a folder, and ./** for the project root', () => {
+    expect(pathGlobKeyUnder('skills/skills')).toBe('skills/skills/**')
+    expect(pathGlobKeyUnder('')).toBe('./**')
   })
 })
 
 // publicNameForFolderScopedSkill
 
 describe('publicNameForFolderScopedSkill', () => {
-  test('prefixes when skill name differs from namespace', () => {
+  test('prefixes when skill name differs from the scope', () => {
     expect(publicNameForFolderScopedSkill('frontend', 'router')).toBe(
       'frontend-router',
     )
   })
 
-  test('keeps name when it equals namespace', () => {
+  test('keeps name when it equals the scope', () => {
     expect(publicNameForFolderScopedSkill('frontend', 'frontend')).toBe(
       'frontend',
     )
   })
 
-  test('prefixes name when it already starts with namespace prefix', () => {
+  test('prefixes name when it already starts with the scope prefix', () => {
     expect(publicNameForFolderScopedSkill('frontend', 'frontend-router')).toBe(
       'frontend-frontend-router',
     )
   })
 })
 
-// sourceKey
+// scopeOfScopedSource
 
-describe('sourceKey', () => {
-  test('formats as namespace:relativePath', () => {
-    expect(sourceKey('frontend', 'skills/router')).toBe(
-      'frontend:skills/router',
-    )
-  })
-})
-
-// sourceOwner
-
-describe('sourceOwner', () => {
-  test('global exposure uses first path segment as namespace', () => {
+describe('scopeOfScopedSource', () => {
+  test('a scoped source is scoped to the first folder of its path', () => {
     const root = '/workspace'
-    const result = sourceOwner(
-      { rootDir: root },
-      path.join(root, 'frontend', 'skills'),
-      'global',
-    )
 
-    expect(result.namespace).toBe('frontend')
-    expect(result.exposure).toBe('global')
+    expect(
+      scopeOfScopedSource(
+        { rootDir: root },
+        path.join(root, 'frontend', '.agents', 'skills'),
+      ),
+    ).toBe('frontend')
   })
 
-  test('global exposure uses "workspace" for dot-prefixed segments', () => {
+  test('a source directly under the root or a dot folder is scoped to root', () => {
     const root = '/workspace'
-    const result = sourceOwner(
-      { rootDir: root },
-      path.join(root, '.workspace', 'skills'),
-      'global',
-    )
 
-    expect(result.namespace).toBe('workspace')
-  })
-
-  test('scoped exposure uses first path segment as namespace', () => {
-    const root = '/workspace'
-    const result = sourceOwner(
-      { rootDir: root },
-      path.join(root, 'frontend', 'skills'),
-      'scoped',
-    )
-
-    expect(result.namespace).toBe('frontend')
-    expect(result.exposure).toBe('scoped')
-  })
-
-  test('scoped exposure falls back to "root" for flat paths', () => {
-    const root = '/workspace'
-    const result = sourceOwner({ rootDir: root }, root, 'scoped')
-
-    expect(result.namespace).toBe('root')
-  })
-
-  test('global exposure falls back to basename for external dirs', () => {
-    const root = '/workspace'
-    const result = sourceOwner({ rootDir: root }, '/external/skills', 'global')
-
-    expect(result.namespace).toBe('skills')
+    expect(scopeOfScopedSource({ rootDir: root }, root)).toBe('root')
+    expect(
+      scopeOfScopedSource({ rootDir: root }, path.join(root, '.agents', 'x')),
+    ).toBe('root')
   })
 })
 
@@ -528,48 +594,5 @@ describe('listSkillDirectories', () => {
 
     // Should find parent but NOT recurse into child
     expect(result).toEqual([parent])
-  })
-})
-
-// preferenceKeyMatchesEntry
-
-describe('preferenceKeyMatchesEntry', () => {
-  test('matches skillset: keys', () => {
-    expect(
-      preferenceKeyMatchesEntry(
-        'skillset:product-web',
-        ['frontend:router'],
-        ['product-web'],
-        [],
-      ),
-    ).toBe(true)
-  })
-
-  test('does not match wrong skillset', () => {
-    expect(
-      preferenceKeyMatchesEntry(
-        'skillset:product-ios',
-        ['frontend:router'],
-        ['product-web'],
-        [],
-      ),
-    ).toBe(false)
-  })
-
-  test('matches source: prefix keys', () => {
-    expect(
-      preferenceKeyMatchesEntry(
-        'source:frontend:skills',
-        [],
-        [],
-        ['frontend:skills'],
-      ),
-    ).toBe(true)
-  })
-
-  test('matches namespace:skill pattern against sources', () => {
-    expect(
-      preferenceKeyMatchesEntry('frontend:router', ['frontend:router'], [], []),
-    ).toBe(true)
   })
 })

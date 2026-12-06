@@ -18,7 +18,7 @@
 import type { OwnedEntryArtifact } from '../artifacts/ledger.ts'
 import type { OwnedEntryFormatStrategy } from '../artifacts/owned-entry.ts'
 import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './owned-entry-targets.ts'
-import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './targets.ts'
+import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './ledger-ids.ts'
 
 /**
  * Resolves the format strategy for an owned-entry lock record, or `undefined`

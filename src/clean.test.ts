@@ -11,7 +11,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import { generateWorkspace } from './generate-workspace.ts'
 import { cleanWorkspace } from './clean.ts'
-import { readLockOwnedArtifacts } from './apply.ts'
+import { readLockOwnedArtifacts } from './lock.ts'
+import { formatCleanReportText } from './format/clean-report.ts'
 import { hashCanonicalValue } from './artifacts/canonical-value.ts'
 import { createJsoncOwnedEntryStrategy } from './artifacts/jsonc-strategy.ts'
 import { hashText, isRecord } from './validation.ts'
@@ -93,13 +94,17 @@ function generatedWorkspace(): { configPath: string; root: string } {
         skills: { global: ['skills'] },
       },
       // Every MCP surface owns its entries inside a user-owned file:
-      // claudeCode and cursor are enabled here only to exercise
+      // claude-code and cursor are enabled here only to exercise
       // the owned-entry MCP splice/preserve path alongside the whole-file
       // instruction/skill/custom-agent artifacts this suite is really about.
       // Codex is explicitly disabled so the fixture's non-MCP whole-file
       // assertions ("everything removed, lock deleted") stay deterministic
       // regardless of the developer's real `~/.codex` detection.
-      targets: { claudeCode: 'enabled', cursor: 'enabled', codex: 'disabled' },
+      harnesses: {
+        'claude-code': 'enabled',
+        cursor: 'enabled',
+        codex: 'disabled',
+      },
       skills: { '*': 'enabled' },
       mcp: { 'demo-server': { command: 'node', args: ['x.js'] } },
     }),
@@ -158,7 +163,7 @@ test('clean removes every owned artifact, AGENTS.md, lock, and schema', () => {
   }
 
   // AGENTS.md matched the generated content, so it was removed.
-  expect(result.agents.state).toBe('removed')
+  expect(result.agentsMd.state).toBe('removed')
   expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(false)
   // Nothing preserved, so the manifest itself is deleted.
   expect(result.meta.state).toBe('deleted')
@@ -197,7 +202,7 @@ test('clean preserves a drifted artifact and retains the lock', () => {
     false,
   )
 
-  // Every MCP surface owns only its entries: both claudeCode's
+  // Every MCP surface owns only its entries: both claude-code's
   // `.mcp.json` and cursor's `.cursor/mcp.json` survive clean, with the managed
   // `demo-server` entry spliced out rather than the file deleted.
   expect(fs.existsSync(path.join(root, '.mcp.json'))).toBe(true)
@@ -245,9 +250,9 @@ test('clean preserves a hand-edited AGENTS.md and retains the lock', () => {
   if (result.status !== 'cleaned') return
 
   // AGENTS.md no longer matches the deterministic re-assembly, so it is kept.
-  expect(result.agents.state).toBe('preserved')
-  if (result.agents.state === 'preserved') {
-    expect(result.agents.reason).toBe('drifted')
+  expect(result.agentsMd.state).toBe('preserved')
+  if (result.agentsMd.state === 'preserved') {
+    expect(result.agentsMd.reason).toBe('drifted')
   }
 
   expect(fs.existsSync(agentsPath)).toBe(true)
@@ -255,6 +260,24 @@ test('clean preserves a hand-edited AGENTS.md and retains the lock', () => {
   // The lock is retained because AGENTS.md was preserved.
   expect(result.meta.state).toBe('retained')
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
+})
+
+test('clean keeps an AGENTS.md the lock does not record, even when it matches generate output', () => {
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+  lock.artifacts = lock.artifacts.filter(
+    (artifact: { path: string }) => artifact.path !== 'AGENTS.md',
+  )
+  fs.writeFileSync(lockPath, JSON.stringify(lock))
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result).toMatchObject({
+    status: 'cleaned',
+    agentsMd: { state: 'preserved', reason: 'unverifiable' },
+  })
+  expect(fs.existsSync(path.join(root, 'AGENTS.md'))).toBe(true)
 })
 
 test('clean --dry-run writes nothing but reports the would-remove plan', () => {
@@ -285,7 +308,7 @@ test('clean --dry-run writes nothing but reports the would-remove plan', () => {
   )
 
   expect(removable.length + 1).toBe(ownedBefore.length)
-  expect(result.agents.state).toBe('removed')
+  expect(result.agentsMd.state).toBe('removed')
   expect(result.meta.state).toBe('deleted')
 })
 
@@ -378,6 +401,57 @@ test('clean fails closed when the lock has no artifacts array', () => {
   }
 })
 
+test('clean on a 1.x lock removes nothing and names the version', () => {
+  // A 1.x lock proves nothing about this version's files, even when its
+  // records match the disk: clean must remove and delete nothing.
+  const { configPath, root } = generatedWorkspace()
+  const ownedBefore = ownedAbsolutePaths(configPath, root)
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lockBytes = `${JSON.stringify({ ...readMutableLock(lockPath), schemaVersion: 1 }, null, 2)}\n`
+
+  expect(ownedBefore.length).toBeGreaterThan(0)
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result).toEqual({
+    status: 'lock-older-version',
+    lockVersion:
+      'schemaVersion 1 from an older agentplan (this version writes 2)',
+  })
+  expect(formatCleanReportText(result)).toContain(
+    'Nothing was removed. Run agentplan generate first',
+  )
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+  for (const ownedPath of ownedBefore) {
+    expect(pathPresent(ownedPath)).toBe(true)
+  }
+})
+
+test('clean on a lock a newer agentplan wrote removes nothing and asks for an upgrade', () => {
+  const { configPath, root } = generatedWorkspace()
+  const ownedBefore = ownedAbsolutePaths(configPath, root)
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lockBytes = `${JSON.stringify({ ...readMutableLock(lockPath), schemaVersion: 3 }, null, 2)}\n`
+
+  fs.writeFileSync(lockPath, lockBytes)
+
+  const result = cleanWorkspace({ configPath })
+
+  expect(result).toEqual({
+    status: 'lock-newer-version',
+    lockVersion:
+      'schemaVersion 3 from a newer agentplan (this version writes 2)',
+  })
+  expect(formatCleanReportText(result)).toContain(
+    "Nothing was removed. Upgrade agentplan with 'agentplan update'",
+  )
+  expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
+  for (const ownedPath of ownedBefore) {
+    expect(pathPresent(ownedPath)).toBe(true)
+  }
+})
+
 test('clean retains the lock when some lock entries cannot be accounted for', () => {
   // Partial degradation: a lock whose `artifacts` is an array but where some
   // entries are malformed (proof-less) so parseOwnedArtifacts drops them. Those
@@ -444,11 +518,11 @@ test('clean preserves a managed file replaced by a symlink, even at matching byt
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
 })
 
-test('clean never whole-file-removes a settings surface path, for file OR native-file records', () => {
+test('clean never whole-file-removes a settings surface path, for file OR harness-file records', () => {
   // The never-whole-file-delete guard is the
   // SHARED union of MCP surface paths AND settings surface paths, and it covers
   // BOTH whole-file kinds. A stale/malformed lock record — kind `file` OR
-  // `native-file` — whose hash matches a settings-only target must NOT unlink the
+  // `harness-file` — whose hash matches a settings-only target must NOT unlink the
   // user's `.claude/settings.json` / `.vscode/settings.json`. The removal proof
   // would otherwise PASS (the on-disk bytes match the recorded hash), so it is
   // the PATH guard, not the proof, that saves the file.
@@ -473,7 +547,7 @@ test('clean never whole-file-removes a settings surface path, for file OR native
   }
 
   // A stale whole-file `file` record over .claude/settings.json and a stale
-  // `native-file` record over .vscode/settings.json, each with a hash that
+  // `harness-file` record over .vscode/settings.json, each with a hash that
   // matches the on-disk bytes so the proof alone would green-light the unlink.
   lock.artifacts.push({
     id: 'mcp:claude-old',
@@ -482,9 +556,9 @@ test('clean never whole-file-removes a settings surface path, for file OR native
     contentHash: hashText(claudeSettings.body),
   })
   lock.artifacts.push({
-    id: 'native-file:vscode-old',
+    id: 'harness-file:vscode-old',
     path: vscodeSettings.rel,
-    kind: 'native-file',
+    kind: 'harness-file',
     contentHash: hashText(vscodeSettings.body),
     executable: false,
   })
@@ -512,7 +586,7 @@ test('clean never whole-file-removes a settings surface path, for file OR native
   expect(removedPaths).not.toContain(claudeSettings.rel)
   expect(removedPaths).not.toContain(vscodeSettings.rel)
 
-  // The preserved whole-file records keep the lock alive for a future migration.
+  // The preserved whole-file records keep the lock alive.
   expect(result.meta.state).toBe('retained')
   expect(fs.existsSync(lockPath)).toBe(true)
 })
@@ -546,7 +620,7 @@ test('clean guards a settings surface path even when the lock record spells it w
   }
 
   // Aliased spellings that canonicalize back to the protected paths: a leading
-  // `./` on the `file` record and an embedded `.` segment on the `native-file`
+  // `./` on the `file` record and an embedded `.` segment on the `harness-file`
   // record. Each hash matches the on-disk bytes, so only the path guard saves it.
   lock.artifacts.push({
     id: 'mcp:claude-old',
@@ -555,9 +629,9 @@ test('clean guards a settings surface path even when the lock record spells it w
     contentHash: hashText(claudeSettings.body),
   })
   lock.artifacts.push({
-    id: 'native-file:vscode-old',
+    id: 'harness-file:vscode-old',
     path: '.vscode/./settings.json',
-    kind: 'native-file',
+    kind: 'harness-file',
     contentHash: hashText(vscodeSettings.body),
     executable: false,
   })
@@ -589,7 +663,7 @@ test('clean guards a settings surface path even when the lock record spells it w
 test('clean never whole-path-removes a settings surface path for a forged symlink record', () => {
   // Data-safety (the never-whole-file-delete guard extended to the `symlink`
   // kind): the guard must cover EVERY whole-path-removal kind, not just file /
-  // native-file. A forged `symlink` lock record at a protected owned-entry path
+  // harness-file. A forged `symlink` lock record at a protected owned-entry path
   // (`.claude/settings.json`), even one whose recorded link target matches the
   // on-disk symlink so the link-target proof would PASS, must NOT be unlinked. An
   // aliased spelling (`.vscode/./settings.json`) must be caught too, since the
@@ -660,7 +734,7 @@ test('clean never whole-path-removes a settings surface path for a forged symlin
   expect(removedPaths).not.toContain(claudeSettings.lockSpelling)
   expect(removedPaths).not.toContain(vscodeSettings.lockSpelling)
 
-  // The preserved symlink records keep the lock alive for a future migration.
+  // The preserved symlink records keep the lock alive.
   expect(result.meta.state).toBe('retained')
   expect(fs.existsSync(lockPath)).toBe(true)
 })
@@ -706,7 +780,8 @@ test('clean honors the shared-parent prune model: skills prune, shared dirs do n
 
   // A hand-built lock owning exactly those two file artifacts.
   const lock = {
-    version: 1,
+    schemaVersion: 2,
+    instructions: { sources: [] },
     artifacts: [
       {
         id: 'custom-agent:copilot:scout',
@@ -1048,14 +1123,14 @@ test('clean re-proves AGENTS.md immediately before unlinking it', () => {
 
   expect(result.status).toBe('cleaned')
   if (result.status !== 'cleaned') return
-  expect(result.agents.state).toBe('preserved')
+  expect(result.agentsMd.state).toBe('preserved')
   expect(result.meta.state).toBe('retained')
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
   expect(fs.existsSync(path.join(root, 'agentplan.schema.json'))).toBe(true)
   expect(fs.readFileSync(agentsPath, 'utf8')).toBe(editedAgents)
 })
 
-test('clean checks raw unknown records before owned-entry migration', () => {
+test('clean checks raw unknown records before planning removals', () => {
   const { configPath, root } = generatedWorkspace()
   const lockPath = path.join(root, 'agentplan.lock.json')
   const lock = readMutableLock(lockPath)
@@ -1109,7 +1184,8 @@ test('clean skips an array strip when the target changes after planning', () => 
     lockPath,
     `${JSON.stringify(
       {
-        version: 1,
+        schemaVersion: 2,
+        instructions: { sources: [] },
         artifacts: [
           {
             id: 'settings-array:test',
@@ -1215,7 +1291,8 @@ test('clean ends unresolved claims when their containing files are missing', () 
     lockPath,
     `${JSON.stringify(
       {
-        version: 1,
+        schemaVersion: 2,
+        instructions: { sources: [] },
         artifacts: [
           {
             id: 'future-entries:test',
@@ -1275,7 +1352,8 @@ test('clean fails closed when a whole-file record traverses an in-root symlinked
   fs.symlinkSync('.gemini', path.join(root, 'alias'))
   const lockBytes = `${JSON.stringify(
     {
-      version: 1,
+      schemaVersion: 2,
+      instructions: { sources: [] },
       artifacts: [
         {
           id: 'custom-agent:alias',
@@ -1316,7 +1394,8 @@ test('clean accepts same-named MCP and settings claims at disjoint logical paths
     lockPath,
     `${JSON.stringify(
       {
-        version: 1,
+        schemaVersion: 2,
+        instructions: { sources: [] },
         artifacts: [
           {
             id: 'mcp-entries:opencode',
@@ -1401,12 +1480,13 @@ test('clean resolves case-variant protected paths by directory-entry identity', 
   fs.writeFileSync(settingsPath, settingsBytes)
   const lockBytes = `${JSON.stringify(
     {
-      version: 1,
+      schemaVersion: 2,
+      instructions: { sources: [] },
       artifacts: [
         {
-          id: 'native-file:case-alias',
+          id: 'harness-file:case-alias',
           path: '.CLAUDE/settings.json',
-          kind: 'native-file',
+          kind: 'harness-file',
           contentHash: hashText(settingsBytes),
           executable: false,
         },
@@ -1461,7 +1541,7 @@ test('clean preserves a same-byte AGENTS replacement after planning', () => {
 
   expect(result.status).toBe('cleaned')
   if (result.status !== 'cleaned') return
-  expect(result.agents.state).toBe('preserved')
+  expect(result.agentsMd.state).toBe('preserved')
   expect(result.meta.state).toBe('retained')
   expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBytes)
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
@@ -1521,7 +1601,7 @@ test('clean preserves a same-byte AGENTS replacement when an inode is reused', (
 
   expect(result.status).toBe('cleaned')
   if (result.status !== 'cleaned') return
-  expect(result.agents.state).toBe('preserved')
+  expect(result.agentsMd.state).toBe('preserved')
   expect(result.meta.state).toBe('retained')
   expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBytes)
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)

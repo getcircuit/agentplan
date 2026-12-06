@@ -15,7 +15,7 @@ import { build } from 'tsdown'
 
 const require = createRequire(import.meta.url)
 const VENDOR_DIR = 'src/vendor'
-const LIBS = ['jsonc-parser', 'smol-toml']
+const LIBS = ['jsonc-parser', 'smol-toml', 'valibot']
 
 const LICENSE_NAMES = ['LICENSE.md', 'LICENSE', 'LICENSE.txt', 'license']
 

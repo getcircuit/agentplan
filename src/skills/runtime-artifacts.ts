@@ -1,7 +1,6 @@
-// Plans the `.agents/skills/` runtime as engine artifact operations,
-// replacing the earlier deferred-reconcile model: all disk classification
-// happens here at plan time, ownership travels as proofs on each operation,
-// and the shared executor re-proves them at write time.
+// Plans the `.agents/skills/` runtime as engine artifact operations: all disk
+// classification happens here at plan time, ownership travels as proofs on
+// each operation, and the shared executor re-proves them at write time.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +16,6 @@ import {
 } from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
 import {
-  legacyLinkedPackageHash,
   MANAGED_MARKER,
   managedPackageExecutableStateMatches,
   managedPackageFilesHash,
@@ -41,7 +39,7 @@ type DesiredSkillRuntimeEntry =
       runtimeName: string
       runtimeDir: string
       proxyName: string
-      proxyNamespace: string
+      proxyScope: string
       proxySourcePath: string
       skillFile: string
     }
@@ -52,13 +50,6 @@ type SkillRuntimePlan = {
   ledger: OwnedArtifact[]
   packageWrites: ManagedPackageWrite[]
   packageRemovals: ManagedPackageRemoval[]
-  /**
-   * Root-relative directories from the deprecated `.agentplan-owned` marker
-   * era. They hold copied files of unknown shape, so they are replaced
-   * wholesale by the apply step after re-verifying the marker, not through
-   * the file-granular executor. Delete this channel when marker support ends.
-   */
-  legacyRemovals: string[]
 }
 
 type ManagedPackageWrite = {
@@ -67,10 +58,6 @@ type ManagedPackageWrite = {
   packageSha256: string
   /** The exact prior package hash required before wholesale replacement. */
   previousPackageSha256?: string
-  /** Source used to prove and migrate the marker-era linked package shape. */
-  previousLegacyLinkedSourceDir?: string
-  /** Old global-skill symlinks accepted only during migration. */
-  acceptedLinkTargets?: string[]
   /** A managed proxy can be replaced by a package only with this file proof. */
   previousProxyHash?: string
 }
@@ -80,11 +67,14 @@ type ManagedPackageRemoval = {
   packageSha256: string
 }
 
-/** What is on disk right now at one runtime path. */
+/**
+ * What is on disk right now at one runtime path. A `package-dir` carries the
+ * `.agentplan-owned` marker of a copied package; a symlink is always
+ * `unmanaged`.
+ */
 type RuntimeDirState =
   | { type: 'absent' }
-  | { type: 'symlink'; rawTarget: string; resolvedTarget: string }
-  | { type: 'legacy-dir' }
+  | { type: 'package-dir' }
   | { type: 'proxy-dir'; skillFileContent: string }
   | { type: 'unmanaged' }
 
@@ -101,7 +91,6 @@ function planSkillRuntimeArtifacts({
 }): SkillRuntimePlan {
   const operations = emptyOperations()
   const ledger: OwnedArtifact[] = []
-  const legacyRemovals: string[] = []
   const packageWrites: ManagedPackageWrite[] = []
   const packageRemovals: ManagedPackageRemoval[] = []
   const runtimeRootRelative = path.relative(rootDir, runtimeSkillsRoot)
@@ -131,7 +120,6 @@ function planSkillRuntimeArtifacts({
     if (desiredNames.has(runtimeName)) continue
     planStaleEntry({
       ledgerEntry: previousEntry,
-      legacyRemovals,
       packageRemovals,
       operations,
       rootDir,
@@ -179,7 +167,7 @@ function planSkillRuntimeArtifacts({
       entry,
       ledger,
       ledgerById,
-      legacyRemovals,
+      packageRemovals,
       packageWrites,
       operations,
       rootDir,
@@ -213,7 +201,6 @@ function planSkillRuntimeArtifacts({
     diagnostics,
     operations,
     ledger,
-    legacyRemovals,
     packageWrites,
     packageRemovals,
   }
@@ -224,7 +211,7 @@ function planDesiredEntry({
   entry,
   ledger,
   ledgerById,
-  legacyRemovals,
+  packageRemovals,
   packageWrites,
   operations,
   rootDir,
@@ -233,7 +220,7 @@ function planDesiredEntry({
   entry: DesiredSkillRuntimeEntry
   ledger: OwnedArtifact[]
   ledgerById: Map<string, OwnedArtifact>
-  legacyRemovals: string[]
+  packageRemovals: ManagedPackageRemoval[]
   packageWrites: ManagedPackageWrite[]
   operations: ArtifactOperations
   rootDir: string
@@ -281,23 +268,8 @@ function planDesiredEntry({
       return
     }
 
-    if (state.type === 'legacy-dir') {
+    if (state.type === 'package-dir') {
       const currentSha256 = packageHashIfHealthy(entry.runtimeDir)
-      const legacyLinkedSha256 = legacyLinkedPackageHash(
-        entry.runtimeDir,
-        entry.sourceDir,
-      )
-
-      if (legacyLinkedSha256 !== null) {
-        packageWrites.push({
-          rootRelativePath: packageRelative,
-          files,
-          packageSha256,
-          previousLegacyLinkedSourceDir: entry.sourceDir,
-        })
-        ledger.push(ownedEntry)
-        return
-      }
 
       if (currentSha256 === null) return
       if (currentSha256 === packageSha256) {
@@ -323,24 +295,6 @@ function planDesiredEntry({
         files,
         packageSha256,
         previousPackageSha256: currentSha256,
-      })
-      ledger.push(ownedEntry)
-      return
-    }
-
-    if (state.type === 'symlink') {
-      const accepted = managedLinkTargets({
-        current: state,
-        entry,
-        ledgerEntry,
-        runtimeDir: entry.runtimeDir,
-      })
-      if (!accepted.includes(state.rawTarget)) return
-      packageWrites.push({
-        rootRelativePath: packageRelative,
-        files,
-        packageSha256,
-        acceptedLinkTargets: accepted,
       })
       ledger.push(ownedEntry)
       return
@@ -411,34 +365,7 @@ function planDesiredEntry({
     return
   }
 
-  if (state.type === 'symlink') {
-    const accepted = managedLinkTargets({
-      current: state,
-      entry,
-      ledgerEntry,
-      runtimeDir: entry.runtimeDir,
-    })
-
-    if (!accepted.includes(state.rawTarget)) {
-      return
-    }
-
-    // Replacing a managed link with a proxy: the executor runs link removals
-    // before file writes.
-    operations.linkRemovals.push({
-      rootRelativePath: packageRelative,
-      acceptedTargets: accepted,
-    })
-    operations.writes.push({
-      rootRelativePath: skillFilePath,
-      content: entry.skillFile,
-    })
-    ledger.push(ownedEntry)
-
-    return
-  }
-
-  if (state.type === 'legacy-dir') {
+  if (state.type === 'package-dir') {
     const currentSha256 = packageHashIfHealthy(entry.runtimeDir)
 
     if (
@@ -449,7 +376,12 @@ function planDesiredEntry({
       return
     }
 
-    legacyRemovals.push(packageRelative)
+    // Replacing a copied package with a proxy: package removals run before
+    // the file writes.
+    packageRemovals.push({
+      rootRelativePath: packageRelative,
+      packageSha256: currentSha256,
+    })
     operations.writes.push({
       rootRelativePath: skillFilePath,
       content: entry.skillFile,
@@ -472,7 +404,6 @@ function pathContainedUnder(base: string, candidate: string): boolean {
 
 function planStaleEntry({
   ledgerEntry,
-  legacyRemovals,
   packageRemovals,
   operations,
   rootDir,
@@ -480,7 +411,6 @@ function planStaleEntry({
   runtimeSkillsRoot,
 }: {
   ledgerEntry: OwnedArtifact
-  legacyRemovals: string[]
   packageRemovals: ManagedPackageRemoval[]
   operations: ArtifactOperations
   rootDir: string
@@ -501,35 +431,16 @@ function planStaleEntry({
     return
   }
 
-  if (state.type === 'legacy-dir') {
-    if (
-      ledgerEntry.kind === 'package' &&
-      packageHashIfHealthy(runtimeDir) === ledgerEntry.packageSha256
-    ) {
+  if (state.type === 'package-dir') {
+    // The marker proves the package still holds what agentplan copied.
+    const currentSha256 = packageHashIfHealthy(runtimeDir)
+
+    if (currentSha256 !== null) {
       packageRemovals.push({
         rootRelativePath: packageRelative,
-        packageSha256: ledgerEntry.packageSha256,
+        packageSha256: currentSha256,
       })
-      return
     }
-    legacyRemovals.push(packageRelative)
-
-    return
-  }
-
-  if (state.type === 'symlink') {
-    const accepted = managedLinkTargets({
-      current: state,
-      entry: null,
-      ledgerEntry,
-      runtimeDir,
-    })
-
-    if (!accepted.includes(state.rawTarget)) return
-    operations.linkRemovals.push({
-      rootRelativePath: packageRelative,
-      acceptedTargets: accepted,
-    })
 
     return
   }
@@ -547,43 +458,6 @@ function planStaleEntry({
     prune: true,
     pruneWithin: path.relative(rootDir, runtimeSkillsRoot),
   })
-}
-
-/**
- * The raw link targets that prove a symlink at this package path is managed:
- * the ledger-recorded target and, for a desired copied entry, the spelling its
- * source would produce plus the current raw value when it resolves to that
- * managed source directory (the desired-identity shape is the first-run
- * adoption marker for links written before the ledger existed).
- */
-function managedLinkTargets({
-  current,
-  entry,
-  ledgerEntry,
-  runtimeDir,
-}: {
-  current: Extract<RuntimeDirState, { type: 'symlink' }>
-  entry: DesiredSkillRuntimeEntry | null
-  ledgerEntry: OwnedArtifact | undefined
-  runtimeDir: string
-}): string[] {
-  const accepted: string[] = []
-
-  if (ledgerEntry?.kind === 'symlink') {
-    accepted.push(ledgerEntry.linkTarget)
-  }
-
-  if (entry && entry.materialization === 'copied') {
-    const sourceDir = entry.sourceDir
-
-    accepted.push(path.relative(path.dirname(runtimeDir), sourceDir))
-    // Adopt an equivalent spelling that resolves to the managed source.
-    if (current.resolvedTarget === path.resolve(sourceDir)) {
-      accepted.push(current.rawTarget)
-    }
-  }
-
-  return [...new Set(accepted)]
 }
 
 /**
@@ -613,7 +487,7 @@ function proxyRemovalProof({
     generatedProxyShapeMatches({
       content,
       expectedName: entry.proxyName,
-      expectedNamespace: entry.proxyNamespace,
+      expectedScope: entry.proxyScope,
       expectedSourcePath: entry.proxySourcePath,
     })
   ) {
@@ -637,22 +511,12 @@ function classifyRuntimeDir(runtimeDir: string): RuntimeDirState {
     return { type: 'absent' }
   }
 
-  if (stats.isSymbolicLink()) {
-    const rawTarget = fs.readlinkSync(runtimeDir)
-
-    return {
-      type: 'symlink',
-      rawTarget,
-      resolvedTarget: path.resolve(path.dirname(runtimeDir), rawTarget),
-    }
-  }
-
   if (!stats.isDirectory()) {
     return { type: 'unmanaged' }
   }
 
   if (fs.existsSync(path.join(runtimeDir, MANAGED_MARKER))) {
-    return { type: 'legacy-dir' }
+    return { type: 'package-dir' }
   }
 
   try {
@@ -672,75 +536,6 @@ function classifyRuntimeDir(runtimeDir: string): RuntimeDirState {
   }
 
   return { type: 'unmanaged' }
-}
-
-/**
- * Removes deprecated `.agentplan-owned` marker packages, but only the ones
- * Agentplan can still prove it generated. Ownership is re-proven at removal
- * time the same way list/status proves it (`legacyMarkerIsHealthy` in
- * list-skills.ts): the marker's recorded `packageSha256` must equal the hash
- * recomputed over the directory's current non-marker content. A user file
- * dropped into a legacy package changes that hash, so the proof fails and the
- * directory is preserved (and a warning is emitted) rather than recursively
- * deleted. A directory that lost its marker since planning is also left alone.
- * Returns the root-relative paths actually removed so reports can surface
- * legacy cleanup alongside the file-granular outcomes.
- */
-function removeLegacySkillPackages(
-  rootDir: string,
-  legacyRemovals: string[],
-): string[] {
-  const removed: string[] = []
-
-  for (const relativePath of legacyRemovals) {
-    const absolutePath = path.join(rootDir, relativePath)
-
-    // Belt-and-suspenders: a traversing `skill:` id is already skipped before
-    // planning, so `relativePath` should always stay under root. Re-prove it
-    // here anyway, because this is the one place that `fs.rmSync`s recursively:
-    // a path that resolves outside root is never removed.
-    if (!pathContainedUnder(rootDir, absolutePath)) {
-      continue
-    }
-
-    // The lexical check above closes `../../victim` ids but not a symlinked
-    // ANCESTOR (e.g. a pulled branch commits `.agents/skills -> /outside`): a
-    // lexically-safe `.agents/skills/victim` then PHYSICALLY resolves outside
-    // root, and the recursive rmSync below would delete the outside directory.
-    // Walk the existing ancestor chain to its realpath and refuse anything that
-    // escapes root. Kept alongside the cheap lexical guard as defense in depth.
-    if (!parentRealpathWithinRoot(rootDir, absolutePath)) {
-      continue
-    }
-
-    if (!legacyPackageOwnershipProven(absolutePath)) {
-      if (fs.existsSync(path.join(absolutePath, MANAGED_MARKER))) {
-        process.stderr.write(
-          `agentplan: preserving legacy skill package ${relativePath} ` +
-            'because its contents no longer match what Agentplan generated ' +
-            '(a user-added or edited file is present); remove it manually if ' +
-            'Agentplan should own it.\n',
-        )
-      }
-
-      continue
-    }
-
-    fs.rmSync(absolutePath, { force: true, recursive: true })
-    removed.push(relativePath)
-  }
-
-  return removed
-}
-
-/**
- * True when a legacy `.agentplan-owned` package still matches the content hash
- * recorded in its marker, so removing it cannot destroy user-added content.
- * Mirrors `legacyMarkerIsHealthy` in list-skills.ts. Best-effort: a missing,
- * malformed, or unreadable marker proves nothing and returns false.
- */
-function legacyPackageOwnershipProven(packageDir: string): boolean {
-  return packageHashIfHealthy(packageDir) !== null
 }
 
 /** Returns the marker-proven package hash, or null for a user-owned tree. */
@@ -804,26 +599,15 @@ function materializeManagedPackages({
       continue
     }
     const state = classifyRuntimeDir(target)
-    if (state.type === 'legacy-dir') {
-      const legacyLinkedIsProven =
-        write.previousLegacyLinkedSourceDir !== undefined &&
-        legacyLinkedPackageHash(target, write.previousLegacyLinkedSourceDir) !==
-          null
-      const packageIsProven =
-        write.previousPackageSha256 !== undefined &&
-        packageHashIfHealthy(target) === write.previousPackageSha256
-
-      if (!legacyLinkedIsProven && !packageIsProven) {
+    if (state.type === 'package-dir') {
+      if (
+        write.previousPackageSha256 === undefined ||
+        packageHashIfHealthy(target) !== write.previousPackageSha256
+      ) {
         recordOutcome(write.rootRelativePath, 'write', 'declined')
         continue
       }
       fs.rmSync(target, { recursive: true, force: true })
-    } else if (state.type === 'symlink') {
-      if (!write.acceptedLinkTargets?.includes(state.rawTarget)) {
-        recordOutcome(write.rootRelativePath, 'write', 'declined')
-        continue
-      }
-      fs.unlinkSync(target)
     } else if (state.type === 'proxy-dir') {
       if (
         write.previousProxyHash === undefined ||
@@ -873,7 +657,6 @@ function emptySkillRuntimePlan(): SkillRuntimePlan {
     diagnostics: [],
     operations: emptyOperations(),
     ledger: [],
-    legacyRemovals: [],
     packageWrites: [],
     packageRemovals: [],
   }
@@ -883,6 +666,5 @@ export {
   emptySkillRuntimePlan,
   materializeManagedPackages,
   planSkillRuntimeArtifacts,
-  removeLegacySkillPackages,
 }
 export type { DesiredSkillRuntimeEntry, SkillRuntimePlan }

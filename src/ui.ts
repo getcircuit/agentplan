@@ -5,13 +5,13 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
 
 import { packageRoot } from './paths.ts'
-import { applyConfigEdit } from './config-pipeline.ts'
+import { applyConfigEdit, configEditLockRefusal } from './config-pipeline.ts'
 import { generateWorkspace } from './generate-workspace.ts'
 import type { ConfigOp, McpServerEdit } from './config-edit.ts'
 import { resolveState } from './resolve-state.ts'
 import type { ResolvedState } from './resolve-state.ts'
 import { isRecord } from './validation.ts'
-import { isAgentId } from './agents/index.ts'
+import { isHarnessId } from './agents/index.ts'
 
 /**
  * The browser-facing UI for Agentplan. It is a second frontend over the same
@@ -288,7 +288,7 @@ function parseConfigOp(body: unknown): ConfigOp | null {
 
   const key = typeof body.key === 'string' ? body.key : ''
   const name = typeof body.name === 'string' ? body.name : ''
-  const agentId = typeof body.agentId === 'string' ? body.agentId : ''
+  const harnessId = typeof body.harnessId === 'string' ? body.harnessId : ''
   const exposure =
     body.exposure === 'global' || body.exposure === 'scoped'
       ? body.exposure
@@ -296,11 +296,11 @@ function parseConfigOp(body: unknown): ConfigOp | null {
 
   const srcPath = typeof body.path === 'string' ? body.path : ''
   const pattern = typeof body.pattern === 'string' ? body.pattern : ''
-  const targets =
-    body.targets === undefined
+  const bridges =
+    body.harnesses === undefined
       ? undefined
-      : Array.isArray(body.targets) && body.targets.every(isAgentId)
-        ? body.targets
+      : Array.isArray(body.harnesses) && body.harnesses.every(isHarnessId)
+        ? body.harnesses
         : null
   const server = isRecord(body.server) ? body.server : null
   const enabled = typeof body.enabled === 'boolean' ? body.enabled : null
@@ -312,10 +312,12 @@ function parseConfigOp(body: unknown): ConfigOp | null {
       return key ? { kind: 'skill.unset', key } : null
     case 'skillset.set':
       return name && state ? { kind: 'skillset.set', name, state } : null
-    case 'target.set':
-      return agentId && state ? { kind: 'target.set', agentId, state } : null
-    case 'target.unset':
-      return agentId ? { kind: 'target.unset', agentId } : null
+    case 'harness.set':
+      return harnessId && state
+        ? { kind: 'harness.set', harnessId, state }
+        : null
+    case 'harness.unset':
+      return harnessId ? { kind: 'harness.unset', harnessId } : null
     case 'source.skill.add':
       return exposure && srcPath
         ? { kind: 'source.skill.add', exposure, path: srcPath }
@@ -325,19 +327,19 @@ function parseConfigOp(body: unknown): ConfigOp | null {
         ? { kind: 'source.skill.remove', exposure, path: srcPath }
         : null
     case 'source.instruction.add':
-      return pattern && targets !== null
+      return pattern && bridges !== null
         ? {
             kind: 'source.instruction.add',
             pattern,
-            ...(targets ? { targets } : {}),
+            ...(bridges ? { harnesses: bridges } : {}),
           }
         : null
     case 'source.instruction.remove':
-      return pattern && targets !== null
+      return pattern && bridges !== null
         ? {
             kind: 'source.instruction.remove',
             pattern,
-            ...(targets ? { targets } : {}),
+            ...(bridges ? { harnesses: bridges } : {}),
           }
         : null
     case 'mcp.set':
@@ -395,7 +397,7 @@ function applyConfigOp({
  * fresh dashboard state in the same shape as a config edit. This is the one-click
  * resync for when agentplan.jsonc was edited outside the dashboard: the config is
  * already what the user wants, so there is nothing to write; we only need to
- * rematerialize AGENTS.md, MCP files, bridges, and the skills lock from it. A
+ * rematerialize AGENTS.md, MCP files, bridges, and the lock's skill records from it. A
  * failed generate mirrors the edit path's runtime-stale shape (ok with a warning,
  * never a silent 500) so the error surfaces in the dashboard.
  */
@@ -404,6 +406,9 @@ function regenerate({
 }: {
   configPath: string
 }): ConfigEditResponse {
+  const lockRefusal = configEditLockRefusal(configPath)
+  if (lockRefusal) return { ok: false, status: 409, message: lockRefusal }
+
   const warnings: string[] = []
   const generated = generateWorkspace({ configPath })
 

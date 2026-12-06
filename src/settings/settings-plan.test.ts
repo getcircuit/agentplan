@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { buildSettingsPlan } from './settings-plan.ts'
 import type { ResolvedSetting } from './settings-resolve.ts'
@@ -27,10 +27,10 @@ function priorRecord(
   }
 }
 
-const ALL_ENABLED = new Set<AgentId>([
+const ALL_ENABLED = new Set<HarnessId>([
   'opencode',
   'codex',
-  'claudeCode',
+  'claude-code',
   'gemini',
   'copilot',
 ])
@@ -41,7 +41,7 @@ test('groups bindings per target into one operation with sorted upserts', () => 
       setting('opencode.json', 'theme', 'dark'),
       setting('opencode.json', 'model', 'gpt-5'),
     ],
-    enabledTargets: ALL_ENABLED,
+    enabledHarnesses: ALL_ENABLED,
     previousArtifacts: [],
   })
 
@@ -60,7 +60,7 @@ test('groups bindings per target into one operation with sorted upserts', () => 
 
 test('a disabled target removes every previously-owned key (uniform disable lifecycle)', () => {
   // A disabled target's owned keys are REMOVED, the same
-  // disable lifecycle MCP and native files honor. So it emits an all-removal
+  // disable lifecycle MCP and harness files honor. So it emits an all-removal
   // operation against its prior claim (upserting nothing), dropping ownership. The
   // executor proof-checks each removal at apply, so a user-edited key is preserved
   // there; here the plan just schedules the removal. Any current binding for a
@@ -68,7 +68,7 @@ test('a disabled target removes every previously-owned key (uniform disable life
   const prior = priorRecord('opencode', 'opencode.json', { theme: 'h' })
   const { operations } = buildSettingsPlan({
     effective: [setting('opencode.json', 'theme', 'dark')],
-    enabledTargets: new Set<AgentId>(),
+    enabledHarnesses: new Set<HarnessId>(),
     previousArtifacts: [prior],
   })
 
@@ -88,7 +88,7 @@ test('a disabled target with no prior claim emits no operation', () => {
   // without a prior record contributes no operation (no empty write is born).
   const { operations } = buildSettingsPlan({
     effective: [setting('opencode.json', 'theme', 'dark')],
-    enabledTargets: new Set<AgentId>(),
+    enabledHarnesses: new Set<HarnessId>(),
     previousArtifacts: [],
   })
 
@@ -98,7 +98,7 @@ test('a disabled target with no prior claim emits no operation', () => {
 test('a key dropped from config becomes a removal against the prior claim', () => {
   const { operations } = buildSettingsPlan({
     effective: [setting('opencode.json', 'theme', 'dark')],
-    enabledTargets: ALL_ENABLED,
+    enabledHarnesses: ALL_ENABLED,
     previousArtifacts: [
       priorRecord('opencode', 'opencode.json', { theme: 'h', model: 'h2' }),
     ],
@@ -114,7 +114,7 @@ test('a key dropped from config becomes a removal against the prior claim', () =
 test('a prior claim with no current bindings splices its keys out', () => {
   const { operations } = buildSettingsPlan({
     effective: [],
-    enabledTargets: ALL_ENABLED,
+    enabledHarnesses: ALL_ENABLED,
     previousArtifacts: [
       priorRecord('opencode', 'opencode.json', { theme: 'h' }),
     ],
@@ -129,7 +129,7 @@ test('a prior claim with no current bindings splices its keys out', () => {
 test('no bindings and no prior claim yields no operation', () => {
   const { operations, diagnostics } = buildSettingsPlan({
     effective: [],
-    enabledTargets: ALL_ENABLED,
+    enabledHarnesses: ALL_ENABLED,
     previousArtifacts: [],
   })
 
@@ -143,7 +143,7 @@ test('two spellings of one target file are a hard collision, no operation built'
       setting('opencode.json', 'theme', 'dark'),
       setting('./opencode.json', 'model', 'gpt-5'),
     ],
-    enabledTargets: ALL_ENABLED,
+    enabledHarnesses: ALL_ENABLED,
     previousArtifacts: [],
   })
 
@@ -156,7 +156,7 @@ test('two spellings of one target file are a hard collision, no operation built'
 test('the TOML target gets a TOML root strategy', () => {
   const { operations } = buildSettingsPlan({
     effective: [setting('.codex/config.toml', 'model', 'gpt-5', 'toml')],
-    enabledTargets: ALL_ENABLED,
+    enabledHarnesses: ALL_ENABLED,
     previousArtifacts: [],
   })
 
@@ -169,7 +169,7 @@ test('the TOML target gets a TOML root strategy', () => {
 test('previousHashes carry into the operation for the touch-time proof', () => {
   const { operations } = buildSettingsPlan({
     effective: [setting('opencode.json', 'theme', 'dark')],
-    enabledTargets: ALL_ENABLED,
+    enabledHarnesses: ALL_ENABLED,
     previousArtifacts: [
       priorRecord('opencode', 'opencode.json', { theme: 'prior-hash' }),
     ],

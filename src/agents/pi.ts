@@ -1,12 +1,12 @@
 import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
-import { defineAgent } from './define-agent.ts'
+import { defineHarness } from './define-agent.ts'
 import {
   field,
   filename,
   unsupported,
 } from '../custom-agents/trait-bindings.ts'
 
-export const agent = defineAgent({
+export const harness = defineHarness({
   // Pi coding agent (global config `~/.pi/agent`, override
   // `PI_CODING_AGENT_DIR`; Pi research section 5). Pi auto-loads the canonical
   // root AGENTS.md natively (concatenated; Pi research section 1), so it
@@ -41,7 +41,7 @@ export const agent = defineAgent({
         traits: {
           name: filename(),
           description: field('description'),
-          surface: unsupported(),
+          launchable: unsupported(),
           readonly: unsupported(),
         },
         extension: {
@@ -51,6 +51,6 @@ export const agent = defineAgent({
         },
       },
     ],
-    nativeFiles: [{ root: '.pi' }],
+    harnessFiles: [{ root: '.pi' }],
   },
 })

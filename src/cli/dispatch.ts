@@ -1,11 +1,12 @@
 import { COMMANDS, lookup } from './registry.ts'
 import type { CommandSpec } from './registry.ts'
-import { parseCommand, parseGlobals } from './parse-args.ts'
+import { firstUnknownOption, parseCommand, parseGlobals } from './parse-args.ts'
 import { buildContext } from './context.ts'
 import { renderHelp } from './render-help.ts'
 import { ExitCode, translateUserFacingError } from './exit.ts'
 import type { ExitCodeValue } from './exit.ts'
 import { readPackageVersion } from '../version.ts'
+import { withUpgradeHint } from '../upgrade-from-1x/index.ts'
 import {
   getUpdateNotice,
   maybeStartBackgroundCheck,
@@ -206,6 +207,38 @@ async function runSubcommand(
 }
 
 /**
+ * Strictly parses argv for `command`. An unknown flag fails with the parser's
+ * own message plus any upgrade hint for that flag.
+ */
+function parseCommandFlags(
+  argv: string[],
+  command: CommandSpec,
+): ReturnType<typeof parseCommand> {
+  try {
+    return parseCommand(argv, command.flags)
+  } catch (error) {
+    const unknownOption =
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION'
+
+    if (!unknownOption) throw error
+
+    const flag = firstUnknownOption(argv, command.flags)
+
+    if (flag === null) throw error
+
+    throw new Error(
+      withUpgradeHint(error.message, {
+        kind: 'cli-flag',
+        command: command.name,
+        flag,
+      }),
+    )
+  }
+}
+
+/**
  * Parses argv, resolves the command, builds its context, and runs it. Returns
  * the process exit code. A single try/catch surrounds command resolution and
  * execution so a thrown UserFacingError (or any error) becomes one stderr line
@@ -256,7 +289,7 @@ export async function run(argv: string[]): Promise<number> {
       throw new Error(`Command '${command.name}' has no handler`)
     }
 
-    const parsed = parseCommand(argv, command.flags)
+    const parsed = parseCommandFlags(argv, command)
     const format = resolveFormat(parsed.values)
     const ctx = buildContext({
       flags: parsed.values,

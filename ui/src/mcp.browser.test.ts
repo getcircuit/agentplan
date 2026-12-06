@@ -313,3 +313,25 @@ test('a server named in disk.mcp.driftedServers renders the drift badge; others 
   expect(badges).toContainEqual({ name: 'knip', hasDrift: true })
   expect(badges).toContainEqual({ name: 'clean-server', hasDrift: false })
 })
+
+// Generate keeps a hand-edited entry as the user's, so the drift note must
+// name the steps that hand it back rather than promise a plain regenerate.
+test('a drifted server explains how to hand its edited entry back', async () => {
+  const state = seedState()
+
+  state.config.mcp = [localMcpServer()]
+  state.disk.mcp = { driftedServers: ['knip'] }
+  store.state = state
+  store.section = 'mcp'
+
+  const McpPane = (await import('./McpPane.svelte')).default
+
+  render(McpPane)
+  await page.getByRole('button', { name: 'Select server knip' }).click()
+
+  const note = page.getByText(/edited by hand/)
+
+  await expect.element(note).toHaveTextContent(/restore the generated value or delete the entry/)
+  await expect.element(note).toHaveTextContent(/agentplan generate/)
+  await expect.element(note).not.toHaveTextContent(/make generate/)
+})

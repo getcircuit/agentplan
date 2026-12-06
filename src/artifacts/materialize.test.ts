@@ -588,3 +588,54 @@ test('leaves the mode at the default and never chmods when executable is undefin
   })
   expect(rerun[0].result).toBe('unchanged')
 })
+
+test('declines a write whose grandparent is a regular file instead of throwing', () => {
+  // `.claude` is the user's regular file, so `.claude/hooks/x.sh` can have no home.
+  fs.writeFileSync(path.join(rootDir, '.claude'), 'not a directory\n')
+  const operations = emptyOperations()
+  operations.ensureDirs.push('.claude/hooks')
+  operations.writes.push({
+    rootRelativePath: '.claude/hooks/x.sh',
+    content: 'x\n',
+  })
+  operations.linkWrites.push({
+    rootRelativePath: '.claude/skills/demo',
+    target: '../../.agents/skills/demo',
+    acceptedTargets: [],
+  })
+
+  expect(materializeArtifacts({ operations, rootDir })).toEqual([
+    {
+      rootRelativePath: '.claude/hooks/x.sh',
+      operation: 'write',
+      result: 'declined',
+    },
+    {
+      rootRelativePath: '.claude/skills/demo',
+      operation: 'link',
+      result: 'declined',
+    },
+  ])
+  expect(fs.readFileSync(path.join(rootDir, '.claude'), 'utf8')).toBe(
+    'not a directory\n',
+  )
+})
+
+test('declines a write under a dangling symlinked ancestor instead of throwing', () => {
+  fs.symlinkSync('missing-target', path.join(rootDir, '.claude'))
+  const operations = emptyOperations()
+  operations.ensureDirs.push('.claude/hooks')
+  operations.writes.push({
+    rootRelativePath: '.claude/hooks/x.sh',
+    content: 'x\n',
+  })
+
+  expect(materializeArtifacts({ operations, rootDir })).toEqual([
+    {
+      rootRelativePath: '.claude/hooks/x.sh',
+      operation: 'write',
+      result: 'declined',
+    },
+  ])
+  expect(fs.readlinkSync(path.join(rootDir, '.claude'))).toBe('missing-target')
+})

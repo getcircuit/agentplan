@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { applyGenerateOutputs } from '../src/apply.ts'
 import { generate } from '../src/generate.ts'
-import type { AgentId } from '../src/agents/contract.ts'
+import type { HarnessId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
@@ -78,7 +78,7 @@ test('a splicer that mangles non-managed content is declined whole: file byte-id
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: { claudeCode: 'enabled', copilot: 'enabled' },
+        harnesses: { 'claude-code': 'enabled', copilot: 'enabled' },
         mcp: { linear: { url: 'https://linear.example' } },
       },
       null,
@@ -107,7 +107,7 @@ test('a splicer that mangles non-managed content is declined whole: file byte-id
   // write-time bug) and apply executes every surface.
   const result = generate({
     configPath,
-    detectedTargets: new Set<AgentId>(['claudeCode', 'copilot']),
+    detectedHarnesses: new Set<HarnessId>(['claude-code', 'copilot']),
   })
   if (result.dryRun) throw new Error('expected a non-dry-run result')
   const applyResult = applyGenerateOutputs({
@@ -136,13 +136,13 @@ test('a splicer that mangles non-managed content is declined whole: file byte-id
     lock.artifacts.some((entry) => entry.id === 'mcp-entries:copilot'),
   ).toBe(false)
 
-  // ...while the healthy claudeCode surface in the SAME run applied normally:
+  // ...while the healthy claude-code surface in the SAME run applied normally:
   // the decline is bounded to the buggy surface, not the run.
   const mcpOutcome = applyResult.ownedEntryOutcomes.find(
     (outcome) => outcome.rootRelativePath === '.mcp.json',
   )
   expect(mcpOutcome?.fileResult).toBe('applied')
   expect(
-    lock.artifacts.some((entry) => entry.id === 'mcp-entries:claudeCode'),
+    lock.artifacts.some((entry) => entry.id === 'mcp-entries:claude-code'),
   ).toBe(true)
 })

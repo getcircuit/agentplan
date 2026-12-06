@@ -1,14 +1,14 @@
 // Assembles the settings surface for a generate run: it
 // resolves the layer-tagged `extends` fold at `(to, key)` granularity, then plans
 // the owned-entry operations that splice the owned keys into their user-owned
-// target files. The direct analogue of `native-files-outputs.ts`, but the output
+// target files. The direct analogue of `harness-files-outputs.ts`, but the output
 // is owned-entry operations (co-authored, per-key) rather than whole-file writes.
 //
 // The apply half — executing the operations and building their post-execution
 // `settings-entries:<id>` ledger records — is the generic owned-entry path in
 // apply.ts; this module produces exactly the operations that path consumes. Its
 // diagnostics are fatal on an error member: the caller aborts before any write,
-// exactly as the nativeFiles and custom-agent surfaces do.
+// exactly as the harnessFiles and custom-agent surfaces do.
 
 import {
   configLayer,
@@ -18,10 +18,10 @@ import {
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import type { OwnedEntryOperation } from '../artifacts/owned-entry.ts'
 import type { SettingsMergeOperation } from './settings-merge.ts'
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { hasErrors } from '../diagnostics.ts'
-import type { UserConfig } from '../generate.ts'
+import type { UserConfig } from '../user-config-contract.ts'
 import { buildSettingsPlan } from './settings-plan.ts'
 import type { SettingsEntriesRetention } from './settings-plan.ts'
 import { resolveSettings } from './settings-resolve.ts'
@@ -76,7 +76,7 @@ function hasPriorSettingsRecords(previousArtifacts: OwnedArtifact[]): boolean {
  *
  * The extends fold reuses the same declared-config reader every other surface
  * uses, so a base config's settings entries are inherited identically to its
- * instructions, skills, MCP servers, and native files. `enabledTargets` is the
+ * instructions, skills, MCP servers, and harness files. `enabledHarnesses` is the
  * resolved harness gate `generate` already computed; a target whose owning harness
  * is disabled removes every key it previously owned (an all-removal operation, its
  * claim dropped) — the same disable lifecycle every other surface honors.
@@ -84,12 +84,12 @@ function hasPriorSettingsRecords(previousArtifacts: OwnedArtifact[]): boolean {
 function buildSettingsOutputs({
   rootDir,
   userConfig,
-  enabledTargets,
+  enabledHarnesses,
   previousArtifacts,
 }: {
   rootDir: string
   userConfig: UserConfig
-  enabledTargets: Set<AgentId>
+  enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
 }): SettingsOutputs | null {
   const diagnostics: Diagnostic[] = []
@@ -124,7 +124,7 @@ function buildSettingsOutputs({
 
   const plan = buildSettingsPlan({
     effective,
-    enabledTargets,
+    enabledHarnesses,
     previousArtifacts,
   })
 

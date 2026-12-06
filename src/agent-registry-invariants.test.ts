@@ -20,16 +20,16 @@ beforeEach(() => {
   vol.reset()
   fs.mkdirSync('/workspace', { recursive: true })
   // Default fake home carries the opencode marker so detection-defaulted MCP
-  // targets behave as the historical "opencode default-enabled" tests expect.
+  // surfaces behave as the historical "opencode default-enabled" tests expect.
   fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
 })
 
 import { generate } from './generate.ts'
 import {
-  AGENTS,
-  AGENT_IDS,
-  AGENT_MCP_TARGET_IDS,
-  agentNeedsBridge,
+  HARNESSES,
+  HARNESS_IDS,
+  MCP_HARNESS_IDS,
+  harnessNeedsBridge,
   customAgentsSurfaces,
   instructionSurfaces,
   mcpSurfaces,
@@ -39,8 +39,8 @@ import {
   surfaceWritePaths,
 } from './agents/index.ts'
 import { canonicalizeRootRelativePath } from './paths.ts'
-import type { Agent, Surface } from './agents/contract.ts'
-import { HARNESSES, projectHarnesses } from './harnesses.ts'
+import type { Harness, Surface } from './agents/contract.ts'
+import { HARNESS_BRIDGES, projectHarnessBridges } from './harnesses.ts'
 import { list } from './list.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
 import { OWNED_ENTRY_MCP_TARGET_IDS } from './mcp/owned-entry-targets.ts'
@@ -109,29 +109,29 @@ function mcpOwnedEntryRecords(lock: {
     }))
 }
 
-test('package registry projects to bridge keys MCP targets schema keys and runtime validation', () => {
-  // The bridge registry keys by AgentId for every agent owning a bridge surface
+test('package registry projects to bridge keys MCP harness ids schema keys and runtime validation', () => {
+  // The bridge registry keys by HarnessId for every harness owning a bridge surface
   // (a non-canonical instruction copy or a skills bridge).
-  const bridgeAgentIds = AGENTS.flatMap((agent) =>
-    agentNeedsBridge(agent) ? [agent.id] : [],
+  const bridgeHarnessIds = HARNESSES.flatMap((harness) =>
+    harnessNeedsBridge(harness) ? [harness.id] : [],
   )
 
-  expect(Object.keys(HARNESSES)).toEqual(bridgeAgentIds)
+  expect(Object.keys(HARNESS_BRIDGES)).toEqual(bridgeHarnessIds)
   // Every MCP surface is owned-entry: each is registered in the
   // owned-entry surface registry that drives materialization, and none owns a
   // whole file.
-  for (const { agent, surface } of mcpSurfaces()) {
-    // The declaring adapter is the coarse `targets.<agentId>` gate for every
+  for (const { harness, surface } of mcpSurfaces()) {
+    // The declaring adapter is the coarse `harnesses.<harnessId>` gate for every
     // surface it owns; surfaces carry only their independent identity.
-    expect(AGENT_IDS).toContain(agent.id)
+    expect(HARNESS_IDS).toContain(harness.id)
     // The surface is driven by the owned-entry planner, not a whole-file builder.
     expect(OWNED_ENTRY_MCP_TARGET_IDS.has(surface.surfaceId)).toBe(true)
   }
 
-  expect(AGENT_MCP_TARGET_IDS.every((id) => AGENT_IDS.includes(id))).toBe(true)
+  expect(MCP_HARNESS_IDS.every((id) => HARNESS_IDS.includes(id))).toBe(true)
 
-  const targetPreferences = Object.fromEntries(
-    AGENT_MCP_TARGET_IDS.map((targetId) => [targetId, 'disabled']),
+  const harnessPreferences = Object.fromEntries(
+    MCP_HARNESS_IDS.map((targetId) => [targetId, 'disabled']),
   )
 
   // The flat `mcp` map is the server registry; an empty one is valid.
@@ -143,7 +143,7 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: targetPreferences,
+      harnesses: harnessPreferences,
       mcp: {},
     },
   })
@@ -154,9 +154,11 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
     fs.readFileSync('/workspace/agentplan.schema.json', 'utf8'),
   )
 
-  // The gate spans every surface an agent owns, so the schema enumerates all
-  // agent ids, not just the MCP-target subset.
-  expect(Object.keys(schema.properties.targets.properties)).toEqual(AGENT_IDS)
+  // The gate spans every surface an harness owns, so the schema enumerates all
+  // harness ids, not just the MCP subset.
+  expect(Object.keys(schema.properties.harnesses.properties)).toEqual(
+    HARNESS_IDS,
+  )
   // mcp is now a bare server map: no nested targets/servers properties.
   expect(schema.properties.mcp.additionalProperties).toBeDefined()
 })
@@ -164,38 +166,38 @@ test('package registry projects to bridge keys MCP targets schema keys and runti
 test('every surface of a kind projects into that kind consumer view', () => {
   // The generalized single-source invariant: filtering the registry by surface
   // kind yields the consumer projection for that kind, with no parallel list to
-  // sync. An agent may own multiple surfaces of one kind; each projects, none
+  // sync. An harness may own multiple surfaces of one kind; each projects, none
   // is dropped. Replaces the old "no more than one bridge instruction" pin,
   // which exists only because the planner could keep one nullable bridge.
-  for (const agent of AGENTS) {
-    const harness = HARNESSES[agent.id]
+  for (const harness of HARNESSES) {
+    const bridges = HARNESS_BRIDGES[harness.id]
 
     // Each non-canonical instruction surface becomes a bridge row under the
-    // agent's harness entry, in registry order.
-    const bridgePaths = instructionSurfaces(agent)
+    // harness bridge entry, in registry order.
+    const bridgePaths = instructionSurfaces(harness)
       .filter((surface) => surface.path !== 'AGENTS.md')
       .map((surface) => surface.path)
 
     if (bridgePaths.length === 0) {
-      if (harness) expect(harness.instructions).toEqual([])
+      if (bridges) expect(bridges.instructions).toEqual([])
     } else {
-      expect(harness).toBeDefined()
-      expect(harness?.instructions.map((bridge) => bridge.path)).toEqual(
+      expect(bridges).toBeDefined()
+      expect(bridges?.instructions.map((bridge) => bridge.path)).toEqual(
         bridgePaths,
       )
     }
 
     // Every skills surface becomes one bridge row, in declaration order.
-    const skillPaths = skillsSurfaces(agent).map((surface) => surface.path)
+    const skillPaths = skillsSurfaces(harness).map((surface) => surface.path)
 
-    expect(harness?.skills.map((bridge) => bridge.path) ?? []).toEqual(
+    expect(bridges?.skills.map((bridge) => bridge.path) ?? []).toEqual(
       skillPaths,
     )
   }
 })
 
 test('a synthetic adapter projects multiple instruction and skills surfaces without loss', () => {
-  const synthetic: Agent = {
+  const synthetic: Harness = {
     id: 'pi',
     label: 'Synthetic',
     detection: null,
@@ -227,7 +229,7 @@ test('a synthetic adapter projects multiple instruction and skills surfaces with
     ],
   }
 
-  const harness = projectHarnesses([synthetic]).pi
+  const harness = projectHarnessBridges([synthetic]).pi
 
   expect(harness?.instructions).toEqual([
     { ledgerId: 'instructions:pi.instructions.one', path: 'ONE.md' },
@@ -253,8 +255,8 @@ test('reserved instruction basenames derive from the registry ambient surfaces',
   // independently here so a new ambient harness that is not picked up fails.
   const expected = [
     ...new Set(
-      AGENTS.flatMap((agent) =>
-        instructionSurfaces(agent)
+      HARNESSES.flatMap((harness) =>
+        instructionSurfaces(harness)
           .filter((surface) => surface.ambient)
           .map((surface) => surface.path.split('/').pop()),
       ),
@@ -298,7 +300,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
       sources: { instructions: [] },
       // Enable copilot too so the vscodeServers surface materializes and its
       // server secrets pass through the same lock/list/doctor projections.
-      targets: { claudeCode: 'enabled', copilot: 'enabled' },
+      harnesses: { 'claude-code': 'enabled', copilot: 'enabled' },
       mcp: {
         localSecret: {
           command: 'node',
@@ -335,8 +337,10 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   const listResult = list({ configPath })
   const doctorResult = doctor({ configPath })
 
-  expect(lock.harnesses.claudeCode).toEqual({ active: true, reason: 'config' })
-  expect(lock.harnesses.claude).toBeUndefined()
+  expect(lock.harnesses).toBeUndefined()
+  expect(
+    listResult?.harnesses.find((entry) => entry.id === 'claude-code'),
+  ).toMatchObject({ enabled: true, reason: 'config', bridge: 'written' })
 
   // The vscodeServers artifact was actually written under its `servers` root
   // key, proving the surface materialized and so its secrets really did flow
@@ -349,17 +353,17 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   expect(Object.keys(vscodeConfig)).toEqual(['servers'])
   expect(JSON.stringify(vscodeConfig)).not.toContain('mcpServers')
 
-  // The lock ledgers only owned artifacts; unowned targets get no entry and
+  // The lock ledgers only owned artifacts; unowned surfaces get no entry and
   // their state is recomputed live by list and doctor. No surface writes a
-  // whole-file `mcp:` record any longer: claudeCode, copilot, and
+  // whole-file `mcp:` record any longer: claude-code, copilot, and
   // opencode (all materialized here) each own only their server entries, so
   // `mcpLockEntries` (the `mcp:` whole-file filter) is empty.
-  expect(mcpLockEntries(lock).map((target) => target.targetId)).toEqual([])
+  expect(mcpLockEntries(lock).map((record) => record.targetId)).toEqual([])
   // Their ownership instead lands under `mcp-entries:<surfaceId>` owned-entry
   // records, each claiming the one server it materialized.
   const ownedEntryRecords = mcpOwnedEntryRecords(lock)
   expect(
-    ownedEntryRecords.find((record) => record.surfaceId === 'claudeCode'),
+    ownedEntryRecords.find((record) => record.surfaceId === 'claude-code'),
   ).toMatchObject({
     artifactPath: '.mcp.json',
     entryNames: ['copilotLocalSecret', 'copilotRemoteSecret', 'localSecret'],
@@ -375,7 +379,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
   ).toMatchObject({
     artifactPath: 'opencode.json',
     // opencode supports disabled entries, so disabledSecret is still claimed
-    // as a stub entry rather than omitted (unlike claudeCode/copilot above).
+    // as a stub entry rather than omitted (unlike claude-code/copilot above).
     entryNames: [
       'copilotLocalSecret',
       'copilotRemoteSecret',
@@ -383,17 +387,17 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
       'localSecret',
     ],
   })
-  // Every surface materialized here (claudeCode, copilot, opencode) is
-  // owned-entry, so its server rows surface as materialized owned-entry targets
+  // Every surface materialized here (claude-code, copilot, opencode) is
+  // owned-entry, so its server rows surface as materialized owned-entry harnesses
   // in the list projection rather than whole-file target rows.
-  expect(listResult?.mcp.materializedTargets).toEqual(
-    expect.arrayContaining(['claudeCode', 'copilot', 'opencode']),
+  expect(listResult?.mcp.materializedHarnesses).toEqual(
+    expect.arrayContaining(['claude-code', 'copilot', 'opencode']),
   )
 
   // No surface writes a whole-file `mcp:` record any longer;
-  // claudeCode, copilot, and opencode instead carry a per-entry hash for each
+  // claude-code, copilot, and opencode instead carry a per-entry hash for each
   // server they claimed under their `mcp-entries:<surfaceId>` record.
-  for (const surfaceId of ['claudeCode', 'copilot', 'opencode']) {
+  for (const surfaceId of ['claude-code', 'copilot', 'opencode']) {
     const record = ownedEntryRecords.find((r) => r.surfaceId === surfaceId)
     expect(record?.entryNames.length).toBeGreaterThan(0)
   }
@@ -401,7 +405,7 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
     artifacts: Array<{ id: string; entries?: Record<string, string> }>
   }
   const claudeCodeEntries = rawLock.artifacts.find(
-    (entry) => entry.id === 'mcp-entries:claudeCode',
+    (entry) => entry.id === 'mcp-entries:claude-code',
   )?.entries
   expect(claudeCodeEntries?.localSecret).toMatch(/^[a-f0-9]{64}$/)
   const copilotEntries = rawLock.artifacts.find(
@@ -470,23 +474,23 @@ test('every materializing surface contributes its write path to both the contain
   // Guard 1 (containment): the exhaustive switch classifies the settings write path.
   expect(surfaceWritePaths(syntheticSettings)).toContain(sentinelPath)
 
-  // Guard 2 (output-collision): register a synthetic agent bearing only the
+  // Guard 2 (output-collision): register a synthetic harness bearing only the
   // settings surface, then assert `materializedOutputs` enumerates its write path.
-  // Restored in `finally` so no other test observes the injected agent.
-  const syntheticAgent: Agent = {
+  // Restored in `finally` so no other test observes the injected harness.
+  const syntheticHarness: Harness = {
     id: 'pi',
     label: 'sentinel',
     detection: null,
     surfaces: [syntheticSettings],
   }
-  AGENTS.push(syntheticAgent)
+  HARNESSES.push(syntheticHarness)
   try {
     const labels = materializedOutputs('/workspace').map(
       (output) => output.label,
     )
     expect(labels).toContain(sentinelPath)
   } finally {
-    AGENTS.pop()
+    HARNESSES.pop()
   }
 })
 
@@ -522,8 +526,8 @@ test('no surface surfaceId contains a colon', () => {
   // so a colon in any surfaceId would corrupt id parsing. Instruction and skills
   // bridge ledger ids also embed surfaceId (`instructions:${surfaceId}`,
   // `skills-bridge:${surfaceId}`), so a colon there would produce ambiguous ids.
-  for (const agent of AGENTS) {
-    for (const surface of agent.surfaces) {
+  for (const harness of HARNESSES) {
+    for (const surface of harness.surfaces) {
       if (surface.kind === 'mcp' || surface.kind === 'customAgents') {
         expect(surface.surfaceId).not.toContain(':')
       }

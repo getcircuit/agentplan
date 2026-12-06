@@ -141,7 +141,7 @@ test('a literal mixed with a reference still flags, for every surface syntax', (
   // verbatim. One mixed Authorization header per surface, each written in that
   // surface's OWN reference syntax.
   const mixedBySurface: Array<[string, string]> = [
-    ['claudeCode', 'Bearer sk-verysecretliteral123 ${LINEAR_TOKEN}'],
+    ['claude-code', 'Bearer sk-verysecretliteral123 ${LINEAR_TOKEN}'],
     ['cursor', 'Bearer sk-verysecretliteral123 ${env:LINEAR_TOKEN}'],
     ['copilot', 'Bearer sk-verysecretliteral123 ${input:linear-token}'],
     ['gemini', 'Bearer sk-verysecretliteral123 $LINEAR_TOKEN'],
@@ -175,7 +175,7 @@ test('pure references, including scheme glue and punctuation joins, pass under c
   expect(
     scanManagedEntryForSecrets(
       { headers: { Authorization: 'Bearer ${LINEAR_TOKEN}' } },
-      envReference('claudeCode'),
+      envReference('claude-code'),
     ),
   ).toEqual([])
   // Multiple references joined by punctuation only: nothing literal remains.

@@ -14,7 +14,7 @@ import {
 } from './generate-workspace.ts'
 import * as sourceGuard from './guard-materializable-sources.ts'
 import * as customAgents from './custom-agents/generate.ts'
-import * as nativeFiles from './native-files-outputs.ts'
+import * as harnessFiles from './harness-files-outputs.ts'
 import * as settings from './settings/settings-outputs.ts'
 import { generateSkills } from './skills/index.ts'
 import { isRecord } from './validation.ts'
@@ -41,8 +41,8 @@ function workspace() {
   const config = {
     sources: { instructions: [], skills: { global: ['skills'] } },
     skills: { '*': 'enabled' },
-    targets: {
-      claudeCode: 'disabled',
+    harnesses: {
+      'claude-code': 'disabled',
       codex: 'disabled',
       cursor: 'disabled',
       junie: 'disabled',
@@ -103,7 +103,7 @@ test.each(['disable', 'clean'])(
 
     expect(generateSkillsWorkspace(fixture).ok).toBe(true)
     expect(fs.existsSync(fixture.runtimePath)).toBe(true)
-    expect(readObject(fixture.lockPath)).toMatchObject({ schemaVersion: 1 })
+    expect(readObject(fixture.lockPath)).toMatchObject({ schemaVersion: 2 })
     expect(readObject(fixture.schemaPath)).toHaveProperty('properties.skills')
     expect(fs.existsSync(path.join(fixture.root, 'AGENTS.md'))).toBe(false)
 
@@ -185,11 +185,14 @@ test('an unreadable lock prevents every skills write', () => {
 })
 
 test.each([
-  '{}',
-  '{"schemaVersion":2,"instructions":{"sources":[]},"harnesses":{},"artifacts":[{"id":"native-file:notes","path":"notes.md","kind":"native-file","contentHash":"abc"}]}',
+  ['{}', 'Restore it from version control, or delete it'],
+  [
+    '{"schemaVersion":99,"instructions":{"sources":[]},"artifacts":[{"id":"harness-file:notes","path":"notes.md","kind":"harness-file","contentHash":"abc"}]}',
+    "schemaVersion 99 from a newer agentplan (this version writes 2). Upgrade agentplan with 'agentplan update'",
+  ],
 ])(
-  'a lock from another version stops skills generate and keeps every record: %s',
-  (lockBytes) => {
+  'a lock that is unreadable or from a newer version stops skills generate and keeps every record: %s',
+  (lockBytes, guidance) => {
     const fixture = workspace()
 
     fs.writeFileSync(fixture.lockPath, lockBytes)
@@ -198,10 +201,29 @@ test.each([
     const result = generateSkillsWorkspace(fixture)
 
     expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.error).toContain('agentplan generate')
+    if (!result.ok) expect(result.error).toContain(guidance)
     expect(snapshot(fixture.root)).toEqual(before)
   },
 )
+
+test('a lock from agentplan 1.x stops skills generate, names the version and keeps every record', () => {
+  const fixture = workspace()
+
+  fs.writeFileSync(
+    fixture.lockPath,
+    '{"schemaVersion":1,"instructions":{"sources":[]},"harnesses":{},"artifacts":[{"id":"native-file:notes","path":"notes.md","kind":"native-file","contentHash":"abc"}]}',
+  )
+  const before = snapshot(fixture.root)
+
+  const result = generateSkillsWorkspace(fixture)
+
+  expect(result.ok).toBe(false)
+  if (!result.ok) {
+    expect(result.error).toContain('schemaVersion 1 from an older agentplan')
+    expect(result.error).toContain('Run agentplan generate')
+  }
+  expect(snapshot(fixture.root)).toEqual(before)
+})
 
 test.each(['{', '{"properties":[]}'])(
   'an invalid schema prevents every skills write: %s',
@@ -393,7 +415,7 @@ test('the CLI skills generator enforces the shared source guard and dry-run beha
   expect(snapshot(fixture.root)).toEqual(unsafeBefore)
 })
 
-test.each(['custom agents', 'native files', 'settings'])(
+test.each(['custom agents', 'harness files', 'settings'])(
   'a base unavailable during the %s read preserves every generated surface',
   (surface) => {
     const fixture = workspace()
@@ -413,7 +435,7 @@ test.each(['custom agents', 'native files', 'settings'])(
       sources: {
         ...fixture.config.sources,
         customAgents: ['agents'],
-        files: [{ from: 'statusline.sh', to: '.claude/statusline.sh' }],
+        harnessFiles: [{ from: 'statusline.sh', to: '.claude/statusline.sh' }],
         settings: [
           {
             from: 'settings.json',
@@ -431,7 +453,7 @@ test.each(['custom agents', 'native files', 'settings'])(
         ...fixture.config,
         sources: {},
         extends: 'base.jsonc',
-        targets: { ...fixture.config.targets, claudeCode: 'enabled' },
+        harnesses: { ...fixture.config.harnesses, 'claude-code': 'enabled' },
       }),
     )
     const generated = generateWorkspace(fixture)
@@ -462,10 +484,10 @@ test.each(['custom agents', 'native files', 'settings'])(
       vi.spyOn(customAgents, 'generateCustomAgents').mockImplementation(
         (options) => withoutBase(() => generate(options)),
       )
-    } else if (surface === 'native files') {
-      const build = nativeFiles.buildNativeFilesOutputs
+    } else if (surface === 'harness files') {
+      const build = harnessFiles.buildHarnessFilesOutputs
 
-      vi.spyOn(nativeFiles, 'buildNativeFilesOutputs').mockImplementation(
+      vi.spyOn(harnessFiles, 'buildHarnessFilesOutputs').mockImplementation(
         (options) => withoutBase(() => build(options)),
       )
     } else {
@@ -490,7 +512,10 @@ test.each(['custom agents', 'native files', 'settings'])(
   },
 )
 
-test.each([nativeFiles.buildNativeFilesOutputs, settings.buildSettingsOutputs])(
+test.each([
+  harnessFiles.buildHarnessFilesOutputs,
+  settings.buildSettingsOutputs,
+])(
   'an inherited error survives a surface with no current or prior artifacts',
   (build) => {
     const fixture = workspace()
@@ -498,7 +523,7 @@ test.each([nativeFiles.buildNativeFilesOutputs, settings.buildSettingsOutputs])(
     const result = build({
       rootDir: fixture.root,
       userConfig: { extends: 'missing.jsonc' },
-      enabledTargets: new Set(),
+      enabledHarnesses: new Set(),
       previousArtifacts: [],
     })
 

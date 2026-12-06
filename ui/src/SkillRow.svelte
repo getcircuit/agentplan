@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One selectable skill row in a namespace group's body: identity on the left
+  // One selectable skill row in a source root group's body: identity on the left
   // (the provenance marker, the name, and the rule chip Badge only when a
   // non-obvious rule governs it), the enable Switch on the fixed right rail. The
   // row IS the selectable item, so it is a single `role="button"` element;
@@ -9,6 +9,7 @@
   import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import Provenance from './lib/Provenance.svelte'
+  import { store } from './store.svelte'
   import { skillKey, ruleChip } from './skills'
   import type { Skill } from './types'
 
@@ -31,7 +32,7 @@
   } = $props()
 
   const key = $derived(skillKey(skill))
-  const chip = $derived(ruleChip(skill.reason ?? undefined))
+  const chip = $derived(ruleChip(skill.reason ?? undefined, store.groupKeyOf(skill)))
 </script>
 
 <div

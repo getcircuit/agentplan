@@ -9,10 +9,10 @@ import type {
   ResolvedState,
   Skill,
   Skillset,
-  Target,
+  Harness,
 } from './types'
 import * as select from './store-selectors'
-import { ambientGroupState, anchorId, collectIssues, indexPreferences, mcpIntentKey, optimisticOn, skillIntentKey, skillsetIntentKey, targetIntentKey, targetReallyOn } from './store-selectors';
+import { ambientGroupState, anchorId, collectIssues, indexPreferences, mcpIntentKey, optimisticOn, skillIntentKey, skillsetIntentKey, harnessIntentKey, harnessReallyOn } from './store-selectors';
 import type { GroupRule, Issue, SectionId } from './store-selectors';
 
 export type { SectionId, GroupRule, Issue }
@@ -108,7 +108,7 @@ class Store {
   /** key -> rule, for O(1) group-rule and override lookups. */
   public preferenceByKey = $derived.by(() => indexPreferences(this.preferences))
 
-  /** agentId -> human harness name, sourced from config.targets. */
+  /** harnessId -> human harness name, sourced from config.harnesses. */
   public harnessLabels = $derived.by(() => select.harnessLabels(this.state))
 
   /** Every issue across every section, the one source of truth for problems. */
@@ -120,7 +120,7 @@ class Store {
   /** Per-section counts shown next to each sidebar destination. */
   public counts = $derived.by(() => select.sectionCounts(this.state))
 
-  /** Skills grouped by namespace, sorted, after the text filter and facets. */
+  /** Skills grouped by source root in declared order, after the text filter and facets. */
   public skillGroups = $derived.by(() =>
     select.skillGroups(this.state, this.skillFilter, this.skillFacets, this.optimistic),
   )
@@ -133,7 +133,7 @@ class Store {
   /** The member skills of each skillset, keyed by set name. */
   public skillsetMembers = $derived.by(() => select.skillsetMembers(this.state))
 
-  /** Names of MCP servers whose materialized artifact diverged from the plan. */
+  /** Names of MCP servers whose materialized artifact drifted from the plan. */
   public driftedMcpServers = $derived.by(() => select.driftedMcpServers(this.state))
 
   /** True once the user has no skills, mcp, or sources of their own. */
@@ -211,12 +211,15 @@ class Store {
 
   /**
    * Collapses or expands the skill groups under the controls bar (the skillsets
-   * block and every namespace group). Sources sits ABOVE the bar and is left
+   * block and every source root group). Sources sits ABOVE the bar and is left
    * untouched, so its open/closed state is preserved across a collapse-all.
    */
   public setAllSkillGroupsCollapsed(collapsed: boolean) {
     const next = new Set(this.collapsedGroups)
-    const keys = ['skillsets', ...this.skillGroups.map((group) => `ns:${  group.namespace}`)]
+    const keys = [
+      'skillsets',
+      ...this.skillGroups.map((group) => select.skillGroupCollapseKey(group.sourceRoot)),
+    ]
 
     for (const key of keys) {
       if (collapsed) next.add(key)
@@ -227,8 +230,8 @@ class Store {
   }
 
   /** Human harness name for an agent id, falling back to the id when unknown. */
-  public harnessLabel(agentId: string): string {
-    return this.harnessLabels.get(agentId) ?? agentId
+  public harnessLabel(harnessId: string): string {
+    return this.harnessLabels.get(harnessId) ?? harnessId
   }
 
   // Effective on/off readers: the pending optimistic intent when present, else
@@ -243,8 +246,8 @@ class Store {
     return optimisticOn(this.optimistic, skillsetIntentKey(skillset.name), skillset.state === 'enabled')
   }
 
-  public targetOn(target: Target): boolean {
-    return optimisticOn(this.optimistic, targetIntentKey(target.agentId), targetReallyOn(target))
+  public harnessOn(harness: Harness): boolean {
+    return optimisticOn(this.optimistic, harnessIntentKey(harness.harnessId), harnessReallyOn(harness))
   }
 
   public mcpOn(server: McpServer): boolean {
@@ -287,7 +290,7 @@ class Store {
    */
   public toggleGroupRule(key: string, display: GroupRule) {
     const ambient = ambientGroupState(this.state, key)
-    const target: 'enabled' | 'disabled' =
+    const next: 'enabled' | 'disabled' =
       display === 'on'
         ? 'disabled'
         : display === 'off'
@@ -296,12 +299,17 @@ class Store {
             ? 'disabled'
             : 'enabled'
 
-    return this.setGroupRule(key, target)
+    return this.setGroupRule(key, next)
   }
 
-  /** The tri-state a group master shows for a wildcard key (`<ns>:*`, `source:`). */
+  /** The tri-state a group master shows for a source root's path glob key. */
   public groupRule(key: string, childOns: boolean[]): GroupRule {
     return select.groupRule(this.preference(key), childOns)
+  }
+
+  /** The path glob key of the group a skill sits under, or null outside every declared root. */
+  public groupKeyOf(skill: Skill): string | null {
+    return select.groupKeyOf(this.state, skill)
   }
 
   /** The skills a source root loads (those core tagged with this root as their source root). */
@@ -329,9 +337,9 @@ class Store {
     return skill.reason?.pattern ?? null
   }
 
-  /** Whether a target is a user-set gate (an "edited" harness row). */
-  public isTargetOverridden(target: Target): boolean {
-    return target.provenance === 'user'
+  /** Whether a harness gate is user-set (an "edited" harness row). */
+  public isHarnessOverridden(harness: Harness): boolean {
+    return harness.provenance === 'user'
   }
 
   /** How a skillset member's state is currently decided, for the expanded set row. */
@@ -350,7 +358,7 @@ class Store {
     // In the master-detail sections selection drives the detail, so an issue that
     // points at a skill row must select it: the detail is what scrolls into view
     // and flashes. Resolve the anchor back to a skill by its stable key and select
-    // it, then reveal its namespace group so the row is on screen too.
+    // it, then reveal its source root group so the row is on screen too.
     if (issue.section === 'skills' && issue.anchor) {
       const skill = this.state?.config.skills.find(
         (candidate) => anchorId('skills', select.skillKeyOf(candidate)) === issue.anchor,
@@ -358,10 +366,10 @@ class Store {
 
       if (skill) {
         this.selected = { ...this.selected, skills: select.skillKeyOf(skill) }
-        const namespace = skill.namespace ?? 'other'
+        const groupKey = select.skillGroupCollapseKey(skill.sourceRoot ?? null)
 
         this.collapsedGroups = new Set(
-          [...this.collapsedGroups].filter((key) => key !== `ns:${  namespace}`),
+          [...this.collapsedGroups].filter((key) => key !== groupKey),
         )
       }
     }
@@ -411,15 +419,15 @@ class Store {
     ])
   }
 
-  public setTarget(agentId: string, state: 'enabled' | 'disabled') {
-    return this.mutate({ kind: 'target.set', agentId, state }, [
-      targetIntentKey(agentId), state === 'enabled',
+  public setHarness(harnessId: string, state: 'enabled' | 'disabled') {
+    return this.mutate({ kind: 'harness.set', harnessId, state }, [
+      harnessIntentKey(harnessId), state === 'enabled',
     ])
   }
 
   /** Removes the user gate for a harness, reverting it to the inherited default. */
-  public unsetTarget(agentId: string) {
-    return this.mutate({ kind: 'target.unset', agentId })
+  public unsetHarness(harnessId: string) {
+    return this.mutate({ kind: 'harness.unset', harnessId })
   }
 
   public addSkillSource(exposure: Exposure, path: string) {
@@ -439,11 +447,11 @@ class Store {
     return this.mutate({ kind: 'source.instruction.add', pattern })
   }
 
-  public removeInstructionSource(pattern: string, targets?: string[]) {
+  public removeInstructionSource(pattern: string, harnesses?: string[]) {
     return this.mutate({
       kind: 'source.instruction.remove',
       pattern,
-      ...(targets ? { targets } : {}),
+      ...(harnesses && { harnesses }),
     })
   }
 

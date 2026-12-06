@@ -17,8 +17,8 @@ import {
   declineWholeOperation,
   executeFileSteps,
 } from './artifacts/owned-entry.ts'
-import { deriveNativeFileLedger } from './artifacts/native-file-ledger.ts'
-import type { NativeFileArtifact } from './artifacts/native-file-ledger.ts'
+import { deriveHarnessFileLedger } from './artifacts/harness-file-ledger.ts'
+import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
 import type {
   FileStep,
   OwnedEntryOperation,
@@ -37,10 +37,7 @@ import { retainDatetimeDeclinedEntryHashes } from './settings/settings-plan.ts'
 import type { SettingsEntriesRetention } from './settings/settings-plan.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import { deriveInstructionLedger } from './artifacts/instruction-ledger.ts'
-import {
-  materializeManagedPackages,
-  removeLegacySkillPackages,
-} from './skills/runtime-artifacts.ts'
+import { materializeManagedPackages } from './skills/runtime-artifacts.ts'
 import type { SkillRuntimePlan } from './skills/runtime-artifacts.ts'
 import {
   isCaseInsensitiveFilesystem,
@@ -49,6 +46,13 @@ import {
 } from './paths.ts'
 import type { GenerateResult } from './generate.ts'
 import { buildUserSchema, UserFacingError } from './generate.ts'
+import {
+  foreignLockVersionText,
+  LOCK_SCHEMA_VERSION,
+  newerLockRefusal,
+  readLock,
+  unreadableLockRefusal,
+} from './lock.ts'
 import type { Lock } from './lock.ts'
 import { error } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -79,20 +83,20 @@ type CustomAgentsOutputs = {
 }
 
 /**
- * The slice of the native-files surface the transaction needs. Unlike
- * custom-agents this carries NO plan-derived ledger: native files use normal
+ * The slice of the harness-files surface the transaction needs. Unlike
+ * custom-agents this carries NO plan-derived ledger: harness files use normal
  * whole-file operations (standard executor) but an OUTCOME-based ledger, like
  * owned-entries — a declined squatter or a drifted file must not be recorded.
  * So `operations` executes through the standard surface loop, then the ledger
  * is rebuilt here from `desired`, `prior`, and the write/removal outcomes via
- * `deriveNativeFileLedger`. Structural on purpose.
+ * `deriveHarnessFileLedger`. Structural on purpose.
  */
-type NativeFilesOutputs = {
+type HarnessFilesOutputs = {
   operations: ArtifactOperations
   /** What the plan wanted to write; its proof is recorded only on success. */
-  desired: NativeFileArtifact[]
-  /** The prior lock's native-file records, for the retain/drop transitions. */
-  prior: NativeFileArtifact[]
+  desired: HarnessFileArtifact[]
+  /** The prior lock's harness-file records, for the retain/drop transitions. */
+  prior: HarnessFileArtifact[]
 }
 
 /**
@@ -143,10 +147,10 @@ type ApplyResult = {
   /** Outcomes for the custom-agent files (per-harness writes, stale removals). */
   customAgentOutcomes: ArtifactOutcome[]
   /**
-   * Outcomes for the native-file surface (whole-file writes and stale removals).
-   * Empty when no `nativeFiles` are configured and none were previously owned.
+   * Outcomes for the harness-file surface (whole-file writes and stale removals).
+   * Empty when no `harnessFiles` are configured and none were previously owned.
    */
-  nativeFileOutcomes: ArtifactOutcome[]
+  harnessFileOutcomes: ArtifactOutcome[]
   /**
    * Per-file outcomes for grouped owned-entry operations (per-entry splices into
    * user-owned native config files). Populated by the MCP surface and the
@@ -201,7 +205,7 @@ type ApplyResult = {
  * Applies a successful generate run to disk, in this order: the user config
  * (only when it was just created), the cross-surface disjointness preflight,
  * the MCP artifacts, the harness surfaces (canonical instructions, instruction
- * bridges, skills bridge symlinks), the custom-agent files, the native files, the skills runtime, the
+ * bridges, skills bridge symlinks), the custom-agent files, the harness files, the skills runtime, the
  * unified lock, and the schema. The preflight runs BEFORE any output is written,
  * so a cross-surface path collision (e.g. a native `to` colliding with a
  * custom-agent output) aborts with nothing on disk. The lock write follows every artifact write,
@@ -209,25 +213,26 @@ type ApplyResult = {
  * artifacts but never a lock that claims something that was not written. A
  * test pins this order; keep the lock write last.
  *
- * After a mid-run kill, rerun `agentplan generate`. Instruction files whose
- * bytes match the output are adopted again. Native files and MCP or settings
- * entries need a lock record to be claimed, so the next run treats an
- * unclaimed one as the user's and warns; delete it by hand to let agentplan
- * write it again.
+ * After a mid-run kill, rerun `agentplan generate`. Instruction files and
+ * skills bridge links that match the output, and skill packages that carry an
+ * `.agentplan-owned` marker, are adopted again. Custom-agent files, harness
+ * files and MCP or settings entries need a lock record to be claimed, so the
+ * next run treats an unclaimed one as the user's and warns; delete it by hand
+ * to let agentplan write it again.
  */
 function applyGenerateOutputs({
   configPath,
   result,
   skillOutputs,
   customAgentsOutputs,
-  nativeFilesOutputs,
+  harnessFilesOutputs,
   settingsOutputs,
 }: {
   configPath: string
   result: GenerateResult
   skillOutputs: SkillOutputs | null
   customAgentsOutputs?: CustomAgentsOutputs | null
-  nativeFilesOutputs?: NativeFilesOutputs | null
+  harnessFilesOutputs?: HarnessFilesOutputs | null
   settingsOutputs?: SettingsOutputs | null
 }): ApplyResult {
   if (result.dryRun) {
@@ -258,15 +263,15 @@ function applyGenerateOutputs({
           },
         ]
       : []),
-    ...(nativeFilesOutputs
+    ...(harnessFilesOutputs
       ? [
           {
-            // Native files are normal whole-file operations but an empty
+            // Harness files are normal whole-file operations but an empty
             // plan-derived ledger: their records are built AFTER execution from
-            // outcomes (deriveNativeFileLedger), so a declined squatter or a
+            // outcomes (deriveHarnessFileLedger), so a declined squatter or a
             // drifted file is never recorded.
-            surfaceId: 'native-files',
-            operations: nativeFilesOutputs.operations,
+            surfaceId: 'harness-files',
+            operations: harnessFilesOutputs.operations,
             ledger: [],
             diagnostics: [],
           },
@@ -302,20 +307,20 @@ function applyGenerateOutputs({
       : []),
   ]
 
-  // Preflight BEFORE any output (including AGENTS.md) is written: a native-file
+  // Preflight BEFORE any output (including AGENTS.md) is written: a harness-file
   // `to` colliding with a custom-agent output must abort with nothing on disk,
   // not after AGENTS.md has already landed. This assertion previously ran after
   // the AGENTS.md write below — a latent ordering bug, harmless only because the
   // existing surfaces were already disjoint. Hoisted above the write, with
-  // native files folded into the checked set.
+  // harness files folded into the checked set.
   //
   // The check case-FOLDS its keys when the workspace filesystem is
   // case-insensitive, but only when the native surface is active: that is the
   // only surface whose targets can alias a custom-agent output by case alone
   // (its `to` is a free-form config path, not a registry-derived one). Probing
   // otherwise would add an unconditional temp-file write to every run for no
-  // gain, so a run without native files stays byte-for-byte identical to before.
-  const caseInsensitive = nativeFilesOutputs
+  // gain, so a run without harness files stays byte-for-byte identical to before.
+  const caseInsensitive = harnessFilesOutputs
     ? isCaseInsensitiveFilesystem(rootDir)
     : false
 
@@ -387,7 +392,9 @@ function applyGenerateOutputs({
         )
       }
 
-      const record = buildOwnedEntryLedgerRecord(operation, outcome)
+      const record = buildOwnedEntryLedgerRecord(operation, outcome, {
+        retainOnFileDecline: surface.surfaceId === 'mcp',
+      })
       if (record) ownedEntryLedger.push(record)
     }
 
@@ -471,15 +478,15 @@ function applyGenerateOutputs({
     instructionAndHarnessOutcomes,
   )
   const customAgentOutcomes = outcomesBySurface.get('customAgents') ?? []
-  const nativeFileOutcomes = outcomesBySurface.get('native-files') ?? []
+  const harnessFileOutcomes = outcomesBySurface.get('harness-files') ?? []
 
-  // The native-file ledger is built from execution OUTCOMES, not the plan: a
+  // The harness-file ledger is built from execution OUTCOMES, not the plan: a
   // declined squatter or a drifted file must not be recorded, and a declined
   // update must retain its prior record. The
   // surface's own SurfacePlan.ledger is empty for exactly this reason.
-  const nativeFileLedger = nativeFilesOutputs
-    ? deriveNativeFileLedger(
-        splitNativeFileOutcomes(nativeFilesOutputs, nativeFileOutcomes),
+  const harnessFileLedger = harnessFilesOutputs
+    ? deriveHarnessFileLedger(
+        splitHarnessFileOutcomes(harnessFilesOutputs, harnessFileOutcomes),
       )
     : []
 
@@ -504,7 +511,9 @@ function applyGenerateOutputs({
         ...(skillOutputs
           ? ownedSkillLedger(skillOutputs.runtime.ledger, skillOutcomes)
           : []),
-        ...(customAgentsOutputs ? customAgentsOutputs.ledger : []),
+        ...(customAgentsOutputs
+          ? ownedCustomAgentLedger(customAgentsOutputs, customAgentOutcomes)
+          : []),
         // Owned-entry records are built from post-execution outcomes above, so
         // they are appended here rather than sourced from result.lock.artifacts
         // (which is plan-derived and carries no owned-entry records). A disabled
@@ -512,9 +521,9 @@ function applyGenerateOutputs({
         // so its record is rebuilt from the removal outcomes (or absent when every
         // key left), exactly like every other surface — nothing is threaded past.
         ...ownedEntryLedger,
-        // Native-file records are likewise outcome-derived (built above), so
+        // Harness-file records are likewise outcome-derived (built above), so
         // they join the ledger here.
-        ...nativeFileLedger,
+        ...harnessFileLedger,
       ]
     : []
 
@@ -550,7 +559,7 @@ function applyGenerateOutputs({
     harnessOutcomes,
     skillOutcomes,
     customAgentOutcomes,
-    nativeFileOutcomes,
+    harnessFileOutcomes,
     ownedEntryOutcomes,
     agentsOutcome,
     settingsDeclinedDiagnostics,
@@ -713,19 +722,19 @@ function settingsWriteDeclinedDiagnostic(
 }
 
 /**
- * Splits the native-file surface's raw outcomes into the write-outcome and
- * removal-outcome lists {@link deriveNativeFileLedger} expects, translating the
+ * Splits the harness-file surface's raw outcomes into the write-outcome and
+ * removal-outcome lists {@link deriveHarnessFileLedger} expects, translating the
  * executor's `rootRelativePath` to the ledger's `path`. A write outcome is any
  * outcome whose path the plan intended to write (`desired`); a removal outcome
  * is any outcome whose path the plan scheduled for removal. The two sets are
  * disjoint by construction (the planner never both writes and removes a path).
  */
-function splitNativeFileOutcomes(
-  outputs: NativeFilesOutputs,
+function splitHarnessFileOutcomes(
+  outputs: HarnessFilesOutputs,
   outcomes: ArtifactOutcome[],
 ): {
-  prior: NativeFileArtifact[]
-  desired: NativeFileArtifact[]
+  prior: HarnessFileArtifact[]
+  desired: HarnessFileArtifact[]
   writeOutcomes: { path: string; result: ArtifactOutcome['result'] }[]
   removalOutcomes: { path: string; result: ArtifactOutcome['result'] }[]
 } {
@@ -959,9 +968,9 @@ function wholeFilePaths(surface: SurfacePlan): string[] {
  * skill-owned ledger entries, and merge the skill schema property. A fresh
  * workspace receives the same canonical lock and schema shapes as full generate.
  *
- * A lock that is not the schemaVersion 1 shape stops the run before any write.
- * Full generate can re-establish every surface from such a lock; this
- * skills-only run would have to drop the other surfaces' ownership records.
+ * A lock that is unreadable or from another version stops the run before any
+ * write: this skills-only run would have to drop the other surfaces'
+ * ownership records. Full generate rebuilds ownership from an older lock.
  */
 function applySkillOutputs(
   configPath: string,
@@ -971,30 +980,34 @@ function applySkillOutputs(
 
   const rootDir = path.dirname(path.resolve(configPath))
   const lockPath = siblingGeneratedPath(configPath, 'lock.json')
-  const freshLock = {
-    schemaVersion: 1,
-    instructions: { sources: [] },
-    harnesses: {},
-    artifacts: [],
-  } satisfies Lock
-  let parsedLock: unknown = freshLock
+  const lockRead = readLock(lockPath)
 
-  if (fs.existsSync(lockPath)) {
-    try {
-      parsedLock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
-    } catch {
-      throw new UserFacingError(
-        `Cannot read ${lockPath}. Restore a valid lock before generating skills.`,
-      )
-    }
-  }
-
-  if (!isSupportedLock(parsedLock)) {
+  if (lockRead.status === 'unreadable') {
     throw new UserFacingError(
-      `${lockPath} has an unrecognized schemaVersion or shape. Run agentplan generate to re-establish ownership, then generate skills again.`,
+      `${unreadableLockRefusal(lockPath)} No files were written.`,
     )
   }
-  const lock = parsedLock
+
+  if (lockRead.status === 'newer-version') {
+    throw new UserFacingError(
+      `${newerLockRefusal(lockPath, lockRead.schemaVersion)} No files were written.`,
+    )
+  }
+
+  if (lockRead.status === 'older-version') {
+    throw new UserFacingError(
+      `${lockPath} has ${foreignLockVersionText(lockRead.schemaVersion)}. Run agentplan generate to rebuild ownership, then generate skills again. No files were written.`,
+    )
+  }
+
+  const lock =
+    lockRead.status === 'current'
+      ? { ...lockRead.document, artifacts: lockRead.rawArtifacts }
+      : ({
+          schemaVersion: LOCK_SCHEMA_VERSION,
+          instructions: { sources: [] },
+          artifacts: [],
+        } satisfies Lock)
 
   const previousSkills = lock.artifacts.filter(
     (entry) =>
@@ -1062,20 +1075,6 @@ function applySkillOutputs(
   }
 }
 
-/** Reports whether a parsed lock has the schemaVersion 1 shape this version writes. */
-function isSupportedLock(
-  lock: unknown,
-): lock is Record<string, unknown> & { artifacts: unknown[] } {
-  return (
-    isRecord(lock) &&
-    lock.schemaVersion === 1 &&
-    isRecord(lock.instructions) &&
-    Array.isArray(lock.instructions.sources) &&
-    isRecord(lock.harnesses) &&
-    Array.isArray(lock.artifacts)
-  )
-}
-
 /** Returns the schema with the skills property merged in, when there is one. */
 function withSkillsSchemaProperty(
   schema: Record<string, unknown>,
@@ -1116,28 +1115,48 @@ function ownedSkillLedger(
 }
 
 /**
- * Executes the skills runtime plan: legacy package cleanup, then the ops.
- * Returns one outcome per change so the generate report can describe the
- * skills runtime symmetrically with the other surfaces. Legacy package
- * removals are surfaced as applied 'remove' outcomes.
+ * The custom-agent ledger entries agentplan owns after apply. A planned entry
+ * is recorded only when its write was applied or unchanged. A declined write
+ * means the file on disk is not what agentplan wrote: the prior claim is kept
+ * when there was one, so the edited file stays reported as drifted, and a file
+ * agentplan never claimed stays the user's.
+ */
+function ownedCustomAgentLedger(
+  outputs: CustomAgentsOutputs,
+  outcomes: ArtifactOutcome[],
+): OwnedArtifact[] {
+  const declined = new Set(
+    outcomes
+      .filter((outcome) => outcome.result === 'declined')
+      .map((outcome) => outcome.rootRelativePath),
+  )
+  const priorHashByPath = new Map(
+    outputs.operations.writes.map((write) => [
+      write.rootRelativePath,
+      write.previousContentHash,
+    ]),
+  )
+
+  return outputs.ledger.flatMap((entry): OwnedArtifact[] => {
+    if (!declined.has(entry.path)) return [entry]
+
+    const priorHash = priorHashByPath.get(entry.path)
+
+    if (entry.kind !== 'file' || priorHash === undefined) return []
+
+    return [{ ...entry, contentHash: priorHash }]
+  })
+}
+
+/**
+ * Executes the skills runtime plan: package writes and removals, then the
+ * operations. Returns one outcome per change so the generate report can
+ * describe the skills runtime symmetrically with the other surfaces.
  */
 function applySkillRuntime(
   rootDir: string,
   runtime: SkillRuntimePlan,
 ): ArtifactOutcome[] {
-  const legacyRemoved = removeLegacySkillPackages(
-    rootDir,
-    runtime.legacyRemovals,
-  )
-
-  const legacyOutcomes: ArtifactOutcome[] = legacyRemoved.map(
-    (relativePath) => ({
-      rootRelativePath: relativePath,
-      operation: 'remove',
-      result: 'applied',
-    }),
-  )
-
   const packageOutcomes = materializeManagedPackages({
     rootDir,
     writes: runtime.packageWrites,
@@ -1149,30 +1168,7 @@ function applySkillRuntime(
     rootDir,
   })
 
-  return [...legacyOutcomes, ...packageOutcomes, ...runtimeOutcomes]
-}
-
-/**
- * Reads the previous ownership ledger from the lock's artifacts section, for
- * callers outside the instructions engine (the skills generator). Entries
- * missing their proof field are reporting residue and are dropped.
- */
-function readLockOwnedArtifacts(configPath: string): OwnedArtifact[] {
-  const lockPath = siblingGeneratedPath(configPath, 'lock.json')
-
-  if (!fs.existsSync(lockPath)) return []
-  try {
-    const lock: unknown = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
-
-    // Route through the canonical parser so the same root-containment guard
-    // (parseOwnedArtifacts drops paths that escape the root) applies here as
-    // in the instructions engine; a second hand-rolled parser previously
-    // omitted that guard, letting a crafted lock path remove a file outside
-    // the workspace during cleanup.
-    return parseOwnedArtifacts(isRecord(lock) ? lock.artifacts : undefined)
-  } catch {
-    return []
-  }
+  return [...packageOutcomes, ...runtimeOutcomes]
 }
 
 export {
@@ -1181,12 +1177,11 @@ export {
   assertSurfacesDisjoint,
   collisionCheckSurfaces,
   ownedSkillLedger,
-  readLockOwnedArtifacts,
 }
 export type {
   ApplyResult,
   CustomAgentsOutputs,
-  NativeFilesOutputs,
+  HarnessFilesOutputs,
   SettingsOutputs,
   SkillOutputs,
   SurfacedOwnedEntryOutcome,

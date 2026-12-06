@@ -49,15 +49,17 @@ type McpIssueFacts = {
 /**
  * Maps a materialized artifact id back to the declared server that owns it, the
  * same membership test the dashboard used to run client-side: a server owns the
- * artifact when one of its materialized target ids is a substring of it. Best
+ * artifact when one of its materialized harness ids is a substring of it. Best
  * effort; null when no declared server claims it.
  */
 function serverForArtifact(
   artifact: string,
-  servers: Array<{ name: string; materializedTargets: string[] }>,
+  servers: Array<{ name: string; materializedHarnesses: string[] }>,
 ): string | null {
   const match = servers.find((server) =>
-    server.materializedTargets.some((target) => artifact.includes(target)),
+    server.materializedHarnesses.some((harnessId) =>
+      artifact.includes(harnessId),
+    ),
   )
 
   return match?.name ?? null
@@ -111,7 +113,7 @@ function skillIssues(problems: SkillProblem[]): ProjectedIssue[] {
 /** MCP issues: verify diagnostics keyed to the owning server where one is named. */
 function mcpIssues(
   mcp: McpIssueFacts,
-  servers: Array<{ name: string; materializedTargets: string[] }>,
+  servers: Array<{ name: string; materializedHarnesses: string[] }>,
 ): ProjectedIssue[] {
   const out: ProjectedIssue[] = []
 
@@ -164,21 +166,35 @@ function customAgentIssues(agents: CustomAgentRow[]): ProjectedIssue[] {
 }
 
 /**
+ * Why the dashboard cannot edit or regenerate: the lock file's name and the
+ * refusal the config pipeline returns for it (a 1.x, newer-version or
+ * unreadable lock).
+ */
+type LockRefusal = {
+  file: string
+  message: string
+}
+
+/**
  * Every dashboard issue, projected from the same facts the CLI formats: the
- * skills-plan problems, the MCP artifact-drift and verify diagnostics, and the
- * custom-agent per-harness verdicts. The UI renders this list directly, so the
- * severity, entity, and message decisions live here, not in the browser.
+ * lock refusal, the skills-plan problems, the MCP artifact-drift and verify
+ * diagnostics, and the custom-agent per-harness verdicts. The UI renders this
+ * list directly, so the severity, entity, and message decisions live here, not
+ * in the browser.
  */
 function projectIssues({
+  lockRefusal,
   skillProblems,
   mcp,
   servers,
   customAgents,
   configDiagnostics,
 }: {
+  /** Set when the lock blocks every dashboard edit and regenerate. */
+  lockRefusal: LockRefusal | null
   skillProblems: SkillProblem[]
   mcp: McpIssueFacts | null
-  servers: Array<{ name: string; materializedTargets: string[] }>
+  servers: Array<{ name: string; materializedHarnesses: string[] }>
   customAgents: CustomAgentRow[]
   /** Warnings for missing or malformed extends bases, shown with or without a lock. */
   configDiagnostics: Diagnostic[]
@@ -186,10 +202,16 @@ function projectIssues({
   const configCodes = new Set(
     configDiagnostics.map((diagnostic) => diagnostic.code),
   )
+  // Regenerate is refused while the lock blocks it, so the lock issue takes the
+  // place of the staleness warning that would offer it.
+  const actionableProblems = lockRefusal
+    ? skillProblems.filter((problem) => problem.code !== 'external-staleness')
+    : skillProblems
 
   return [
+    ...(lockRefusal ? [lockRefusalIssue(lockRefusal)] : []),
     ...configIssues(configDiagnostics),
-    ...skillIssues(skillProblems),
+    ...skillIssues(actionableProblems),
     // The MCP plan repeats the base warnings; they are listed once, above.
     ...(mcp
       ? mcpIssues(
@@ -203,6 +225,22 @@ function projectIssues({
       : []),
     ...customAgentIssues(customAgents),
   ]
+}
+
+/**
+ * The issue for a lock the dashboard cannot write. Listed under Instructions
+ * with the extends-base issues because it blocks every surface; it carries no
+ * action, since the only fix is running `agentplan generate` from a terminal.
+ */
+function lockRefusalIssue(refusal: LockRefusal): ProjectedIssue {
+  return {
+    id: 'lock-refusal',
+    section: 'instructions',
+    severity: 'error',
+    entity: refusal.file,
+    message: refusal.message,
+    anchorKey: null,
+  }
 }
 
 /** Extends-base issues, listed under Instructions because they block every surface's generation. */

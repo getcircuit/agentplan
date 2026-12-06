@@ -4,6 +4,11 @@ import { list } from '../list.ts'
 import { listSkills } from '../skills/index.ts'
 import type { ListSkillsResult } from '../skills/index.ts'
 import { siblingGeneratedPath } from '../paths.ts'
+import {
+  foreignLockVersionText,
+  readLock,
+  unreadableLockRefusal,
+} from '../lock.ts'
 import { formatInstructionListText } from '../format/instruction-list.ts'
 import { formatSkillsListText } from '../format/skills-list.ts'
 import {
@@ -25,7 +30,27 @@ export function outputFormat(format?: 'json' | 'text'): 'json' | 'text' {
   return format || (process.stdout.isTTY ? 'text' : 'json')
 }
 
-/** Prints the resolved instruction sources and harness status, or reports a missing lock. */
+/** Says why the lock at `lockFile` gives `list` nothing to show, and what to run. */
+function unlistableLockText(lockFile: string): string {
+  const name = path.basename(lockFile)
+  const lock = readLock(lockFile)
+
+  if (lock.status === 'newer-version') {
+    return `${name} has ${foreignLockVersionText(lock.schemaVersion)}. Upgrade agentplan with 'agentplan update' first.`
+  }
+  if (lock.status === 'unreadable') {
+    return unreadableLockRefusal(name)
+  }
+
+  const reason =
+    lock.status === 'older-version'
+      ? `${name} has ${foreignLockVersionText(lock.schemaVersion)}.`
+      : `No ${name} found.`
+
+  return `${reason} Run 'agentplan generate' first.`
+}
+
+/** Prints the resolved instruction sources and harness status, or reports why the lock has none. */
 export function emitInstructionList(
   configPath: string,
   format: 'json' | 'text' | undefined,
@@ -33,11 +58,9 @@ export function emitInstructionList(
   const result = list({ configPath })
 
   if (!result) {
-    const lockFile = siblingGeneratedPath(configPath, 'lock.json')
-
     emitDiagnostics(inheritedConfigWarnings(configPath))
     console.error(
-      `No ${path.basename(lockFile)} found. Run 'agentplan generate' first.`,
+      unlistableLockText(siblingGeneratedPath(configPath, 'lock.json')),
     )
 
     return 1
@@ -51,7 +74,7 @@ export function emitInstructionList(
 
   // The text view names a few representative skills, which needs the per-skill
   // inventory the lean summary intentionally omits. Fetched only here, in the
-  // text path; a missing or unreadable skills lock degrades to counts alone.
+  // text path; an inventory that cannot be read degrades to counts alone.
   const skillsDetail = readSkillsDetail(configPath)
 
   console.log(formatInstructionListText(result, skillsDetail))
@@ -59,7 +82,7 @@ export function emitInstructionList(
   return 0
 }
 
-/** Reads the per-skill inventory for the text overview, tolerating a missing or unreadable lock. */
+/** Reads the per-skill inventory for the text overview, or null when it cannot be read. */
 function readSkillsDetail(configPath: string): ListSkillsResult | null {
   try {
     return listSkills({ configPath })
@@ -68,7 +91,7 @@ function readSkillsDetail(configPath: string): ListSkillsResult | null {
   }
 }
 
-/** Prints the resolved skills and sync status, or reports a missing lock. */
+/** Prints the resolved skills and sync status, or reports a config that cannot be resolved. */
 export function emitSkillsList(
   configPath: string,
   filter: 'disabled' | 'enabled' | undefined,
@@ -77,10 +100,8 @@ export function emitSkillsList(
   const result = listSkills({ configPath, filter })
 
   if (!result) {
-    const lockFile = siblingGeneratedPath(configPath, 'lock.json')
-
     console.error(
-      `No ${path.basename(lockFile)} found. Run 'agentplan skills generate' first.`,
+      `Cannot list skills: ${path.basename(configPath)} is missing or cannot be resolved. Run 'agentplan doctor' to see why.`,
     )
 
     return 1
@@ -118,8 +139,9 @@ export function emitGenerateReport(
  * Emits the clean report and returns the exit code. A clean that removed
  * everything (or had nothing to clean) is 0; a run that had to preserve a
  * user-edited file exits 1 so scripts and callers notice the survivors, the
- * same way doctor signals issues with a nonzero code. An unreadable lock also
- * exits 1: it removed nothing and the caller must intervene.
+ * same way doctor signals issues with a nonzero code. An unreadable lock, or
+ * one from another version, also exits 1: it removed nothing and the caller
+ * must intervene.
  */
 export function emitCleanReport(
   configPath: string,
@@ -138,7 +160,11 @@ export function emitCleanReport(
     console.log(formatCleanReportText(result))
   }
 
-  if (result.status === 'lock-unreadable') {
+  if (
+    result.status === 'lock-unreadable' ||
+    result.status === 'lock-older-version' ||
+    result.status === 'lock-newer-version'
+  ) {
     return 1
   }
 

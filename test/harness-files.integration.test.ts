@@ -12,7 +12,7 @@ import { formatInstructionListText } from '../src/format/instruction-list.ts'
 import { list } from '../src/list.ts'
 import { hashText } from '../src/validation.ts'
 
-// End-to-end coverage for the nativeFiles surface wired into generate/apply.
+// End-to-end coverage for the harnessFiles surface wired into generate/apply.
 // These shell out to the real CLI in a
 // temp workspace, mirroring the existing LIVE generate tests, so the whole hot
 // path (config read, source↔output guard, plan, apply, lock, doctor) runs.
@@ -34,11 +34,11 @@ function makeTempWorkspace(): string {
   tempRoots.push(workspaceRoot)
 
   // Detection probes HOME; give the spawned CLI a private fake home so it never
-  // sees the developer's real one. Native files are gated by `targets` like every
+  // sees the developer's real one. Harness files are gated by `harnesses` like every
   // other surface, so a `to`'s owning harness must be ENABLED to
-  // materialize. The `.claude` marker detects claudeCode → enabled, so every
+  // materialize. The `.claude` marker detects claude-code → enabled, so every
   // `.claude/...` target below materializes; a test targeting another harness
-  // enables it explicitly via `targets` (e.g. `{ cursor: 'enabled' }`).
+  // enables it explicitly via `harnesses` (e.g. `{ cursor: 'enabled' }`).
   const home = realPath.join(workspaceRoot, '.fake-home')
 
   realFs.mkdirSync(realPath.join(home, '.claude'), { recursive: true })
@@ -92,8 +92,8 @@ function runGenerate(workspaceRoot: string, args: string[] = []) {
   return runAgentplan(workspaceRoot, ['generate', ...args])
 }
 
-/** Reads the native-file lock records at the given workspace. */
-function nativeFileRecords(workspaceRoot: string): { path: string }[] {
+/** Reads the harness-file lock records at the given workspace. */
+function harnessFileRecords(workspaceRoot: string): { path: string }[] {
   const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
 
   if (!realFs.existsSync(lockPath)) return []
@@ -101,10 +101,10 @@ function nativeFileRecords(workspaceRoot: string): { path: string }[] {
 
   return parseOwnedArtifacts(
     (lock as { artifacts?: unknown }).artifacts,
-  ).filter((entry) => entry.kind === 'native-file')
+  ).filter((entry) => entry.kind === 'harness-file')
 }
 
-test('LIVE: a sources.files config materializes files, records native-file lock entries, and doctors clean idempotently', () => {
+test('LIVE: a sources.harnessFiles config materializes files, records harness-file lock entries, and doctors clean idempotently', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
@@ -112,15 +112,15 @@ test('LIVE: a sources.files config materializes files, records native-file lock 
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [
+      harnessFiles: [
         { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
         { from: 'base/theme.json', to: '.cursor/theme.json' },
       ],
     },
-    // Both target harnesses enabled so both native files materialize (the gate
-    // requires the owning harness to be on): claudeCode via detection, cursor
+    // Both target harnesses enabled so both harness files materialize (the gate
+    // requires the owning harness to be on): claude-code via detection, cursor
     // explicitly.
-    targets: { cursor: 'enabled' },
+    harnesses: { cursor: 'enabled' },
     skills: {},
   })
 
@@ -128,7 +128,7 @@ test('LIVE: a sources.files config materializes files, records native-file lock 
 
   expect(first.status).toBe(0)
 
-  // Both native files materialized with the verbatim source content.
+  // Both harness files materialized with the verbatim source content.
   expect(
     realFs.readFileSync(
       realPath.join(workspaceRoot, '.claude/statusline.sh'),
@@ -142,9 +142,9 @@ test('LIVE: a sources.files config materializes files, records native-file lock 
     ),
   ).toBe('{ "theme": "dark" }\n')
 
-  // The lock records both native files.
+  // The lock records both harness files.
   expect(
-    nativeFileRecords(workspaceRoot)
+    harnessFileRecords(workspaceRoot)
       .map((r) => r.path)
       .sort(),
   ).toEqual(['.claude/statusline.sh', '.cursor/theme.json'])
@@ -165,14 +165,16 @@ test('LIVE: a user squatter at a native `to` is preserved and left unclaimed', (
   const workspaceRoot = makeTempWorkspace()
 
   writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho managed\n')
-  // The user already authored a file exactly where a native file would land.
+  // The user already authored a file exactly where a harness file would land.
   writeSource(workspaceRoot, '.claude/statusline.sh', '#!/bin/sh\necho MINE\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -188,8 +190,8 @@ test('LIVE: a user squatter at a native `to` is preserved and left unclaimed', (
     ),
   ).toBe('#!/bin/sh\necho MINE\n')
 
-  // And it earns no native-file lock record: an unclaimed user file.
-  expect(nativeFileRecords(workspaceRoot)).toEqual([])
+  // And it earns no harness-file lock record: an unclaimed user file.
+  expect(harnessFileRecords(workspaceRoot)).toEqual([])
 })
 
 test('LIVE: a from==to source↔output overlap is rejected before any source read', () => {
@@ -201,9 +203,11 @@ test('LIVE: a from==to source↔output overlap is rejected before any source rea
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: '.claude/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: '.claude/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -218,16 +222,18 @@ test('LIVE: a from==to source↔output overlap is rejected before any source rea
   ).toBe(false)
 })
 
-test('LIVE: removing a native file from config removes it from the lock', () => {
+test('LIVE: removing a harness file from config removes it from the lock', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -236,13 +242,13 @@ test('LIVE: removing a native file from config removes it from the lock', () => 
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/statusline.sh')),
   ).toBe(true)
 
-  // Drop the native file from config and regenerate.
+  // Drop the harness file from config and regenerate.
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [],
+      harnessFiles: [],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -254,7 +260,7 @@ test('LIVE: removing a native file from config removes it from the lock', () => 
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/statusline.sh')),
   ).toBe(false)
-  expect(nativeFileRecords(workspaceRoot)).toEqual([])
+  expect(harnessFileRecords(workspaceRoot)).toEqual([])
 
   const output = `${removed.stdout}${removed.stderr}`
 
@@ -269,9 +275,11 @@ test('LIVE: a native-only change is reported (not "No changes") and dry-run list
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -279,7 +287,7 @@ test('LIVE: a native-only change is reported (not "No changes") and dry-run list
   const dry = runGenerate(workspaceRoot, ['--dry-run', '--text'])
 
   expect(dry.status).toBe(0)
-  expect(dry.stdout).toContain('Native files:')
+  expect(dry.stdout).toContain('Harness files:')
   expect(dry.stdout).toContain('.claude/statusline.sh')
 
   // Materialize, then settle so a second no-op reports "No changes".
@@ -293,46 +301,48 @@ test('LIVE: a native-only change is reported (not "No changes") and dry-run list
 
   expect(changed.status).toBe(0)
   expect(changed.stdout).not.toContain('No changes.')
-  expect(changed.stdout).toContain('Native files:')
+  expect(changed.stdout).toContain('Harness files:')
   expect(changed.stdout).toContain('.claude/statusline.sh')
 })
 
-test('LIVE: a lock with duplicate native-file records for one path is handled without throwing', () => {
+test('LIVE: a lock with duplicate harness-file records for one path is handled without throwing', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
   expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
 
-  // Corrupt the lock: duplicate the native-file record for the one path. A
+  // Corrupt the lock: duplicate the harness-file record for the one path. A
   // hand-edited or merge-corrupted lock can carry this; parseOwnedArtifacts
-  // keeps both, and undeduped it would reach deriveNativeFileLedger's fail-loud
+  // keeps both, and undeduped it would reach deriveHarnessFileLedger's fail-loud
   // duplicate-path throw AFTER pre-lock surfaces already ran.
   const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
   const lock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
   const nativeRecord = lock.artifacts.find(
-    (entry: { kind?: string }) => entry.kind === 'native-file',
+    (entry: { kind?: string }) => entry.kind === 'harness-file',
   )
 
   lock.artifacts.push({ ...nativeRecord })
   realFs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
 
-  // Drop the native file so the removal + ledger-derivation path (the crash
+  // Drop the harness file so the removal + ledger-derivation path (the crash
   // path) runs against the deduped prior. It must not throw.
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [],
+      harnessFiles: [],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -342,17 +352,17 @@ test('LIVE: a lock with duplicate native-file records for one path is handled wi
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/statusline.sh')),
   ).toBe(false)
-  expect(nativeFileRecords(workspaceRoot)).toEqual([])
+  expect(harnessFileRecords(workspaceRoot)).toEqual([])
 })
 
-test('LIVE: a forged native-file record at an owned-entry surface path is preserved on generate, never unlinked', () => {
+test('LIVE: a forged harness-file record at an owned-entry surface path never unlinks the file and claims nothing', () => {
   // Data-safety: Phase E of the native
-  // planner schedules a whole-file removal for every prior native-file record the
-  // new desired set no longer covers. A forged/stale/migrated native-file lock
+  // planner schedules a whole-file removal for every prior harness-file record the
+  // new desired set no longer covers. A forged/stale/migrated harness-file lock
   // record pointing at a co-authored owned-entry file — `.claude/settings.json`
   // (a settings surface) or `opencode.json` (an MCP surface) — with a hash that
   // matches the on-disk bytes would otherwise be whole-file UNLINKED, deleting the
-  // user's config. agentplan never legitimately writes a native-file record at
+  // user's config. agentplan never legitimately writes a harness-file record at
   // such a path (native-target rejects it), so the by-PATH guard preserves it.
   const workspaceRoot = makeTempWorkspace()
 
@@ -360,17 +370,19 @@ test('LIVE: a forged native-file record at an owned-entry surface path is preser
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
-  // First generate lands a real lock carrying the one legit native-file record.
+  // First generate lands a real lock carrying the one legit harness-file record.
   expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
 
   // The user's own co-authored files, authored by hand. agentplan owns these PER
-  // KEY / PER ENTRY, never as a whole file — no `sources.files` targets them.
+  // KEY / PER ENTRY, never as a whole file — no `sources.harnessFiles` targets them.
   const settingsSurface = {
     rel: '.claude/settings.json',
     body: '{\n  "outputStyle": "dark"\n}\n',
@@ -384,7 +396,7 @@ test('LIVE: a forged native-file record at an owned-entry surface path is preser
     writeSource(workspaceRoot, rel, body)
   }
 
-  // Forge a stale native-file claim at each protected path, each hash matching the
+  // Forge a stale harness-file claim at each protected path, each hash matching the
   // on-disk bytes so a whole-file removal proof would PASS — only the by-PATH guard
   // saves the file.
   const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
@@ -392,9 +404,9 @@ test('LIVE: a forged native-file record at an owned-entry surface path is preser
 
   for (const { rel, body } of [settingsSurface, mcpSurface]) {
     lock.artifacts.push({
-      id: `native-file:${rel}-forged`,
+      id: `harness-file:${rel}-forged`,
       path: rel,
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: hashText(body),
       executable: false,
     })
@@ -416,25 +428,14 @@ test('LIVE: a forged native-file record at an owned-entry surface path is preser
     expect(realFs.readFileSync(absolute, 'utf8')).toBe(body)
   }
 
-  // Each forged claim raised the stale-claim warning naming its path.
-  const output = `${rerun.stdout}${rerun.stderr}`
-
-  expect(output).toContain('stale whole-file lock claim')
-  expect(output).toContain('.claude/settings.json')
-  expect(output).toContain('opencode.json')
-
-  // The forged records are RETAINED in the rebuilt lock (they keep guarding the
-  // files until a real migration removes them), beside the legit native file.
-  expect(
-    nativeFileRecords(workspaceRoot)
-      .map((r) => r.path)
-      .sort(),
-  ).toEqual(
-    ['.claude/settings.json', '.claude/statusline.sh', 'opencode.json'].sort(),
-  )
+  // The forged records claim nothing: the rebuilt lock keeps only the legit
+  // harness file.
+  expect(harnessFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
+    '.claude/statusline.sh',
+  ])
 })
 
-test('LIVE: doctor reports executable-bit drift on a byte-identical native file', () => {
+test('LIVE: doctor reports executable-bit drift on a byte-identical harness file', () => {
   const workspaceRoot = makeTempWorkspace()
 
   const sourcePath = realPath.join(workspaceRoot, 'base/statusline.sh')
@@ -444,9 +445,11 @@ test('LIVE: doctor reports executable-bit drift on a byte-identical native file'
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -454,7 +457,7 @@ test('LIVE: doctor reports executable-bit drift on a byte-identical native file'
 
   const materialized = realPath.join(workspaceRoot, '.claude/statusline.sh')
 
-  // The native file landed executable.
+  // The harness file landed executable.
   expect(realFs.statSync(materialized).mode & 0o111).not.toBe(0)
 
   // A doctor run is clean while the exec bit still matches the record.
@@ -470,7 +473,7 @@ test('LIVE: doctor reports executable-bit drift on a byte-identical native file'
   expect(`${doctor.stdout}${doctor.stderr}`).toContain('executable-bit drift')
 })
 
-test('LIVE: clean dry-run parity — a dry clean reports the same native-file removal a real clean performs', () => {
+test('LIVE: clean dry-run parity — a dry clean reports the same harness-file removal a real clean performs', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
@@ -479,9 +482,11 @@ test('LIVE: clean dry-run parity — a dry clean reports the same native-file re
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/statusline.sh', to: '.claude/statusline.sh' }],
+      harnessFiles: [
+        { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -489,14 +494,14 @@ test('LIVE: clean dry-run parity — a dry clean reports the same native-file re
 
   const nativeRows = (result: ReturnType<typeof cleanWorkspace>) =>
     result.status === 'cleaned'
-      ? result.artifacts.filter((artifact) => artifact.kind === 'native-file')
+      ? result.artifacts.filter((artifact) => artifact.kind === 'harness-file')
       : []
 
-  // A dry clean predicts the native file's removal but touches nothing.
+  // A dry clean predicts the harness file's removal but touches nothing.
   const dry = cleanWorkspace({ configPath, dryRun: true })
 
   expect(nativeRows(dry)).toEqual([
-    { path: '.claude/statusline.sh', kind: 'native-file', state: 'removed' },
+    { path: '.claude/statusline.sh', kind: 'harness-file', state: 'removed' },
   ])
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.claude/statusline.sh')),
@@ -511,7 +516,7 @@ test('LIVE: clean dry-run parity — a dry clean reports the same native-file re
   ).toBe(false)
 })
 
-test('LIVE: a native file coexists with a custom-agent file in the same directory', () => {
+test('LIVE: a harness file coexists with a custom-agent file in the same directory', () => {
   const workspaceRoot = makeTempWorkspace()
 
   // Detect Cursor so its custom-agents surface (.cursor/agents) renders. The
@@ -538,9 +543,9 @@ You are agentA. Do the task and report back.
     sources: {
       instructions: [],
       customAgents: ['base/agents'],
-      files: [{ from: 'base/note.txt', to: '.cursor/agents/note.txt' }],
+      harnessFiles: [{ from: 'base/note.txt', to: '.cursor/agents/note.txt' }],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
@@ -548,7 +553,7 @@ You are agentA. Do the task and report back.
 
   expect(result.status, `${result.stdout}${result.stderr}`).toBe(0)
 
-  // The custom agent rendered into .cursor/agents, and the native file landed
+  // The custom agent rendered into .cursor/agents, and the harness file landed
   // beside it — both files, same directory, no collision.
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.cursor/agents/agentA.md')),
@@ -560,8 +565,8 @@ You are agentA. Do the task and report back.
     ),
   ).toBe('a shared note\n')
 
-  // The native file earned its own lock record; doctor is clean.
-  expect(nativeFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
+  // The harness file earned its own lock record; doctor is clean.
+  expect(harnessFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
     '.cursor/agents/note.txt',
   ])
   expect(runAgentplan(workspaceRoot, ['doctor']).status).toBe(0)
@@ -576,15 +581,17 @@ test('LIVE: a glob that stops matching a previously-materialized file removes it
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [{ from: 'base/styles/*.md', to: '.claude/output-styles/' }],
+      harnessFiles: [
+        { from: 'base/styles/*.md', to: '.claude/output-styles/' },
+      ],
     },
-    targets: {},
+    harnesses: {},
     skills: {},
   })
 
   expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
   expect(
-    nativeFileRecords(workspaceRoot)
+    harnessFileRecords(workspaceRoot)
       .map((r) => r.path)
       .sort(),
   ).toEqual(['.claude/output-styles/one.md', '.claude/output-styles/two.md'])
@@ -608,12 +615,12 @@ test('LIVE: a glob that stops matching a previously-materialized file removes it
       realPath.join(workspaceRoot, '.claude/output-styles/one.md'),
     ),
   ).toBe(true)
-  expect(nativeFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
+  expect(harnessFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
     '.claude/output-styles/one.md',
   ])
 })
 
-test('LIVE: list reports native-file rows', () => {
+test('LIVE: list reports harness-file rows', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeSource(workspaceRoot, 'base/statusline.sh', '#!/bin/sh\necho hi\n')
@@ -624,14 +631,14 @@ test('LIVE: list reports native-file rows', () => {
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [
+      harnessFiles: [
         { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
         { from: 'base/theme.json', to: '.cursor/theme.json' },
       ],
     },
     // cursor enabled so its `.cursor/theme.json` target materializes (the gate
-    // requires the owning harness to be on); claudeCode is enabled via detection.
-    targets: { cursor: 'enabled' },
+    // requires the owning harness to be on); claude-code is enabled via detection.
+    harnesses: { cursor: 'enabled' },
     skills: {},
   })
 
@@ -639,22 +646,22 @@ test('LIVE: list reports native-file rows', () => {
 
   const listed = list({ configPath })
 
-  expect(listed?.nativeFiles).toEqual([
+  expect(listed?.harnessFiles).toEqual([
     { path: '.claude/statusline.sh', executable: true },
     { path: '.cursor/theme.json', executable: false },
   ])
 
-  // The text overview must surface the same rows under a "Native files:" section,
+  // The text overview must surface the same rows under a "Harness files:" section,
   // with the executable one marked `(exec)`. Without the section a configured
-  // `sources.files` pair left no trace in `agentplan list` text.
+  // `sources.harnessFiles` pair left no trace in `agentplan list` text.
   const text = formatInstructionListText(listed!, null)
-  expect(text).toContain('Native files:')
+  expect(text).toContain('Harness files:')
   expect(text).toContain('.claude/statusline.sh (exec)')
   expect(text).toContain('.cursor/theme.json')
 })
 
-test('LIVE: a native file for a DISABLED harness is not materialized, while an enabled sibling is', () => {
-  // The harness gate: a `sources.files` `to` under a disabled
+test('LIVE: a harness file for a DISABLED harness is not materialized, while an enabled sibling is', () => {
+  // The harness gate: a `sources.harnessFiles` `to` under a disabled
   // harness's root is not-desired — it is never written and earns no lock record,
   // exactly like every other whole-file surface a disabled harness skips. An
   // enabled sibling in the same config is unaffected (the enabled case is
@@ -666,14 +673,14 @@ test('LIVE: a native file for a DISABLED harness is not materialized, while an e
   writeConfig(workspaceRoot, {
     sources: {
       instructions: [],
-      files: [
-        // claudeCode is enabled (detected via the fake-home marker).
+      harnessFiles: [
+        // claude-code is enabled (detected via the fake-home marker).
         { from: 'base/statusline.sh', to: '.claude/statusline.sh' },
         // cursor is explicitly disabled below, so this `to` is gated out.
         { from: 'base/sandbox.json', to: '.cursor/sandbox.json' },
       ],
     },
-    targets: { cursor: 'disabled' },
+    harnesses: { cursor: 'disabled' },
     skills: {},
   })
 
@@ -681,7 +688,7 @@ test('LIVE: a native file for a DISABLED harness is not materialized, while an e
 
   expect(result.status, `${result.stdout}${result.stderr}`).toBe(0)
 
-  // The enabled harness's native file materialized verbatim.
+  // The enabled harness's harness file materialized verbatim.
   expect(
     realFs.readFileSync(
       realPath.join(workspaceRoot, '.claude/statusline.sh'),
@@ -689,19 +696,19 @@ test('LIVE: a native file for a DISABLED harness is not materialized, while an e
     ),
   ).toBe('#!/bin/sh\necho hi\n')
 
-  // The disabled harness's native file was NOT written.
+  // The disabled harness's harness file was NOT written.
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.cursor/sandbox.json')),
   ).toBe(false)
 
   // Only the enabled harness's file earned a lock record; the gated one earned
   // none (not-desired, never claimed).
-  expect(nativeFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
+  expect(harnessFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
     '.claude/statusline.sh',
   ])
 })
 
-test('LIVE: disabling a harness removes its previously-materialized native file, preserving a user-edited one', () => {
+test('LIVE: disabling a harness removes its previously-materialized harness file, preserving a user-edited one', () => {
   // The gate composes with the standard orphan-removal contract: a `to` that was
   // materialized while its harness was enabled becomes not-desired once the
   // harness is disabled, so Phase E orphan-removes it under the content-hash
@@ -715,39 +722,39 @@ test('LIVE: disabling a harness removes its previously-materialized native file,
   const enabledConfig = {
     sources: {
       instructions: [],
-      files: [
+      harnessFiles: [
         { from: 'base/sandbox.json', to: '.cursor/sandbox.json' },
         { from: 'base/keep.json', to: '.cursor/keep.json' },
       ],
     },
-    targets: { cursor: 'enabled' },
+    harnesses: { cursor: 'enabled' },
     skills: {},
   }
 
-  // First generate with cursor ENABLED: both native files materialize and record.
+  // First generate with cursor ENABLED: both harness files materialize and record.
   writeConfig(workspaceRoot, enabledConfig)
   expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
   expect(
-    nativeFileRecords(workspaceRoot)
+    harnessFileRecords(workspaceRoot)
       .map((r) => r.path)
       .sort(),
   ).toEqual(['.cursor/keep.json', '.cursor/sandbox.json'])
 
-  // The user hand-edits one of the materialized native files (drift).
+  // The user hand-edits one of the materialized harness files (drift).
   writeSource(workspaceRoot, '.cursor/keep.json', '{ "keep": "MINE" }\n')
 
   // Re-generate with cursor now DISABLED. The entries are still declared, so it
   // is the GATE — not a config removal — that drives them not-desired.
   writeConfig(workspaceRoot, {
     ...enabledConfig,
-    targets: { cursor: 'disabled' },
+    harnesses: { cursor: 'disabled' },
   })
 
   const disabled = runGenerate(workspaceRoot, ['--text'])
 
   expect(disabled.status, `${disabled.stdout}${disabled.stderr}`).toBe(0)
 
-  // The untouched native file was orphan-removed (file gone, record dropped).
+  // The untouched harness file was orphan-removed (file gone, record dropped).
   expect(
     realFs.existsSync(realPath.join(workspaceRoot, '.cursor/sandbox.json')),
   ).toBe(false)
@@ -760,7 +767,7 @@ test('LIVE: disabling a harness removes its previously-materialized native file,
       'utf8',
     ),
   ).toBe('{ "keep": "MINE" }\n')
-  expect(nativeFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
+  expect(harnessFileRecords(workspaceRoot).map((r) => r.path)).toEqual([
     '.cursor/keep.json',
   ])
 })

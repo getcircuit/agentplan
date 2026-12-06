@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import { listCustomAgents } from './list-custom-agents.ts'
 
 const tempDirs: string[] = []
@@ -22,56 +22,50 @@ function tempRoot(): string {
   return dir
 }
 
-/** Writes one canonical agent file, with an optional `surface` frontmatter line. */
-function writeAgent(
-  root: string,
-  name: string,
-  surface?: 'delegate' | 'primary',
-): void {
+/** Writes one canonical agent file, with an optional `launchable` frontmatter line. */
+function writeAgent(root: string, name: string, launchable?: boolean): void {
   const full = path.join(root, '.agents/agents', `${name}.md`)
 
   fs.mkdirSync(path.dirname(full), { recursive: true })
-  const surfaceLine = surface ? `surface: ${surface}\n` : ''
+  const launchableLine =
+    launchable === undefined ? '' : `launchable: ${launchable}\n`
 
   fs.writeFileSync(
     full,
-    `---\nname: ${name}\ndescription: d\n${surfaceLine}---\nBody.\n`,
+    `---\nname: ${name}\ndescription: d\n${launchableLine}---\nBody.\n`,
   )
 }
 
-const enabled = new Set<AgentId>(['claudeCode'])
+const enabled = new Set<HarnessId>(['claude-code'])
 
-function surfaceByName(root: string): Map<string, 'delegate' | 'primary'> {
+function launchableByName(root: string): Map<string, boolean> {
   const result = listCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
   return new Map(
-    result.resolvedAgents.map((agent) => [agent.name, agent.surface]),
+    result.resolvedAgents.map((agent) => [agent.name, agent.launchable]),
   )
 }
 
-test('each resolved agent row carries its declared surface value', () => {
+test('each resolved agent row carries its declared launchable value', () => {
   const root = tempRoot()
 
-  writeAgent(root, 'lead', 'primary')
-  writeAgent(root, 'helper', 'delegate')
-  const surfaces = surfaceByName(root)
+  writeAgent(root, 'lead', true)
+  writeAgent(root, 'helper', false)
+  const launchable = launchableByName(root)
 
-  expect(surfaces.get('lead')).toBe('primary')
-  expect(surfaces.get('helper')).toBe('delegate')
+  expect(launchable.get('lead')).toBe(true)
+  expect(launchable.get('helper')).toBe(false)
 })
 
-test('an agent that omits surface resolves to delegate in the list output', () => {
-  // Absence renders identically to `delegate` downstream, so the projected row
-  // shows the effective value rather than leaving it undefined.
+test('an agent that omits launchable lists as not launchable', () => {
   const root = tempRoot()
 
   writeAgent(root, 'plain')
-  const surfaces = surfaceByName(root)
 
-  expect(surfaces.get('plain')).toBe('delegate')
+  expect(launchableByName(root).get('plain')).toBe(false)
 })

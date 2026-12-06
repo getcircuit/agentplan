@@ -2,9 +2,9 @@ import path from 'node:path'
 
 import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
 import type {
-  Agent,
-  AgentId,
-  AgentSurfaceRow,
+  Harness,
+  HarnessId,
+  HarnessSurfaceRow,
   CustomAgentsSurface,
   InstructionSurface,
   McpSurface,
@@ -13,61 +13,63 @@ import type {
   Surface,
 } from './contract.ts'
 
-import { agent as opencodeAgent } from './opencode.ts'
-import { agent as claudeCodeAgent } from './claude-code.ts'
-import { agent as codexAgent } from './codex/index.ts'
-import { agent as cursorAgent } from './cursor.ts'
-import { agent as junieAgent } from './junie.ts'
-import { agent as geminiAgent } from './gemini.ts'
-import { agent as copilotAgent } from './copilot.ts'
-import { agent as piAgent } from './pi.ts'
+import { harness as opencodeHarness } from './opencode.ts'
+import { harness as claudeCodeHarness } from './claude-code.ts'
+import { harness as codexHarness } from './codex/index.ts'
+import { harness as cursorHarness } from './cursor.ts'
+import { harness as junieHarness } from './junie.ts'
+import { harness as geminiHarness } from './gemini.ts'
+import { harness as copilotHarness } from './copilot.ts'
+import { harness as piHarness } from './pi.ts'
 
-const AGENTS: Agent[] = [
-  opencodeAgent,
-  claudeCodeAgent,
-  codexAgent,
-  cursorAgent,
-  junieAgent,
-  geminiAgent,
-  copilotAgent,
-  piAgent,
+const HARNESSES: Harness[] = [
+  opencodeHarness,
+  claudeCodeHarness,
+  codexHarness,
+  cursorHarness,
+  junieHarness,
+  geminiHarness,
+  copilotHarness,
+  piHarness,
 ]
 
 /**
- * Every registered agent id. The root `targets` gate spans all surfaces an
- *  agent owns, so gate validation and the schema enum key off this, not the
+ * Every registered harness id. The root `harnesses` gate spans all surfaces a
+ *  harness owns, so gate validation and the schema enum key off this, not the
  *  MCP-only subset.
  */
-const AGENT_IDS = AGENTS.map((agent) => agent.id)
+const HARNESS_IDS = HARNESSES.map((harness) => harness.id)
 
-const AGENT_ID_SET: ReadonlySet<string> = new Set<string>(AGENT_IDS)
+const HARNESS_ID_SET: ReadonlySet<string> = new Set<string>(HARNESS_IDS)
 
 /** Every declared surface paired with the adapter that owns and gates it. */
-function surfaceRows(agents: readonly Agent[] = AGENTS): AgentSurfaceRow[] {
-  return agents.flatMap((agent) =>
-    agent.surfaces.map((surface) => ({ agent, surface })),
+function surfaceRows(
+  harnesses: readonly Harness[] = HARNESSES,
+): HarnessSurfaceRow[] {
+  return harnesses.flatMap((harness) =>
+    harness.surfaces.map((surface) => ({ harness, surface })),
   )
 }
 
 /**
  * Narrows an arbitrary string (e.g. a lock harness key, which can carry any
- * value) to a registered AgentId. Lets readers filter unknown keys instead of
- * blindly casting a string to AgentId.
+ * value) to a registered HarnessId. Lets readers filter unknown keys instead of
+ * blindly casting a string to HarnessId.
  */
-function isAgentId(value: string): value is AgentId {
-  return AGENT_ID_SET.has(value)
+function isHarnessId(value: string): value is HarnessId {
+  return HARNESS_ID_SET.has(value)
 }
 
 /**
- * Every mcp surface across all agents, in registry order. The single source for
+ * Every mcp surface across all harnesses, in registry order. The single source for
  * the owned-entry planner, the lock/list/doctor projections, and the schema
- * target enum.
+ * harness enum.
  */
 function mcpSurfaces(
-  agents: readonly Agent[] = AGENTS,
-): AgentSurfaceRow<McpSurface>[] {
-  return surfaceRows(agents).filter(
-    (row): row is AgentSurfaceRow<McpSurface> => row.surface.kind === 'mcp',
+  harnesses: readonly Harness[] = HARNESSES,
+): HarnessSurfaceRow<McpSurface>[] {
+  return surfaceRows(harnesses).filter(
+    (row): row is HarnessSurfaceRow<McpSurface> => row.surface.kind === 'mcp',
   )
 }
 
@@ -89,107 +91,105 @@ function getMcpSurface(surfaceId: string): McpSurface {
 }
 
 /**
- * Every settings surface across all agents, in registry order. The single source
+ * Every settings surface across all harnesses, in registry order. The single source
  * for the derived `SETTINGS_TARGETS` list (`src/settings/settings-targets.ts`),
  * which projects each row into the settings-target shape and computes reserved
  * keys by a by-path scan over the mcp surfaces.
  */
 function settingsSurfaces(
-  agents: readonly Agent[] = AGENTS,
-): AgentSurfaceRow<SettingsSurface>[] {
-  return surfaceRows(agents).filter(
-    (row): row is AgentSurfaceRow<SettingsSurface> =>
+  harnesses: readonly Harness[] = HARNESSES,
+): HarnessSurfaceRow<SettingsSurface>[] {
+  return surfaceRows(harnesses).filter(
+    (row): row is HarnessSurfaceRow<SettingsSurface> =>
       row.surface.kind === 'settings',
   )
 }
 
-/** Instruction surfaces an agent declares, in registry order. */
-function instructionSurfaces(agent: Agent): InstructionSurface[] {
-  return agent.surfaces.filter(
+/** Instruction surfaces an harness declares, in registry order. */
+function instructionSurfaces(harness: Harness): InstructionSurface[] {
+  return harness.surfaces.filter(
     (surface): surface is InstructionSurface => surface.kind === 'instruction',
   )
 }
 
-/** Skills bridge surfaces an agent declares, in registry order. */
-function skillsSurfaces(agent: Agent): SkillsSurface[] {
-  return agent.surfaces.filter(
+/** Skills bridge surfaces an harness declares, in registry order. */
+function skillsSurfaces(harness: Harness): SkillsSurface[] {
+  return harness.surfaces.filter(
     (surface): surface is SkillsSurface => surface.kind === 'skills',
   )
 }
 
-/** The mcp surfaces an agent declares, in registry order. */
-function agentMcpSurfaces(agent: Agent): McpSurface[] {
-  return agent.surfaces.filter(
+/** The mcp surfaces an harness declares, in registry order. */
+function harnessMcpSurfaces(harness: Harness): McpSurface[] {
+  return harness.surfaces.filter(
     (surface): surface is McpSurface => surface.kind === 'mcp',
   )
 }
 
-/** Every customAgents surface across all agents, in registry order. */
+/** Every customAgents surface across all harnesses, in registry order. */
 function customAgentsSurfaces(
-  agents: readonly Agent[] = AGENTS,
-): AgentSurfaceRow<CustomAgentsSurface>[] {
-  return surfaceRows(agents).filter(
-    (row): row is AgentSurfaceRow<CustomAgentsSurface> =>
+  harnesses: readonly Harness[] = HARNESSES,
+): HarnessSurfaceRow<CustomAgentsSurface>[] {
+  return surfaceRows(harnesses).filter(
+    (row): row is HarnessSurfaceRow<CustomAgentsSurface> =>
       row.surface.kind === 'customAgents',
   )
 }
 
-const AGENT_MCP_TARGET_IDS = [
-  ...new Set(mcpSurfaces().map(({ agent }) => agent.id)),
+const MCP_HARNESS_IDS = [
+  ...new Set(mcpSurfaces().map(({ harness }) => harness.id)),
 ]
 
 /**
  * Every mcp surface id, in registry order. Each materializing surface keys by
  * this independent identity; its declaring adapter supplies the coarse gate.
  */
-const AGENT_MCP_SURFACE_IDS = mcpSurfaces().map(
-  ({ surface }) => surface.surfaceId,
-)
+const MCP_SURFACE_IDS = mcpSurfaces().map(({ surface }) => surface.surfaceId)
 
-function getAgent(id: AgentId): Agent {
-  const agent = AGENTS.find((candidate) => candidate.id === id)
+function getHarness(id: HarnessId): Harness {
+  const harness = HARNESSES.find((candidate) => candidate.id === id)
 
-  if (!agent) {
-    throw new Error(`unknown Agentplan agent: ${id}`)
+  if (!harness) {
+    throw new Error(`unknown Agentplan harness: ${id}`)
   }
 
-  return agent
+  return harness
 }
 
 /**
- * The human-facing name for an agent id, falling back to the id itself for an
- * id outside the registry (a target gate can name an unknown agent). Keeps
+ * The human-facing name for an harness id, falling back to the id itself for an
+ * id outside the registry (a harness gate can name an unknown harness). Keeps
  * presentation in one place so no surface hard-codes "Claude Code".
  */
-function agentLabel(id: string): string {
-  return AGENTS.find((candidate) => candidate.id === id)?.label ?? id
+function harnessLabel(id: string): string {
+  return HARNESSES.find((candidate) => candidate.id === id)?.label ?? id
 }
 
 /**
  * The non-canonical instruction paths agentplan writes as bridges for this
- * agent, in registry order. Empty when the agent reads the canonical AGENTS.md
- * directly. An agent may own several instruction bridges.
+ * harness, in registry order. Empty when the harness reads the canonical AGENTS.md
+ * directly. An harness may own several instruction bridges.
  */
-function agentBridgeInstructionPaths(agent: Agent): string[] {
-  return instructionSurfaces(agent)
+function harnessBridgeInstructionPaths(harness: Harness): string[] {
+  return instructionSurfaces(harness)
     .filter((surface) => surface.path !== CANONICAL_AGENTS_FILENAME)
     .map((surface) => surface.path)
 }
 
 /**
- * True when agentplan generates a bridge for this agent: a non-canonical
- * instruction bridge, a skills bridge, or both. Agents without one read the
+ * True when agentplan generates a bridge for this harness: a non-canonical
+ * instruction bridge, a skills bridge, or both. Harnesses without one read the
  * canonical AGENTS.md and `.agents/skills/` directly.
  */
-function agentNeedsBridge(agent: Agent): boolean {
+function harnessNeedsBridge(harness: Harness): boolean {
   return (
-    skillsSurfaces(agent).length > 0 ||
-    agentBridgeInstructionPaths(agent).length > 0
+    skillsSurfaces(harness).length > 0 ||
+    harnessBridgeInstructionPaths(harness).length > 0
   )
 }
 
 /**
- * Unique basenames of every ambient instruction surface across all agents,
+ * Unique basenames of every ambient instruction surface across all harnesses,
  * sorted for stable output. These are the filenames an AGENTS-convention
  * harness auto-loads from anywhere in the tree, so a skill package that ships
  * one leaks it into every session. Derived from the registry: adding a harness
@@ -199,8 +199,8 @@ function agentNeedsBridge(agent: Agent): boolean {
 function reservedInstructionBasenames(): string[] {
   const basenames = new Set<string>()
 
-  for (const agent of AGENTS) {
-    for (const surface of instructionSurfaces(agent)) {
+  for (const harness of HARNESSES) {
+    for (const surface of instructionSurfaces(harness)) {
       if (surface.ambient) {
         basenames.add(path.posix.basename(surface.path))
       }
@@ -252,8 +252,8 @@ function surfaceWritePaths(surface: Surface): string[] {
       // write path is `artifactPath` — mirroring mcp (both are owned-entry files
       // agentplan co-authors, guarded whole-file by OWNED_ENTRY_SURFACE_PATHS).
       return [surface.artifactPath]
-    case 'nativeFiles':
-      // Attribution only: concrete writes come from sources.files and are
+    case 'harnessFiles':
+      // Attribution only: concrete writes come from sources.harnessFiles and are
       // containment-checked after expansion.
       return []
   }
@@ -268,12 +268,12 @@ function surfaceWritePaths(surface: Surface): string[] {
  * a home/absolute artifact path needs the cross-repo ownership design first.
  */
 function assertRegistryWritePathsContained(): void {
-  for (const agent of AGENTS) {
-    for (const surface of agent.surfaces) {
+  for (const harness of HARNESSES) {
+    for (const surface of harness.surfaces) {
       for (const writePath of surfaceWritePaths(surface)) {
         if (!isRepoContainedWritePath(writePath)) {
           throw new Error(
-            `${agent.id} surface declares write path '${writePath}' that escapes the repo root; a home/absolute artifact path needs the cross-repo ownership design before it can ship safely.`,
+            `${harness.id} surface declares write path '${writePath}' that escapes the repo root; a home/absolute artifact path needs the cross-repo ownership design before it can ship safely.`,
           )
         }
       }
@@ -282,22 +282,22 @@ function assertRegistryWritePathsContained(): void {
 }
 
 export {
-  AGENTS,
-  AGENT_IDS,
-  AGENT_MCP_SURFACE_IDS,
-  AGENT_MCP_TARGET_IDS,
+  HARNESSES,
+  HARNESS_IDS,
+  MCP_SURFACE_IDS,
+  MCP_HARNESS_IDS,
   assertRegistryWritePathsContained,
   isRepoContainedWritePath,
   surfaceWritePaths,
-  agentBridgeInstructionPaths,
-  agentLabel,
-  agentMcpSurfaces,
-  agentNeedsBridge,
+  harnessBridgeInstructionPaths,
+  harnessLabel,
+  harnessMcpSurfaces,
+  harnessNeedsBridge,
   customAgentsSurfaces,
-  getAgent,
+  getHarness,
   getMcpSurface,
   instructionSurfaces,
-  isAgentId,
+  isHarnessId,
   mcpSurfaces,
   reservedInstructionBasenames,
   settingsSurfaces,

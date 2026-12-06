@@ -1,26 +1,26 @@
 import { describe, expect, test } from 'vitest'
 
 import {
-  AGENTS,
-  AGENT_IDS,
-  AGENT_MCP_TARGET_IDS,
-  agentMcpSurfaces,
-  agentNeedsBridge,
-  getAgent,
+  HARNESSES,
+  HARNESS_IDS,
+  MCP_HARNESS_IDS,
+  harnessMcpSurfaces,
+  harnessNeedsBridge,
+  getHarness,
   instructionSurfaces,
   skillsSurfaces,
 } from './index.ts'
 
-/** The sole mcp surface an agent declares today, for the per-agent assertions. */
-function mcpSurface(agentId: Parameters<typeof getAgent>[0]) {
-  return agentMcpSurfaces(getAgent(agentId))[0]
+/** The sole mcp surface an harness declares today, for the per-agent assertions. */
+function mcpSurface(harnessId: Parameters<typeof getHarness>[0]) {
+  return harnessMcpSurfaces(getHarness(harnessId))[0]
 }
 
 describe('Agentplan harness package registry', () => {
   test('declares the initial package ids', () => {
-    expect(AGENTS.map((agent) => agent.id)).toEqual([
+    expect(HARNESSES.map((harness) => harness.id)).toEqual([
       'opencode',
-      'claudeCode',
+      'claude-code',
       'codex',
       'cursor',
       'junie',
@@ -29,9 +29,9 @@ describe('Agentplan harness package registry', () => {
       'pi',
     ])
 
-    expect(AGENT_IDS).toEqual([
+    expect(HARNESS_IDS).toEqual([
       'opencode',
-      'claudeCode',
+      'claude-code',
       'codex',
       'cursor',
       'junie',
@@ -41,10 +41,10 @@ describe('Agentplan harness package registry', () => {
     ])
 
     // Pi declares no MCP surface, so it is absent from the MCP target ids while
-    // still a registered agent and gate.
-    expect(AGENT_MCP_TARGET_IDS).toEqual([
+    // still a registered harness and gate.
+    expect(MCP_HARNESS_IDS).toEqual([
       'opencode',
-      'claudeCode',
+      'claude-code',
       'codex',
       'cursor',
       'junie',
@@ -54,12 +54,12 @@ describe('Agentplan harness package registry', () => {
   })
 
   test('represents harnesses that read the canonical AGENTS.md without a bridge', () => {
-    const opencode = getAgent('opencode')
+    const opencode = getHarness('opencode')
 
     expect(opencode.label).toBe('OpenCode')
     expect(instructionSurfaces(opencode)).toEqual([])
     expect(skillsSurfaces(opencode)).toEqual([])
-    expect(agentNeedsBridge(opencode)).toBe(false)
+    expect(harnessNeedsBridge(opencode)).toBe(false)
     // opencode owns its server entries inside a user-owned opencode.json rather
     // than generating the whole file; the owned-entry planner drives
     // it via the owned-entry surface registry.
@@ -70,7 +70,7 @@ describe('Agentplan harness package registry', () => {
 
     // Codex and Cursor read AGENTS.md ambiently, so they declare a canonical
     // surface (which feeds the reserved-file guard) but need no bridge.
-    const codex = getAgent('codex')
+    const codex = getHarness('codex')
 
     expect(codex.detection).toEqual({ globalConfigPaths: ['.codex'] })
     expect(instructionSurfaces(codex)).toEqual([
@@ -82,7 +82,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(codex)).toEqual([])
-    expect(agentNeedsBridge(codex)).toBe(false)
+    expect(harnessNeedsBridge(codex)).toBe(false)
     // Codex owns its `[mcp_servers.<name>]` tables inside the user's file;
     // its own owned-entry planner drives the surface.
     expect(mcpSurface('codex')).toMatchObject({
@@ -90,7 +90,7 @@ describe('Agentplan harness package registry', () => {
       artifactPath: '.codex/config.toml',
     })
 
-    const cursor = getAgent('cursor')
+    const cursor = getHarness('cursor')
 
     expect(cursor.detection).toEqual({ globalConfigPaths: ['.cursor'] })
     expect(instructionSurfaces(cursor)).toEqual([
@@ -102,7 +102,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(cursor)).toEqual([])
-    expect(agentNeedsBridge(cursor)).toBe(false)
+    expect(harnessNeedsBridge(cursor)).toBe(false)
     // Cursor owns its server entries inside a user-owned .cursor/mcp.json rather
     // than generating the whole file; the owned-entry planner drives it.
     expect(mcpSurface('cursor')).toMatchObject({
@@ -112,26 +112,26 @@ describe('Agentplan harness package registry', () => {
   })
 
   test('captures existing instruction and skill bridge paths', () => {
-    expect(instructionSurfaces(getAgent('claudeCode'))).toEqual([
+    expect(instructionSurfaces(getHarness('claude-code'))).toEqual([
       {
         kind: 'instruction',
-        surfaceId: 'claudeCode',
+        surfaceId: 'claude-code',
         path: 'CLAUDE.md',
         ambient: true,
       },
     ])
-    expect(skillsSurfaces(getAgent('claudeCode'))).toMatchObject([
+    expect(skillsSurfaces(getHarness('claude-code'))).toMatchObject([
       { path: '.claude/skills', target: '../.agents/skills' },
     ])
     // Claude Code owns its server entries inside a user-owned .mcp.json rather
     // than generating the whole file; the owned-entry planner drives it.
-    expect(mcpSurface('claudeCode')).toMatchObject({
-      surfaceId: 'claudeCode',
+    expect(mcpSurface('claude-code')).toMatchObject({
+      surfaceId: 'claude-code',
       artifactPath: '.mcp.json',
     })
-    expect(agentNeedsBridge(getAgent('claudeCode'))).toBe(true)
+    expect(harnessNeedsBridge(getHarness('claude-code'))).toBe(true)
 
-    expect(instructionSurfaces(getAgent('junie'))).toEqual([
+    expect(instructionSurfaces(getHarness('junie'))).toEqual([
       {
         kind: 'instruction',
         surfaceId: 'junie',
@@ -139,7 +139,7 @@ describe('Agentplan harness package registry', () => {
         ambient: false,
       },
     ])
-    expect(skillsSurfaces(getAgent('junie'))).toMatchObject([
+    expect(skillsSurfaces(getHarness('junie'))).toMatchObject([
       { path: '.junie/skills', target: '../.agents/skills' },
     ])
     // Junie owns its server entries inside a user-owned .junie/mcp/mcp.json
@@ -149,11 +149,11 @@ describe('Agentplan harness package registry', () => {
       surfaceId: 'junie',
       artifactPath: '.junie/mcp/mcp.json',
     })
-    expect(agentNeedsBridge(getAgent('junie'))).toBe(true)
+    expect(harnessNeedsBridge(getHarness('junie'))).toBe(true)
   })
 
   test('Gemini reads a GEMINI.md bridge and owns its .gemini/settings.json MCP entries', () => {
-    const gemini = getAgent('gemini')
+    const gemini = getHarness('gemini')
 
     expect(instructionSurfaces(gemini)).toEqual([
       {
@@ -166,7 +166,7 @@ describe('Agentplan harness package registry', () => {
     expect(skillsSurfaces(gemini)).toEqual([])
     expect(gemini.detection).toEqual({ globalConfigPaths: ['.gemini'] })
     // GEMINI.md is not the canonical file, so Gemini gets an instruction bridge.
-    expect(agentNeedsBridge(gemini)).toBe(true)
+    expect(harnessNeedsBridge(gemini)).toBe(true)
     // Gemini owns its server entries inside the user's .gemini/settings.json
     // rather than generating the whole file; the owned-entry planner
     // drives it.
@@ -177,7 +177,7 @@ describe('Agentplan harness package registry', () => {
   })
 
   test('Copilot reads canonical AGENTS.md and writes .vscode/mcp.json servers MCP', () => {
-    const copilot = getAgent('copilot')
+    const copilot = getHarness('copilot')
 
     // Copilot reads root AGENTS.md natively and `.agents/skills` directly, so it
     // declares only the ambient canonical instruction surface and needs neither
@@ -191,7 +191,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(copilot)).toEqual([])
-    expect(agentNeedsBridge(copilot)).toBe(false)
+    expect(harnessNeedsBridge(copilot)).toBe(false)
     expect(copilot.detection).toEqual({ globalConfigPaths: ['.copilot'] })
     // Copilot/VS Code owns its server entries inside a user-owned .vscode/mcp.json
     // rather than generating the whole file; the owned-entry planner
@@ -203,7 +203,7 @@ describe('Agentplan harness package registry', () => {
   })
 
   test('Pi reads canonical AGENTS.md and declares no MCP surface', () => {
-    const pi = getAgent('pi')
+    const pi = getHarness('pi')
 
     expect(instructionSurfaces(pi)).toEqual([
       {
@@ -214,41 +214,41 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(pi)).toEqual([])
-    expect(agentNeedsBridge(pi)).toBe(false)
+    expect(harnessNeedsBridge(pi)).toBe(false)
     expect(pi.detection).toEqual({ globalConfigPaths: ['.pi/agent'] })
     // Pi has no core MCP support, so it materializes no MCP artifact in v1.
-    expect(agentMcpSurfaces(pi)).toEqual([])
+    expect(harnessMcpSurfaces(pi)).toEqual([])
   })
 
   test('every harness package declares its global config dir for detection', () => {
-    expect(getAgent('opencode').detection).toEqual({
+    expect(getHarness('opencode').detection).toEqual({
       globalConfigPaths: ['.config/opencode'],
     })
-    expect(getAgent('claudeCode').detection).toEqual({
+    expect(getHarness('claude-code').detection).toEqual({
       globalConfigPaths: ['.claude', '.claude.json'],
     })
-    expect(getAgent('codex').detection).toEqual({
+    expect(getHarness('codex').detection).toEqual({
       globalConfigPaths: ['.codex'],
     })
-    expect(getAgent('cursor').detection).toEqual({
+    expect(getHarness('cursor').detection).toEqual({
       globalConfigPaths: ['.cursor'],
     })
-    expect(getAgent('junie').detection).toEqual({
+    expect(getHarness('junie').detection).toEqual({
       globalConfigPaths: ['.junie'],
     })
-    expect(getAgent('gemini').detection).toEqual({
+    expect(getHarness('gemini').detection).toEqual({
       globalConfigPaths: ['.gemini'],
     })
-    expect(getAgent('copilot').detection).toEqual({
+    expect(getHarness('copilot').detection).toEqual({
       globalConfigPaths: ['.copilot'],
     })
-    expect(getAgent('pi').detection).toEqual({
+    expect(getHarness('pi').detection).toEqual({
       globalConfigPaths: ['.pi/agent'],
     })
 
     // Every package teaches its own installation signal.
-    for (const agent of AGENTS) {
-      expect(agent.detection?.globalConfigPaths.length).toBeGreaterThan(0)
+    for (const harness of HARNESSES) {
+      expect(harness.detection?.globalConfigPaths.length).toBeGreaterThan(0)
     }
   })
 })

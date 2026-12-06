@@ -17,7 +17,7 @@ Vendor a library only when every answer is yes:
 - Its license is permissive: MIT, ISC, BSD-2-Clause, BSD-3-Clause or Apache-2.0.
 - A named person or organization maintains it, with a public release history.
 
-The current libraries are `jsonc-parser` (Microsoft, MIT) for comment-preserving JSONC edits and `smol-toml` (BSD-3-Clause) for TOML parsing and serialization. Their versions are in [src/vendor/README.md](../src/vendor/README.md).
+The current libraries are `jsonc-parser` (Microsoft, MIT) for comment-preserving JSONC edits, `smol-toml` (BSD-3-Clause) for TOML parsing and serialization, and `valibot` (Fabian Hiller, MIT) for the config, lock, and frontmatter schemas. Their versions are in [src/vendor/README.md](../src/vendor/README.md).
 
 ## How bundles are built
 

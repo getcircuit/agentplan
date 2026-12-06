@@ -1,5 +1,5 @@
 import type {
-  AgentSurfaceRow,
+  HarnessSurfaceRow,
   CustomAgentsSurface,
   RenderOutcome,
 } from '../../agents/contract.ts'
@@ -9,13 +9,13 @@ import { resolveFrontmatter } from './traits.ts'
 /** Resolves portable traits once, then calls the surface's native serializer. */
 function renderAgent(
   agent: CanonicalAgent,
-  target: AgentSurfaceRow<CustomAgentsSurface>,
+  row: HarnessSurfaceRow<CustomAgentsSurface>,
 ): RenderOutcome {
-  const resolved = resolveFrontmatter(agent, target)
+  const resolved = resolveFrontmatter(agent, row)
 
   if (resolved.kind === 'skip') return resolved
 
-  const { surface } = target
+  const { surface } = row
 
   return surface.renderer.render(agent, surface, resolved)
 }

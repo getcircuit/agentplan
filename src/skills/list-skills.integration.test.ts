@@ -50,7 +50,7 @@ function makeTempWorkspace(): string {
         },
         skills: {
           '*': 'enabled',
-          'frontend:vercel-react-best-practices': 'disabled',
+          'frontend-vercel-react-best-practices': 'disabled',
         },
       },
       null,
@@ -62,7 +62,11 @@ function makeTempWorkspace(): string {
   // test proves list recomputes rather than reading a snapshot.
   realFs.writeFileSync(
     lockPath,
-    `${JSON.stringify({ schemaVersion: 1, artifacts: [] }, null, 2)}\n`,
+    `${JSON.stringify(
+      { schemaVersion: 2, instructions: { sources: [] }, artifacts: [] },
+      null,
+      2,
+    )}\n`,
   )
   writeStandaloneSourceSkill(
     workspaceRoot,
@@ -78,6 +82,28 @@ function makeTempWorkspace(): string {
     workspaceRoot,
     'project-coding',
     'shared/skills/project-coding',
+  )
+  // The lock records the copied package, as generate does.
+  realFs.writeFileSync(
+    lockPath,
+    `${JSON.stringify(
+      {
+        schemaVersion: 2,
+        instructions: { sources: [] },
+        artifacts: [
+          {
+            id: 'skill:project-coding',
+            path: '.agents/skills/project-coding',
+            kind: 'package',
+            packageSha256: packageSha256(
+              realPath.join(workspaceRoot, 'shared/skills/project-coding'),
+            ),
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
   )
   const syncedTime = new Date('2026-01-01T00:00:00Z')
 
@@ -124,8 +150,8 @@ function writeManagedStandaloneRuntimeSkill(
   const skillDir = realPath.join(workspaceRoot, '.agents/skills', name)
 
   realFs.mkdirSync(skillDir, { recursive: true })
-  realFs.symlinkSync(
-    realPath.relative(skillDir, realPath.join(sourceDir, 'SKILL.md')),
+  realFs.copyFileSync(
+    realPath.join(sourceDir, 'SKILL.md'),
     realPath.join(skillDir, 'SKILL.md'),
   )
   realFs.writeFileSync(
@@ -208,7 +234,7 @@ test('skills command renders colored status and scope columns', () => {
   )
   expect(result.stdout).toMatch(/\u001B\[36m\*\u001B\[39m/)
   expect(result.stdout).toMatch(
-    /\u001B\[36mfrontend:vercel-react-best-practices\u001B\[39m/,
+    /\u001B\[36mfrontend-vercel-react-best-practices\u001B\[39m/,
   )
   expect(result.stdout).toMatch(/Skills status: \u001B\[32msynced\u001B\[39m/)
 })
@@ -217,7 +243,7 @@ test('skills command colors the recomputed matched-by selector', () => {
   const workspaceRoot = makeTempWorkspace()
 
   // `project-coding` matches the `*` preference, so recompute yields
-  // `matchedBy: manifest:*`; the list surface colors the `*` selector cyan.
+  // `matchedBy: *`; the list surface colors the `*` selector cyan.
   const result = runTextListSkills(workspaceRoot)
 
   expect(result.status).toBe(0)
@@ -282,20 +308,18 @@ test('recomputes the full inventory from sources with no lock.skills present', (
 
   expect(byName.get('project-coding')).toMatchObject({
     name: 'project-coding',
-    namespace: 'shared',
-    source: 'shared:skills/project-coding',
     sourcePath: 'shared/skills/project-coding',
     materialization: 'copied',
     enabled: true,
-    matchedBy: 'manifest:*',
+    matchedBy: '*',
   })
   expect(byName.get('frontend-vercel-react-best-practices')).toMatchObject({
     name: 'frontend-vercel-react-best-practices',
-    namespace: 'frontend',
-    source: 'frontend:.agents/skills/vercel-react-best-practices',
+    sourcePath: 'frontend/.agents/skills/vercel-react-best-practices',
+    scope: 'frontend',
     materialization: 'proxied',
     enabled: false,
-    matchedBy: 'manifest:frontend:vercel-react-best-practices',
+    matchedBy: 'frontend-vercel-react-best-practices',
   })
 })
 
@@ -325,7 +349,8 @@ test('reports a disabled-but-materialized skill exactly once', () => {
     lockPath,
     `${JSON.stringify(
       {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        instructions: { sources: [] },
         artifacts: [
           {
             id: `skill:${runtimeName}`,
@@ -389,10 +414,10 @@ test('degrades to null on a shape-invalid config instead of throwing', () => {
   const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
 
   // `sources` must be an object; a string is a SHAPE error that
-  // validateUserConfigShape rejects, making buildSurfaceInputs throw the
+  // parseUserConfig rejects, making buildSurfaceInputs throw the
   // workspace UserFacingError. `list` must not crash on user input: it degrades
   // like the no-config path (null). The shape error itself is surfaced by
-  // doctor's dedicated config-shape validators, so list need not re-report it.
+  // doctor, so list need not re-report it.
   realFs.writeFileSync(configPath, '{ "sources": "not-an-object" }\n')
 
   expect(() => listSkills({ configPath })).not.toThrow()
@@ -518,6 +543,27 @@ test('skills command lists unmanaged runtime skills separately in text output', 
   expect(result.stdout).toMatch(/blanc\s+\.agents\/skills\/blanc/)
 })
 
+test('lists a user symlink to a skill source as unmanaged, not as an orphaned managed skill', () => {
+  const workspaceRoot = makeTempWorkspace()
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+
+  realFs.mkdirSync(realPath.join(workspaceRoot, '.agents/skills'), {
+    recursive: true,
+  })
+  realFs.symlinkSync(
+    realPath.join(workspaceRoot, 'shared/skills/project-coding'),
+    realPath.join(workspaceRoot, '.agents/skills/my-coding'),
+  )
+
+  const result = listSkills({ configPath })
+
+  expect(result).not.toBeNull()
+  expect(
+    result!.problems.filter((problem) => problem.message.includes('my-coding')),
+  ).toEqual([])
+  expect(result!.unmanagedRuntimeSkills).toContain('my-coding')
+})
+
 test('skills command defaults to JSON when stdout is not a TTY', () => {
   const workspaceRoot = makeTempWorkspace()
 
@@ -564,7 +610,7 @@ test('skills command reports stale runtime links derived from lock surfaces', ()
     /Skills status: \u001B\[33mout of sync\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /Reason: stale managed runtime skill: \.agents\/skills\/project-stale/,
+    /Reason: orphaned managed runtime skill: \.agents\/skills\/project-stale/,
   )
 })
 
@@ -635,7 +681,7 @@ test('skills command reports out of sync when extended base config is newer than
         },
         skills: {
           '*': 'enabled',
-          'frontend:vercel-react-best-practices': 'disabled',
+          'frontend-vercel-react-best-practices': 'disabled',
         },
       },
       null,
@@ -672,7 +718,162 @@ test('skills command reports out of sync when standalone source package changes'
     /Skills status: \u001B\[33mout of sync\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /Reason: Cannot update \.agents\/skills\/project-coding/,
+    /Reason: missing or stale runtime skill: \.agents\/skills\/project-coding/,
   )
-  expect(result.stdout).toContain('agentplan skills repair project-coding')
+  expect(result.stdout).toContain('NEXT: agentplan skills generate')
+})
+
+test('a duplicate public name materializes the first enabled copy and lists the other as shadowed', () => {
+  const workspaceRoot = realFs.mkdtempSync(
+    realPath.join(os.tmpdir(), 'project-skills-'),
+  )
+
+  tempRoots.push(workspaceRoot)
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, 'agentplan.jsonc'),
+    `${JSON.stringify({
+      harnesses: {},
+      sources: { skills: { global: ['first/skills', 'second/skills'] } },
+      skills: { '*': 'enabled' },
+    })}\n`,
+  )
+  writeStandaloneSourceSkill(
+    workspaceRoot,
+    'first/skills/shared-helper',
+    skillPackageFile('shared-helper'),
+  )
+  writeStandaloneSourceSkill(
+    workspaceRoot,
+    'second/skills/shared-helper',
+    skillPackageFile('shared-helper'),
+  )
+
+  const { NO_COLOR: _, ...env } = process.env
+  const generate = childProcess.spawnSync(
+    process.execPath,
+    [cliPath, 'generate'],
+    {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      env: { ...env, HOME: workspaceRoot },
+    },
+  )
+
+  expect(generate.status).toBe(0)
+  expect(`${generate.stdout}${generate.stderr}`).not.toMatch(/duplicate/i)
+  expect(
+    realFs.readFileSync(
+      realPath.join(workspaceRoot, '.agents/skills/shared-helper/SKILL.md'),
+      'utf8',
+    ),
+  ).toBe(skillPackageFile('shared-helper'))
+
+  const json = JSON.parse(runListSkills(workspaceRoot, ['--json']).stdout)
+
+  expect(json.skills).toEqual([
+    expect.objectContaining({
+      name: 'shared-helper',
+      sourcePath: 'first/skills/shared-helper',
+      enabled: true,
+    }),
+  ])
+  expect(json.shadowed).toEqual([
+    {
+      name: 'shared-helper',
+      sourcePath: 'second/skills/shared-helper',
+      status: 'shadowed',
+      shadowedBy: 'first/skills/shared-helper',
+    },
+  ])
+  expect(json.problems).toEqual([])
+
+  const text = runTextListSkills(workspaceRoot).stdout
+
+  expect(text).toMatch(
+    /shared-helper\s+\u001B\[33mshadowed\s*\u001B\[39m\s+-\s+second\/skills\/shared-helper\s+\u001B\[2mshadowed by first\/skills\/shared-helper\u001B\[22m/,
+  )
+})
+
+test.each([
+  ['missing', null],
+  ['unreadable', '{ not json'],
+  ['from agentplan 1.x', JSON.stringify({ schemaVersion: 1, skills: [] })],
+  ['from a newer agentplan', JSON.stringify({ schemaVersion: 99 })],
+])(
+  'reports no ledger or staleness problems when the lock is %s',
+  (_label, lockText) => {
+    const workspaceRoot = makeTempWorkspace()
+    const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+    const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
+
+    if (lockText === null) {
+      realFs.rmSync(lockPath)
+    } else {
+      realFs.writeFileSync(lockPath, lockText)
+      realFs.utimesSync(
+        lockPath,
+        new Date('2025-01-01T00:00:00Z'),
+        new Date('2025-01-01T00:00:00Z'),
+      )
+    }
+
+    const result = listSkills({ configPath })
+
+    expect(result).not.toBeNull()
+    expect(result!.problems).toEqual([])
+  },
+)
+
+test('lists a user symlink to a managed copy as unmanaged, not as an orphaned managed skill', () => {
+  const workspaceRoot = makeTempWorkspace()
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+
+  realFs.symlinkSync(
+    realPath.join(workspaceRoot, '.agents/skills/project-coding'),
+    realPath.join(workspaceRoot, '.agents/skills/my-coding'),
+  )
+
+  const result = listSkills({ configPath })
+
+  expect(result).not.toBeNull()
+  expect(
+    result!.problems.filter((problem) => problem.message.includes('my-coding')),
+  ).toEqual([])
+  expect(result!.unmanagedRuntimeSkills).toContain('my-coding')
+})
+
+test('reports a proxied skill whose runtime slot still holds a copied package as stale', () => {
+  const workspaceRoot = makeTempWorkspace()
+  const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
+  const runtimeName = 'frontend-vercel-react-best-practices'
+
+  realFs.writeFileSync(
+    configPath,
+    `${JSON.stringify({
+      sources: {
+        skills: {
+          global: ['shared/skills'],
+          scoped: ['frontend/.agents/skills'],
+        },
+      },
+      skills: { '*': 'enabled' },
+    })}\n`,
+  )
+  realFs.utimesSync(
+    configPath,
+    new Date('2026-01-01T00:00:00Z'),
+    new Date('2026-01-01T00:00:00Z'),
+  )
+  writeManagedRuntimeSkill(
+    workspaceRoot,
+    runtimeName,
+    skillPackageFile('vercel-react-best-practices'),
+  )
+
+  const result = listSkills({ configPath })
+
+  expect(result).not.toBeNull()
+  expect(result!.problems.map((problem) => problem.message)).toContain(
+    `missing or stale runtime skill: .agents/skills/${runtimeName}`,
+  )
 })

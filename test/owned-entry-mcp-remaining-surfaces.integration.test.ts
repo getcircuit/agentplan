@@ -12,7 +12,7 @@ import { getMcpSurface } from '../src/agents/index.ts'
 import { validateMcpConfig } from '../src/mcp/validator.ts'
 import type { McpConfig } from '../src/mcp/validator.ts'
 import { hashText, parseJsonc } from '../src/validation.ts'
-import type { AgentId } from '../src/agents/contract.ts'
+import type { HarnessId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
@@ -27,7 +27,6 @@ import type { Lock } from '../src/lock.ts'
  * - Junie's nested `.junie/mcp/` parent is created at birth;
  * - VS Code's `servers` container + preserved sibling `inputs`/`sandbox` root keys;
  * - cohabitation: a user server added by `claude mcp add` survives generate;
- * - migration Case A + Case B for claudeCode and vscode (unified + legacy shapes);
  * - clean never whole-file-deletes any of the four paths.
  */
 
@@ -45,7 +44,7 @@ const configPath = () => path.join(rootDir, 'agentplan.jsonc')
 const lockPath = () => path.join(rootDir, 'agentplan.lock.json')
 const abs = (rel: string) => path.join(rootDir, rel)
 
-const SURFACES = ['claudeCode', 'cursor', 'junie', 'copilot'] as const
+const SURFACES = ['claude-code', 'cursor', 'junie', 'copilot'] as const
 
 function mapServer(
   surfaceId: (typeof SURFACES)[number],
@@ -55,7 +54,7 @@ function mapServer(
 }
 
 const mapClaudeCodeServerEntry = (server: McpConfig['servers'][string]) =>
-  mapServer('claudeCode', server)
+  mapServer('claude-code', server)
 const mapCursorServerEntry = (server: McpConfig['servers'][string]) =>
   mapServer('cursor', server)
 const mapJunieServerEntry = (server: McpConfig['servers'][string]) =>
@@ -64,7 +63,7 @@ const mapCopilotServerEntry = (server: McpConfig['servers'][string]) =>
   mapServer('copilot', server)
 
 const SURFACE_PATH: Record<(typeof SURFACES)[number], string> = {
-  claudeCode: '.mcp.json',
+  'claude-code': '.mcp.json',
   cursor: '.cursor/mcp.json',
   junie: '.junie/mcp/mcp.json',
   copilot: '.vscode/mcp.json',
@@ -72,7 +71,7 @@ const SURFACE_PATH: Record<(typeof SURFACES)[number], string> = {
 
 /** The top-level container key each surface writes its managed entries under. */
 const SURFACE_CONTAINER: Record<(typeof SURFACES)[number], string> = {
-  claudeCode: 'mcpServers',
+  'claude-code': 'mcpServers',
   cursor: 'mcpServers',
   junie: 'mcpServers',
   copilot: 'servers',
@@ -84,8 +83,8 @@ function writeConfig(mcp: Record<string, unknown>): void {
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: {
-          claudeCode: 'enabled',
+        harnesses: {
+          'claude-code': 'enabled',
           cursor: 'enabled',
           junie: 'enabled',
           copilot: 'enabled',
@@ -99,8 +98,8 @@ function writeConfig(mcp: Record<string, unknown>): void {
 }
 
 function runGenerate() {
-  const detectedTargets = new Set<AgentId>(SURFACES)
-  const result = generate({ configPath: configPath(), detectedTargets })
+  const detectedHarnesses = new Set<HarnessId>(SURFACES)
+  const result = generate({ configPath: configPath(), detectedHarnesses })
   if (result.dryRun) throw new Error('expected a non-dry-run result')
   const applyResult = applyGenerateOutputs({
     configPath: configPath(),
@@ -135,7 +134,7 @@ const SURFACE_MAPPER: Record<
   (typeof SURFACES)[number],
   (server: McpConfig['servers'][string]) => unknown
 > = {
-  claudeCode: mapClaudeCodeServerEntry,
+  'claude-code': mapClaudeCodeServerEntry,
   cursor: mapCursorServerEntry,
   junie: mapJunieServerEntry,
   copilot: mapCopilotServerEntry,
@@ -187,7 +186,7 @@ test('fresh birth: each surface writes its container with the managed server, by
     enabled: true as const,
     url: 'https://linear.example',
   }
-  expect(container('claudeCode').linear).toEqual(
+  expect(container('claude-code').linear).toEqual(
     mapClaudeCodeServerEntry(linear),
   )
   expect(container('cursor').linear).toEqual(mapCursorServerEntry(linear))
@@ -303,7 +302,7 @@ test('cohabitation: a user server added by `claude mcp add` into .mcp.json survi
 
   runGenerate()
 
-  const servers = container('claudeCode')
+  const servers = container('claude-code')
   // The user's server is untouched; the managed one was spliced in alongside it.
   expect(servers.userAdded).toEqual({ command: 'node', args: ['user.js'] })
   expect(servers.linear).toEqual(
@@ -321,7 +320,7 @@ test('cohabitation: a user server added by `claude mcp add` into .mcp.json survi
     '{"mcpServers":{"linear":{"type":"http","url":"https://linear.example"},"userAdded":{"args":["user.js"],"command":"node"}}}\n',
   )
   runGenerate()
-  const after = container('claudeCode')
+  const after = container('claude-code')
   expect(after.userAdded).toEqual({ command: 'node', args: ['user.js'] })
   expect(after.linear).toEqual(
     mapClaudeCodeServerEntry({
@@ -332,128 +331,8 @@ test('cohabitation: a user server added by `claude mcp add` into .mcp.json survi
   )
 })
 
-test('migration Case A (claudeCode unified + copilot legacy): whole-file records convert to per-entry, files untouched', () => {
-  writeConfig({ linear: { url: 'https://linear.example' } })
-  runGenerate()
-  const mcpAuthored = fs.readFileSync(abs('.mcp.json'), 'utf8')
-  const vscodeAuthored = fs.readFileSync(abs('.vscode/mcp.json'), 'utf8')
-
-  // Rewrite the lock to the PRE-migration whole-file shape: claudeCode's claim in
-  // the unified artifacts[], copilot's ONLY in the legacy mcp.targets[]. Both
-  // hash-match their on-disk files (Case A).
-  const wholeFileLock = {
-    schemaVersion: 1,
-    instructions: { sources: [] },
-    harnesses: {},
-    artifacts: [
-      {
-        id: 'mcp:claudeCode',
-        path: '.mcp.json',
-        kind: 'file',
-        contentHash: hashText(mcpAuthored),
-      },
-    ],
-    mcp: {
-      targets: [
-        {
-          targetId: 'copilot',
-          artifactPath: '.vscode/mcp.json',
-          contentHash: hashText(vscodeAuthored),
-        },
-      ],
-    },
-  }
-  fs.writeFileSync(lockPath(), `${JSON.stringify(wholeFileLock, null, 2)}\n`)
-
-  const { result } = runGenerate()
-
-  // Case A migrates cleanly: no diagnostic, files untouched (adopted entries
-  // self-heal to unchanged), per-entry records replace the whole-file claims.
-  expect(
-    result.diagnostics.some((d) =>
-      d.code.startsWith('mcp-owned-entry-migration'),
-    ),
-  ).toBe(false)
-  expect(fs.readFileSync(abs('.mcp.json'), 'utf8')).toBe(mcpAuthored)
-  expect(fs.readFileSync(abs('.vscode/mcp.json'), 'utf8')).toBe(vscodeAuthored)
-  expect(ownedEntryRecord('claudeCode')).toMatchObject({
-    id: 'mcp-entries:claudeCode',
-    path: '.mcp.json',
-  })
-  expect(ownedEntryRecord('copilot')).toMatchObject({
-    id: 'mcp-entries:copilot',
-    path: '.vscode/mcp.json',
-  })
-  expect(
-    readLock().artifacts.some((entry) => entry.id.startsWith('mcp:')),
-  ).toBe(false)
-  const rawLock = JSON.parse(fs.readFileSync(lockPath(), 'utf8')) as {
-    mcp?: unknown
-  }
-  expect(rawLock.mcp).toBeUndefined()
-})
-
-test('migration Case B (claudeCode): a drift-divorced file adopts only what agentplan would generate, keeping user-added servers', () => {
-  writeConfig({ linear: { url: 'https://linear.example' } })
-  runGenerate()
-
-  // Drift the file: agentplan's `linear` entry stays recognizable, a user-added
-  // `mine` server sits beside it, plus an unrelated top-level key. The file no
-  // longer hash-matches the recorded whole-file claim, so this is Case B.
-  const managed = mapClaudeCodeServerEntry({
-    type: 'remote',
-    enabled: true,
-    url: 'https://linear.example',
-  })
-  const driftedFile = `${JSON.stringify(
-    {
-      $note: 'user edited',
-      mcpServers: {
-        linear: managed,
-        mine: { command: 'my-tool' },
-      },
-    },
-    null,
-    2,
-  )}\n`
-  fs.writeFileSync(abs('.mcp.json'), driftedFile)
-
-  const staleLock = {
-    schemaVersion: 1,
-    instructions: { sources: [] },
-    harnesses: {},
-    artifacts: [
-      {
-        id: 'mcp:claudeCode',
-        path: '.mcp.json',
-        kind: 'file',
-        contentHash: 'stale-hash-from-when-agentplan-authored-it',
-      },
-    ],
-  }
-  fs.writeFileSync(lockPath(), `${JSON.stringify(staleLock, null, 2)}\n`)
-
-  runGenerate()
-
-  // `linear` is adopted (it matched the surface's output); `mine` and the user's
-  // top-level key are preserved; the whole-file record is gone.
-  const record = ownedEntryRecord('claudeCode')
-  expect(record?.kind).toBe('owned-entries')
-  if (record?.kind === 'owned-entries') {
-    expect(Object.keys(record.entries)).toEqual(['linear'])
-  }
-  const after = readJson(abs('.mcp.json'))
-  expect(after.$note).toBe('user edited')
-  expect((after.mcpServers as Record<string, unknown>).mine).toEqual({
-    command: 'my-tool',
-  })
-  expect(
-    readLock().artifacts.some((entry) => entry.id === 'mcp:claudeCode'),
-  ).toBe(false)
-})
-
 test('per-surface MCP runtime diagnostics fire from the owned-entry path (pending-approval, oauth-runtime)', () => {
-  // The collectors live on the agent registry rows (claudeCode, opencode) but
+  // The collectors live on the agent registry rows (claude-code, opencode) but
   // the whole-file plan that used to feed them is permanently empty now, so
   // they must be driven from the owned-entry inputs instead. Claude Code holds
   // project .mcp.json servers pending user approval — the notice is what tells
@@ -463,7 +342,7 @@ test('per-surface MCP runtime diagnostics fire from the owned-entry path (pendin
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: { claudeCode: 'enabled', opencode: 'enabled' },
+        harnesses: { 'claude-code': 'enabled', opencode: 'enabled' },
         mcp: {
           linear: { url: 'https://linear.example', oauth: true },
         },
@@ -475,10 +354,10 @@ test('per-surface MCP runtime diagnostics fire from the owned-entry path (pendin
 
   const result = generate({
     configPath: configPath(),
-    detectedTargets: new Set<AgentId>(['claudeCode', 'opencode']),
+    detectedHarnesses: new Set<HarnessId>(['claude-code', 'opencode']),
   })
 
-  // claudeCode materializes the server into .mcp.json: the pending-approval
+  // claude-code materializes the server into .mcp.json: the pending-approval
   // notice fires again.
   expect(
     result.diagnostics.some((d) => d.code === 'mcp-pending-approval'),
@@ -493,13 +372,13 @@ test('per-surface MCP runtime diagnostics fire from the owned-entry path (pendin
 })
 
 test('MCP runtime diagnostics stay silent for a disabled surface and for disabled-only servers', () => {
-  // Gate off claudeCode: no pending-approval even with servers declared.
+  // Gate off claude-code: no pending-approval even with servers declared.
   fs.writeFileSync(
     configPath(),
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: { claudeCode: 'disabled' },
+        harnesses: { 'claude-code': 'disabled' },
         mcp: { linear: { url: 'https://linear.example' } },
       },
       null,
@@ -508,7 +387,7 @@ test('MCP runtime diagnostics stay silent for a disabled surface and for disable
   )
   let result = generate({
     configPath: configPath(),
-    detectedTargets: new Set<AgentId>(['claudeCode']),
+    detectedHarnesses: new Set<HarnessId>(['claude-code']),
   })
   expect(
     result.diagnostics.some((d) => d.code === 'mcp-pending-approval'),
@@ -521,7 +400,7 @@ test('MCP runtime diagnostics stay silent for a disabled surface and for disable
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: { claudeCode: 'enabled' },
+        harnesses: { 'claude-code': 'enabled' },
         mcp: { off: { command: 'x', enabled: false } },
       },
       null,
@@ -530,7 +409,7 @@ test('MCP runtime diagnostics stay silent for a disabled surface and for disable
   )
   result = generate({
     configPath: configPath(),
-    detectedTargets: new Set<AgentId>(['claudeCode']),
+    detectedHarnesses: new Set<HarnessId>(['claude-code']),
   })
   expect(
     result.diagnostics.some((d) => d.code === 'mcp-pending-approval'),
@@ -602,7 +481,7 @@ test('secrets doctor: a Claude Code ${VAR} env-indirected header passes the gate
   expect(mcpFindings).toHaveLength(0)
 })
 
-test('clean NEVER whole-file-deletes any of the four surface files from a stale whole-file record', () => {
+test('clean NEVER whole-file-deletes any of the four surface files from a forged whole-file record', () => {
   writeConfig({ linear: { url: 'https://linear.example' } })
   // A user setting alongside the managed server in each file, so clean keeps it.
   runGenerate()
@@ -612,41 +491,17 @@ test('clean NEVER whole-file-deletes any of the four surface files from a stale 
     authored[surface] = fs.readFileSync(abs(SURFACE_PATH[surface]), 'utf8')
   }
 
-  // A stale whole-file lock: claudeCode + copilot in the unified artifacts[],
-  // cursor + junie ONLY in the legacy mcp.targets[]. All hash-match (Case A).
+  // A forged lock with one hash-matching whole-file record per surface file.
   const staleLockText = `${JSON.stringify(
     {
-      schemaVersion: 1,
+      schemaVersion: 2,
       instructions: { sources: [] },
-      harnesses: {},
-      artifacts: [
-        {
-          id: 'mcp:claudeCode',
-          path: '.mcp.json',
-          kind: 'file',
-          contentHash: hashText(authored.claudeCode),
-        },
-        {
-          id: 'mcp:copilot',
-          path: '.vscode/mcp.json',
-          kind: 'file',
-          contentHash: hashText(authored.copilot),
-        },
-      ],
-      mcp: {
-        targets: [
-          {
-            targetId: 'cursor',
-            artifactPath: '.cursor/mcp.json',
-            contentHash: hashText(authored.cursor),
-          },
-          {
-            targetId: 'junie',
-            artifactPath: '.junie/mcp/mcp.json',
-            contentHash: hashText(authored.junie),
-          },
-        ],
-      },
+      artifacts: SURFACES.map((surface) => ({
+        id: `mcp:${surface}`,
+        path: SURFACE_PATH[surface],
+        kind: 'file',
+        contentHash: hashText(authored[surface]),
+      })),
     },
     null,
     2,
@@ -666,15 +521,11 @@ test('clean NEVER whole-file-deletes any of the four surface files from a stale 
       ).toBe(false)
     }
 
-    if (!dryRun) {
-      // Every file survives; only the managed entry was spliced out. The sole
-      // managed server was the whole container, so the emptied container key is
-      // dropped and the file is left otherwise intact (never deleted).
-      for (const surface of SURFACES) {
-        expect(fs.existsSync(abs(SURFACE_PATH[surface]))).toBe(true)
-        const doc = readJson(abs(SURFACE_PATH[surface]))
-        expect(doc[SURFACE_CONTAINER[surface]]).toBeUndefined()
-      }
+    // Every file survives untouched.
+    for (const surface of SURFACES) {
+      expect(fs.readFileSync(abs(SURFACE_PATH[surface]), 'utf8')).toBe(
+        authored[surface],
+      )
     }
   }
 })

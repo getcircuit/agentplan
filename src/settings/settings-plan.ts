@@ -8,10 +8,10 @@
 //
 // Two rules the fold left to the planner:
 //
-//   - Gate: a binding whose target's owning harness is disabled in `targets`
+//   - Gate: a binding whose target's owning harness is disabled in `harnesses`
 //     emits a REMOVAL for each previously-owned key (and upserts none), so a
 //     disabled harness's owned keys are spliced out and its claim dropped — the
-//     same disable lifecycle MCP and native files honor. The executor proof-checks
+//     same disable lifecycle MCP and harness files honor. The executor proof-checks
 //     each removal, so a user-edited or drifted owned key declines removal and is
 //     preserved, and the file's other keys are never touched. This MATCHES the MCP
 //     planner's disabled path: the disable lifecycle is uniform across every
@@ -20,7 +20,7 @@
 //     `to`, so two spellings of one file (`opencode.json` and `./opencode.json`)
 //     survive the fold as separate bindings even though they name one physical
 //     file. That is an ambiguous ownership identity the planner rejects as a hard
-//     error (`settings-target-collision`), mirroring `native-file-expanded-collision`.
+//     error (`settings-target-collision`), mirroring `harness-file-expanded-collision`.
 //
 // The prior per-key hashes come from the unified lock's `settings-entries:<id>`
 // records — a DISTINCT id namespace from the MCP surface's `mcp-entries:<id>`, so
@@ -31,7 +31,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type {
   OwnedArrayArtifact,
   OwnedArrayEntryPaths,
@@ -54,6 +54,7 @@ import { error as diagError } from '../diagnostics.ts'
 import { isPlainObject } from '../validation.ts'
 import {
   containsDate,
+  priorTopLevelKeys,
   settingsArrayMergeDatetimeDiagnostic,
 } from './settings-merge.ts'
 import type { SettingsMergeOperation } from './settings-merge.ts'
@@ -95,7 +96,7 @@ function containsArray(value: unknown): boolean {
  * diagnostic the planner raised. A disabled target rides the same operations
  * channel as every other surface — its owned keys become removals — so nothing is
  * threaded past it. `diagnostics` is fatal on an error member — the caller aborts
- * before apply, exactly as the nativeFiles surface does.
+ * before apply, exactly as the harnessFiles surface does.
  */
 type SettingsPlan = {
   operations: OwnedEntryOperation[]
@@ -373,7 +374,7 @@ function groupBySurface(
 /**
  * The declared-spelling collision diagnostic for one target file: two distinct
  * `to` spellings that canonicalize to the same settings file. Mirrors
- * `native-file-expanded-collision` — an ambiguous ownership the user must resolve
+ * `harness-file-expanded-collision` — an ambiguous ownership the user must resolve
  * by settling on one spelling.
  */
 function targetCollisionDiagnostic(
@@ -483,23 +484,23 @@ function buildMergeOperation(
  * by target file, rejects a two-spelling collision, and builds one grouped
  * owned-entry operation per file that has upserts and/or removals — including a
  * file with only a prior claim and no current bindings (its owned keys are spliced
- * out). `enabledTargets` is the resolved harness gate (the same set every surface
+ * out). `enabledHarnesses` is the resolved harness gate (the same set every surface
  * honors).
  *
  * A target whose owning harness is DISABLED removes every key it previously owned:
  * it upserts nothing, so its prior claim becomes an all-removal operation and the
- * claim is dropped — the same disable lifecycle MCP and native files honor.
+ * claim is dropped — the same disable lifecycle MCP and harness files honor.
  * The executor proof-checks each removal, so a
  * user-edited owned key declines removal and is preserved, and the file's other
  * keys are never touched.
  */
 function buildSettingsPlan({
   effective,
-  enabledTargets,
+  enabledHarnesses,
   previousArtifacts,
 }: {
   effective: ResolvedSetting[]
-  enabledTargets: Set<AgentId>
+  enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
 }): SettingsPlan {
   const diagnostics: Diagnostic[] = []
@@ -528,7 +529,7 @@ function buildSettingsPlan({
 
     const priorRecord = priorRecords.get(surfaceId)
     const priorArrayRecord = priorArrayRecords.get(surfaceId)
-    const enabled = enabledTargets.has(surface.targetId)
+    const enabled = enabledHarnesses.has(surface.targetId)
 
     // A two-spelling collision aborts THIS file (a fatal diagnostic; the caller
     // stops before apply). It only matters while ENABLED: a disabled target
@@ -547,16 +548,23 @@ function buildSettingsPlan({
       ? (group?.keyValues ?? new Map<string, unknown>())
       : new Map<string, unknown>()
 
-    // Split the owned keys: array-free values ride the whole-value owned-entry
-    // path unchanged; a value that contains an array anywhere routes to the
-    // element-level array merge. A key that migrated between the two shapes
-    // falls out of one path's upserts and into the other's, so the old path
-    // removes it while the new path adopts it — a clean cross-run migration.
+    // Split the owned keys: a value that contains an array anywhere routes to
+    // the element-level array merge, and so does a key the prior array record
+    // still names. Every other key rides the whole-value owned-entry path.
+    // A key owned element by element keeps that ownership after its value drops
+    // its arrays: the merge strips agentplan's old leaves, writes the new ones,
+    // and leaves the user's elements in place. Handing it to the whole-value
+    // path instead would find a value it never wrote and decline it forever.
+    // A key moving from whole-value to array-containing falls out of the
+    // whole-value upserts, so that path removes it and the merge adopts it.
+    const elementOwnedKeys = new Set(
+      priorTopLevelKeys(priorArrayRecord?.paths ?? {}),
+    )
     const arrayFree = new Map<string, unknown>()
     const arrayContaining = new Map<string, unknown>()
     const datetimeDeclinedKeys = new Set<string>()
     for (const [key, value] of keyValues) {
-      if (containsArray(value)) {
+      if (containsArray(value) || elementOwnedKeys.has(key)) {
         arrayContaining.set(key, value)
       } else if (containsDate(value)) {
         // Fail-closed: an array-FREE key whose value contains a TOML

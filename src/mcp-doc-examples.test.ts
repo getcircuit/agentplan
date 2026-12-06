@@ -61,8 +61,8 @@ const documentedDisabledExample = {
 }
 
 const documentedMultiTargetExample = {
-  targets: {
-    claudeCode: 'enabled',
+  harnesses: {
+    'claude-code': 'enabled',
     junie: 'enabled',
   },
   mcp: {
@@ -74,7 +74,7 @@ const documentedMultiTargetExample = {
 }
 
 const documentedCodexExample = {
-  targets: {
+  harnesses: {
     opencode: 'disabled',
     codex: 'enabled',
   },
@@ -105,7 +105,7 @@ const documentedCodexExample = {
 }
 
 const documentedCursorExample = {
-  targets: {
+  harnesses: {
     opencode: 'disabled',
     cursor: 'enabled',
   },
@@ -130,7 +130,7 @@ const documentedCursorExample = {
 }
 
 const documentedJunieExample = {
-  targets: {
+  harnesses: {
     opencode: 'disabled',
     junie: 'enabled',
   },
@@ -155,7 +155,7 @@ const documentedJunieExample = {
 }
 
 const documentedGeminiExample = {
-  targets: {
+  harnesses: {
     opencode: 'disabled',
     gemini: 'enabled',
   },
@@ -184,7 +184,7 @@ function generateExample(userConfig: Record<string, unknown>) {
     userConfig: {
       $schema: './agentplan.schema.json',
       sources: { instructions: [] },
-      targets: {},
+      harnesses: {},
       skills: {},
       ...userConfig,
     },
@@ -212,10 +212,12 @@ test('documented local MCP example materializes to opencode command arrays', () 
   expect(opencode).toEqual({
     $schema: 'https://opencode.ai/config.json',
     mcp: {
-      docs: {
-        type: 'local',
-        command: ['node', 'scripts/mcp/docs-server.js'],
-        enabled: true,
+      servers: {
+        docs: {
+          type: 'local',
+          command: ['node', 'scripts/mcp/docs-server.js'],
+          disabled: false,
+        },
       },
     },
   })
@@ -233,13 +235,13 @@ test('documented remote MCP example preserves headers in opencode output', () =>
     fs.readFileSync('/workspace/opencode.json', 'utf8'),
   )
 
-  expect(opencode.mcp.github).toEqual({
+  expect(opencode.mcp.servers.github).toEqual({
     type: 'remote',
     url: 'https://api.githubcopilot.com/mcp/',
     headers: {
       Authorization: 'Bearer ${GITHUB_TOKEN}',
     },
-    enabled: true,
+    disabled: false,
   })
   expect(
     doctor({ configPath }).diagnostics.filter(
@@ -248,38 +250,30 @@ test('documented remote MCP example preserves headers in opencode output', () =>
   ).toEqual([])
 })
 
-test('documented disabled MCP example emits pure opencode disabled stubs', () => {
-  // opencode persists disablement, so a disabled server maps to `{ enabled: false }`
-  // and is upserted into the owned `mcp` container exactly as the old
-  // whole-file renderer wrote it. The list projection now reflects only whole-file
-  // targets, so opencode's per-entry materialization no longer surfaces there.
-  const { configPath } = generateExample(documentedDisabledExample)
-
-  const opencode = JSON.parse(
-    fs.readFileSync('/workspace/opencode.json', 'utf8'),
+test('warns when OpenCode cannot disable a server without connection details', () => {
+  const { result } = generateExample(documentedDisabledExample)
+  expect(fs.existsSync('/workspace/opencode.json')).toBe(false)
+  expect(result.diagnostics).toContainEqual(
+    expect.objectContaining({
+      code: 'mcp-opencode-disable-needs-connection',
+      source: 'github',
+    }),
   )
-
-  expect(opencode.mcp.github).toEqual({ enabled: false })
-  expect(
-    doctor({ configPath }).diagnostics.filter(
-      (diagnostic) => diagnostic.code !== 'no-instruction-sources',
-    ),
-  ).toEqual([])
 })
 
 test('documented multi-target MCP example materializes supported targets', () => {
   const { configPath, result } = generateExample(documentedMultiTargetExample)
 
-  // Every MCP surface is owned-entries now: claudeCode/junie
+  // Every MCP surface is owned-entries now: claude-code/junie
   // materialize through the owned-entry path, just like opencode. The enabled
   // gates and per-file operations carry the plan.
-  expect(result.enabledTargets.has('claudeCode')).toBe(true)
-  expect(result.enabledTargets.has('junie')).toBe(true)
+  expect(result.enabledHarnesses.has('claude-code')).toBe(true)
+  expect(result.enabledHarnesses.has('junie')).toBe(true)
   const mcpSurfacePlan = result.surfacePlans.find(
     (plan) => plan.surfaceId === 'mcp',
   )
   for (const ledgerId of [
-    'mcp-entries:claudeCode',
+    'mcp-entries:claude-code',
     'mcp-entries:junie',
     'mcp-entries:opencode',
   ]) {
@@ -299,10 +293,12 @@ test('documented multi-target MCP example materializes supported targets', () =>
   ).toEqual({
     $schema: 'https://opencode.ai/config.json',
     mcp: {
-      docs: {
-        type: 'local',
-        command: ['node', 'scripts/mcp/docs-server.js'],
-        enabled: true,
+      servers: {
+        docs: {
+          type: 'local',
+          command: ['node', 'scripts/mcp/docs-server.js'],
+          disabled: false,
+        },
       },
     },
   })
@@ -322,8 +318,8 @@ test('documented multi-target MCP example materializes supported targets', () =>
   // desired/materialized targets and their managed server entries as per-file
   // rows.
   const listed = list({ configPath })
-  expect(listed?.mcp.materializedTargets).toEqual(
-    expect.arrayContaining(['claudeCode', 'junie', 'opencode']),
+  expect(listed?.mcp.materializedHarnesses).toEqual(
+    expect.arrayContaining(['claude-code', 'junie', 'opencode']),
   )
   expect(listed?.managedEntries).toEqual([
     { file: '.junie/mcp/mcp.json', name: 'docs' },
@@ -345,7 +341,7 @@ test('documented multi-target MCP example materializes supported targets', () =>
 
 test('Claude Code materializes a remote server as a type http entry', () => {
   const { configPath } = generateExample({
-    targets: { opencode: 'disabled', claudeCode: 'enabled' },
+    harnesses: { opencode: 'disabled', 'claude-code': 'enabled' },
     mcp: {
       figma: {
         url: 'https://mcp.figma.com/mcp',
@@ -404,8 +400,8 @@ DOCS_TOKEN = "\${DOCS_TOKEN}"
   // `managedEntries` rows.
   const listed = list({ configPath })
   expect(listed?.mcp).toMatchObject({
-    desiredTargets: ['codex'],
-    materializedTargets: ['codex'],
+    desiredHarnesses: ['codex'],
+    materializedHarnesses: ['codex'],
   })
   expect(listed?.managedEntries).toEqual([
     { file: '.codex/config.toml', name: 'disabled-upstream' },
@@ -451,11 +447,11 @@ test('documented Cursor MCP example materializes common mcpServers JSON', () => 
       expect.objectContaining({
         name: 'disabled-upstream',
         enabled: false,
-        omittedTargets: ['cursor'],
+        omittedHarnesses: ['cursor'],
       }),
       expect.objectContaining({
         name: 'local-docs',
-        materializedTargets: ['cursor'],
+        materializedHarnesses: ['cursor'],
       }),
     ]),
   )
@@ -494,11 +490,11 @@ test('documented Junie MCP example materializes common mcpServers JSON', () => {
       expect.objectContaining({
         name: 'disabled-upstream',
         enabled: false,
-        omittedTargets: ['junie'],
+        omittedHarnesses: ['junie'],
       }),
       expect.objectContaining({
         name: 'local-docs',
-        materializedTargets: ['junie'],
+        materializedHarnesses: ['junie'],
       }),
     ]),
   )

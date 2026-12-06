@@ -12,14 +12,13 @@
 // PROXIED (file / contentHash) skills by comparing the recomputed-desired
 // runtime names against the `skill:`-prefixed ledger entries: any ledger
 // artifact that is no longer desired AND still matches its recorded proof on
-// disk is a stale managed runtime skill that `generate` would clean up. Both
+// disk is a orphaned managed runtime skill that `generate` would clean up. Both
 // surfaces call this one helper so their drift verdicts cannot diverge.
 
-import fs from 'node:fs'
 import path from 'node:path'
 
 import { doctorOwnedArtifactsOnDisk } from '../artifacts/doctor.ts'
-import { isSafeRuntimeName, parseOwnedArtifacts } from '../artifacts/ledger.ts'
+import { isSafeRuntimeName } from '../artifacts/ledger.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { markerOwnedPackageHash } from '../managed-packages.ts'
 
@@ -35,23 +34,23 @@ function runtimeNameFromLedgerId(id: string): string {
  * `skill:`-prefixed ledger entry whose runtime name is no longer desired but
  * which still matches its recorded proof on disk (an intact symlink or an
  * intact proxy file). A ledger entry that already failed its proof
- * (missing/diverged/retargeted) is not returned here — it is the user's now, or
+ * (missing/drifted/retargeted) is not returned here — it is the user's now, or
  * already reported by the generic owned-artifact disk check.
  *
- * @param lock parsed lock object (its `artifacts` section is read)
+ * @param artifacts the lock's ownership records
  * @param expectedRuntimeNames the runtime names the current recompute wants
  * @param rootDir workspace root the ledger paths are relative to
  */
 function staleLedgerRuntimeSkillNames({
   expectedRuntimeNames,
-  lock,
+  artifacts,
   rootDir,
 }: {
   expectedRuntimeNames: Set<string>
-  lock: Record<string, unknown>
+  artifacts: OwnedArtifact[]
   rootDir: string
 }): string[] {
-  const skillArtifacts = parseOwnedArtifacts(lock.artifacts).filter(
+  const skillArtifacts = artifacts.filter(
     (entry): entry is OwnedArtifact =>
       entry.id.startsWith(SKILL_ID_PREFIX) &&
       // A traversing `skill:` id (e.g. `skill:../../victim`) is not a real
@@ -86,15 +85,15 @@ function staleLedgerRuntimeSkillNames({
  */
 function missingLedgerRuntimeSkillNames({
   expectedRuntimeNames,
-  lock,
+  artifacts,
   rootDir,
 }: {
   expectedRuntimeNames: Set<string>
-  lock: Record<string, unknown>
+  artifacts: OwnedArtifact[]
   rootDir: string
 }): string[] {
   const recordedNames = new Set(
-    parseOwnedArtifacts(lock.artifacts)
+    artifacts
       .filter((entry) => entry.id.startsWith(SKILL_ID_PREFIX))
       .map((entry) => runtimeNameFromLedgerId(entry.id)),
   )
@@ -110,26 +109,4 @@ function missingLedgerRuntimeSkillNames({
     .sort()
 }
 
-/**
- * Reads and parses a lock file for the drift check. Returns an empty object
- * when the file is absent or malformed: with no authoritative ledger there is
- * nothing to prove stale, and any real breakage is reported by the doctor's
- * own lock-shape checks.
- */
-function readLockForDrift(lockPath: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
-
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {}
-  } catch {
-    return {}
-  }
-}
-
-export {
-  missingLedgerRuntimeSkillNames,
-  readLockForDrift,
-  staleLedgerRuntimeSkillNames,
-}
+export { missingLedgerRuntimeSkillNames, staleLedgerRuntimeSkillNames }

@@ -75,7 +75,7 @@
 {#if config}
   <PaneHeader
     title="Instruction patterns"
-    description="Instruction outputs are assembled from these patterns in order. Universal sources feed AGENTS.md; targeted sources feed only the named bridges."
+    description="Instruction outputs are assembled from these patterns in order. Sources without harnesses feed AGENTS.md; sources with harnesses feed only those harnesses' own instruction files."
   />
 
   <MasterDetail selected={selectedSource != null} onBack={() => store.clearSelection('instructions')}>

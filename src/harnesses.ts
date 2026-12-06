@@ -4,12 +4,12 @@ import path from 'node:path'
 
 import { GENERATED_HEADER } from './instructions.ts'
 import {
-  AGENTS,
-  agentNeedsBridge,
+  HARNESSES,
+  harnessNeedsBridge,
   instructionSurfaces,
   skillsSurfaces,
 } from './agents/index.ts'
-import type { Agent, AgentDetection, AgentId } from './agents/contract.ts'
+import type { Harness, HarnessDetection, HarnessId } from './agents/contract.ts'
 import { emptyOperations } from './artifacts/materialize.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
@@ -17,21 +17,21 @@ import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import { warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import { resolveAgentGate } from './gate.ts'
-import type { TargetPreference } from './gate.ts'
+import { resolveHarnessGate } from './gate.ts'
+import type { GateSource, HarnessPreference } from './gate.ts'
 import { hashText } from './validation.ts'
 
 // The user's home directory is fixed for the process lifetime, so resolve it
-// once instead of per detection probe (detection runs across every agent, and
+// once instead of per detection probe (detection runs across every harness, and
 // across several commands per run).
 const HOME_DIR = os.homedir()
 
 /**
- * Whether an agent's tool appears installed, based on its declared global config
+ * Whether an harness's tool appears installed, based on its declared global config
  * paths under the user's home directory. This is the only host-filesystem probe
- * in the harness layer; the AGENTS registry stays a pure declaration.
+ * in the harness layer; the HARNESSES registry stays a pure declaration.
  */
-function isAgentInstalled(detection: AgentDetection | null): boolean {
+function isHarnessInstalled(detection: HarnessDetection | null): boolean {
   if (!detection) return false
   return detection.globalConfigPaths.some((relativePath) =>
     fs.existsSync(path.join(HOME_DIR, relativePath)),
@@ -45,7 +45,7 @@ function isAgentInstalled(detection: AgentDetection | null): boolean {
  * {@link detectStaleHarnessConfigPaths}.
  */
 type StaleHarnessConfigPath = {
-  agentId: AgentId
+  harnessId: HarnessId
   label: string
   /** The home-relative config path the adapter treats as primary, now absent. */
   expectedPath: string
@@ -70,14 +70,15 @@ type StaleHarnessConfigPath = {
  * exactly when their expected path exists and so are never flagged.
  */
 function detectStaleHarnessConfigPaths(
-  detectedAgents: Set<AgentId>,
+  detectedHarnesses: Set<HarnessId>,
 ): StaleHarnessConfigPath[] {
   const stale: StaleHarnessConfigPath[] = []
 
-  for (const agent of AGENTS) {
-    if (!agent.detection || !detectedAgents.has(agent.id)) continue
+  for (const harness of HARNESSES) {
+    if (!harness.detection || !detectedHarnesses.has(harness.id)) continue
 
-    const [expectedPath, ...secondaryPaths] = agent.detection.globalConfigPaths
+    const [expectedPath, ...secondaryPaths] =
+      harness.detection.globalConfigPaths
 
     // A single-path harness is detected exactly when its expected path exists,
     // so it can never be "detected but expected-path-absent". Skip it: probing
@@ -86,13 +87,13 @@ function detectStaleHarnessConfigPaths(
 
     if (fs.existsSync(path.join(HOME_DIR, expectedPath))) continue
 
-    const presentPaths = agent.detection.globalConfigPaths.filter((relative) =>
-      fs.existsSync(path.join(HOME_DIR, relative)),
+    const presentPaths = harness.detection.globalConfigPaths.filter(
+      (relative) => fs.existsSync(path.join(HOME_DIR, relative)),
     )
 
     stale.push({
-      agentId: agent.id,
-      label: agent.label,
+      harnessId: harness.id,
+      label: harness.label,
       expectedPath,
       presentPaths,
     })
@@ -102,13 +103,13 @@ function detectStaleHarnessConfigPaths(
 }
 
 /**
- * Known agent harness surfaces. Each harness has a fixed convention for where
+ * Known harness surfaces. Each harness has a fixed convention for where
  * it reads instructions and skills. The canonical surface is always `AGENTS.md`
  * and `.agents/skills/`; harness entries here describe the bridges needed for
  * tools that read from different paths.
  */
 
-/** One managed instruction bridge an agent owns. */
+/** One managed instruction bridge an harness owns. */
 type HarnessInstructionBridge = {
   /** Ledger id embedding this bridge's independent surface id. */
   ledgerId: string
@@ -116,7 +117,7 @@ type HarnessInstructionBridge = {
   path: string
 }
 
-/** One managed skills-symlink bridge an agent owns. */
+/** One managed skills-symlink bridge an harness owns. */
 type HarnessSkillsBridge = {
   /** Ledger id embedding this bridge's independent surface id. */
   ledgerId: string
@@ -127,12 +128,12 @@ type HarnessSkillsBridge = {
 }
 
 /**
- * Every bridge surface an agent owns, as rows. An agent may declare several
+ * Every bridge surface an harness owns, as rows. An harness may declare several
  * instruction bridges; planning consumes the rows directly rather than a single
  * nullable field, so a second bridge is materialized instead of silently
  * dropped.
  */
-type HarnessSurface = {
+type HarnessBridges = {
   instructions: HarnessInstructionBridge[]
   skills: HarnessSkillsBridge[]
   /** How to detect this harness is installed on the system. */
@@ -157,27 +158,27 @@ function skillsLedgerId(surfaceId: string): string {
 
 /**
  * Registry of supported harness surfaces, bridge paths, and auto-detection
- * rules. Keyed by AgentId for every agent that owns a bridge surface (an
- * instruction bridge or a skills bridge); the same key the root `targets` gate
+ * rules. Keyed by HarnessId for every harness that owns a bridge surface (an
+ * instruction bridge or a skills bridge); the same key the root `harnesses` gate
  * and the MCP planner use.
  */
-function projectHarnesses(
-  agents: readonly Agent[],
-): Record<string, HarnessSurface> {
+function projectHarnessBridges(
+  harnesses: readonly Harness[],
+): Record<string, HarnessBridges> {
   return Object.fromEntries(
-    agents.flatMap((agent) => {
-      if (!agentNeedsBridge(agent)) {
+    harnesses.flatMap((harness) => {
+      if (!harnessNeedsBridge(harness)) {
         return []
       }
 
-      const skills = skillsSurfaces(agent)
-      const bridgeInstructionSurfaces = instructionSurfaces(agent).filter(
+      const skills = skillsSurfaces(harness)
+      const bridgeInstructionSurfaces = instructionSurfaces(harness).filter(
         (surface) => surface.path !== 'AGENTS.md',
       )
 
       return [
         [
-          agent.id,
+          harness.id,
           {
             instructions: bridgeInstructionSurfaces.map((surface) => ({
               ledgerId: instructionLedgerId(surface.surfaceId),
@@ -188,7 +189,7 @@ function projectHarnesses(
               path: surface.path,
               target: surface.target,
             })),
-            detect: () => isAgentInstalled(agent.detection),
+            detect: () => isHarnessInstalled(harness.detection),
           },
         ],
       ]
@@ -196,41 +197,53 @@ function projectHarnesses(
   )
 }
 
-const HARNESSES: Record<string, HarnessSurface> = projectHarnesses(AGENTS)
+const HARNESS_BRIDGES: Record<string, HarnessBridges> =
+  projectHarnessBridges(HARNESSES)
 
-/** Whether a harness is active and why (explicit config or auto-detected). */
+/**
+ * Whether a harness is active and why: `config` when a root `harnesses` entry
+ * sets it, otherwise `detected` or `undetected` from host detection.
+ */
 type HarnessResolution = {
   active: boolean
-  reason: 'config' | 'detected'
+  reason: 'config' | 'detected' | 'undetected'
+}
+
+/** The {@link HarnessResolution} reason for a gate source. */
+function gateReason(source: GateSource): HarnessResolution['reason'] {
+  if (source === 'explicit') return 'config'
+  if (source === 'detected') return 'detected'
+
+  return 'undetected'
 }
 
 /**
- * Resolves which harness bridges are active from the unified root `targets`
- * gate and the detected-agent set. A bridge has no intrinsic precondition, so
- * it is active exactly when its agent's gate is enabled (see ADR 0002,
- * Constraint A). An explicit `targets` entry reports reason "config"; an
- * agent following detection reports "detected".
+ * Resolves which harness bridges are active from the unified root `harnesses`
+ * gate and the detected-harness set. A bridge has no intrinsic precondition, so
+ * it is active exactly when its harness's gate is enabled (see ADR 0002,
+ * Constraint A). An explicit `harnesses` entry reports reason "config"; a
+ * harness following detection reports "detected" or "undetected".
  */
 function resolveHarnesses(
-  targets: Record<string, TargetPreference>,
-  detectedAgents: Set<AgentId>,
+  harnesses: Record<string, HarnessPreference>,
+  detectedHarnesses: Set<HarnessId>,
 ): Record<string, HarnessResolution> {
   const result: Record<string, HarnessResolution> = {}
 
-  for (const agent of AGENTS) {
-    if (!agentNeedsBridge(agent)) {
+  for (const harness of HARNESSES) {
+    if (!harnessNeedsBridge(harness)) {
       continue
     }
 
-    const gate = resolveAgentGate(
-      agent.id,
-      targets,
-      detectedAgents.has(agent.id),
+    const gate = resolveHarnessGate(
+      harness.id,
+      harnesses,
+      detectedHarnesses.has(harness.id),
     )
 
-    result[agent.id] = {
+    result[harness.id] = {
       active: gate.value === 'enabled',
-      reason: gate.source === 'explicit' ? 'config' : 'detected',
+      reason: gateReason(gate.source),
     }
   }
 
@@ -263,23 +276,23 @@ function isNonRegularEntry(absolutePath: string): boolean {
  *   that stopped before its lock write recovers on the next one. The executor
  *   verifies that match.
  * - Without a ledger entry, an instruction file that starts with the generated
- *   header is Agentplan's. Earlier versions did not record AGENTS.md, so this
- *   is how their files keep updating; the write records the hash, and later
- *   runs need it. The rule applies only when there is no lock or the lock was
- *   read: an unreadable lock may still hold claims for edited files. Claims
- *   are matched by path as well as ledger id.
- * - Without a ledger entry or the header, a bridge file is the user's and is
- *   left alone silently. AGENTS.md is the main output, so an unprovable
- *   AGENTS.md is reported as blocked instead.
+ *   header is Agentplan's only when there is no lock at all, so a checkout
+ *   without its lock keeps updating; the write records the hash. Once a lock
+ *   exists, only its records prove ownership, because a header-marked file it
+ *   does not record may hold the user's edits.
+ * - Without a ledger entry, a bridge file is the user's and is left alone. If
+ *   it starts with the generated header it is reported as preserved, since it
+ *   looks like Agentplan's output; otherwise it is left alone silently.
+ *   AGENTS.md is the main output, so an unprovable AGENTS.md is reported as
+ *   blocked instead.
  * - A symlink already pointing at the desired target is adopted; one pointing
- *   at a recorded or legacy managed target is retargeted; anything else is
- *   the user's.
+ *   at its recorded target is retargeted; anything else is the user's.
  */
 function planHarnessArtifacts({
   rootDir,
   canonicalContent,
   dryRun,
-  instructionContentByAgent,
+  instructionContentByHarness,
   harnesses,
   previousArtifacts,
   trustsGeneratedHeader,
@@ -287,13 +300,13 @@ function planHarnessArtifacts({
   rootDir: string
   canonicalContent: string
   dryRun: boolean
-  instructionContentByAgent: Record<AgentId, string>
+  instructionContentByHarness: Record<HarnessId, string>
   harnesses: Record<string, HarnessResolution>
   previousArtifacts: OwnedArtifact[]
   /**
    * Whether an unrecorded instruction file with the generated header may be
-   * adopted. False when a lock exists but could not be read, because its
-   * claims may still describe edited files.
+   * adopted. True only when there is no lock file, because once a lock exists
+   * only its records prove ownership.
    */
   trustsGeneratedHeader: boolean
 }): {
@@ -309,16 +322,6 @@ function planHarnessArtifacts({
   const previousById = new Map(
     previousArtifacts.map((entry) => [entry.id, entry]),
   )
-  // Instruction claims are also found by path, so a claim recorded under an
-  // earlier ledger id still protects its file.
-  const instructionClaimByPath = new Map(
-    previousArtifacts
-      .filter(
-        (entry) =>
-          entry.kind === 'file' && entry.id.startsWith('instructions:'),
-      )
-      .map((entry) => [entry.path, entry]),
-  )
 
   planInstructionCopy({
     active: true,
@@ -327,9 +330,7 @@ function planHarnessArtifacts({
     ownership: instructionOwnership,
     ledgerId: CANONICAL_INSTRUCTIONS_ID,
     operations,
-    previous:
-      previousById.get(CANONICAL_INSTRUCTIONS_ID) ??
-      instructionClaimByPath.get('AGENTS.md'),
+    previous: previousById.get(CANONICAL_INSTRUCTIONS_ID),
     trustsGeneratedHeader,
     relativePath: 'AGENTS.md',
     rootDir,
@@ -337,7 +338,7 @@ function planHarnessArtifacts({
   })
 
   for (const [name, resolution] of Object.entries(harnesses)) {
-    const surface = HARNESSES[name]
+    const surface = HARNESS_BRIDGES[name]
 
     if (!surface) continue
 
@@ -345,13 +346,11 @@ function planHarnessArtifacts({
       planInstructionCopy({
         active: resolution.active,
         dryRun,
-        agentsContent: instructionContentByAgent[name as AgentId],
+        agentsContent: instructionContentByHarness[name as HarnessId],
         ownership: instructionOwnership,
         ledgerId: bridge.ledgerId,
         operations,
-        previous:
-          previousById.get(bridge.ledgerId) ??
-          instructionClaimByPath.get(bridge.path),
+        previous: previousById.get(bridge.ledgerId),
         trustsGeneratedHeader,
         relativePath: bridge.path,
         rootDir,
@@ -374,6 +373,24 @@ function planHarnessArtifacts({
   }
 
   return { operations, ledger, diagnostics, instructionOwnership }
+}
+
+/**
+ * The warning for an instruction file generate leaves in place because it
+ * cannot prove Agentplan wrote the bytes on disk.
+ */
+function preservedBridgeWarning(relativePath: string): Diagnostic {
+  return diagWarning(
+    'bridge-preserve-drifted',
+    `Preserving existing ${relativePath} because ownership could not be verified`,
+    {
+      source: relativePath,
+      fix: {
+        kind: 'note',
+        text: 'Remove the file before regenerating if Agentplan should own it.',
+      },
+    },
+  )
 }
 
 function planInstructionCopy({
@@ -461,10 +478,17 @@ function planInstructionCopy({
     const recordHash = previousHash ?? headerHash
 
     // A bridge file Agentplan never recorded is the user's, unless it already
-    // holds the desired bytes.
+    // holds the desired bytes. One that starts with the generated header looks
+    // like Agentplan's output, such as a bridge a 1.x run wrote, so the user is
+    // told why it stays; a file without the header is plainly theirs.
     const isUnownedBridge =
       !isCanonical && recordHash === undefined && existing !== null
-    if (isUnownedBridge && !isSettled) return
+    if (isUnownedBridge && !isSettled) {
+      if (existing.startsWith(GENERATED_HEADER)) {
+        diagnostics.push(preservedBridgeWarning(relativePath))
+      }
+      return
+    }
 
     const proofHash = isSettled
       ? ownedEntry.contentHash
@@ -481,21 +505,7 @@ function planInstructionCopy({
       })
       ownership.desired.push(ownedEntry)
     }
-    if (isBlocked) {
-      diagnostics.push(
-        diagWarning(
-          'bridge-preserve-drifted',
-          `Preserving existing ${relativePath} because ownership could not be verified`,
-          {
-            source: relativePath,
-            fix: {
-              kind: 'note',
-              text: 'Remove the file before regenerating if Agentplan should own it.',
-            },
-          },
-        ),
-      )
-    }
+    if (isBlocked) diagnostics.push(preservedBridgeWarning(relativePath))
     return
   }
 
@@ -534,16 +544,9 @@ function planSkillsBridge({
   target: string
 }): void {
   const absolutePath = path.join(rootDir, relativePath)
-  // Earlier versions created this bridge as an absolute link; both spellings
-  // are managed and may be retargeted or removed.
-  const legacyAbsoluteTarget = path.join(rootDir, '.agents/skills')
-  const previousTarget =
-    previous?.kind === 'symlink' ? previous.linkTarget : undefined
-
-  const acceptedTargets = [
-    ...(previousTarget ? [previousTarget] : []),
-    legacyAbsoluteTarget,
-  ]
+  // Only the recorded target proves a link is agentplan's.
+  const acceptedTargets =
+    previous?.kind === 'symlink' ? [previous.linkTarget] : []
 
   const currentTarget = readLinkTargetIfPresent(absolutePath)
   const ownedEntry: OwnedArtifact = {
@@ -609,12 +612,13 @@ function readLinkTargetIfPresent(absolutePath: string): string | null {
 }
 
 export {
-  HARNESSES,
+  HARNESS_BRIDGES,
+  gateReason,
   type HarnessResolution,
   type StaleHarnessConfigPath,
   detectStaleHarnessConfigPaths,
-  isAgentInstalled,
+  isHarnessInstalled,
   planHarnessArtifacts,
-  projectHarnesses,
+  projectHarnessBridges,
   resolveHarnesses,
 }

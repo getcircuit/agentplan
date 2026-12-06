@@ -17,12 +17,12 @@ afterEach(() => {
 })
 
 /**
- * The rendered owned-entry targets for one server's arrow line (`name -> a, b, c`)
+ * The harnesses rendered for one server's arrow line (`name -> a, b, c`)
  * in the text list output, split and SORTED. The list projection is now
- * surfaceId-sorted, so tests compare the target set, not the
+ * surfaceId-sorted, so tests compare the harness set, not the
  * exact rendered position.
  */
-function arrowTargets(stdout: string, serverName: string): string[] {
+function arrowHarnesses(stdout: string, serverName: string): string[] {
   const match = stdout.match(new RegExp(`${serverName} -> ([^\\n]+)`))
   if (!match) throw new Error(`no arrow line for server '${serverName}'`)
   return match[1].split(', ').sort()
@@ -62,7 +62,7 @@ function writeConfig(workspaceRoot: string, args: string[]): void {
 function writeMcpConfig(
   workspaceRoot: string,
   mcp: Record<string, unknown>,
-  targets: Record<string, string> = {},
+  harnesses: Record<string, string> = {},
 ): void {
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -70,7 +70,7 @@ function writeMcpConfig(
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        targets,
+        harnesses,
         skills: {},
         mcp,
       },
@@ -126,10 +126,10 @@ test('list collapses a healthy workspace to summary lines with no inactive rows'
     `Config: ${realPath.join(workspaceRoot, 'agentplan.jsonc')}`,
   )
   // A declared server renders one line with its materialized owned-entry
-  // targets (opencode + cursor are detection-defaulted via the fake home).
+  // harnesses (opencode + cursor are detection-defaulted via the fake home).
   // Order-insensitive: the projection is surfaceId-sorted, so the
-  // rendered target list is compared as a set (split + sort before compare).
-  expect(arrowTargets(result.stdout, 'docs')).toEqual(['cursor', 'opencode'])
+  // rendered harness list is compared as a set (split + sort before compare).
+  expect(arrowHarnesses(result.stdout, 'docs')).toEqual(['cursor', 'opencode'])
   // Every MCP surface is owned-entries: the whole-file target-status
   // block is gone, so no per-target or inactive rows appear.
   expect(result.stdout).not.toContain('inactive-target')
@@ -156,7 +156,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
         args: ['docs.js'],
       },
     },
-    { claudeCode: 'enabled' },
+    { 'claude-code': 'enabled' },
   )
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
 
@@ -167,15 +167,15 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   // block is gone, so no per-target rows appear.
   expect(textList.stdout).not.toContain('targets managed')
   expect(textList.stdout).not.toMatch(/managed-in-sync\s+cursor/)
-  // The inactive junie target never appears as a row.
+  // The inactive junie harness never appears as a row.
   expect(textList.stdout).not.toContain('inactive-target')
   expect(textList.stdout).not.toContain('.junie/mcp/mcp.json')
   // A declared-but-disabled server renders without an arrow.
   expect(textList.stdout).toMatch(/archived \(disabled\)/)
-  // The enabled server renders with its materialized owned-entry targets.
+  // The enabled server renders with its materialized owned-entry harnesses.
   // Order-insensitive: split + sort before compare.
-  expect(arrowTargets(textList.stdout, 'docs')).toEqual([
-    'claudeCode',
+  expect(arrowHarnesses(textList.stdout, 'docs')).toEqual([
+    'claude-code',
     'cursor',
     'opencode',
   ])
@@ -187,14 +187,14 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
 
   // All three enabled surfaces project through the owned-entry path; the
   // whole-file target table is empty. Order-insensitive: the
-  // projection is surfaceId-sorted, so compare the target sets (sort before compare).
-  expect([...output.mcp.desiredTargets].sort()).toEqual([
-    'claudeCode',
+  // projection is surfaceId-sorted, so compare the harness sets (sort before compare).
+  expect([...output.mcp.desiredHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
     'opencode',
   ])
-  expect([...output.mcp.materializedTargets].sort()).toEqual([
-    'claudeCode',
+  expect([...output.mcp.materializedHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
     'opencode',
   ])
@@ -213,11 +213,11 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
       expect.objectContaining({
         name: 'archived',
         enabled: false,
-        // cursor and claudeCode both omit disabled servers; opencode persists
+        // cursor and claude-code both omit disabled servers; opencode persists
         // disablement as an owned `{ enabled: false }` entry, so the disabled
         // server still materializes there.
-        materializedTargets: ['opencode'],
-        omittedTargets: ['claudeCode', 'cursor'],
+        materializedHarnesses: ['opencode'],
+        omittedHarnesses: ['claude-code', 'cursor'],
       }),
     ]),
   )
@@ -225,7 +225,7 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
   const doctorWarning = runAgentplan(workspaceRoot, ['doctor'])
 
   expect(doctorWarning.status).toBe(0)
-  expect(doctorWarning.stderr).not.toContain('claudeCode')
+  expect(doctorWarning.stderr).not.toContain('claude-code')
 
   realFs.writeFileSync(
     realPath.join(workspaceRoot, '.cursor/mcp.json'),
@@ -240,10 +240,10 @@ test('list and doctor distinguish mixed MCP states in CLI output', () => {
     'cannot read managed MCP entry .cursor/mcp.json :: docs',
   )
   expect(doctorFailure.stderr).toContain('owned-entry-unreadable')
-  expect(doctorFailure.stderr).not.toContain('claudeCode')
+  expect(doctorFailure.stderr).not.toContain('claude-code')
 })
 
-test('a removed extends base leaves list readable with a warning while generate refuses', () => {
+test('a removed or rejected extends base makes list, skills list and skills sources fail as generate does', () => {
   const workspaceRoot = makeTempWorkspace()
   const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
   const basePath = realPath.join(workspaceRoot, 'base.json')
@@ -274,25 +274,36 @@ test('a removed extends base leaves list readable with a warning while generate 
   expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
   realFs.rmSync(basePath)
 
-  const listed = runAgentplan(workspaceRoot, ['list', '--json'])
+  for (const command of [
+    ['list', '--json'],
+    ['list', '--text'],
+    ['skills', 'list', '--json'],
+    ['skills', 'sources', '--json'],
+    ['generate', '--text'],
+  ]) {
+    const result = runAgentplan(workspaceRoot, command)
 
-  expect(listed.status).toBe(0)
-  expect(JSON.parse(listed.stdout).skills).toMatchObject({ total: 1 })
-  expect(JSON.parse(listed.stdout).mcp.diagnostics).toContainEqual(
-    expect.objectContaining({
-      severity: 'warning',
-      code: 'config-base-not-found',
-    }),
-  )
-  const text = runAgentplan(workspaceRoot, ['list', '--text'])
-  expect(text.stdout).toContain('extends base not found: ./base.json')
-  expect(text.stdout).not.toContain('Healthy.')
+    expect(result.status, command.join(' ')).toBe(1)
+    expect(result.stderr, command.join(' ')).toContain(
+      'extends base not found: ./base.json',
+    )
+  }
 
-  realFs.rmSync(realPath.join(workspaceRoot, 'agentplan.lock.json'))
-  const fresh = runAgentplan(workspaceRoot, ['list', '--text'])
-  expect(fresh.stderr).toContain('extends base not found: ./base.json')
+  realFs.writeFileSync(basePath, '{ "namespaces": {} }\n')
 
-  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(1)
+  for (const command of [
+    ['list', '--json'],
+    ['skills', 'list', '--json'],
+    ['skills', 'sources', '--json'],
+  ]) {
+    const result = runAgentplan(workspaceRoot, command)
+
+    expect(result.status, command.join(' ')).toBe(1)
+    expect(result.stdout, command.join(' ')).toBe('')
+    expect(result.stderr, command.join(' ')).toContain(
+      'unknown key: namespaces (./base.json)',
+    )
+  }
 })
 
 test('list JSON exposes MCP artifact status collections', () => {
@@ -313,8 +324,11 @@ test('list JSON exposes MCP artifact status collections', () => {
     configPath: realPath.join(workspaceRoot, 'agentplan.jsonc'),
   })
   // Order-insensitive: sort before compare.
-  expect([...output.mcp.desiredTargets].sort()).toEqual(['cursor', 'opencode'])
-  expect([...output.mcp.materializedTargets].sort()).toEqual([
+  expect([...output.mcp.desiredHarnesses].sort()).toEqual([
+    'cursor',
+    'opencode',
+  ])
+  expect([...output.mcp.materializedHarnesses].sort()).toEqual([
     'cursor',
     'opencode',
   ])
@@ -433,7 +447,7 @@ test('list skills summary truncates standalone names and scoped repos', () => {
             scoped: scopedRepos.map(([repo]) => `${repo}/.agents/skills`),
           },
         },
-        targets: {},
+        harnesses: {},
         skills: { '*': 'enabled', 'secret-disabled': 'disabled' },
         mcp: { docs: { command: 'node', args: ['docs.js'] } },
       },
@@ -475,8 +489,8 @@ test('list degrades to a dim note when the skills inventory cannot be read', () 
   expect(result.status).toBe(0)
   // The MCP block still renders, proving the whole list did not fail.
   expect(result.stdout).toMatch(/docs ->/)
-  // The skills section degrades to the dim not-generated note.
-  expect(result.stdout).toContain('Skills: not generated yet')
+  // The skills section degrades to the dim unavailable note.
+  expect(result.stdout).toContain('Skills: unavailable')
 })
 
 test('list emits no ANSI to piped stdout even when NO_COLOR is unset', () => {

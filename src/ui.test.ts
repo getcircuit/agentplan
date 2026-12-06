@@ -187,7 +187,7 @@ test('an invalid config yields a 500 from /state, never a server crash', async (
   // has run. This mirrors the real crash, where the file was hand-edited to an
   // invalid state after a good generate.
   const valid =
-    '{ "mcp": { "svelte": { "command": "npx" } }, "targets": { "opencode": "enabled" } }'
+    '{ "mcp": { "svelte": { "command": "npx" } }, "harnesses": { "opencode": "enabled" } }'
 
   fs.writeFileSync(configPath, valid)
   generateWorkspace({ configPath })
@@ -196,7 +196,7 @@ test('an invalid config yields a 500 from /state, never a server crash', async (
   // 500 and stay up, not crash the process.
   fs.writeFileSync(
     configPath,
-    '{ "mcp": { "svelte": { "type": "local", "command": "npx" } }, "targets": { "opencode": "enabled" } }',
+    '{ "mcp": { "svelte": { "type": "local", "command": "npx" } }, "harnesses": { "opencode": "enabled" } }',
   )
   const port = await listen(createUiServer({ configPath, token: TOKEN }))
 
@@ -246,7 +246,7 @@ test('POST /config-edit applies a skill op and returns fresh state', async () =>
 
   const res = await postConfigEdit(port, {
     kind: 'skill.set',
-    key: 'frontend:demo',
+    key: 'frontend/demo',
     state: 'disabled',
   })
 
@@ -255,11 +255,11 @@ test('POST /config-edit applies a skill op and returns fresh state', async () =>
 
   expect(body.state.config.path).toBe(path.resolve(configPath))
   expect(fs.readFileSync(configPath, 'utf8')).toContain(
-    '"frontend:demo": "disabled"',
+    '"frontend/demo": "disabled"',
   )
 })
 
-test('POST /config-edit applies a target op', async () => {
+test('POST /config-edit applies a harness op', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-'))
   const configPath = path.join(dir, 'agentplan.jsonc')
 
@@ -267,14 +267,14 @@ test('POST /config-edit applies a target op', async () => {
   const port = await listen(createUiServer({ configPath, token: TOKEN }))
 
   const res = await postConfigEdit(port, {
-    kind: 'target.set',
-    agentId: 'cursor',
+    kind: 'harness.set',
+    harnessId: 'cursor',
     state: 'disabled',
   })
 
   expect(res.status).toBe(200)
   expect(fs.readFileSync(configPath, 'utf8')).toMatch(
-    /"targets":\s*\{[\s\S]*"cursor":\s*"disabled"/,
+    /"harnesses":\s*\{[\s\S]*"cursor":\s*"disabled"/,
   )
 })
 
@@ -292,12 +292,12 @@ test('two concurrent /config-edit requests both land without a lost update', asy
   const [first, second] = await Promise.all([
     postConfigEdit(port, {
       kind: 'skill.set',
-      key: 'frontend:alpha',
+      key: 'frontend/alpha',
       state: 'disabled',
     }),
     postConfigEdit(port, {
       kind: 'skill.set',
-      key: 'frontend:beta',
+      key: 'frontend/beta',
       state: 'disabled',
     }),
   ])
@@ -307,8 +307,8 @@ test('two concurrent /config-edit requests both land without a lost update', asy
 
   const onDisk = fs.readFileSync(configPath, 'utf8')
 
-  expect(onDisk).toContain('"frontend:alpha": "disabled"')
-  expect(onDisk).toContain('"frontend:beta": "disabled"')
+  expect(onDisk).toContain('"frontend/alpha": "disabled"')
+  expect(onDisk).toContain('"frontend/beta": "disabled"')
 })
 
 test('serves a built app bundle and its assets when present', async () => {
@@ -405,7 +405,7 @@ test('POST /config-edit from a cross-site origin is refused', async () => {
 
   const res = await postConfigEdit(
     port,
-    { kind: 'skill.set', key: 'frontend:demo', state: 'disabled' },
+    { kind: 'skill.set', key: 'frontend/demo', state: 'disabled' },
     'https://evil.example.com',
   )
 
@@ -461,7 +461,7 @@ test('POST /regenerate carries a custom-agent capability-skip warning to the das
         instructions: [],
         customAgents: ['.agents/agents'],
       },
-      targets: { junie: 'enabled' },
+      harnesses: { junie: 'enabled' },
       skills: {},
     }),
   )
@@ -493,7 +493,7 @@ test('POST /regenerate names an instruction file it could not update, as the CLI
     configPath,
     JSON.stringify({
       sources: { instructions: ['base.md'] },
-      targets: { claudeCode: 'enabled' },
+      harnesses: { 'claude-code': 'enabled' },
     }),
   )
   const port = await listen(createUiServer({ configPath, token: TOKEN }))

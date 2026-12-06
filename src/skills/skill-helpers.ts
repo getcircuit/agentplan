@@ -1,14 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import * as v from '../vendor/valibot.mjs'
+
 import type { SourceBucket } from '../declared-config.ts'
 import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
+import { compilePathMatcher } from '../source-glob.ts'
 import { escapeRegExp } from '../validation.ts'
-import {
-  skillReference,
-  skillReferenceMatchesPattern,
-  skillReferencePatternSpecificity,
-} from './skill-references.ts'
 
 // Types
 
@@ -24,6 +22,50 @@ type SkillFrontmatter = {
   description: string | null
   name: string | null
   skillsets: string[]
+}
+
+/** A skill name: lowercase letters, digits, and dashes, starting with a letter or digit. */
+const skillNamePattern = /^[a-z0-9][a-z0-9-]*$/
+
+/**
+ * The SKILL.md frontmatter a package needs to be generated: a valid skill
+ * name, a description, and non-blank body instructions. It checks the result
+ * of {@link parseSkillFile}.
+ */
+const skillFrontmatterSchema = v.object({
+  name: v.pipe(v.string(), v.minLength(1), v.regex(skillNamePattern)),
+  description: v.pipe(v.string(), v.minLength(1)),
+  body: v.pipe(
+    v.string(),
+    v.check((body) => body.trim() !== ''),
+  ),
+})
+
+/** One reason a SKILL.md cannot be generated, in report order. */
+type SkillFrontmatterProblem =
+  | 'missing-name'
+  | 'invalid-name'
+  | 'missing-description'
+  | 'missing-body'
+
+/** Lists the reasons a parsed SKILL.md cannot be generated, in report order. */
+function skillFrontmatterProblems(
+  parsed: SkillFrontmatter,
+): SkillFrontmatterProblem[] {
+  // Each field reports its first failing rule only.
+  const result = v.safeParse(skillFrontmatterSchema, parsed, {
+    abortPipeEarly: true,
+  })
+
+  return (result.issues ?? []).map((issue): SkillFrontmatterProblem => {
+    const field = issue.path?.[0]?.key
+
+    if (field === 'name') {
+      return issue.type === 'regex' ? 'invalid-name' : 'missing-name'
+    }
+
+    return field === 'description' ? 'missing-description' : 'missing-body'
+  })
 }
 
 /** The user-declared skill sources: both buckets, optional (the user may omit either). */
@@ -250,87 +292,41 @@ function resolveSourcePath(ctx: SkillContext, sourcePath: string): string[] {
 
 /** Prefixes scoped public names so same-named source skills can coexist. */
 function publicNameForFolderScopedSkill(
-  namespace: string,
+  scope: string,
   sourceSkillName: string,
 ): string {
-  if (sourceSkillName === namespace) {
+  if (sourceSkillName === scope) {
     return sourceSkillName
   }
 
-  return `${namespace}-${sourceSkillName}`
+  return `${scope}-${sourceSkillName}`
 }
 
-/** Returns the canonical source identity string for a namespace + relative path. */
-function sourceKey(namespace: string, relativePath: string): string {
-  return skillReference(namespace, relativePath)
-}
-
-/** Derives namespace and namespace root from a resolved source directory for global vs scoped exposure. */
-function sourceOwner(
-  ctx: SkillContext,
-  resolvedDir: string,
-  exposure: SourceExposure,
-): { exposure: SourceExposure; namespace: string; namespaceRoot: string } {
+/**
+ * The scope of a scoped skill source: the first folder of its path from the
+ * project root, which prefixes the skill's public name and names the folder
+ * its proxy applies to. A source directly under the root, or under a dot
+ * folder, has the scope `root`.
+ */
+function scopeOfScopedSource(ctx: SkillContext, resolvedDir: string): string {
   const relative = normalizedRelativePath(
     path.relative(ctx.rootDir, resolvedDir),
   )
-
-  if (exposure === 'global') {
-    const [firstSegment] = relative.split('/')
-
-    if (!firstSegment || firstSegment === '..' || relative.startsWith('../')) {
-      return {
-        exposure: 'global',
-        namespace: path.basename(resolvedDir),
-        namespaceRoot: resolvedDir,
-      }
-    }
-
-    if (firstSegment.startsWith('.')) {
-      return {
-        exposure: 'global',
-        namespace: 'workspace',
-        namespaceRoot: path.join(ctx.rootDir, firstSegment),
-      }
-    }
-
-    return {
-      exposure: 'global',
-      namespace: firstSegment,
-      namespaceRoot: path.join(ctx.rootDir, firstSegment),
-    }
-  }
-
   const [firstSegment, secondSegment] = relative.split('/')
 
   if (firstSegment && secondSegment && !firstSegment.startsWith('.')) {
-    return {
-      exposure: 'scoped',
-      namespace: firstSegment,
-      namespaceRoot: path.join(ctx.rootDir, firstSegment),
-    }
+    return firstSegment
   }
 
-  return { exposure: 'scoped', namespace: 'root', namespaceRoot: ctx.rootDir }
+  return 'root'
 }
 
 // Source normalization and merging
 
-/** Normalizes a raw sources value into a typed ResolvedSources. Handles both flat { global, scoped } and nested agentplan { skills: { global, scoped } } shapes. */
+/** Normalizes a raw `sources.skills` value (`{ global, scoped }`) into a typed ResolvedSources. */
 function normalizeSources(value: unknown): ResolvedSources {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { global: [], scoped: [] }
-  }
-
-  // Handle nested agentplan shape: { skills: { global, scoped } }. This branch
-  // is live: doctor-skills.ts resolvePolicy passes the raw `userSkills.sources`
-  // slice straight to mergeSources -> normalizeSources, and the on-disk agentplan
-  // config nests families under `sources` ({ skills, customAgents, instructions }),
-  // so the user's `sources` reaches here with a `skills` key that must be unwrapped.
-  const asNested = value as { skills?: unknown }
-
-  if (asNested.skills !== undefined) {
-    return normalizeSources(asNested.skills)
   }
 
   const sources = value as SkillSources
@@ -361,136 +357,58 @@ function mergeSources(left: ResolvedSources, right: unknown): ResolvedSources {
 
 // Preference matching
 
-/** Checks whether a source string matches a preference pattern. */
-function sourceMatchesPattern(source: string, pattern: string): boolean {
-  return skillReferenceMatchesPattern(source, pattern)
-}
-
-/** Returns the specificity score for a source pattern string. */
-function sourcePatternSpecificity(pattern: string): number {
-  return skillReferencePatternSpecificity(pattern)
-}
-
-/** Expands source keys into their preference alias forms for matching. */
-function sourcePreferenceAliases(sourceKeys: string[]): string[] {
-  return sourceKeys.flatMap((key) => {
-    const normalized = key.startsWith('./') ? key.slice(2) : key
-    const separatorIndex = normalized.indexOf('/')
-
-    if (separatorIndex === -1) {
-      return [skillReference('root', normalized)]
-    }
-
-    const namespace = normalized.slice(0, separatorIndex)
-    const sourcePath = normalized.slice(separatorIndex + 1)
-
-    return [
-      skillReference(namespace, sourcePath),
-      skillReference(namespace, `./${sourcePath}`),
-    ]
-  })
-}
-
-/** Checks whether a source:-prefixed preference key matches any of the source keys. */
-function sourcePreferenceKeyMatchesEntry(
-  key: string,
-  sourceKeys: string[],
-): boolean {
-  const pattern = key.slice('source:'.length)
-
-  return sourceKeys.some(
-    (candidateKey) =>
-      skillReferenceMatchesPattern(
-        `source:${candidateKey}`,
-        `source:${pattern}`,
-      ) ||
-      skillReferenceMatchesPattern(
-        `source:${candidateKey}`,
-        `source:${pattern}/**`,
-      ),
-  )
+/**
+ * The facts a preference key is matched against: the skill's public name, its
+ * folder relative to the project root (POSIX, with `../` segments for a source
+ * outside the root), and the skillsets its SKILL.md declares.
+ */
+type SkillIdentity = {
+  name: string
+  sourcePath: string
+  skillsets: string[]
 }
 
 /**
- * Checks whether a preference key matches a skill entry. Handles regular
- * source patterns (namespace:skill, source:path, *) and skillset: keys.
+ * The cascade layer a preference key belongs to. Higher tiers override lower
+ * ones via RULE_KIND_TIER; within a tier, {@link isMoreSpecific} ranks keys.
+ * This is the single taxonomy the precedence ordering and every UI
+ * explanation share.
+ *   default    `*`                               every skill
+ *   path-glob  `**`, or a path with `/` and `*`   skill folders matching the glob
+ *   name       a name without `/` or `**`         the public name; `*` globs within it
+ *   skillset   `skillset:<name>`                 skills declaring that skillset
+ *   path       a path with `/` and no `*`        one skill folder
  */
-function preferenceKeyMatchesEntry(
-  key: string,
-  sources: string[],
-  skillsets: string[],
-  sourceKeys: string[],
-): boolean {
-  if (key.startsWith('skillset:')) {
-    return skillsets.includes(key.slice('skillset:'.length))
-  }
-
-  if (key.startsWith('source:')) {
-    return sourcePreferenceKeyMatchesEntry(key, [...sourceKeys, ...sources])
-  }
-
-  return [...sources, ...sourcePreferenceAliases(sourceKeys)].some((source) =>
-    sourceMatchesPattern(source, key),
-  )
-}
-
-/**
- * The cascade layer a preference key belongs to, named. Higher tiers override
- * lower ones via RULE_KIND_TIER, so precedence never depends on a char-count
- * tiebreak between two orthogonal selectors (the bug where a cross-cutting
- * `*:name` and a `namespace:*` tied by string length). This is the single
- * taxonomy the precedence ordering and every UI explanation share.
- *   default       `*` / `*:*`        the universal default
- *   source        `source:<root>`    a whole source root
- *   group         `<ns>:*`           a namespace group default
- *   cross-cutting  `*:<value>` / bare `<name>`  pins a name across every namespace
- *   skillset      `skillset:<name>`  a named bundle
- *   exact         `<ns>:<value>`     one skill's own rule
- */
-type RuleKind =
-  | 'default'
-  | 'source'
-  | 'group'
-  | 'cross-cutting'
-  | 'skillset'
-  | 'exact'
+type RuleKind = 'default' | 'path-glob' | 'name' | 'skillset' | 'path'
 
 const RULE_KIND_TIER: Record<RuleKind, number> = {
   default: 0,
-  source: 1,
-  group: 2,
-  'cross-cutting': 3,
-  skillset: 4,
-  exact: 5,
+  'path-glob': 1,
+  name: 2,
+  skillset: 3,
+  path: 4,
 }
 
+/** Names the cascade layer of a preference key from its text alone. */
 function classifyPreferenceKey(key: string): RuleKind {
-  if (key === '*' || key === '*:*') return 'default'
-  if (key.startsWith('source:')) return 'source'
+  if (key === '*') return 'default'
   if (key.startsWith('skillset:')) return 'skillset'
-  const colon = key.indexOf(':')
-
-  // A bare skill name pins the name across namespaces; a trailing `*` only makes
-  // it a name glob within the same layer.
-  if (colon === -1) return 'cross-cutting'
-  const repoWild = key.slice(0, colon).includes('*')
-  const valueWild = key.slice(colon + 1).includes('*')
-
-  if (repoWild && valueWild) return 'default'
-  if (repoWild) return 'cross-cutting'
-  if (valueWild) return 'group'
-  return 'exact'
+  // `**` crosses folders, so a key with it is a path glob even without `/`.
+  if (!key.includes('/') && !key.includes('**')) return 'name'
+  return key.includes('*') ? 'path-glob' : 'path'
 }
 
-/** The salient human token in a key: the namespace for a group, otherwise the trailing leaf. Empty for the bare default. */
+/**
+ * The salient human token in a key: the skillset name, the skill name, the
+ * last folder of an exact path, or the whole glob. Empty for the default.
+ */
 function ruleKeyLabel(key: string): string {
   const kind = classifyPreferenceKey(key)
 
   if (kind === 'default') return ''
-  if (kind === 'group') return key.slice(0, key.indexOf(':'))
-  const afterColon = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key
-
-  return afterColon.split('/').filter(Boolean).pop() ?? afterColon
+  if (kind === 'skillset') return key.slice('skillset:'.length)
+  if (kind === 'path') return key.split('/').filter(Boolean).pop() ?? key
+  return key
 }
 
 function preferenceKeySpecificity(key: string): number {
@@ -498,8 +416,29 @@ function preferenceKeySpecificity(key: string): number {
 }
 
 /**
+ * A preference key without the optional leading `./` of a path key, so
+ * `./skills/x` and `skills/x` are one rule in matching and ranking.
+ */
+function withoutLeadingDotSlash(key: string): string {
+  return key.startsWith('./') ? key.slice(2) : key
+}
+
+/** The number of `*` characters in a key, so `**` counts as two. */
+function wildcardCount(key: string): number {
+  return key.split('*').length - 1
+}
+
+/** The number of non-`*` characters in a key, ignoring a leading `./`. */
+function literalCount(key: string): number {
+  return withoutLeadingDotSlash(key).length - wildcardCount(key)
+}
+
+/**
  * Returns true if candidate is a better (more specific) match than current.
- * Compares cascade layer first, then character count within the same layer.
+ * Compares the cascade layer first. Within a layer, the key with more non-`*`
+ * characters wins, then the key with fewer `*` characters, so `review` beats
+ * `review*` and `shared/*` beats `shared/**`. Equal keys return false, which
+ * leaves the first declared key in place.
  */
 function isMoreSpecific(candidate: string, current: string | null): boolean {
   if (!current) return true
@@ -507,18 +446,48 @@ function isMoreSpecific(candidate: string, current: string | null): boolean {
   const currentTier = preferenceKeySpecificity(current)
 
   if (candidateTier !== currentTier) return candidateTier > currentTier
-  return sourcePatternSpecificity(candidate) > sourcePatternSpecificity(current)
+
+  const candidateLiterals = literalCount(candidate)
+  const currentLiterals = literalCount(current)
+
+  if (candidateLiterals !== currentLiterals) {
+    return candidateLiterals > currentLiterals
+  }
+
+  return wildcardCount(candidate) < wildcardCount(current)
 }
 
-/** Checks whether a wildcard pattern matches a skill name. Handles undefined skillName gracefully. */
-function wildcardMatches(
-  pattern: string,
-  skillName: string | undefined,
-): boolean {
-  if (!skillName) return false
-  if (pattern === '*') return true
-  if (!pattern.endsWith('*')) return pattern === skillName
-  return skillName.startsWith(pattern.slice(0, -1))
+/**
+ * Whether a path key, without its leading `./`, selects a skill folder. It
+ * uses the instruction-source globs (`*` within a segment, `**` across
+ * segments), except that a trailing `/**` also selects the folder it starts
+ * from: a skill is a folder, so `shared/**` selects a skill at `shared` as well
+ * as `shared/review`, and `**` selects a skill at the project root.
+ */
+function pathKeyMatches(pathKey: string, sourcePath: string): boolean {
+  if (compilePathMatcher(pathKey)(sourcePath)) return true
+  if (pathKey === '**') return sourcePath === ''
+  if (!pathKey.endsWith('/**')) return false
+  return compilePathMatcher(pathKey.slice(0, -'/**'.length))(sourcePath)
+}
+
+/**
+ * Whether a preference key selects a skill. Path keys match the skill's
+ * folder from the project root (see {@link pathKeyMatches}), ignoring a
+ * leading `./`. Name keys match the public name, where `*` globs within the
+ * name.
+ */
+function preferenceKeyMatches(key: string, skill: SkillIdentity): boolean {
+  const kind = classifyPreferenceKey(key)
+
+  if (kind === 'default') return true
+  if (kind === 'skillset') {
+    return skill.skillsets.includes(key.slice('skillset:'.length))
+  }
+
+  if (kind === 'name') return compilePathMatcher(key)(skill.name)
+
+  return pathKeyMatches(withoutLeadingDotSlash(key), skill.sourcePath)
 }
 
 /** Returns the public runtime directory name used under `.agents/skills`. */
@@ -541,25 +510,24 @@ function preferenceValueToBoolean(value: unknown): boolean {
 }
 
 /**
- * Finds the most specific policy entry matching a skill. Handles bare public
- * names via wildcardMatches, colon-separated patterns via
- * preferenceKeyMatchesEntry, and skillset: prefixes.
+ * The path glob key that selects every skill under a folder from the project
+ * root, such as `skills/skills/**`. The project root itself is `./**`.
  */
+function pathGlobKeyUnder(relativeDir: string): string {
+  return relativeDir === '' || relativeDir === '.'
+    ? './**'
+    : `${relativeDir}/**`
+}
+
+/** Finds the most specific preference key that selects a skill, with its value. */
 function bestPolicyMatch(
   preferences: Record<string, unknown> | undefined,
-  skillName: string | undefined,
-  sources: string[],
-  skillsets: string[],
-  sourceKeys: string[],
+  skill: SkillIdentity,
 ): { enabled: unknown; pattern: string } | null {
   let best: { enabled: unknown; pattern: string } | null = null
 
   for (const [pattern, enabled] of Object.entries(preferences || {})) {
-    const matches = pattern.includes(':')
-      ? preferenceKeyMatchesEntry(pattern, sources, skillsets, sourceKeys)
-      : wildcardMatches(pattern, skillName)
-
-    if (!matches) {
+    if (!preferenceKeyMatches(pattern, skill)) {
       continue
     }
 
@@ -572,19 +540,47 @@ function bestPolicyMatch(
 }
 
 /**
- * Merges base and user skill preferences, respecting the universal-wildcard
- * reset convention: when the user declares `"*"`, base preferences are dropped
- * entirely so higher-specificity base patterns don't leak through.
+ * The spelling-independent form of a preference key: path keys always carry a
+ * leading `./`, so `shared/**` and `./shared/**` share one identity. Every other
+ * key is its own identity; none of them can start with `./`.
+ */
+function preferenceKeyIdentity(key: string): string {
+  const kind = classifyPreferenceKey(key)
+
+  if (kind !== 'path' && kind !== 'path-glob') return key
+  return `./${withoutLeadingDotSlash(key)}`
+}
+
+/**
+ * Lays one layer of skill preferences over another: the later layer wins per
+ * key, where `./x` and `x` are one key in either layer and either spelling.
+ * Used between bases and for the user layer on top of them.
+ */
+function overlaySkillPreferences(
+  earlier: Record<string, unknown>,
+  later: Record<string, unknown>,
+): Record<string, unknown> {
+  const laterIdentities = new Set(Object.keys(later).map(preferenceKeyIdentity))
+  const kept = Object.entries(earlier).filter(
+    ([key]) => !laterIdentities.has(preferenceKeyIdentity(key)),
+  )
+
+  return { ...Object.fromEntries(kept), ...later }
+}
+
+/**
+ * Merges base and user skill preferences: the one merge generate, doctor and
+ * the dashboard all apply. The user wins per key (see
+ * {@link overlaySkillPreferences}), and when the user declares `"*"`, base
+ * preferences are dropped entirely so higher-specificity base patterns do not
+ * leak through.
  */
 function mergeSkillPreferences(
   baseSkills: Record<string, unknown>,
   userSkills: Record<string, unknown>,
 ): Record<string, unknown> {
-  const userDeclaresUniversalDefault = '*' in userSkills
-
-  return userDeclaresUniversalDefault
-    ? { ...userSkills }
-    : { ...baseSkills, ...userSkills }
+  if ('*' in userSkills) return { ...userSkills }
+  return overlaySkillPreferences(baseSkills, userSkills)
 }
 
 /**
@@ -615,21 +611,28 @@ export {
   mergeSkillPreferences,
   mergeSources,
   normalizeSources,
+  overlaySkillPreferences,
   parseSkillFile,
-  preferenceKeyMatchesEntry,
+  pathGlobKeyUnder,
+  pathKeyMatches,
+  preferenceKeyIdentity,
+  preferenceKeyMatches,
   preferenceKeySpecificity,
   preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
   resolveSourcePath,
   ruleKeyLabel,
   runtimeDirectoryName,
-  sourceKey,
-  sourceOwner,
-  wildcardMatches,
+  skillFrontmatterProblems,
+  scopeOfScopedSource,
+  skillNamePattern,
+  withoutLeadingDotSlash,
   type ResolvedSources,
   type RuleKind,
   type SkillContext,
   type SkillFrontmatter,
+  type SkillFrontmatterProblem,
+  type SkillIdentity,
   type SkillSources,
   type SourceExposure,
 }

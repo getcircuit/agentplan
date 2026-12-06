@@ -20,7 +20,7 @@
 
 import { mcpSurfaces } from '../agents/index.ts'
 import type {
-  AgentId,
+  HarnessId,
   ConfigDoctorHook,
   McpEntryLocation,
   McpSecretReference,
@@ -36,15 +36,17 @@ import type { OwnedEntryFormatStrategy } from '../artifacts/owned-entry.ts'
  * or TOML factory, while the declared location carries format-specific options.
  */
 function buildMcpStrategy(loc: McpEntryLocation): OwnedEntryFormatStrategy {
-  return loc.format === 'toml'
-    ? createTomlOwnedEntryStrategy({
-        containerPath: loc.containerPath,
-        fieldOrder: loc.fieldOrder,
-      })
-    : createJsoncOwnedEntryStrategy({
-        containerPath: loc.containerPath,
-        ...(loc.birth ? { birth: loc.birth } : {}),
-      })
+  if (loc.format === 'toml') {
+    return createTomlOwnedEntryStrategy({
+      containerPath: loc.containerPath,
+      fieldOrder: loc.fieldOrder,
+    })
+  }
+  const strategy = createJsoncOwnedEntryStrategy({
+    containerPath: loc.containerPath,
+    ...(loc.birth ? { birth: loc.birth } : {}),
+  })
+  return loc.migrateEntries?.(strategy) ?? strategy
 }
 
 /**
@@ -73,13 +75,13 @@ function buildMcpStrategy(loc: McpEntryLocation): OwnedEntryFormatStrategy {
 type OwnedEntryMcpTarget = {
   surfaceId: string
   /**
-   * The agent id whose `targets.<agentId>` entry gates this surface. Decoupled
+   * The harness id whose `harnesses.<harnessId>` entry gates this surface. Decoupled
    * from `surfaceId` (which keys the lock record) so one agent can own several
    * MCP surfaces; equals `surfaceId` for every harness today. The planner gates
    * on THIS, never on `surfaceId`, so a surface whose identity differs from its
-   * gate is still controlled by the right `targets` key.
+   * gate is still controlled by the right `harnesses` key.
    */
-  targetId: AgentId
+  targetId: HarnessId
   artifactPath: string
   /**
    * The top-level key this surface owns its MCP server entries under. Derived
@@ -102,19 +104,10 @@ type OwnedEntryMcpTarget = {
  * carry through from the adapter.
  */
 const OWNED_ENTRY_MCP_TARGETS: OwnedEntryMcpTarget[] = mcpSurfaces()
-  .map(({ agent, surface }): OwnedEntryMcpTarget => {
-    // Every MCP container is a single top-level key today, so the container key
-    // is the first — and only — path segment. A future nested container would need a different
-    // reserved-key derivation, so assert the single-segment shape rather than
-    // silently taking the head of a longer path.
-    if (surface.entryLocation.containerPath.length !== 1) {
-      throw new Error(
-        `mcp surface '${surface.surfaceId}' has a ${surface.entryLocation.containerPath.length}-segment containerPath; the reserved-key derivation assumes a single top-level container key.`,
-      )
-    }
+  .map(({ harness, surface }): OwnedEntryMcpTarget => {
     const projected: OwnedEntryMcpTarget = {
       surfaceId: surface.surfaceId,
-      targetId: agent.id,
+      targetId: harness.id,
       artifactPath: surface.artifactPath,
       mcpContainerKey: surface.entryLocation.containerPath[0],
       createStrategy: () => buildMcpStrategy(surface.entryLocation),
@@ -128,7 +121,7 @@ const OWNED_ENTRY_MCP_TARGETS: OwnedEntryMcpTarget[] = mcpSurfaces()
   })
   // Sorted by `surfaceId` — a deterministic law, not declaration position. A
   // scan-by-kind cannot reproduce the old hand-written order, and reordering
-  // AGENTS is forbidden (it drives target ids), so order becomes a stable rule.
+  // HARNESSES is forbidden (it drives harness ids), so order becomes a stable rule.
   // This changes list/report row order and the lock's artifacts-array order only;
   // no generated config-file byte depends on it (each surface writes its own file,
   // and entries within a file are sorted by server name).

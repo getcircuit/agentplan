@@ -158,7 +158,7 @@ test('selecting a pattern opens its content detail; empty placeholder otherwise'
   await expect.element(page.getByText('Product web engineer.')).toBeInTheDocument()
 })
 
-test('same-path audiences select independently and targeted removal keeps its audience', async () => {
+test('same-path audiences select independently and removing a harness-limited entry keeps its audience', async () => {
   const state = seedState()
 
   state.config.sources.instructions = [
@@ -176,8 +176,8 @@ test('same-path audiences select independently and targeted removal keeps its au
     },
     {
       path: 'shared.md',
-      key: 'shared.md\0claudeCode',
-      targets: ['claudeCode'],
+      key: 'shared.md\0claude-code',
+      harnesses: ['claude-code'],
       provenance: 'user',
       match: {
         files: ['shared.md'],
@@ -202,7 +202,7 @@ test('same-path audiences select independently and targeted removal keeps its au
 
   expect(rows).toHaveLength(2)
   expect(rows[0]?.getAttribute('aria-label')).toContain('for universal')
-  expect(rows[1]?.getAttribute('aria-label')).toContain('for claudeCode')
+  expect(rows[1]?.getAttribute('aria-label')).toContain('for claude-code')
   expect(rows[0]?.getAttribute('aria-label')).not.toBe(
     rows[1]?.getAttribute('aria-label'),
   )
@@ -219,14 +219,14 @@ test('same-path audiences select independently and targeted removal keeps its au
     expect(rows[1].getAttribute('aria-current')).toBe('true')
   })
   await expect
-    .element(page.getByText('Targets claudeCode instruction bridges.'))
+    .element(page.getByText('Feeds only the claude-code instruction files, not AGENTS.md.'))
     .toBeInTheDocument()
 
   await page.getByRole('button', { name: 'Remove' }).click()
   expect(applyConfigOp).toHaveBeenCalledWith({
     kind: 'source.instruction.remove',
     pattern: 'shared.md',
-    targets: ['claudeCode'],
+    harnesses: ['claude-code'],
   })
 })
 

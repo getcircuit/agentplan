@@ -1,5 +1,5 @@
 ---
-description: 'Configure agentplan instruction sources with paths, globs, includes, exclusions, and per-harness targets.'
+description: 'Configure agentplan instruction sources with paths, globs, includes, exclusions, and instructions for some harnesses only.'
 ---
 
 # agentplan instruction sources
@@ -25,20 +25,26 @@ a non-empty array of strings.
     "instructions": [
       "AGENTS.base.md",
       { "include": ["docs/**/*.md", "notes.md"] },
-      { "include": "CLAUDE.extra.md", "targets": ["claudeCode"] },
+      { "include": "CLAUDE.extra.md", "harnesses": ["claude-code"] },
       { "exclude": "docs/**/startup-*.md" },
     ],
   },
 }
 ```
 
-## Harness targets
+## Instructions for some harnesses only
 
-An entry without `targets` applies to `AGENTS.md` and every harness
-instruction file. To limit an entry to specific files, set `targets` to a list
-of harness IDs that have their own instruction file: `claudeCode`, `gemini`,
-or `junie`. The root `targets` map, by contrast, turns a whole harness on or
-off.
+An entry without `harnesses` reaches every harness. To give text to some
+harnesses only, set `harnesses` to their ids. The text then goes into their own
+instruction files and not into `AGENTS.md`.
+
+Only a harness with its own instruction file can be listed: `claude-code`
+(`CLAUDE.md`), `gemini` (`GEMINI.md`) or `junie`. agentplan writes that file,
+called a bridge, as a copy of `AGENTS.md` plus the entries listed for it. A
+harness that reads `AGENTS.md` itself shares it with every other harness, so
+it cannot get text of its own.
+
+The root `harnesses` map, by contrast, turns a whole harness on or off.
 
 ## Path patterns
 
@@ -67,11 +73,11 @@ without repeating its includes:
 }
 ```
 
-An `exclude` also accepts `targets`.
-`{ "exclude": "docs/cli.md", "targets": ["claudeCode"] }` removes `docs/cli.md`
+An `exclude` also accepts `harnesses`.
+`{ "exclude": "docs/cli.md", "harnesses": ["claude-code"] }` removes `docs/cli.md`
 from `CLAUDE.md` only.
 
 Each file appears once, at the position of the first entry that includes it.
-Matches within one glob are sorted. If exclusions remove every source for
-`AGENTS.md`, agentplan writes only the generated header and warns
-(`no-instruction-sources`).
+Matches within one glob are sorted. If no source reaches `AGENTS.md`, because
+exclusions remove every match or every source lists `harnesses`, agentplan writes
+only the generated header and warns (`no-instruction-sources`).

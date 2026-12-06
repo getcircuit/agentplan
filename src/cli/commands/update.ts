@@ -1,13 +1,22 @@
 import type { CommandSpec } from '../registry.ts'
 import type { CliContext } from '../context.ts'
+import { ExitCode } from '../exit.ts'
 import { runUpdate } from '../../update/run-update.ts'
 
+const usage = 'agentplan update [version] [options]'
+
 /** Updates the installed agentplan CLI from its GitHub release. */
-function run(ctx: CliContext): Promise<number> {
-  const { target } = ctx.flags
+function run(ctx: CliContext): Promise<number> | number {
+  const [version] = ctx.positionals
+
+  if (ctx.positionals.length > 1) {
+    ctx.stderr.write(`Usage: ${usage}\n`)
+
+    return ExitCode.Usage
+  }
 
   return runUpdate({
-    target: typeof target === 'string' ? target : null,
+    version: version ?? null,
     json: Boolean(ctx.flags.json),
     force: Boolean(ctx.flags.force),
     tui: ctx.tui,
@@ -18,14 +27,10 @@ function run(ctx: CliContext): Promise<number> {
 export const updateCommand: CommandSpec = {
   name: 'update',
   group: 'self-management',
-  summary: 'Update the installed agentplan CLI from its GitHub release',
-  usage: 'agentplan update [options]',
+  summary:
+    'Update the installed agentplan CLI from its GitHub release, to [version] or the latest',
+  usage,
   flags: {
-    target: {
-      type: 'string',
-      describe: 'The release version to install (default: latest)',
-      placeholder: '<version>',
-    },
     force: {
       type: 'boolean',
       describe: 'Reinstall the same version or downgrade',

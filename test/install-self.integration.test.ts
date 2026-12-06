@@ -173,7 +173,7 @@ test('install-self installs the packed CLI and the installed bin runs --help and
       {
         $schema: './agentplan.schema.json',
         extends: './agentplan.default.json',
-        targets: {},
+        harnesses: {},
       },
       null,
       2,
@@ -259,7 +259,7 @@ test('uninstall removes the install and bin entry but leaves a user workspace un
   tempRoots.push(ws)
   const userConfig = path.join(ws, 'agentplan.jsonc')
 
-  fs.writeFileSync(userConfig, '{ "targets": {} }\n')
+  fs.writeFileSync(userConfig, '{ "harnesses": {} }\n')
   const userArtifact = path.join(ws, 'AGENTS.md')
 
   fs.writeFileSync(userArtifact, '# mine\n')
@@ -284,7 +284,7 @@ test('uninstall removes the install and bin entry but leaves a user workspace un
   expect(fs.existsSync(binPath)).toBe(false)
 
   // User workspace config and generated artifact untouched.
-  expect(fs.readFileSync(userConfig, 'utf8')).toBe('{ "targets": {} }\n')
+  expect(fs.readFileSync(userConfig, 'utf8')).toBe('{ "harnesses": {} }\n')
   expect(fs.readFileSync(userArtifact, 'utf8')).toBe('# mine\n')
 
   // Uninstalling again is a clean no-op.

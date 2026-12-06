@@ -6,3 +6,4 @@ Committed bundles of pinned libraries, so `dist/cli.mjs` runs without `node_modu
 | -------------------------------------------------------------- | ------- | ------------ | ------------------------------------------ |
 | [jsonc-parser](https://github.com/microsoft/node-jsonc-parser) | 3.3.1   | MIT          | Comment-preserving JSONC reads and edits   |
 | [smol-toml](https://github.com/squirrelchat/smol-toml)         | 1.7.0   | BSD-3-Clause | TOML parsing and serialization             |
+| [valibot](https://github.com/open-circle/valibot)            | 1.5.0   | MIT          | Config, lock, and frontmatter schemas      |

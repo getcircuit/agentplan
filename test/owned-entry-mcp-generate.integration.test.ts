@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { applyGenerateOutputs } from '../src/apply.ts'
+import { hashCanonicalValue } from '../src/artifacts/canonical-value.ts'
 import { cleanWorkspace } from '../src/clean.ts'
 import { doctor } from '../src/doctor.ts'
 import {
@@ -19,7 +20,7 @@ import { mapMcpToMcpServersConfig } from '../src/agents/mcp-servers.ts'
 import { validateMcpConfig } from '../src/mcp/validator.ts'
 import type { McpConfig } from '../src/mcp/validator.ts'
 import { hashText, parseJsonc } from '../src/validation.ts'
-import type { AgentId } from '../src/agents/contract.ts'
+import type { HarnessId } from '../src/agents/contract.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
@@ -39,7 +40,6 @@ import type { Lock } from '../src/lock.ts'
  * - per-entry drift declines while a sibling updates;
  * - servers-to-zero removes entries + container handling, file survives;
  * - unparseable file declines the whole surface;
- * - the whole-file-record migration guard diagnostic;
  * - secrets doctor rows (literal errors; env-indirected passes);
  * - crash between file write and lock write orphans the entry at the CLI level
  *   (declined on rerun: squatter protection over crash recovery).
@@ -94,7 +94,7 @@ function writeConfig(mcp: Record<string, unknown>): void {
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: { opencode: 'enabled', gemini: 'enabled' },
+        harnesses: { opencode: 'enabled', gemini: 'enabled' },
         mcp,
       },
       null,
@@ -109,8 +109,8 @@ function writeConfig(mcp: Record<string, unknown>): void {
  * explicit gate, and to keep the whole-file default-enable comparison honest.
  */
 function runGenerate() {
-  const detectedTargets = new Set<AgentId>(['opencode', 'gemini'])
-  const result = generate({ configPath: configPath(), detectedTargets })
+  const detectedHarnesses = new Set<HarnessId>(['opencode', 'gemini'])
+  const result = generate({ configPath: configPath(), detectedHarnesses })
   if (result.dryRun) throw new Error('expected a non-dry-run result')
   const applyResult = applyGenerateOutputs({
     configPath: configPath(),
@@ -149,17 +149,19 @@ test('fresh repo birth: opencode.json gets $schema + mcp entries; .gemini/settin
   const opencode = readJson(opencodePath())
   expect(opencode.$schema).toBe(OPENCODE_SCHEMA)
   expect(opencode.mcp).toEqual({
-    fs: mapOpencodeServerEntry({
-      type: 'local',
-      enabled: true,
-      command: 'node',
-      args: ['fs.js'],
-    }),
-    linear: mapOpencodeServerEntry({
-      type: 'remote',
-      enabled: true,
-      url: 'https://linear.example',
-    }),
+    servers: {
+      fs: mapOpencodeServerEntry({
+        type: 'local',
+        enabled: true,
+        command: 'node',
+        args: ['fs.js'],
+      }),
+      linear: mapOpencodeServerEntry({
+        type: 'remote',
+        enabled: true,
+        url: 'https://linear.example',
+      }),
+    },
   })
 
   // Gemini's settings.json is born with mcpServers and NO $schema scaffolding.
@@ -199,7 +201,9 @@ test('fresh repo birth: opencode.json gets $schema + mcp entries; .gemini/settin
     fs: { command: 'node', args: ['fs.js'] },
   })
   if (!canonical.ok) throw new Error('fixture MCP config failed to validate')
-  expect(opencode.mcp).toEqual(mapMcpToOpencodeConfig(canonical.value).mcp)
+  expect(opencode.mcp).toEqual({
+    servers: mapMcpToOpencodeConfig(canonical.value).mcp,
+  })
   expect(gemini.mcpServers).toEqual(
     mapMcpToMcpServersConfig(canonical.value, { remoteTransportType: 'http' })
       .mcpServers,
@@ -240,7 +244,7 @@ test('existing user file with settings and comments keeps both through generate'
     command: ['node', 'tool.js'],
     enabled: true,
   })
-  expect(mcp.linear).toEqual(
+  expect((mcp.servers as Record<string, unknown>).linear).toEqual(
     mapOpencodeServerEntry({
       type: 'remote',
       enabled: true,
@@ -316,7 +320,9 @@ test('per-entry drift: doctor flags the edited entry, then generate declines it 
   // The user edits INSIDE the managed `linear` entry (drift), leaving `notion`
   // exactly as agentplan wrote it.
   const afterFirst = readJson(opencodePath())
-  const mcp1 = afterFirst.mcp as Record<string, Record<string, unknown>>
+  const mcp1 = (
+    afterFirst.mcp as { servers: Record<string, Record<string, unknown>> }
+  ).servers
   mcp1.linear.url = 'https://linear.USER-EDITED'
   fs.writeFileSync(opencodePath(), `${JSON.stringify(afterFirst, null, 2)}\n`)
 
@@ -340,7 +346,9 @@ test('per-entry drift: doctor flags the edited entry, then generate declines it 
   runGenerate()
 
   const opencode = readJson(opencodePath())
-  const mcp = opencode.mcp as Record<string, Record<string, unknown>>
+  const mcp = (
+    opencode.mcp as { servers: Record<string, Record<string, unknown>> }
+  ).servers
   // linear drifted: declined, left exactly as the user edited it.
   expect(mcp.linear.url).toBe('https://linear.USER-EDITED')
   // notion was still ours: it updated to v2.
@@ -389,161 +397,186 @@ test('unparseable existing file declines the whole surface, touching nothing', (
   expect(ownedEntryRecord('opencode')).toBeUndefined()
 })
 
-test('migration Case A: a whole-file mcp:opencode record over an agentplan-authored file converts to per-entry ownership, file untouched', () => {
-  writeConfig({ linear: { url: 'https://linear.example' } })
-  // Produce a real agentplan-authored opencode.json + lock first.
-  runGenerate()
-  const authored = fs.readFileSync(opencodePath(), 'utf8')
-
-  // Rewrite the lock to the PRE-migration whole-file shape (the upgrade state).
-  const wholeFileLock: Lock = {
-    schemaVersion: 1,
-    instructions: { sources: [] },
-    harnesses: {},
-    artifacts: [
-      {
-        id: 'mcp:opencode',
-        path: 'opencode.json',
-        kind: 'file',
-        contentHash: hashText(authored),
-      },
-    ],
-  }
-  fs.writeFileSync(lockPath(), `${JSON.stringify(wholeFileLock, null, 2)}\n`)
-
-  const { result } = runGenerate()
-
-  // No migration diagnostic (Case A migrates cleanly), the file is untouched (the
-  // adopted entry self-heals to unchanged), the lock now records per-entry
-  // ownership and the whole-file record is gone.
-  expect(
-    result.diagnostics.some((d) =>
-      d.code.startsWith('mcp-owned-entry-migration'),
-    ),
-  ).toBe(false)
-  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(authored)
-  expect(ownedEntryRecord('opencode')).toMatchObject({
-    id: 'mcp-entries:opencode',
-    path: 'opencode.json',
+test('a 1.x lock moves every owned V1 server, edits included, and explains V2 name conflicts', () => {
+  writeConfig({
+    moved: { command: 'node', args: ['server.js'], enabled: false },
+    edited: { command: 'node' },
+    taken: { command: 'node' },
+    user: { command: 'node' },
   })
-  expect(
-    readLock().artifacts.some((entry) => entry.id === 'mcp:opencode'),
-  ).toBe(false)
-})
-
-test('migration Case B: a drift-divorced file adopts only the entries agentplan would generate, leaving user-added ones alone', () => {
-  writeConfig({ linear: { url: 'https://linear.example' } })
-
-  // Produce a real file, then DRIFT it: agentplan's `linear` entry is left exactly
-  // as generated (still recognizable), a user hand-added `mine` server sits beside
-  // it, and a top-level user setting. The file no longer hash-matches the recorded
-  // whole-file claim, so this is Case B.
-  runGenerate()
-  const generated = readJson(opencodePath())
-  const managed = (generated.mcp as Record<string, unknown>).linear
-  const driftedFile = `${JSON.stringify(
-    {
-      $schema: OPENCODE_SCHEMA,
-      theme: 'dark',
+  const old = { type: 'local', enabled: true, command: ['node'] }
+  const edited = { ...old, command: ['node', 'user-edit.js'] }
+  const taken = { type: 'local', command: ['node', 'user-v2.js'] }
+  const timeout = { startup: 2000 }
+  fs.writeFileSync(
+    opencodePath(),
+    JSON.stringify({
       mcp: {
-        linear: managed,
-        mine: { type: 'local', command: 'my-tool' },
+        moved: old,
+        edited,
+        taken: old,
+        user: old,
+        timeout,
+        servers: { taken },
       },
-    },
-    null,
-    2,
-  )}\n`
-  fs.writeFileSync(opencodePath(), driftedFile)
-
-  // A whole-file claim whose hash does NOT match the drifted file.
-  const staleLock: Lock = {
-    schemaVersion: 1,
-    instructions: { sources: [] },
-    harnesses: {},
-    artifacts: [
-      {
-        id: 'mcp:opencode',
-        path: 'opencode.json',
-        kind: 'file',
-        contentHash: 'stalehashfromwhenagentplanauthoredit',
-      },
-    ],
-  }
-  fs.writeFileSync(lockPath(), `${JSON.stringify(staleLock, null, 2)}\n`)
-
-  runGenerate()
-
-  // `linear` is adopted (it matched the surface's output) and re-recorded; `mine`
-  // and the user's theme are preserved untouched; the whole-file record is gone.
-  const record = ownedEntryRecord('opencode')
-  expect(record?.kind).toBe('owned-entries')
-  if (record?.kind === 'owned-entries') {
-    expect(Object.keys(record.entries)).toEqual(['linear'])
-  }
-  const after = readJson(opencodePath())
-  expect(after.theme).toBe('dark')
-  expect((after.mcp as Record<string, unknown>).mine).toEqual({
-    type: 'local',
-    command: 'my-tool',
-  })
-  expect(
-    readLock().artifacts.some((entry) => entry.id === 'mcp:opencode'),
-  ).toBe(false)
-})
-
-test('rename-leak: a legacy whole-file lock manages `old`, the config renames it to `new`; after migration + generate the file ends with `new` and without `old`', () => {
-  // The recorded requirement. The lock (legacy `mcp.targets[]` shape) claims the
-  // whole file that manages server `old`; the config now declares `new` instead.
-  // Migration adopts `old` into a per-entry record (Case A: the file matches), so
-  // the planner's removal derivation splices `old` OUT while `new` is upserted.
-  writeConfig({ old: { url: 'https://old.example' } })
-  runGenerate()
-  const authoredWithOld = fs.readFileSync(opencodePath(), 'utf8')
-
-  // Legacy-shape whole-file claim (empty unified artifacts, claim under mcp.targets).
+    }),
+  )
+  const hash = hashCanonicalValue(old)
   fs.writeFileSync(
     lockPath(),
-    `${JSON.stringify(
-      {
-        schemaVersion: 1,
-        instructions: { sources: [] },
-        harnesses: {},
-        artifacts: [],
-        mcp: {
-          targets: [
-            {
-              targetId: 'opencode',
-              artifactPath: 'opencode.json',
-              contentHash: hashText(authoredWithOld),
-            },
-          ],
+    JSON.stringify({
+      schemaVersion: 1,
+      artifacts: [
+        {
+          id: 'mcp-entries:opencode',
+          path: 'opencode.json',
+          kind: 'owned-entries',
+          entries: { moved: hash, edited: hash, taken: hash },
         },
-      },
-      null,
-      2,
-    )}\n`,
+      ],
+    }),
   )
 
-  // Rename the server, then generate.
-  writeConfig({ new: { url: 'https://new.example' } })
-  runGenerate()
+  const conflict = expect.objectContaining({
+    code: 'owned-entry-location-conflict',
+    summary: expect.stringContaining('opencode.json :: taken'),
+  })
+  const before = fs.readFileSync(opencodePath(), 'utf8')
+  const report = doctor({ configPath: configPath() })
+  expect(report.diagnostics).toContainEqual(conflict)
+  expect(report.diagnostics).not.toContainEqual(
+    expect.objectContaining({
+      code: 'owned-entry-drifted',
+      summary: expect.stringContaining('opencode.json :: taken'),
+    }),
+  )
+  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(before)
+  const generated = generateWorkspace({ configPath: configPath() })
+  if (!generated.ok) throw new Error('expected generate to succeed')
+  expect(generated.report.diagnostics).toContainEqual(conflict)
 
-  const after = readJson(opencodePath())
-  const servers = after.mcp as Record<string, unknown>
-  expect(servers.new).toBeDefined()
-  expect(servers.old).toBeUndefined()
-  // The lock records only `new` under per-entry ownership; the legacy claim is gone.
-  const record = ownedEntryRecord('opencode')
-  if (record?.kind === 'owned-entries') {
-    expect(Object.keys(record.entries)).toEqual(['new'])
-  }
-  const rawLock = JSON.parse(fs.readFileSync(lockPath(), 'utf8')) as {
-    mcp?: unknown
-  }
-  expect(rawLock.mcp).toBeUndefined()
+  // The 1.x takeover overwrites the user's edit to `edited`. `taken` exists in
+  // both locations, so neither copy is moved, and `user` was never owned.
+  expect(readJson(opencodePath()).mcp).toEqual({
+    taken: old,
+    user: old,
+    timeout,
+    servers: {
+      edited: { type: 'local', command: ['node'], disabled: false },
+      moved: { type: 'local', command: ['node', 'server.js'], disabled: true },
+      taken,
+    },
+  })
+  expect(ownedEntryRecord('opencode')).toMatchObject({
+    entries: { edited: expect.any(String), moved: expect.any(String) },
+  })
+  const migrated = fs.readFileSync(opencodePath(), 'utf8')
+  const lockAfterGenerate = fs.readFileSync(lockPath(), 'utf8')
+  expect(ownedEntryRecord('opencode')).not.toHaveProperty('entries.taken')
+  expect(
+    doctor({ configPath: configPath() }).diagnostics.filter(
+      (diagnostic) => diagnostic.code === 'owned-entry-location-conflict',
+    ),
+  ).toEqual([conflict])
+  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(migrated)
+  expect(fs.readFileSync(lockPath(), 'utf8')).toBe(lockAfterGenerate)
+
+  runGenerate()
+  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(migrated)
 })
 
-test('clean on a migrated lock splices opencode entries out and keeps the user file', () => {
+test('leaves a V1 server named servers untouched when its name overlaps the V2 map', () => {
+  writeConfig({ docs: { command: 'node' } })
+  const original = '{"mcp":{"servers":{"type":"local","command":["node"]}}}\n'
+  fs.writeFileSync(opencodePath(), original)
+
+  runGenerate()
+
+  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(original)
+  expect(ownedEntryRecord('opencode')).toBeUndefined()
+})
+
+test.each([null, [], 'invalid', { servers: false }])(
+  'preserves malformed MCP containers and the last known proof (%j)',
+  (mcp) => {
+    writeConfig({ docs: { command: 'node' } })
+    runGenerate()
+    const proof = ownedEntryRecord('opencode')
+    expect(proof).toBeDefined()
+    const malformed = JSON.stringify({ mcp })
+    fs.writeFileSync(opencodePath(), malformed)
+
+    const generated = generateWorkspace({ configPath: configPath() })
+    if (!generated.ok) throw new Error('expected generate to succeed')
+    expect(generated.report.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'mcp-owned-entry-write-declined',
+        source: 'opencode.json',
+      }),
+    )
+    expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(malformed)
+    expect(ownedEntryRecord('opencode')).toEqual(proof)
+    expect(doctor({ configPath: configPath() }).diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'owned-entry-unreadable',
+        source: 'opencode.json',
+      }),
+    )
+    cleanWorkspace({ configPath: configPath() })
+    expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(malformed)
+    expect(ownedEntryRecord('opencode')).toEqual(proof)
+  },
+)
+
+test('moves an owned V1 server without deleting its annotations or the neighboring server comment', () => {
+  writeConfig({ docs: { command: 'node' } })
+  const value = { type: 'local', enabled: true, command: ['node'] }
+  fs.writeFileSync(
+    opencodePath(),
+    `{
+  "mcp": {
+    "custom": {"type":"local","command":["manual"]}, // custom note
+    "docs": {
+      // launch note
+      "type": "local", "enabled": true, "command": ["node"]
+    }
+  }
+}\n`,
+  )
+  fs.writeFileSync(
+    lockPath(),
+    JSON.stringify({
+      schemaVersion: 1,
+      artifacts: [
+        {
+          id: 'mcp-entries:opencode',
+          path: 'opencode.json',
+          kind: 'owned-entries',
+          entries: { docs: hashCanonicalValue(value) },
+        },
+      ],
+    }),
+  )
+
+  runGenerate()
+
+  expect(readJson(opencodePath())).toHaveProperty(
+    'mcp.servers.docs.disabled',
+    false,
+  )
+  expect(readJson(opencodePath())).not.toHaveProperty('mcp.docs')
+  const text = fs.readFileSync(opencodePath(), 'utf8')
+  expect(text).toMatch(/"custom":.*\/\/ custom note/)
+  expect(text).toContain('// launch note')
+
+  cleanWorkspace({ configPath: configPath() })
+  const cleaned = fs.readFileSync(opencodePath(), 'utf8')
+  expect(cleaned).toMatch(/"custom":.*\/\/ custom note/)
+  expect(cleaned).toContain('// launch note')
+  expect(readJson(opencodePath())).not.toHaveProperty('mcp.servers.docs')
+})
+
+test('clean on a per-entry lock splices opencode entries out and keeps the user file', () => {
   writeConfig({ linear: { url: 'https://linear.example' } })
 
   // A user setting alongside the managed server, so clean has something to keep.
@@ -561,23 +594,17 @@ test('clean on a migrated lock splices opencode entries out and keeps the user f
   expect(opencode.mcp).toBeUndefined()
 })
 
-test('clean NEVER whole-file-deletes an owned-entry surface file from a stale whole-file record (unified opencode + legacy gemini), dry-run and real', () => {
-  // The never-delete regression guard: `agentplan clean` run BEFORE any post-upgrade
-  // generate (migration runs in generate, not clean) must convert a hash-matching
-  // whole-file record to per-entry ownership inside clean's own lock read and
-  // splice entries only — NEVER delete the user-owned file.
+test('clean NEVER whole-file-deletes an owned-entry surface file from a forged whole-file record, dry-run and real', () => {
+  // The never-delete regression guard: a hash-matching whole-file record over
+  // a user-owned file must never route that file into a whole-file removal.
   writeConfig({ linear: { url: 'https://linear.example' } })
   runGenerate()
   const opencodeAuthored = fs.readFileSync(opencodePath(), 'utf8')
-  const geminiAuthored = fs.readFileSync(geminiPath(), 'utf8')
 
-  // opencode's claim lives in the unified artifacts[]; gemini's ONLY in the legacy
-  // mcp.targets[]. Both hash-match their on-disk files (Case A).
   const staleLockText = `${JSON.stringify(
     {
-      schemaVersion: 1,
+      schemaVersion: 2,
       instructions: { sources: [] },
-      harnesses: {},
       artifacts: [
         {
           id: 'mcp:opencode',
@@ -586,15 +613,6 @@ test('clean NEVER whole-file-deletes an owned-entry surface file from a stale wh
           contentHash: hashText(opencodeAuthored),
         },
       ],
-      mcp: {
-        targets: [
-          {
-            targetId: 'gemini',
-            artifactPath: '.gemini/settings.json',
-            contentHash: hashText(geminiAuthored),
-          },
-        ],
-      },
     },
     null,
     2,
@@ -607,34 +625,22 @@ test('clean NEVER whole-file-deletes an owned-entry surface file from a stale wh
     expect(result.status).toBe('cleaned')
     if (result.status !== 'cleaned') continue
 
-    // Neither file is ever planned as a whole-file removal.
+    // The file is never planned as a whole-file removal and survives untouched.
     expect(result.artifacts.some((r) => r.path === 'opencode.json')).toBe(false)
-    expect(
-      result.artifacts.some((r) => r.path === '.gemini/settings.json'),
-    ).toBe(false)
-
-    // Both files survive on a real run; the managed entry was spliced out.
-    if (!dryRun) {
-      expect(fs.existsSync(opencodePath())).toBe(true)
-      expect(fs.existsSync(geminiPath())).toBe(true)
-      expect(readJson(opencodePath()).mcp).toBeUndefined()
-      expect(readJson(geminiPath()).mcpServers).toBeUndefined()
-    }
+    expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(opencodeAuthored)
   }
 })
 
 test('clean preserves an owned-entry file when its whole-file record does not hash-match (Case B degrade-to-preserve, no config)', () => {
-  // A drift-divorced file (does NOT hash-match) whose migration cannot be judged
-  // without the config. clean has no config, so it must PRESERVE — keep the file,
-  // never delete it, retain the lock.
+  // A drift-divorced file (does NOT hash-match) under a whole-file record. clean
+  // must PRESERVE it — keep the file, never delete it, retain the lock.
   writeConfig({ linear: { url: 'https://linear.example' } })
   const userFile = `{\n  "theme": "dark",\n  "mcp": { "mine": { "type": "local", "command": "x" } }\n}\n`
   fs.writeFileSync(opencodePath(), userFile)
 
   const staleLock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [
       {
         id: 'mcp:opencode',
@@ -666,7 +672,7 @@ test('clean preserves an owned-entry file when its whole-file record does not ha
 test('clean NEVER whole-file-deletes opencode.json from a MALFORMED-id record at that path, even when the hash matches (invariant by path)', () => {
   // FIX A: the invariant is enforced by PATH, not id-recognition. A file record
   // whose id is renamed/malformed (`mcp:opencode-old`) is NOT recognized by
-  // migration, so it survives into clean's removal pipeline — but its PATH is
+  // any planner, so it reaches clean's removal pipeline — but its PATH is
   // opencode.json, so the path-level denylist must still refuse the whole-file
   // unlink. Without the path filter, a hash match would DELETE the user's file.
   writeConfig({ linear: { url: 'https://linear.example' } })
@@ -674,9 +680,8 @@ test('clean NEVER whole-file-deletes opencode.json from a MALFORMED-id record at
   const authored = fs.readFileSync(opencodePath(), 'utf8')
 
   const malformedLock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [
       {
         id: 'mcp:opencode-old',
@@ -706,14 +711,9 @@ test('clean NEVER whole-file-deletes opencode.json from a MALFORMED-id record at
 })
 
 test('generate NEVER whole-file-deletes opencode.json from a MALFORMED-id record at that path, even when the hash matches (invariant by path)', () => {
-  // The generate-side mirror of the clean invariant above: a whole-file record
-  // whose id is renamed/malformed (`mcp:opencode-old`) is not recognized by the
-  // owned-entry migration (which keys on exact ids) and is not excluded by the
-  // ownership reader's surface-id filter, so it reaches the orphan-cleanup
-  // channel — where the by-PATH denylist must refuse the removal. Without it,
-  // a hash-matching record either hard-crashed generate on the within-surface
-  // path-collision guard (surface enabled) or silently DELETED the user's file
-  // (surface disabled; see the disabled-gate test below).
+  // The generate-side mirror of the clean invariant above: a forged whole-file
+  // record (`mcp:opencode-old`) over opencode.json carries no ownership generate
+  // acts on, so no removal is planned and the claim is dropped from the lock.
   writeConfig({ linear: { url: 'https://linear.example' } })
   runGenerate()
   const authored = fs.readFileSync(opencodePath(), 'utf8')
@@ -732,13 +732,12 @@ test('generate NEVER whole-file-deletes opencode.json from a MALFORMED-id record
     fs.writeFileSync(lockPath(), `${JSON.stringify(lock, null, 2)}\n`)
   }
 
-  // Dry run: the claim never becomes a removal operation, and the report keys
-  // it as a preserved stale claim.
+  // Dry run: the claim never becomes a removal operation.
   injectMalformedClaim()
-  const detectedTargets = new Set<AgentId>(['opencode', 'gemini'])
+  const detectedHarnesses = new Set<HarnessId>(['opencode', 'gemini'])
   const dryRun = generate({
     configPath: configPath(),
-    detectedTargets,
+    detectedHarnesses,
     dryRun: true,
   })
   const mcpSurfacePlan = dryRun.surfacePlans.find(
@@ -750,47 +749,25 @@ test('generate NEVER whole-file-deletes opencode.json from a MALFORMED-id record
       (removal) => removal.rootRelativePath === 'opencode.json',
     ),
   ).toBe(false)
-  expect(dryRun.orphanedMcpArtifacts).toEqual([])
-  expect(
-    dryRun.diagnostics.filter((d) => d.code === 'mcp-owned-entry-stale-claim'),
-  ).toMatchObject([{ severity: 'warning', source: 'opencode.json' }])
 
   // Real run: generate completes (no path-collision crash), the file survives
-  // byte-identical, and the rebuilt lock drops the stale claim while keeping
+  // byte-identical, and the rebuilt lock drops the orphaned claim while keeping
   // the live per-entry record.
   injectMalformedClaim()
-  const { result } = runGenerate()
+  runGenerate()
 
-  expect(
-    result.diagnostics.some((d) => d.code === 'mcp-owned-entry-stale-claim'),
-  ).toBe(true)
   expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(authored)
   const lockAfter = readLock()
   expect(
     lockAfter.artifacts.some((entry) => entry.id === 'mcp:opencode-old'),
   ).toBe(false)
   expect(ownedEntryRecord('opencode')?.kind).toBe('owned-entries')
-
-  // doctor forwards the warning so a read-only check surfaces it too.
-  const report = doctor({ configPath: configPath() })
-  injectMalformedClaim()
-  const staleReport = doctor({ configPath: configPath() })
-  expect(
-    report.diagnostics.some((d) => d.code === 'mcp-owned-entry-stale-claim'),
-  ).toBe(false)
-  expect(
-    staleReport.diagnostics.some(
-      (d) => d.code === 'mcp-owned-entry-stale-claim',
-    ),
-  ).toBe(true)
 })
 
 test('generate preserves opencode.json from a malformed-id claim even when the surface is gated OFF (the silent-delete hole)', () => {
   // The disabled-gate flavor: with opencode disabled and no live mcp-entries
-  // record, no owned-entry operation targets opencode.json, so the within-surface
-  // path-collision guard cannot fire and nothing stands between the orphan
-  // removal and the user's file except the by-PATH denylist. Before the fix this
-  // exact scenario silently DELETED opencode.json (on released main too).
+  // record, no owned-entry operation touches opencode.json, and a forged
+  // whole-file claim over it must not delete the user's file either.
   const userFile = `${JSON.stringify(
     {
       $schema: OPENCODE_SCHEMA,
@@ -812,7 +789,7 @@ test('generate preserves opencode.json from a malformed-id claim even when the s
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: { opencode: 'disabled', gemini: 'enabled' },
+        harnesses: { opencode: 'disabled', gemini: 'enabled' },
         mcp: { linear: { url: 'https://linear.example' } },
       },
       null,
@@ -821,9 +798,8 @@ test('generate preserves opencode.json from a malformed-id claim even when the s
   )
 
   const malformedLock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [
       {
         id: 'mcp:opencode-old',
@@ -835,71 +811,22 @@ test('generate preserves opencode.json from a malformed-id claim even when the s
   }
   fs.writeFileSync(lockPath(), `${JSON.stringify(malformedLock, null, 2)}\n`)
 
-  const detectedTargets = new Set<AgentId>(['gemini'])
-  const result = generate({ configPath: configPath(), detectedTargets })
+  const detectedHarnesses = new Set<HarnessId>(['gemini'])
+  const result = generate({ configPath: configPath(), detectedHarnesses })
   if (result.dryRun) throw new Error('expected a non-dry-run result')
   applyGenerateOutputs({ configPath: configPath(), result, skillOutputs: null })
 
-  // The user's file survives byte-identical; the stale claim is warned about
-  // and dropped from the rebuilt lock.
+  // The user's file survives byte-identical; the orphaned claim is dropped from
+  // the rebuilt lock.
   expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(userFile)
-  expect(
-    result.diagnostics.some((d) => d.code === 'mcp-owned-entry-stale-claim'),
-  ).toBe(true)
   expect(
     readLock().artifacts.some((entry) => entry.id === 'mcp:opencode-old'),
   ).toBe(false)
 })
 
-test('clean retains the lock for a LEGACY-only gemini claim in Case B (drift, file kept)', () => {
-  // FIX B: a legacy-only `mcp.targets[]` claim lives nowhere in artifacts[], only
-  // in migration.carryForward. clean must count it toward lock retention, or it
-  // would delete the lock/schema and drop the ownership the next generate needs.
-  writeConfig({ linear: { url: 'https://linear.example' } })
-  runGenerate()
-  // Drift the gemini file so it does NOT hash-match (Case B).
-  const userGemini = `{\n  "theme": "x",\n  "mcpServers": { "mine": { "command": "y" } }\n}\n`
-  fs.writeFileSync(geminiPath(), userGemini)
-
-  const legacyLock = {
-    schemaVersion: 1,
-    instructions: { sources: [] },
-    harnesses: {},
-    artifacts: [],
-    mcp: {
-      targets: [
-        {
-          targetId: 'gemini',
-          artifactPath: '.gemini/settings.json',
-          contentHash: 'stale-hash-that-does-not-match',
-        },
-      ],
-    },
-  }
-
-  for (const dryRun of [true, false]) {
-    fs.writeFileSync(lockPath(), `${JSON.stringify(legacyLock, null, 2)}\n`)
-
-    const result = cleanWorkspace({ configPath: configPath(), dryRun })
-    expect(result.status).toBe('cleaned')
-    if (result.status !== 'cleaned') continue
-
-    // The file is never removed, and the lock is RETAINED (the preserved legacy
-    // claim counts toward retention).
-    expect(
-      result.artifacts.some((r) => r.path === '.gemini/settings.json'),
-    ).toBe(false)
-    if (!dryRun) {
-      expect(fs.readFileSync(geminiPath(), 'utf8')).toBe(userGemini)
-    }
-    expect(result.meta.state).toBe('retained')
-    expect(fs.existsSync(lockPath())).toBe(true)
-  }
-})
-
-test('clean Case C: an unparseable owned-entry file with a whole-file record (unified opencode + legacy gemini) is kept and retains the lock', () => {
-  // FIX C: an unparseable file cannot be migrated (Case C), so clean must preserve
-  // it and retain the lock for BOTH lock shapes.
+test('clean keeps an unparseable owned-entry file that has a whole-file record and retains the lock', () => {
+  // A whole-file record over an owned-entry path is preserved by path, so clean
+  // keeps the file and retains the lock even when the file does not parse.
   writeConfig({ linear: { url: 'https://linear.example' } })
   fs.mkdirSync(path.dirname(geminiPath()), { recursive: true })
   const badOpencode = '{ "mcp": { not valid\n'
@@ -908,9 +835,8 @@ test('clean Case C: an unparseable owned-entry file with a whole-file record (un
   fs.writeFileSync(geminiPath(), badGemini)
 
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [
       {
         id: 'mcp:opencode',
@@ -919,15 +845,6 @@ test('clean Case C: an unparseable owned-entry file with a whole-file record (un
         contentHash: hashText(badOpencode),
       },
     ],
-    mcp: {
-      targets: [
-        {
-          targetId: 'gemini',
-          artifactPath: '.gemini/settings.json',
-          contentHash: hashText(badGemini),
-        },
-      ],
-    },
   }
 
   for (const dryRun of [true, false]) {
@@ -950,17 +867,15 @@ test('clean Case C: an unparseable owned-entry file with a whole-file record (un
   }
 })
 
-test('clean with a stale whole-file record but the file ABSENT: no crash, no spurious removal, for opencode (unified) and gemini (legacy)', () => {
-  // FIX C: a whole-file record whose file is gone must not crash clean nor plan a
-  // removal against a nonexistent file. The claim is dropped by migration (nothing
-  // to migrate), so the lock can be deleted — the point is robustness, no error.
+test('clean with a stale whole-file record but the file ABSENT: no crash, no spurious removal', () => {
+  // A whole-file record whose file is gone must not crash clean nor plan a
+  // removal against a nonexistent file. The point is robustness, no error.
   writeConfig({ linear: { url: 'https://linear.example' } })
   // No opencode.json or .gemini/settings.json on disk.
 
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [
       {
         id: 'mcp:opencode',
@@ -969,15 +884,6 @@ test('clean with a stale whole-file record but the file ABSENT: no crash, no spu
         contentHash: 'whatever',
       },
     ],
-    mcp: {
-      targets: [
-        {
-          targetId: 'gemini',
-          artifactPath: '.gemini/settings.json',
-          contentHash: 'whatever',
-        },
-      ],
-    },
   }
 
   for (const dryRun of [true, false]) {
@@ -998,62 +904,6 @@ test('clean with a stale whole-file record but the file ABSENT: no crash, no spu
   }
 })
 
-test('mixed-lock migration: unified mcp:opencode + legacy mcp.targets[] gemini both migrate to per-entry ownership', () => {
-  writeConfig({ linear: { url: 'https://linear.example' } })
-  // Author both files first, then rewrite the lock so opencode's claim lives in
-  // the unified artifacts[] and gemini's lives ONLY in the legacy mcp.targets[].
-  runGenerate()
-  const opencodeAuthored = fs.readFileSync(opencodePath(), 'utf8')
-  const geminiAuthored = fs.readFileSync(geminiPath(), 'utf8')
-
-  fs.writeFileSync(
-    lockPath(),
-    `${JSON.stringify(
-      {
-        schemaVersion: 1,
-        instructions: { sources: [] },
-        harnesses: {},
-        artifacts: [
-          {
-            id: 'mcp:opencode',
-            path: 'opencode.json',
-            kind: 'file',
-            contentHash: hashText(opencodeAuthored),
-          },
-        ],
-        mcp: {
-          targets: [
-            {
-              targetId: 'gemini',
-              artifactPath: '.gemini/settings.json',
-              contentHash: hashText(geminiAuthored),
-            },
-          ],
-        },
-      },
-      null,
-      2,
-    )}\n`,
-  )
-
-  runGenerate()
-
-  // Both surfaces migrated: per-entry records exist for each, and neither
-  // whole-file shape survives (no unified mcp:* record, no legacy mcp section).
-  expect(ownedEntryRecord('opencode')).toBeDefined()
-  expect(ownedEntryRecord('gemini')).toBeDefined()
-  expect(
-    readLock().artifacts.some((entry) => entry.id.startsWith('mcp:')),
-  ).toBe(false)
-  const rawLock = JSON.parse(fs.readFileSync(lockPath(), 'utf8')) as {
-    mcp?: unknown
-  }
-  expect(rawLock.mcp).toBeUndefined()
-  // Both files are untouched (Case A self-heals to unchanged).
-  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(opencodeAuthored)
-  expect(fs.readFileSync(geminiPath(), 'utf8')).toBe(geminiAuthored)
-})
-
 test('crash between file write and lock write orphans the entry: rerun declines it (squatter protection over crash recovery), never clobbers the user file', () => {
   writeConfig({ linear: { url: 'https://linear.example' } })
   runGenerate()
@@ -1068,9 +918,8 @@ test('crash between file write and lock write orphans the entry: rerun declines 
   // entry with no ledger record could later delete a user's own key.
   const survived = fs.readFileSync(opencodePath(), 'utf8')
   const emptyLock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [],
   }
   fs.writeFileSync(lockPath(), `${JSON.stringify(emptyLock, null, 2)}\n`)
@@ -1163,9 +1012,7 @@ test('clean, through its real entry point, splices managed entries out of both f
   runGenerate()
 
   // Sanity: the managed entry landed next to the user's theme.
-  expect(
-    (readJson(opencodePath()).mcp as Record<string, unknown>).linear,
-  ).toBeDefined()
+  expect(readJson(opencodePath())).toHaveProperty('mcp.servers.linear')
 
   const result = cleanWorkspace({ configPath: configPath() })
   expect(result.status).toBe('cleaned')
@@ -1236,56 +1083,14 @@ test('list projects owned-entry surfaces as desired and materialized targets', (
   // Both owned-entry surfaces are explicitly enabled and manage the server via
   // entries, so they appear as desired AND materialized targets even though
   // they are absent from the whole-file MCP plan.
-  expect(listed.mcp.desiredTargets).toEqual(
+  expect(listed.mcp.desiredHarnesses).toEqual(
     expect.arrayContaining(['opencode', 'gemini']),
   )
-  expect(listed.mcp.materializedTargets).toEqual(
+  expect(listed.mcp.materializedHarnesses).toEqual(
     expect.arrayContaining(['opencode', 'gemini']),
   )
   const linear = listed.mcp.servers.find((server) => server.name === 'linear')
-  expect(linear?.materializedTargets).toEqual(
+  expect(linear?.materializedHarnesses).toEqual(
     expect.arrayContaining(['opencode', 'gemini']),
   )
-})
-
-test('migration Case C: an unparseable file defers migration, keeps its whole-file record, and doctor reports it', () => {
-  writeConfig({ linear: { url: 'https://linear.example' } })
-
-  // A whole-file claim over a file the user has since corrupted (invalid JSON).
-  const corrupted = '{ "mcp": { "linear": { not valid json\n'
-  fs.writeFileSync(opencodePath(), corrupted)
-  const staleLock: Lock = {
-    schemaVersion: 1,
-    instructions: { sources: [] },
-    harnesses: {},
-    artifacts: [
-      {
-        id: 'mcp:opencode',
-        path: 'opencode.json',
-        kind: 'file',
-        contentHash: hashText(corrupted),
-      },
-    ],
-  }
-  fs.writeFileSync(lockPath(), `${JSON.stringify(staleLock, null, 2)}\n`)
-
-  // generate defers migration for the unparseable file and leaves it untouched;
-  // the whole-file record is kept so a later run retries once it parses.
-  const { result } = runGenerate()
-  const deferred = result.diagnostics.find(
-    (d) => d.code === 'mcp-owned-entry-migration-deferred',
-  )
-  expect(deferred?.source).toBe('opencode.json')
-  expect(fs.readFileSync(opencodePath(), 'utf8')).toBe(corrupted)
-  expect(
-    readLock().artifacts.some((entry) => entry.id === 'mcp:opencode'),
-  ).toBe(true)
-
-  // doctor surfaces the same deferral (forwarded from its dry-run generate).
-  const report = doctor({ configPath: configPath() })
-  expect(
-    report.diagnostics.some(
-      (d) => d.code === 'mcp-owned-entry-migration-deferred',
-    ),
-  ).toBe(true)
 })

@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { generateCustomAgents } from './generate.ts'
@@ -36,13 +36,13 @@ function writeAgent(root: string, name: string, frontmatter: string): void {
   fs.writeFileSync(full, `---\n${frontmatter}\n---\nBody for ${name}.\n`)
 }
 
-const enabled = new Set<AgentId>(['claudeCode', 'gemini'])
+const enabled = new Set<HarnessId>(['claude-code', 'gemini'])
 
 function runGenerate(root: string, previousArtifacts: OwnedArtifact[]) {
   const result = generateCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts,
   })
 
@@ -165,13 +165,13 @@ test('codex e2e: writes a valid .toml then a second generate is a no-op', () => 
 
   writeAgent(root, 'scout', 'name: scout\ndescription: recon')
 
-  const codexEnabled = new Set<AgentId>(['codex'])
+  const codexEnabled = new Set<HarnessId>(['codex'])
 
   function runCodex(previous: OwnedArtifact[]) {
     const result = generateCustomAgents({
       rootDir: root,
       sources: ['.agents/agents'],
-      enabledTargets: codexEnabled,
+      enabledHarnesses: codexEnabled,
       previousArtifacts: previous,
     })
 
@@ -208,11 +208,16 @@ test('readonly agent materializes only for harnesses that can enforce it', () =>
     'name: explore\ndescription: Read-only search\nreadonly: true',
   )
 
-  const targets = new Set<AgentId>(['claudeCode', 'codex', 'copilot', 'cursor'])
+  const targets = new Set<HarnessId>([
+    'claude-code',
+    'codex',
+    'copilot',
+    'cursor',
+  ])
   const result = generateCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: targets,
+    enabledHarnesses: targets,
     previousArtifacts: [],
   })
 
@@ -246,7 +251,7 @@ test('with no source configured and no agents anywhere, nothing materializes', (
   const result = generateCustomAgents({
     rootDir: root,
     sources: undefined,
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
@@ -270,13 +275,13 @@ test('the implicit .agentplan/agents source is read even when no config declares
   const result = generateCustomAgents({
     rootDir: root,
     sources: undefined,
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
   expect(result.agentCount).toBe(1)
   expect(result.ledger.map((e) => e.id).sort()).toEqual([
-    'custom-agent:claudeCode:code-reviewer',
+    'custom-agent:claude-code:code-reviewer',
     'custom-agent:gemini:code-reviewer',
   ])
   materializeArtifacts({ operations: result.operations, rootDir: root })
@@ -300,7 +305,7 @@ test('the implicit source is deduped when also declared in config', () => {
   const result = generateCustomAgents({
     rootDir: root,
     sources: ['.agentplan/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
@@ -326,7 +331,7 @@ test('the implicit source is covered by the overlap guard', () => {
   const clean = generateCustomAgents({
     rootDir: root,
     sources: undefined,
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
@@ -340,7 +345,7 @@ test('the implicit source is covered by the overlap guard', () => {
   const guarded = generateCustomAgents({
     rootDir: root,
     sources: ['.claude/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
@@ -359,7 +364,7 @@ test('an unknown frontmatter field yields an ERROR diagnostic and writes no file
   const result = generateCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
@@ -373,19 +378,19 @@ test('an unknown frontmatter field yields an ERROR diagnostic and writes no file
   expect(result.ledger).toEqual([])
 })
 
-test('surface: primary surfaces the afford and drop notices through the generate diagnostics', () => {
+test('launchable: true surfaces the afford and drop notices through the generate diagnostics', () => {
   // The resolve-outcome notices (surface Afford/Drop) must reach the generate
-  // result's diagnostics list, not be discarded at render. With claudeCode
+  // result's diagnostics list, not be discarded at render. With claude-code
   // (invocation -> afford) and gemini (delegate-only -> drop) enabled, a
-  // surface: primary agent surfaces exactly one of each.
+  // launchable: true agent surfaces exactly one of each.
   const root = tempRoot()
 
-  writeAgent(root, 'scout', 'name: scout\ndescription: recon\nsurface: primary')
+  writeAgent(root, 'scout', 'name: scout\ndescription: recon\nlaunchable: true')
 
   const { result } = runGenerate(root, [])
 
   const afford = result.diagnostics.filter(
-    (d) => d.code === 'custom-agent-surface-afford',
+    (d) => d.code === 'custom-agent-launchable-afford',
   )
 
   expect(afford).toHaveLength(1)
@@ -393,7 +398,7 @@ test('surface: primary surfaces the afford and drop notices through the generate
   expect(afford[0].summary).toContain('claude --agent scout')
 
   const dropped = result.diagnostics.filter(
-    (d) => d.code === 'custom-agent-surface-dropped',
+    (d) => d.code === 'custom-agent-launchable-dropped',
   )
 
   expect(dropped).toHaveLength(1)
@@ -401,16 +406,16 @@ test('surface: primary surfaces the afford and drop notices through the generate
   expect(dropped[0].summary).toContain('gemini')
 
   // The notice is informational: the agent is still written for both harnesses,
-  // and no frontmatter surfacing field leaks into either file.
+  // and no frontmatter launch field leaks into either file.
   expect(result.ledger.map((e) => e.id).sort()).toEqual([
-    'custom-agent:claudeCode:scout',
+    'custom-agent:claude-code:scout',
     'custom-agent:gemini:scout',
   ])
 })
 
-test('surface: delegate or omitted surfaces no surface notice through generate', () => {
+test('launchable: false or omitted surfaces no launch notice through generate', () => {
   for (const frontmatter of [
-    'name: scout\ndescription: recon\nsurface: delegate',
+    'name: scout\ndescription: recon\nlaunchable: false',
     'name: scout\ndescription: recon',
   ]) {
     const root = tempRoot()
@@ -419,8 +424,8 @@ test('surface: delegate or omitted surfaces no surface notice through generate',
     const { result } = runGenerate(root, [])
     const surfaceNotices = result.diagnostics.filter(
       (d) =>
-        d.code === 'custom-agent-surface-afford' ||
-        d.code === 'custom-agent-surface-dropped',
+        d.code === 'custom-agent-launchable-afford' ||
+        d.code === 'custom-agent-launchable-dropped',
     )
 
     expect(surfaceNotices, frontmatter).toEqual([])
@@ -451,13 +456,13 @@ test('an extends-provided customAgents source resolves even when the user config
     rootDir: root,
     sources: undefined,
     extends: './agentplan.default.json',
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
   })
 
   expect(result.agentCount).toBe(1)
   expect(result.ledger.map((e) => e.id).sort()).toEqual([
-    'custom-agent:claudeCode:route-reviewer',
+    'custom-agent:claude-code:route-reviewer',
     'custom-agent:gemini:route-reviewer',
   ])
 })

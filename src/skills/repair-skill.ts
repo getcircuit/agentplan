@@ -11,7 +11,7 @@ import {
   UserFacingError,
 } from './generate-skills.ts'
 import { runtimeDirectoryName } from './skill-helpers.ts'
-import { readLockForDrift } from './runtime-drift.ts'
+import { newerLockRefusal, readLock } from '../lock.ts'
 import { siblingGeneratedPath } from '../paths.ts'
 
 /** Backs up one preserved runtime entry, then regenerates skills from their sources. */
@@ -30,10 +30,16 @@ export function repairSkill({
   const inputs = buildSurfaceInputs(path.resolve(configPath))
 
   if (!inputs) throw new UserFacingError(`Config not found: ${configPath}`)
-  const lock = readLockForDrift(siblingGeneratedPath(configPath, 'lock.json'))
-  if (lock.schemaVersion !== 1 || !Array.isArray(lock.artifacts)) {
+  const lockPath = siblingGeneratedPath(configPath, 'lock.json')
+  const lock = readLock(lockPath)
+  if (lock.status === 'newer-version') {
     throw new UserFacingError(
-      'Run agentplan generate before repairing skills: the workspace ownership lock is missing or invalid. No files were moved.',
+      `${newerLockRefusal(lockPath, lock.schemaVersion)} No files were moved.`,
+    )
+  }
+  if (lock.status !== 'current') {
+    throw new UserFacingError(
+      'Run agentplan generate before repairing skills: the project ownership lock is missing or invalid. No files were moved.',
     )
   }
   const options = inputs.skillOptions
@@ -74,7 +80,7 @@ export function repairSkill({
     !parentRealpathWithinRoot(options.rootDir, path.join(backupRoot, name))
   ) {
     throw new UserFacingError(
-      'Skill runtime and backup directories must stay inside the workspace.',
+      'Skill runtime and backup directories must stay inside the project.',
     )
   }
 

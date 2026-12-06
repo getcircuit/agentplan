@@ -28,7 +28,7 @@
   const count = $derived(source.match?.files.length ?? 0)
   // Two declarations may name the same pattern but feed different audiences.
   // Keep that distinction in both the visible row and its accessible name.
-  const audience = $derived(source.targets?.join(', ') ?? 'universal')
+  const audience = $derived(source.harnesses?.join(', ') ?? 'universal')
 </script>
 
 <div
@@ -51,8 +51,8 @@
       <Provenance {inherited} overridden={!inherited} label={false} />
     </span>
     <span class="pattern" class:failed={resolution === 'not-found'}>{abs(source.path)}</span>
-    {#if source.targets}
-      <span class="targets">→ {audience}</span>
+    {#if source.harnesses}
+      <span class="harnesses">→ {audience}</span>
     {/if}
   </span>
 
@@ -133,7 +133,7 @@
     color: var(--critical-bg-emphasis);
   }
 
-  .targets {
+  .harnesses {
     color: var(--default-fg-subdued);
     font-size: var(--text-sm);
     white-space: nowrap;

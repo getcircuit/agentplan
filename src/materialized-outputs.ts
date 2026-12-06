@@ -6,11 +6,11 @@
 // dir, every instruction bridge file (and the canonical AGENTS.md itself),
 // every per-harness skills BRIDGE location (`.claude/skills`, `.junie/skills`,
 // …), every MCP artifact file, and every settings file. The one kind that
-// contributes NOTHING is `nativeFiles`: it is attribution-only (it declares a
-// harness's native-file territory, not a fixed output path), and its
+// contributes NOTHING is `harnessFiles`: it is attribution-only (it declares a
+// harness's harness-file territory, not a fixed output path), and its
 // user-declared `to` targets are guarded as dynamic output candidates elsewhere
 // (see the no-op arm in the scan below). Enumeration is exhaustive over the registry
-// — EVERY surface, regardless of whether its harness is detected or its target
+// — EVERY surface, regardless of whether its harness is detected or its gate
 // enabled — because enabling a currently-off harness later would start
 // materializing into a dir an existing source already occupies. Detection and
 // enablement decide WHETHER a surface writes on a given run, never whether an
@@ -27,7 +27,7 @@
 
 import path from 'node:path'
 
-import { AGENTS, customAgentsSurfaces } from './agents/index.ts'
+import { HARNESSES, customAgentsSurfaces } from './agents/index.ts'
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
 import type { LabeledCandidate } from './source-output-guard.ts'
 import { candidateDir } from './source-output-guard.ts'
@@ -66,8 +66,8 @@ function materializedOutputs(rootDir: string): LabeledCandidate[] {
   // per-harness instruction bridge copy and skills bridge symlink location.
   add(CANONICAL_AGENTS_FILENAME)
 
-  for (const agent of AGENTS) {
-    for (const surface of agent.surfaces) {
+  for (const harness of HARNESSES) {
+    for (const surface of harness.surfaces) {
       if (surface.kind === 'instruction') {
         add(surface.path)
       } else if (surface.kind === 'skills') {
@@ -83,12 +83,12 @@ function materializedOutputs(rootDir: string): LabeledCandidate[] {
         // whole-file deletes still rides OWNED_ENTRY_SURFACE_PATHS; this guard is
         // the source/output overlap check, which the file must not escape.
         add(surface.artifactPath)
-      } else if (surface.kind === 'nativeFiles') {
-        // ATTRIBUTION-ONLY: a nativeFiles surface declares a harness's native-file
+      } else if (surface.kind === 'harnessFiles') {
+        // ATTRIBUTION-ONLY: a harnessFiles surface declares a harness's harness-file
         // TERRITORY (its dot-dir), not a fixed artifact this surface materializes.
-        // The concrete files are USER-declared via `sources.files`, and each
+        // The concrete files are USER-declared via `sources.harnessFiles`, and each
         // expanded `to` is guarded as a DYNAMIC output candidate at plan time
-        // (guard-materializable-sources.ts / native-files-plan.ts). There is no
+        // (guard-materializable-sources.ts / harness-files-plan.ts). There is no
         // static output path to enumerate here, so this is a deliberate no-op, not
         // an omission — enumerating the bare dot-dir would wrongly forbid every
         // source under a shared harness home.

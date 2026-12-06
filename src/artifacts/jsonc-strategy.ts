@@ -302,7 +302,7 @@ function rangeContainsComment(
  */
 function bindingCommaOffset(
   text: string,
-  arrayNode: Node,
+  container: Node,
   children: Node[],
   index: number,
 ): number {
@@ -314,7 +314,7 @@ function bindingCommaOffset(
     return firstCommaOffsetInRange(
       text,
       targetEnd,
-      arrayNode.offset + arrayNode.length,
+      container.offset + container.length,
     )
   }
   if (index === children.length - 1) {
@@ -331,8 +331,47 @@ function bindingCommaOffset(
   return firstCommaOffsetInRange(text, targetEnd, next.offset)
 }
 
+/** Collects the original comment tokens from a node being replaced. */
+function commentsInNode(text: string, node: Node): string {
+  const end = node.offset + node.length
+  const scanner = createScanner(text, false)
+  scanner.setPosition(node.offset)
+  const comments: string[] = []
+  for (
+    let token = scanner.scan();
+    scanner.getTokenOffset() < end;
+    token = scanner.scan()
+  ) {
+    if (token === TOKEN_LINE_COMMENT || token === TOKEN_BLOCK_COMMENT) {
+      const start = scanner.getTokenOffset()
+      comments.push(text.slice(start, start + scanner.getTokenLength()))
+    }
+  }
+  return comments.length ? `${comments.join('\n')}\n` : ''
+}
+
+/** Removes a property and its delimiter without swallowing adjacent comments. */
+function removeObjectProperty(
+  text: string,
+  container: Node,
+  index: number,
+): string {
+  const children = container.children ?? []
+  const property = children[index]
+  const comma = bindingCommaOffset(text, container, children, index)
+  const edits: Edit[] = [
+    {
+      offset: property.offset,
+      length: property.length,
+      content: commentsInNode(text, property),
+    },
+  ]
+  if (comma !== -1) edits.push({ offset: comma, length: 1, content: '' })
+  return applyEdits(text, edits)
+}
+
 /**
- * Creates a JSONC owned-entry format strategy for one container key. opencode and
+ * Creates a JSONC owned-entry format strategy for one container path. opencode and
  * Gemini each instantiate one; the executor drives it exactly like the plain-JSON
  * test strategy, but against real comment-and-trailing-comma-bearing files.
  *
@@ -361,6 +400,13 @@ function createJsoncOwnedEntryStrategy(
     // An integer literal outside the safe range collapses distinct source
     // configs onto one double: fail closed.
     if (hasUnsafeIntegerLiteral(tree, text)) return undefined
+    let container = tree
+    for (const segment of containerPath) {
+      const member = findNodeAtLocation(container, [segment])
+      if (member === undefined) break
+      if (member.type !== 'object') return undefined
+      container = member
+    }
     return nodeValue(tree) as JsoncDocument
   }
 
@@ -379,17 +425,51 @@ function createJsoncOwnedEntryStrategy(
   ): string {
     let output = text
     for (const { name, value } of upserts) {
-      const edits = modify(output, [...containerPath, name], value, {
-        formattingOptions,
-      })
-      output = applyEdits(output, edits)
+      const path = [...containerPath, name]
+      const tree = parseTree(output, [], { allowTrailingComma: true })
+      const oldValue = tree && findNodeAtLocation(tree, path)
+      if (oldValue) {
+        const comments = commentsInNode(output, oldValue)
+        if (comments) {
+          output = applyEdits(output, [
+            {
+              offset: oldValue.offset,
+              length: oldValue.length,
+              content: comments + JSON.stringify(value),
+            },
+          ])
+          continue
+        }
+      }
+      let parent = tree
+      for (const segment of containerPath) {
+        if (parent === undefined) break
+        const member = findNodeAtLocation(parent, [segment])
+        if (member === undefined) break
+        parent = member
+      }
+      const last = parent?.children?.at(-1)
+      const hasTrailingComment =
+        parent !== undefined &&
+        last !== undefined &&
+        rangeContainsComment(
+          output,
+          last.offset + last.length,
+          parent.offset + parent.length,
+        )
+      output = applyEdits(
+        output,
+        modify(output, path, value, {
+          formattingOptions,
+          // Appending before a trailing comment can make it look like it belongs
+          // to the new entry instead of the previous last entry.
+          ...(hasTrailingComment ? { getInsertionIndex: () => 0 } : {}),
+        }),
+      )
     }
 
     for (const name of removals) {
-      const edits = modify(output, [...containerPath, name], undefined, {
-        formattingOptions,
-      })
-      output = applyEdits(output, edits)
+      output = removeValueAtPath(output, [...containerPath, name])
     }
 
     // Design-04 (amended): removing the last managed server drops the emptied
@@ -402,8 +482,12 @@ function createJsoncOwnedEntryStrategy(
     // NEVER for a root container (`containerPath` is `[]`): there is no container
     // key to drop, the document itself is the user's and is always kept. Removing
     // the last root-owned key leaves the (possibly empty) document intact.
-    if (containerPath.length > 0 && removals.length > 0) {
-      output = dropEmptiedContainer(output)
+    if (removals.length > 0) {
+      for (let depth = containerPath.length; depth > 0; depth--) {
+        const next = dropEmptiedContainer(output, containerPath.slice(0, depth))
+        if (next === output) break
+        output = next
+      }
     }
 
     return output
@@ -418,12 +502,12 @@ function createJsoncOwnedEntryStrategy(
    * offsets come from the same parse; any unexpected shape leaves the output
    * untouched (the executor's post-edit invariant is the net either way).
    */
-  function dropEmptiedContainer(output: string): string {
+  function dropEmptiedContainer(output: string, path: string[]): string {
     const errors: ParseError[] = []
     const tree = parseTree(output, errors, { allowTrailingComma: true })
     if (errors.length > 0 || tree === undefined) return output
 
-    const containerNode = findNodeAtLocation(tree, containerPath)
+    const containerNode = findNodeAtLocation(tree, path)
     if (
       containerNode === undefined ||
       containerNode.type !== 'object' ||
@@ -439,10 +523,7 @@ function createJsoncOwnedEntryStrategy(
     // Non-whitespace inside an empty object can only be comments: keep them.
     if (innerText.trim() !== '') return output
 
-    const edits = modify(output, containerPath, undefined, {
-      formattingOptions,
-    })
-    return applyEdits(output, edits)
+    return removeValueAtPath(output, path)
   }
 
   function birthDocument(upserts: { name: string; value: unknown }[]): string {
@@ -484,41 +565,29 @@ function createJsoncOwnedEntryStrategy(
   }
 
   function residueWithoutEntries(doc: unknown, names: string[]): unknown {
-    const document = asDocument(doc)
-
-    if (containerPath.length === 0) {
-      // Root container: the owned entries are top-level keys. Drop them and keep
-      // every other key. There is no container to drop — the document is the
-      // user's and always survives, so an all-owned-keys removal reduces to `{}`,
-      // never to a deleted file.
+    // Empty objects along the container path compare the same as absent ones.
+    // The text editor can retain them when they contain comments.
+    function strip(document: JsoncDocument, depth: number): JsoncDocument {
       const rest: Record<string, unknown> = { ...document }
-      for (const name of names) delete rest[name]
+      if (depth === containerPath.length) {
+        for (const name of names) delete rest[name]
+        return rest
+      }
+
+      const key = containerPath[depth]
+      if (!Object.hasOwn(rest, key)) return rest
+      const child = rest[key]
+      if (!isPlainObject(child)) return rest
+
+      const remaining = strip(child, depth + 1)
+      if (Object.keys(remaining).length === 0) {
+        delete rest[key]
+      } else {
+        rest[key] = remaining
+      }
       return rest
     }
-
-    // Everything except the named managed entries, canonically comparable. The
-    // container object with the named members deleted, alongside every other
-    // top-level key untouched. If dropping the named members empties the
-    // container, the container key itself is dropped too: an empty container is
-    // residue-equivalent to no container. That normalization is what lets BOTH
-    // legitimate last-entry-removal outcomes satisfy the post-edit invariant —
-    // `applyEntries` dropping the emptied container key, or keeping it as
-    // `"mcp": {}` because user comments remain inside it (comments are invisible
-    // to the value tree, so the kept-empty shape must not read as new residue).
-    //
-    // The MCP surfaces all use a single-level container (`mcp`, `mcpServers`,
-    // `servers`); deep-path ownership is not supported.
-    const containerKey = containerPath[0]
-    const rest: Record<string, unknown> = { ...document }
-    const members = { ...containerMembers(document, containerPath) }
-    for (const name of names) delete members[name]
-
-    if (Object.keys(members).length === 0) {
-      delete rest[containerKey]
-    } else {
-      rest[containerKey] = members
-    }
-    return rest
+    return strip(asDocument(doc), 0)
   }
 
   /**
@@ -540,6 +609,22 @@ function createJsoncOwnedEntryStrategy(
   }
 
   function removeValueAtPath(text: string, entryPath: string[]): string {
+    const tree = parseTree(text, [], { allowTrailingComma: true })
+    if (tree === undefined) return text
+    const parent = findNodeAtLocation(tree, entryPath.slice(0, -1))
+    const index = parent?.children?.findIndex(
+      (child) => child.children?.[0]?.value === entryPath.at(-1),
+    )
+    if (parent?.type !== 'object' || index === undefined || index < 0)
+      return text
+
+    // The regular editor formats the affected line and can absorb nearby
+    // trivia. Keep its layout in comment-free objects.
+    if (
+      rangeContainsComment(text, parent.offset, parent.offset + parent.length)
+    ) {
+      return removeObjectProperty(text, parent, index)
+    }
     return applyEdits(
       text,
       modify(text, entryPath, undefined, { formattingOptions }),

@@ -111,7 +111,6 @@ Body for the Vercel-managed skill.
       "global": ["local-skills"]
     }
   },
-  "harnesses": {},
   "skills": {
     "*": "enabled"
   }

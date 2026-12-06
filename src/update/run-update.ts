@@ -1,7 +1,7 @@
 /**
  * CLI handler for `agentplan update`.
  *
- * Resolves the target release, downloads and verifies the tarball, and reinstalls
+ * Resolves the requested release, downloads and verifies the tarball, and reinstalls
  * through the self-hosted installer. Prints human guidance or, with `--json`, a
  * single machine-readable object. A structured {@link UpdateError} renders its
  * stable code and recommendation; any other failure is wrapped into one.
@@ -13,11 +13,11 @@ import { runSelfUpdate, UpdateError } from './self-update.ts'
 
 /** CLI options accepted by the `agentplan update` command. */
 type UpdateCommandOptions = {
-  /** Optional explicit target version, such as `0.2.2` or `v0.2.2`. */
-  target: string | null
+  /** Optional explicit version to install, such as `0.2.2` or `v0.2.2`. */
+  version: string | null
   /** Print the update result or error envelope as JSON for automation. */
   json: boolean
-  /** Reinstall the same version or allow an explicit downgrade target. */
+  /** Reinstall the same version or allow an explicit downgrade. */
   force: boolean
   /** Interactive status surface bound to stderr (spinners, download bar). */
   tui: Tui
@@ -72,7 +72,7 @@ async function runUpdate(options: UpdateCommandOptions): Promise<number> {
 
     const result = await runSelfUpdate({
       currentVersion: readPackageVersion(),
-      target: options.target ?? undefined,
+      version: options.version ?? undefined,
       force: options.force,
       log,
       tui: options.json ? undefined : options.tui,

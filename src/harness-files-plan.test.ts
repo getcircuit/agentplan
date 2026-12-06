@@ -5,18 +5,18 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { hashText } from './validation.ts'
-import type { AgentId } from './agents/contract.ts'
-import type { NativeFileArtifact } from './artifacts/native-file-ledger.ts'
-import type { ResolvedNativeFile } from './native-files-resolve.ts'
-import { planNativeFiles } from './native-files-plan.ts'
+import type { HarnessId } from './agents/contract.ts'
+import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
+import type { ResolvedHarnessFile } from './harness-files-resolve.ts'
+import { planHarnessFiles } from './harness-files-plan.ts'
 import { isCaseInsensitiveFilesystem } from './paths.ts'
 
 // Every attributable harness enabled: the normal (ungated) case these unit tests
 // exercise. The per-owner gate only excludes a `to` when its harness is absent
 // from this set, covered by the disabled-harness integration test.
-const ALL_ENABLED = new Set<AgentId>([
+const ALL_ENABLED = new Set<HarnessId>([
   'opencode',
-  'claudeCode',
+  'claude-code',
   'codex',
   'cursor',
   'junie',
@@ -43,11 +43,16 @@ function writeSource(relativePath: string, content: string): void {
 }
 
 function plan(
-  effective: ResolvedNativeFile[],
-  priorRecords: NativeFileArtifact[] = [],
-  enabledTargets: Set<AgentId> = ALL_ENABLED,
+  effective: ResolvedHarnessFile[],
+  priorRecords: HarnessFileArtifact[] = [],
+  enabledHarnesses: Set<HarnessId> = ALL_ENABLED,
 ) {
-  return planNativeFiles({ rootDir, effective, priorRecords, enabledTargets })
+  return planHarnessFiles({
+    rootDir,
+    effective,
+    priorRecords,
+    enabledHarnesses,
+  })
 }
 
 function codes(diagnostics: Array<{ code: string }>): string[] {
@@ -72,9 +77,9 @@ test('literal source with a file target maps 1:1', () => {
   ])
   expect(result.desired).toEqual([
     {
-      id: 'native-file:.claude/statusline.sh',
+      id: 'harness-file:.claude/statusline.sh',
       path: '.claude/statusline.sh',
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: hashText('echo hi\n'),
       executable: false,
     },
@@ -85,7 +90,7 @@ test('a target whose owning harness is disabled is not-desired and never written
   writeSource('base/statusline.sh', 'echo hi\n')
   writeSource('base/sandbox.json', '{}\n')
 
-  // claudeCode enabled, cursor disabled: the `.cursor` target is gated out with
+  // claude-code enabled, cursor disabled: the `.cursor` target is gated out with
   // NO diagnostic (not an error, just not-desired), while the `.claude` sibling
   // materializes exactly as it would ungated.
   const result = plan(
@@ -94,7 +99,7 @@ test('a target whose owning harness is disabled is not-desired and never written
       { from: 'base/sandbox.json', to: '.cursor/sandbox.json' },
     ],
     [],
-    new Set<AgentId>(['claudeCode']),
+    new Set<HarnessId>(['claude-code']),
   )
 
   expect(result.diagnostics).toEqual([])
@@ -110,10 +115,10 @@ test('a prior record for a now-disabled harness is orphan-removed', () => {
   // The path was materialized while cursor was enabled; cursor is now disabled,
   // so the entry is not-desired and its prior record has no desired write left —
   // Phase E schedules its removal, exactly like a config removal would.
-  const priorRecord: NativeFileArtifact = {
-    id: 'native-file:.cursor/sandbox.json',
+  const priorRecord: HarnessFileArtifact = {
+    id: 'harness-file:.cursor/sandbox.json',
     path: '.cursor/sandbox.json',
-    kind: 'native-file',
+    kind: 'harness-file',
     contentHash: hashText('{}\n'),
     executable: false,
   }
@@ -121,7 +126,7 @@ test('a prior record for a now-disabled harness is orphan-removed', () => {
   const result = plan(
     [{ from: 'base/sandbox.json', to: '.cursor/sandbox.json' }],
     [priorRecord],
-    new Set<AgentId>(['claudeCode']),
+    new Set<HarnessId>(['claude-code']),
   )
 
   expect(result.diagnostics).toEqual([])
@@ -186,7 +191,7 @@ test('a glob source with a file target is a hard error', () => {
     },
   ])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-dir-to-file'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-dir-to-file'])
   expect(result.writes).toEqual([])
 })
 
@@ -195,7 +200,7 @@ test('a folder source with a file target is a hard error', () => {
 
   const result = plan([{ from: 'base/.cursor/', to: '.cursor/sandbox.json' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-dir-to-file'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-dir-to-file'])
   expect(result.writes).toEqual([])
 })
 
@@ -212,7 +217,7 @@ test('a brace-only `from` is treated as a literal path, not a brace expansion', 
     { from: 'base/.claude/config.{a,b}.md', to: '.claude/' },
   ])
 
-  expect(codes(missing.diagnostics)).toEqual(['native-file-source-missing'])
+  expect(codes(missing.diagnostics)).toEqual(['harness-file-source-missing'])
   expect(missing.writes).toEqual([])
 
   // And when a file with that exact literal name exists, it maps 1:1 to it —
@@ -234,7 +239,7 @@ test('a missing literal source is a hard error', () => {
     { from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' },
   ])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-source-missing'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-source-missing'])
   expect(result.writes).toEqual([])
 })
 
@@ -243,7 +248,7 @@ test('a literal source that is a directory errors with a trailing-slash hint', (
 
   const result = plan([{ from: 'base/.cursor', to: '.cursor/sandbox.json' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-source-is-dir'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-source-is-dir'])
   expect(result.diagnostics[0].detail).toContain('base/.cursor/')
   expect(result.writes).toEqual([])
 })
@@ -253,7 +258,7 @@ test('a glob matching zero files warns and materializes nothing', () => {
 
   const result = plan([{ from: 'base/.claude/*.sh', to: '.claude/' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-source-empty-match'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-source-empty-match'])
   expect(result.diagnostics[0].severity).toBe('warning')
   expect(result.writes).toEqual([])
 })
@@ -292,7 +297,7 @@ test('a binary source is a diagnostic, not a crash', () => {
     { from: 'base/.cursor/blob.bin', to: '.cursor/blob.bin' },
   ])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-source-binary'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-source-binary'])
   expect(result.writes).toEqual([])
 })
 
@@ -301,7 +306,7 @@ test('an owned-entry target is rejected', () => {
 
   const result = plan([{ from: 'base/mcp.json', to: '.cursor/mcp.json' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-rejected'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-rejected'])
   expect(result.diagnostics[0].summary).toContain('owned-entry')
   expect(result.writes).toEqual([])
 })
@@ -313,7 +318,7 @@ test('a cross-read agent-dir target is rejected', () => {
     { from: 'base/Explore.md', to: '.claude/agents/Explore.md' },
   ])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-rejected'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-rejected'])
   expect(result.diagnostics[0].summary).toContain('cross-read-agent-dir')
   expect(result.writes).toEqual([])
 })
@@ -323,7 +328,7 @@ test('a non-harness target is rejected', () => {
 
   const result = plan([{ from: 'base/prettierrc', to: '.prettierrc' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-rejected'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-rejected'])
   expect(result.writes).toEqual([])
 })
 
@@ -332,7 +337,7 @@ test('a reserved output target is rejected before attribution', () => {
 
   const result = plan([{ from: 'base/AGENTS.md', to: 'AGENTS.md' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
   expect(result.writes).toEqual([])
 })
 
@@ -345,7 +350,7 @@ test('two entries expanding to the same destination hard-error and drop both', (
     { from: 'b/statusline.sh', to: '.claude/statusline.sh' },
   ])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-expanded-collision'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-expanded-collision'])
   expect(result.writes).toEqual([])
   expect(result.desired).toEqual([])
 })
@@ -361,7 +366,7 @@ test('partial-directory shadowing across entries collides and hard-errors', () =
     { from: 'child/sandbox.json', to: '.cursor/sandbox.json' },
   ])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-expanded-collision'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-expanded-collision'])
   expect(result.writes).toEqual([])
 })
 
@@ -387,9 +392,9 @@ test('previousContentHash is wired from a matching prior record', () => {
     [{ from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' }],
     [
       {
-        id: 'native-file:.claude/statusline.sh',
+        id: 'harness-file:.claude/statusline.sh',
         path: '.claude/statusline.sh',
-        kind: 'native-file',
+        kind: 'harness-file',
         contentHash: hashText('old\n'),
         executable: false,
       },
@@ -407,9 +412,9 @@ test('a prior record absent from the new desired set becomes a removal', () => {
     [{ from: 'base/.claude/statusline.sh', to: '.claude/statusline.sh' }],
     [
       {
-        id: 'native-file:.cursor/sandbox.json',
+        id: 'harness-file:.cursor/sandbox.json',
         path: '.cursor/sandbox.json',
-        kind: 'native-file',
+        kind: 'harness-file',
         contentHash: hashText('{}\n'),
         executable: false,
       },
@@ -509,7 +514,7 @@ test('targets differing only in case collide on a case-insensitive filesystem', 
   // a case-sensitive root.
   if (isCaseInsensitiveFilesystem(rootDir)) {
     expect(codes(result.diagnostics)).toEqual([
-      'native-file-expanded-collision',
+      'harness-file-expanded-collision',
     ])
     expect(result.writes).toEqual([])
   } else {
@@ -528,7 +533,7 @@ test('the source config file is a reserved output target', () => {
 
   const result = plan([{ from: 'base/agentplan.jsonc', to: 'agentplan.jsonc' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
   expect(result.writes).toEqual([])
 })
 
@@ -537,7 +542,7 @@ test('a reserved target reached through a .. alias is still rejected', () => {
 
   const result = plan([{ from: 'base/AGENTS.md', to: '.claude/../AGENTS.md' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
   expect(result.writes).toEqual([])
 })
 
@@ -546,7 +551,7 @@ test('a target under the skills runtime root is a reserved output', () => {
 
   const result = plan([{ from: 'base/x.md', to: '.agents/skills/x.md' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
   expect(result.writes).toEqual([])
 })
 
@@ -555,6 +560,6 @@ test('the sibling lock file is a reserved output target', () => {
 
   const result = plan([{ from: 'base/lock.json', to: 'agentplan.lock.json' }])
 
-  expect(codes(result.diagnostics)).toEqual(['native-file-target-reserved'])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
   expect(result.writes).toEqual([])
 })

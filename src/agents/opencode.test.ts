@@ -38,7 +38,7 @@ test('maps local MCP servers to opencode command arrays', () => {
   expect(config.mcp.docs).toEqual({
     type: 'local',
     command: ['node', 'scripts/mcp/docs.js', '--stdio'],
-    enabled: true,
+    disabled: false,
   })
 })
 
@@ -59,7 +59,7 @@ test('carries a local server working directory into opencode', () => {
     type: 'local',
     command: ['node', 'scripts/mcp/docs.js'],
     cwd: 'tools/mcp',
-    enabled: true,
+    disabled: false,
   })
 })
 
@@ -80,7 +80,7 @@ test('maps canonical env to opencode environment', () => {
     type: 'local',
     command: ['node'],
     environment: { API_TOKEN: '$API_TOKEN' },
-    enabled: true,
+    disabled: false,
   })
   expect(config.mcp.docs).not.toHaveProperty('env')
 })
@@ -103,7 +103,7 @@ test('maps remote MCP servers with headers and oauth false', () => {
     url: 'https://api.githubcopilot.com/mcp/',
     headers: { Authorization: 'Bearer $TOKEN' },
     oauth: false,
-    enabled: true,
+    disabled: false,
   })
 })
 
@@ -123,9 +123,28 @@ test('maps remote MCP servers with oauth object and timeout', () => {
   expect(config.mcp.remote).toEqual({
     type: 'remote',
     url: 'https://example.com/mcp',
-    oauth: { scopes: ['read'] },
-    timeout: 5000,
-    enabled: true,
+    oauth: { scope: 'read' },
+    timeout: { startup: 5000, catalog: 5000, execution: 5000 },
+    disabled: false,
+  })
+})
+
+test('rounds fractional milliseconds up for OpenCode timeouts', () => {
+  const entry = opencodeMcp.mapServer(
+    {
+      type: 'local',
+      enabled: true,
+      command: 'node',
+      args: [],
+      timeoutMs: 1.5,
+    },
+    'docs',
+  )
+
+  expect(entry).toHaveProperty('timeout', {
+    startup: 2,
+    catalog: 2,
+    execution: 2,
   })
 })
 
@@ -153,7 +172,7 @@ test('emits one OAuth-runtime diagnostic per remote server with explicit OAuth',
         'opencode authorizes remote MCP servers at runtime',
       ),
       source: 'figma',
-      fix: { kind: 'run', command: 'opencode mcp debug figma' },
+      fix: { kind: 'run', command: 'opencode mcp list' },
     },
   ])
 })
@@ -184,8 +203,8 @@ test('names each affected server with one diagnostic each', () => {
 
   expect(diagnostics?.map((d) => d.source)).toEqual(['figma', 'github'])
   expect(diagnostics?.map((d) => d.fix)).toEqual([
-    { kind: 'run', command: 'opencode mcp debug figma' },
-    { kind: 'run', command: 'opencode mcp debug github' },
+    { kind: 'run', command: 'opencode mcp list' },
+    { kind: 'run', command: 'opencode mcp list' },
   ])
 })
 
@@ -221,17 +240,17 @@ test('stays quiet for local, OAuth-opted-out, and OAuth-undefined remote servers
   expect(diagnostics).toEqual([])
 })
 
-test('emits disabled stubs for opencode', () => {
+test('omits an OpenCode server without connection details', () => {
   const config = mapMcpToOpencodeConfig({
     servers: {
       github: { enabled: false },
     },
   })
 
-  expect(config.mcp.github).toEqual({ enabled: false })
+  expect(config.mcp.github).toBeUndefined()
 })
 
-test('collapses disabled local and remote servers to pure disabled stubs', () => {
+test('keeps local and remote connection details when the server is disabled', () => {
   const config = mapMcpToOpencodeConfig({
     servers: {
       local: {
@@ -254,6 +273,20 @@ test('collapses disabled local and remote servers to pure disabled stubs', () =>
     },
   })
 
-  expect(config.mcp.local).toEqual({ enabled: false })
-  expect(config.mcp.remote).toEqual({ enabled: false })
+  expect(config.mcp.local).toEqual({
+    type: 'local',
+    command: ['node', 'scripts/mcp/docs.js'],
+    cwd: 'tools/mcp',
+    environment: { API_TOKEN: '$API_TOKEN' },
+    timeout: { startup: 5000, catalog: 5000, execution: 5000 },
+    disabled: true,
+  })
+  expect(config.mcp.remote).toEqual({
+    type: 'remote',
+    url: 'https://example.com/mcp',
+    headers: { Authorization: 'Bearer $TOKEN' },
+    oauth: { scope: 'read' },
+    timeout: { startup: 5000, catalog: 5000, execution: 5000 },
+    disabled: true,
+  })
 })

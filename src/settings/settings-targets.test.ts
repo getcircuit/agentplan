@@ -10,7 +10,7 @@ test('a Claude settings file attributes to Claude Code as JSON', () => {
   // Claude Code's `.claude/settings.json` is settings-only: its MCP servers live
   // in the separate `.mcp.json`, so nothing is reserved.
   expect(attributeSettingsTarget('.claude/settings.json')).toEqual({
-    surfaceId: 'claudeCode',
+    surfaceId: 'claude-code',
     format: 'json',
     reservedKeys: [],
   })
@@ -96,8 +96,8 @@ test('derived SETTINGS_TARGETS equals the six adapter declarations field-for-fie
   // The six settings surfaces and the exact reserved sets derived from
   // co-hosted MCP containers.
   const expected: Record<string, ExpectedRow> = {
-    claudeCode: {
-      targetId: 'claudeCode',
+    'claude-code': {
+      targetId: 'claude-code',
       artifactPath: '.claude/settings.json',
       format: 'json',
       // Settings-only file (MCP servers live in `.mcp.json`): nothing reserved.
@@ -146,9 +146,9 @@ test('derived SETTINGS_TARGETS equals the six adapter declarations field-for-fie
   )
 
   // The deterministic law: the derivation is sorted by surfaceId, NOT the old
-  // hand-written declaration order (claudeCode, codex, opencode, gemini, copilot).
+  // hand-written declaration order (claude-code, codex, opencode, gemini, copilot).
   expect(SETTINGS_TARGETS.map((surface) => surface.surfaceId)).toEqual([
-    'claudeCode',
+    'claude-code',
     'codex',
     'copilot',
     'gemini',

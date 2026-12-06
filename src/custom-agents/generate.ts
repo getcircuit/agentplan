@@ -3,7 +3,7 @@
 // shape so the apply transaction and CLI treat it the same way. This module is
 // the only one the rest of the engine imports for custom agents.
 
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { emptyOperations } from '../artifacts/materialize.ts'
 import { loadInheritedConfig } from '../declared-config.ts'
@@ -26,11 +26,11 @@ type CustomAgentsGeneratorOptions = {
    */
   extends?: string | string[]
   /**
-   * The resolved enabled-harness set (resolveAgentGate: explicit-enabled
+   * The resolved enabled-harness set (resolveHarnessGate: explicit-enabled
    * included, explicit-disabled excluded). Both the surface gate and the reader
    * set for conflict detection derive from this (fix #1).
    */
-  enabledTargets: Set<AgentId>
+  enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
 }
 
@@ -78,7 +78,7 @@ type CustomAgentsResult = CustomAgentsPlan & {
 
 /**
  * Resolves and plans the custom-agents surface. When no source is configured or
- * no agent resolves, returns an empty plan (no target materializes), matching
+ * no agent resolves, returns an empty plan (no agent file materializes), matching
  * the gating rule "writing agent definitions is only meaningful when agents
  * exist". Parse and uniqueness diagnostics are merged with planning diagnostics.
  */
@@ -125,10 +125,10 @@ function generateCustomAgents(
   // The planner runs even with zero resolved agents: that is how stale files
   // from a previous run get removed when the last source agent is deleted. With
   // no agents and no previous custom-agent ledger entries it produces an empty
-  // plan, so no target materializes (the gating rule still holds).
+  // plan, so no agent file materializes (the gating rule still holds).
   const plan = planCustomAgentArtifacts({
     agents: resolved.agents,
-    enabledTargets: options.enabledTargets,
+    enabledHarnesses: options.enabledHarnesses,
     previousArtifacts: options.previousArtifacts,
   })
 

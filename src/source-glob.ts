@@ -93,14 +93,14 @@ function statIs(kind: 'file' | 'dir', absolutePath: string): boolean {
  *
  * The walk starts at the pattern's literal prefix (its leading no-wildcard
  * segments joined onto the base) rather than the filesystem root, so it never
- * descends through unrelated trees and a symlinked ANCESTOR in that prefix is
- * resolved transparently by readdir. Only the wildcard tail is walked segment by
+ * descends through unrelated trees and, by default, a symlinked ancestor in that
+ * prefix is resolved transparently by readdir. Only the wildcard tail is walked segment by
  * segment; statSync (which follows symlinks) decides file-vs-directory so a
  * symlinked source directory or file is still matched.
  *
- * `opts.rejectSymlinkedDirs` (default off, so every existing caller is byte-for-
- * byte unchanged) makes the walk throw the moment it would descend into a
- * symlinked directory, naming the path. The native-file surface needs this to
+ * `opts.rejectSymlinkedDirs` (default off) makes the walk throw the moment it
+ * would descend into a symlinked directory, naming the path. For a relative
+ * pattern this covers the folders of the literal prefix too. The harness-file surface needs this to
  * close a `loop -> .` infinite recursion and an external-symlink tree escape;
  * see `native-source.ts`.
  */
@@ -173,6 +173,17 @@ function resolveGlobFiles(
   }
 
   if (globSegments.length > 0) {
+    // A relative pattern's literal folders sit inside the project, so a
+    // symlinked one would reach outside it just like a symlink met during the
+    // walk. An absolute or `~` pattern names its location as written, and
+    // system paths such as macOS `/tmp` are symlinks, so its prefix is trusted.
+    if (!absolute) {
+      let prefixDir = base
+      for (const segment of allSegments.slice(0, literalCount)) {
+        prefixDir = path.join(prefixDir, segment)
+        guardDescent(prefixDir)
+      }
+    }
     walk(startDir, [0])
   } else if (statIs('file', startDir)) {
     matches.add(startDir)

@@ -2,6 +2,7 @@ export {
   UserFacingError,
   type GenerateResult,
   type SkillGeneratorOptions,
+  type ShadowedSkill,
   type SkillLockEntry,
   type ResolvedSkillsAndSchema,
   computeResolvedSkillsAndSchema,

@@ -2,15 +2,15 @@ import type {
   CustomAgentExtensionSignal,
   CustomAgentTraitBindings,
 } from '../custom-agents/trait-bindings.ts'
-import type { AgentMcpDiagnosticCollector } from './mcp-diagnostics.ts'
+import type { HarnessMcpDiagnosticCollector } from './mcp-diagnostics.ts'
 import type { McpServer } from '../mcp/validator.ts'
 import type { CanonicalAgent } from '../custom-agents/parse.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 
-/** The stable target keys Agentplan exposes in configuration and locks. */
-type AgentId =
+/** The stable harness ids Agentplan exposes in configuration and reports. */
+type HarnessId =
   | 'opencode'
-  | 'claudeCode'
+  | 'claude-code'
   | 'codex'
   | 'cursor'
   | 'junie'
@@ -21,7 +21,7 @@ type AgentId =
 /** The shared root instruction filename read by AGENTS-convention harnesses. */
 const CANONICAL_AGENTS_FILENAME = 'AGENTS.md'
 
-type AgentDetection = {
+type HarnessDetection = {
   globalConfigPaths: string[]
 }
 
@@ -44,9 +44,10 @@ type ConfigDoctorHook = (input: ConfigDoctorInput) => Diagnostic[]
 
 type McpEntryLocation =
   | {
-      containerPath: [string]
+      containerPath: [string, ...string[]]
       format: 'json'
       birth?: { schema: string }
+      migrateEntries?: McpDefinition['migrateEntries']
     }
   | {
       containerPath: [string]
@@ -119,7 +120,7 @@ type McpSurface = {
   kind: 'mcp'
   surfaceId: string
   artifactPath: string
-  collectDiagnostics?: AgentMcpDiagnosticCollector
+  collectDiagnostics?: HarnessMcpDiagnosticCollector
   entryLocation: McpEntryLocation
   mapServer: OwnedEntryServerMapper
   secretReference?: McpSecretReference
@@ -133,8 +134,8 @@ type SettingsSurface = {
   format: 'json' | 'toml'
 }
 
-type NativeFilesSurface = {
-  kind: 'nativeFiles'
+type HarnessFilesSurface = {
+  kind: 'harnessFiles'
   surfaceId: string
   root: string
 }
@@ -145,7 +146,7 @@ type Surface =
   | McpSurface
   | CustomAgentsSurface
   | SettingsSurface
-  | NativeFilesSurface
+  | HarnessFilesSurface
 
 type SurfaceDefinitionBase = {
   id?: string
@@ -163,11 +164,17 @@ type SkillsDefinition = SurfaceDefinitionBase & {
 type McpDefinition = {
   /** Top-level JSON object key or TOML table key containing server entries. */
   containerKey: string
+  /** Additional object keys below the top-level key in a JSON document. */
+  nestedContainerKeys?: string[]
+  /** Wraps the JSON strategy to move existing entries to a new location. */
+  migrateEntries?: (
+    strategy: import('../artifacts/owned-entry.ts').OwnedEntryFormatStrategy,
+  ) => import('../artifacts/owned-entry.ts').OwnedEntryFormatStrategy
   mapServer: OwnedEntryServerMapper
   disabled?: 'omit' | 'map'
   fieldOrder?: string[]
   birth?: { schema: string }
-  diagnostics?: AgentMcpDiagnosticCollector
+  diagnostics?: HarnessMcpDiagnosticCollector
   secrets?: McpSecretReference
   doctor?: ConfigDoctorHook
 }
@@ -191,47 +198,47 @@ type CustomAgentsDefinition = SurfaceDefinitionBase & {
   extension?: CustomAgentExtensionSignal
 }
 
-type NativeFilesDefinition = SurfaceDefinitionBase & {
+type HarnessFilesDefinition = SurfaceDefinitionBase & {
   root: string
 }
 
-type AgentSurfaceDefinitions = {
+type HarnessSurfaceDefinitions = {
   instructions?: InstructionDefinition[]
   skills?: SkillsDefinition[]
   configs?: ConfigDefinition[]
   customAgents?: CustomAgentsDefinition[]
-  nativeFiles?: NativeFilesDefinition[]
+  harnessFiles?: HarnessFilesDefinition[]
 }
 
-type AgentDefinition = {
-  id: AgentId
+type HarnessDefinition = {
+  id: HarnessId
   label: string
-  detection: AgentDetection | null
-  surfaces: AgentSurfaceDefinitions
+  detection: HarnessDetection | null
+  surfaces: HarnessSurfaceDefinitions
 }
 
 /** A complete harness declaration, owned and exported by one adapter module. */
-type Agent = {
-  id: AgentId
+type Harness = {
+  id: HarnessId
   label: string
-  detection: AgentDetection | null
+  detection: HarnessDetection | null
   surfaces: Surface[]
 }
 
 /** One declared surface paired with the adapter that owns and gates it. */
-type AgentSurfaceRow<T extends Surface = Surface> = {
-  agent: Agent
+type HarnessSurfaceRow<T extends Surface = Surface> = {
+  harness: Harness
   surface: T
 }
 
 export { CANONICAL_AGENTS_FILENAME }
 export type {
-  Agent,
-  AgentDefinition,
-  AgentDetection,
-  AgentId,
-  AgentSurfaceDefinitions,
-  AgentSurfaceRow,
+  Harness,
+  HarnessDefinition,
+  HarnessDetection,
+  HarnessId,
+  HarnessSurfaceDefinitions,
+  HarnessSurfaceRow,
   ConfigDefinition,
   ConfigDoctorHook,
   ConfigDoctorInput,
@@ -245,8 +252,8 @@ export type {
   McpDefinition,
   McpSecretReference,
   McpSurface,
-  NativeFilesDefinition,
-  NativeFilesSurface,
+  HarnessFilesDefinition,
+  HarnessFilesSurface,
   OwnedEntryServerMapper,
   ResolvedField,
   ResolvedFrontmatter,

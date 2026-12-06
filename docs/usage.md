@@ -1,5 +1,5 @@
 ---
-description: 'agentplan config and CLI reference: agentplan.jsonc keys, extends, targets and detection, MCP servers, skills, native files, settings keys, every command, exit codes, and troubleshooting.'
+description: 'agentplan config and CLI reference: agentplan.jsonc keys, extends, harnesses and detection, MCP servers, skills, harness files, settings keys, every command, exit codes, troubleshooting, and upgrading to 2.0.'
 ---
 
 # agentplan usage
@@ -11,16 +11,17 @@ command. Run `agentplan docs usage` to read it offline.
 
 - [Config file and discovery](#config-file-and-discovery)
 - [extends](#extends)
-- [targets and detection](#targets-and-detection)
+- [harnesses and detection](#harnesses-and-detection)
 - [Git and teams](#git-and-teams)
 - [mcp servers](#mcp-servers)
 - [sources.instructions](#sourcesinstructions)
 - [sources.skills and skill preferences](#sourcesskills-and-skill-preferences)
 - [sources.customAgents](#sourcescustomagents)
-- [sources.files](#sourcesfiles)
+- [sources.harnessFiles](#sourcesharnessfiles)
 - [sources.settings](#sourcessettings)
 - [CLI commands](#cli-commands)
 - [Troubleshooting](#troubleshooting)
+- [Upgrading to 2.0](#upgrading-to-20)
 
 ## Config file and discovery
 
@@ -32,18 +33,21 @@ add instruction sources.
 
 The config accepts these top-level keys:
 
-| Key       | Type                                     | Purpose                                              |
-| --------- | ---------------------------------------- | ---------------------------------------------------- |
-| `$schema` | string                                   | Editor schema. Use `"./agentplan.schema.json"`.      |
-| `extends` | string or string[]                       | Base configs to inherit                              |
-| `sources` | object                                   | Instructions, skills, custom agents, files, settings |
-| `skills`  | `Record<key, "enabled"\|"disabled">`     | Which skills are on                                  |
-| `targets` | `Record<AgentId, "enabled"\|"disabled">` | Which harnesses receive files                        |
-| `mcp`     | `Record<name, server>`                   | MCP servers                                          |
+| Key         | Type                                       | Purpose                                                      |
+| ----------- | ------------------------------------------ | ------------------------------------------------------------ |
+| `$schema`   | string                                     | Editor schema. Use `"./agentplan.schema.json"`.              |
+| `extends`   | string or string[]                         | Base configs to inherit                                      |
+| `sources`   | object                                     | Instructions, skills, custom agents, harness files, settings |
+| `skills`    | `Record<key, "enabled"\|"disabled">`       | Which skills are on                                          |
+| `harnesses` | `Record<HarnessId, "enabled"\|"disabled">` | Which harnesses receive files                                |
+| `mcp`       | `Record<name, server>`                     | MCP servers                                                  |
 
-`doctor` reports an unknown top-level key as an error. `generate` ignores it,
-so a config shared across branches keeps working with an older agentplan.
-`doctor` also requires a `skills` object, even an empty one.
+`generate` and `doctor` reject a key they do not know, at the root, in
+`sources` and in `sources.skills`, and name it in the error.
+
+An omitted `skills` means no preferences. Any other value that is not an
+object, `null` included, fails `generate` and `doctor`, in `agentplan.jsonc` and
+in every `extends` base.
 
 agentplan writes `agentplan.lock.json` and `agentplan.schema.json` next to the
 config. Do not edit them, and keep the lock: it records a hash of every file,
@@ -63,48 +67,56 @@ directory of your `agentplan.jsonc`; absolute paths and `~/` work too.
 
 agentplan reads each base in list order, then your config on top:
 
-- `targets`, `mcp`, and `skills` merge by key. A later layer replaces an
+- `harnesses`, `mcp`, and `skills` merge by key. A later layer replaces an
   earlier one's value for the same key.
 - Source lists (`sources.instructions`, `sources.skills`,
   `sources.customAgents`) concatenate, bases first.
-- `sources.files` and `sources.settings` let a later layer repoint or drop an
+- `sources.harnessFiles` and `sources.settings` let a later layer repoint or drop an
   inherited entry; see their sections.
 - If your config sets `skills["*"]`, the bases' skill preferences are dropped
   entirely.
 
 Inheritance is one level deep. A base that declares its own `extends` gets a
 `config-base-truncated-extends` warning, and its parent is not read. A missing
-base is a `config-base-not-found` error and a base that does not parse is a
-`config-base-malformed-json` error; both stop the run.
+base is a `config-base-not-found` error, a base that does not parse is a
+`config-base-malformed-json` error, and a base with an unknown key is a
+`config-unknown-key` error. Each base's `skills` and `mcp` values are checked
+on their own before the merge, so a mistake in a base is an error naming that
+base even when a later layer replaces the key. Every command that reads bases
+(`generate`, `doctor`, `list`, `skills generate`, `skills doctor`,
+`skills list`, `skills sources`) reports such a base and exits 1; the dashboard
+shows it as an issue.
 
-## targets and detection
+## harnesses and detection
 
-`targets` turns each harness on or off for every surface it has: instructions,
-skills, subagents, files, settings, and MCP entries. Values are `"enabled"` or
+A harness is a tool such as Claude Code or Codex; the agents it runs,
+including your custom agents, are what the files configure. `harnesses` turns
+each harness on or off for every surface it has: instructions, skills,
+subagents, harness files, settings, and MCP entries. Values are `"enabled"` or
 `"disabled"`. A harness you leave out is enabled when its config directory
 exists under `$HOME`:
 
-| `AgentId`    | Detected by                     |
-| ------------ | ------------------------------- |
-| `claudeCode` | `~/.claude` or `~/.claude.json` |
-| `codex`      | `~/.codex`                      |
-| `copilot`    | `~/.copilot`                    |
-| `cursor`     | `~/.cursor`                     |
-| `gemini`     | `~/.gemini`                     |
-| `junie`      | `~/.junie`                      |
-| `opencode`   | `~/.config/opencode`            |
-| `pi`         | `~/.pi/agent`                   |
+| `HarnessId`   | Detected by                     |
+| ------------- | ------------------------------- |
+| `claude-code` | `~/.claude` or `~/.claude.json` |
+| `codex`       | `~/.codex`                      |
+| `copilot`     | `~/.copilot`                    |
+| `cursor`      | `~/.cursor`                     |
+| `gemini`      | `~/.gemini`                     |
+| `junie`       | `~/.junie`                      |
+| `opencode`    | `~/.config/opencode`            |
+| `pi`          | `~/.pi/agent`                   |
 
 Detection depends on the home directory of whoever runs `generate`, so two
 people can get different files from the same config. In a shared repository,
-list every harness in `targets`; the starter config already does.
+list every harness in `harnesses`; the starter config already does.
 
 MCP entries need one more condition: at least one server must be declared,
 and servers declared in a base config count.
 
 ```mermaid
 flowchart LR
-  T{"targets.&lt;agentId&gt; set?"} -->|"enabled"| E
+  T{"harnesses.&lt;harnessId&gt; set?"} -->|"enabled"| E
   T -->|"disabled"| X
   T -->|no| D{"global config dir under $HOME?"}
   D -->|yes| E[enabled]
@@ -115,14 +127,15 @@ flowchart LR
 ```
 
 Disabling a harness removes the entries, keys, and files agentplan wrote for it.
-Anything you edited stays. Run `agentplan list` to see which harnesses are on
-and why.
+Anything you edited stays. Run `agentplan list` to see every harness: whether
+it is detected now, whether it is enabled and why (`config`, `detected`, or
+`undetected`), and whether its bridge is written.
 
 ## Git and teams
 
 Commit `agentplan.jsonc`, `agentplan.lock.json`, `agentplan.schema.json`, and
 the files `generate` writes. A fresh clone then passes `agentplan doctor`, and
-`agentplan generate` reports `No changes.` as long as `targets` lists every
+`agentplan generate` reports `No changes.` as long as `harnesses` lists every
 harness. A `sources.settings` value that starts with `~` expands to each
 person's home directory, so the settings file it lands in differs per person.
 
@@ -162,8 +175,9 @@ a server cannot have both.
 Server names start with a letter or digit and contain only letters, digits,
 `.`, `_`, and `-`.
 
-Not every tool has every field. OpenCode keeps `cwd`, `timeoutMs` (as
-`timeout`), and `oauth`. Codex keeps `cwd`, `timeoutMs` (as
+Not every harness has every field. OpenCode keeps `cwd`, sets its startup, catalog,
+and execution timeouts from `timeoutMs`, and maps OAuth scopes to `oauth.scope`.
+Codex keeps `cwd`, `timeoutMs` (as
 `startup_timeout_ms`), and `oauth.scopes` and `oauth.resource`. Claude Code,
 Cursor, Junie, Gemini, and Copilot drop `cwd`, `timeoutMs`, and `oauth`; those
 tools ask you to authorize a remote server when they first use it. Pi has no
@@ -184,14 +198,20 @@ An `mcp` entry in your config replaces the inherited server of the same name
 completely; agentplan does not merge `env`, `headers`, or `oauth`. To change one
 field, restate the whole server.
 
-- `{ "enabled": false }` alone turns an inherited server off. It may not carry
-  connection fields.
-- `{ "enabled": true }` alone turns an inherited server back on.
+- Set only `enabled`, and optionally `timeoutMs`, to turn an inherited server
+  off or back on without changing its connection settings. This also works across bases in `extends`.
 - To remove a server, delete its key and run `agentplan generate`. agentplan
   removes the entry from each file where it still matches the lock.
 
-Files with an `mcpServers` or `servers` map leave a disabled server out.
-OpenCode and Codex write it as an entry with `enabled = false`.
+OpenCode writes a complete server under `mcp.servers` with `disabled: true`.
+If agentplan has no command or URL, it skips the OpenCode entry and warns: a
+server defined in another OpenCode file may still start. Codex writes
+`enabled = false`, even without connection details. Other tools omit disabled
+servers.
+
+On the first 2.0 `generate`, agentplan moves every entry the 1.x lock records
+from `mcp.<name>` to `mcp.servers.<name>`, edits included. If both locations
+contain the same name, it leaves both alone and warns.
 
 ## sources.instructions
 
@@ -214,38 +234,60 @@ hold skills, in two groups:
   },
   "skills": {
     "*": "enabled",
-    "web:*": "disabled",
-    "web:deploy": "enabled",
+    "web/skills/**": "disabled",
+    "web-deploy": "enabled",
   },
 }
 ```
 
-- A `global` skill is copied into `.agents/skills/<name>`.
-- A `scoped` skill takes its namespace from the first directory of its path
-  (`web/skills/deploy` is `web:deploy`). agentplan writes a small
+- A `global` skill is copied into `.agents/skills/<name>` and keeps the
+  skill's own name.
+- A `scoped` skill gets the first folder of its source path as a prefix to its
+  name: `web/skills/deploy` becomes `web-deploy`. agentplan writes a small
   `.agents/skills/web-deploy/SKILL.md` that points the agent at the source.
 
 Claude Code and Junie get a symlink to `.agents/skills` (`.claude/skills`,
 `.junie/skills`).
 
-The `skills` map decides which skills are on. A skill that no key matches is
-off. When several keys match, the most specific kind wins, from lowest to
-highest:
+The `skills` map decides which skills are on. A key selects skills by name or
+by path, where a skill's path is its folder relative to the project root, such
+as `web/skills/deploy` (a source outside the project starts with `../`). A
+skill that no key matches is off. When several keys match, the most specific
+kind wins, from lowest to highest:
 
-| Kind          | Key form               | Selects                                      |
-| ------------- | ---------------------- | -------------------------------------------- |
-| default       | `*`                    | every skill                                  |
-| source        | `source:<path>`        | every skill under a source path              |
-| group         | `<namespace>:*`        | a namespace                                  |
-| cross-cutting | `*:<name>` or `<name>` | a skill name in every namespace              |
-| skillset      | `skillset:<name>`      | skills that list `<name>` under `skillsets:` |
-| exact         | `<namespace>:<name>`   | one scoped skill                             |
+| Kind      | Key form                        | Selects                                       |
+| --------- | ------------------------------- | --------------------------------------------- |
+| default   | `*`                             | every skill                                   |
+| path glob | a path with `*`, `web/**`, `**` | skill folders whose path matches the glob     |
+| name      | `web-deploy`, `web-*`           | skills with that public name; `*` globs in it |
+| skillset  | `skillset:<name>`               | skills that list `<name>` under `skillsets:`  |
+| path      | a path without `*`              | one skill folder                              |
 
-Within one kind, the key with more non-wildcard characters wins, then the
-first in file order. `agentplan skills enable <key>` and
-`agentplan skills disable <key>` edit this map, warn when another key also
+Path globs work like instruction source globs: `*` matches within one folder
+name and `**` matches across folders, so `web/skills/*` selects the skills
+directly under `web/skills` and `web/**` also reaches nested ones. A trailing
+`/**` also selects the skill at the folder it starts from, so `web/**` selects
+a skill at `web` too, and `**` selects every skill, the one at the project
+root included. A leading `./` is optional: `./web/**` and `web/**` are
+the same key, so your config's `web/**` replaces a base's `./web/**`, and
+`doctor` warns when one config has both. A key with any other `prefix:`, such
+as `web:*`, is an error that names the key to use instead.
+
+Within one kind, the key with more non-wildcard characters wins, then the key
+with fewer `*`, then the first in file order. So the exact name `review` beats
+`review*`, and `web/*` beats `web/**`. `agentplan skills enable <key>` and
+`agentplan skills disable <key>` edit this map, updating the key already
+there when it differs only by a leading `./`, warn when another key also
 matches, and regenerate skills. `agentplan skills list` shows the key that
-decided each skill.
+decided each skill; its JSON `matchedBy` holds the key as written. Its
+`globalSkills` field lists the skills in your home directory's
+`~/.agents/skills`, which agentplan does not manage.
+
+When two skills share a public name, the first one in source order is used,
+unless it is disabled and a later copy is enabled, or a `file:<path>` value
+pins one copy. `agentplan skills list` shows each skipped copy as `shadowed`
+with the path of the copy used instead; a shadowed copy is never written to
+`.agents/skills`.
 
 ### Repair a locally changed skill
 
@@ -269,9 +311,9 @@ want to keep into the source. Repair needs a valid lock; run
 definitions. agentplan always reads `.agentplan/agents/` as well. See
 [custom-agents.md](custom-agents.md), or run `agentplan docs custom-agents`.
 
-## sources.files
+## sources.harnessFiles
 
-`sources.files` copies whole files into harness directories byte for byte: a
+`sources.harnessFiles` copies whole files into harness directories byte for byte: a
 Claude output style, a `statusline.sh`, a `.cursor/sandbox.json`. agentplan
 owns each copied file and updates it when its source changes. A base config
 can declare the set once for every project that extends it.
@@ -279,7 +321,7 @@ can declare the set once for every project that extends it.
 ```jsonc
 {
   "sources": {
-    "files": [
+    "harnessFiles": [
       { "from": "base/statusline.sh", "to": ".claude/statusline.sh" },
       { "from": "base/styles/**/*.md", "to": ".claude/output-styles/" },
       { "from": "base/.cursor/", "to": ".cursor/" },
@@ -298,16 +340,16 @@ is a directory.
 | file           | file      | Copied to `to`                                         |
 | file           | directory | Copied into `to` under its own name                    |
 | glob or folder | directory | Copied with its subfolders kept below the fixed prefix |
-| glob or folder | file      | Error `native-file-dir-to-file`                        |
+| glob or folder | file      | Error `harness-file-dir-to-file`                       |
 
 A folder written without the trailing `/` is an error
-(`native-file-source-is-dir`). A missing literal file is an error; a glob that
-matches nothing is a `native-file-source-empty-match` warning.
+(`harness-file-source-is-dir`). A missing literal file is an error; a glob that
+matches nothing is a `harness-file-source-empty-match` warning.
 
 ### Allowed destinations
 
 `to` must sit under `.claude`, `.codex`, `.cursor`, `.gemini`, `.junie`,
-`.opencode`, or `.pi`. agentplan rejects, as `native-file-target-rejected`:
+`.opencode`, or `.pi`. agentplan rejects, as `harness-file-target-rejected`:
 
 - files it manages by entry or key: the MCP files and settings files in the
   [support table](../README.md#supported-harnesses)
@@ -315,7 +357,7 @@ matches nothing is a `native-file-source-empty-match` warning.
 - anything under `.github` or `.vscode`, or outside a harness directory
 
 Its own files (`AGENTS.md`, `agentplan.jsonc`, the lock, the schema,
-`.gitignore`, `.agents/skills`) are `native-file-target-reserved`.
+`.gitignore`, `.agents/skills`) are `harness-file-target-reserved`.
 
 ### Override and drop under extends
 
@@ -331,7 +373,7 @@ mapping; drop the folder entry and declare the files you want.
 {
   "extends": "./agentplan.default.json",
   "sources": {
-    "files": [
+    "harnessFiles": [
       { "from": "ci/statusline.sh", "to": ".claude/statusline.sh" },
       { "to": ".cursor/sandbox.json", "drop": true },
     ],
@@ -391,7 +433,9 @@ in place and the fragment's are added after them. When the fragment drops an
 element, agentplan removes it. agentplan does not put back an element you
 removed, and does not claim an element you wrote that equals one in the
 fragment. These cases produce a `settings-array-merge-declined` warning, never
-an overwrite.
+an overwrite. A key keeps this element-level ownership when the fragment later
+drops its arrays: agentplan removes its own elements, writes the new value's
+parts, and leaves yours in place.
 
 TOML files have limits:
 
@@ -434,7 +478,7 @@ Run `agentplan help` for the full flag list.
 
 | Flag              | Commands                                                                                      | Effect                                       |
 | ----------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `--config <path>` | all workspace commands                                                                        | Use this config instead of searching for one |
+| `--config <path>` | all project commands                                                                          | Use this config instead of searching for one |
 | `--dry-run`       | `generate`, `clean`, `skills generate`, `skills repair`, `uninstall`                          | Report the plan without writing or removing  |
 | `--json`          | `generate`, `clean`, `doctor`, `list`, `skills list`, `skills sources`, `update`, `uninstall` | Print JSON on stdout                         |
 | `--text`          | `generate`, `clean`, `doctor`, `list`, `skills list`, `skills sources`                        | Force text output                            |
@@ -467,6 +511,13 @@ the other updates, and exits `1`. To regenerate that file, move your copy aside
 and rerun. An edited MCP entry or settings key becomes yours and does not fail
 the run.
 
+`generate` writes nothing and exits `1` when the lock cannot be read: restore
+it from version control, or delete it so `generate` rebuilds ownership from
+scratch. It also stops on a lock a newer agentplan wrote, such as after a
+branch switch, instead of rewriting it as an older version; upgrade agentplan
+with `agentplan update`. A 1.x lock does not stop it; see
+[Upgrading to 2.0](#upgrading-to-20).
+
 ### clean
 
 Removes what `generate` wrote, using the lock. It deletes the files, symlinks,
@@ -478,21 +529,28 @@ files, and removes `AGENTS.md` when it still matches. Shared files such as
 When everything was removed, `clean` deletes the lock and schema. When
 something was preserved, it keeps a lock that covers only what survived, prints
 `lock retained`, and exits `1`. With no lock, it prints `Nothing to clean` and
-exits `0`. If the lock cannot be read, `clean` removes nothing.
+exits `0`. If the lock cannot be read, or another agentplan version wrote it,
+`clean` removes nothing and exits `1`. For a 1.x lock, run `agentplan generate`
+first; for a lock from a newer agentplan, upgrade agentplan.
 
 ### doctor
 
 Checks every output against the config and sources and prints a verdict. An
 edited MCP entry is a warning (`owned-entry-drifted`) until the next `generate`
 hands it to you; an edited instruction file is an error
-(`owned-artifact-diverged`). Warnings do not fail the run.
+(`owned-artifact-drifted`). An unreadable lock (`lock-unreadable`) and a lock
+from a newer agentplan (`lock-schema-version`) are errors; a 1.x lock is a
+`lock-schema-version` warning. Warnings do not fail the run.
 
 ### list
 
-Prints instruction sources, which harnesses are on and why, MCP servers and
-the harnesses that receive them, and a skills summary. It reads the lock, so
-run `generate` first. The JSON form adds per-server target lists and the
-managed entries.
+Prints instruction sources, every harness and whether it is on and why, MCP
+servers and the harnesses that receive them, and a skills summary. It reads
+the lock, so run `generate` first. The JSON form lists all eight harnesses
+under `harnesses`, each with `detected` (probed now), `enabled`, `reason`, and
+`bridge` (`none`, `written`, or `not-written`), plus per-server
+`desiredHarnesses`, `materializedHarnesses`, and `omittedHarnesses` lists and
+the managed entries.
 
 ### ui
 
@@ -501,24 +559,29 @@ agentplan ui [--no-open]
 ```
 
 Opens a browser dashboard for skills, skillsets, MCP servers, instruction
-sources, and harness targets. Each edit saves `agentplan.jsonc` and
-regenerates immediately. The dashboard adds instruction sources for every
-harness; targeted entries need a JSONC edit. The server listens only on
+sources, and harnesses. Each edit saves `agentplan.jsonc` and regenerates
+immediately. The dashboard adds instruction sources for every harness;
+entries limited to some harnesses need a JSONC edit. The server listens only on
 `127.0.0.1` and requires a per-launch token in the URL. `--no-open` prints the
 URL instead of opening a browser.
 
 ### skills
 
 `skills generate`, `skills doctor`, and `skills list` do what `generate`,
-`doctor`, and `list` do, for skills only. `skills list` accepts `--enabled` or
+`doctor`, and `list` do, for skills only. They and `skills sources` check the
+whole config the way `generate` does, so an invalid `harnesses` or `mcp`
+section fails them too. `skills generate` exits 1 when it preserves a skill
+package it could not update, as `generate` does. `skills generate` refuses an
+unreadable lock and one another agentplan version wrote, and `skills doctor`
+reports each of those as an error. `skills list` accepts `--enabled` or
 `--disabled`. `skills sources` prints the skill folders after `extends`.
 `skills enable`, `skills disable`, and `skills repair` are described in
 [sources.skills](#sourcesskills-and-skill-preferences).
 
 ### update and uninstall
 
-`agentplan update` installs the latest release; `--target <version>` picks
-one, and `--force` reinstalls or downgrades. Once a day agentplan checks for a
+`agentplan update` installs the latest release; `agentplan update <version>`
+picks one, and `--force` reinstalls or downgrades. Once a day agentplan checks for a
 newer release in the background and prints a notice in an interactive terminal;
 set `AGENTPLAN_NO_UPDATE_NOTIFIER` or `NO_UPDATE_NOTIFIER` to turn it off. It
 is always off when `CI` is set. `agentplan uninstall` removes the
@@ -532,20 +595,28 @@ one. `agentplan version` prints the version.
 
 ### Exit codes
 
-| Command    | `0`                            | `1`                                                    |
-| ---------- | ------------------------------ | ------------------------------------------------------ |
-| `generate` | Success, no-op, or dry run     | Any error, a blocked update, or a skill needing repair |
-| `clean`    | Everything removed, or no lock | Something was preserved, or the lock is unreadable     |
-| `doctor`   | No errors (warnings allowed)   | At least one error                                     |
-| `list`     | Report printed                 | No lock yet                                            |
-| any        |                                | Unknown command or bad arguments                       |
+| Command    | `0`                            | `1`                                                                        |
+| ---------- | ------------------------------ | -------------------------------------------------------------------------- |
+| `generate` | Success, no-op, or dry run     | Any error, a blocked update, or a skill needing repair                     |
+| `clean`    | Everything removed, or no lock | Something was preserved, or the lock is unreadable or from another version |
+| `doctor`   | No errors (warnings allowed)   | At least one error                                                         |
+| `list`     | Report printed                 | No lock yet, or a lock that is unreadable or from another version          |
+| any        |                                | Unknown command or bad arguments                                           |
 
 ## Troubleshooting
 
-| Symptom                                                | Cause and fix                                                                                                                       |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| A tool's MCP file is not written                       | The harness is off (not detected, not in `targets`) or no server is declared. Check `agentplan list`, then set `targets.<agentId>`. |
-| `generate` keeps reporting an MCP entry as `preserved` | You edited it, so it is yours. Restore the original value or delete the entry, then run `generate` to hand it back.                 |
-| `generate` exits `1` with `Generate incomplete.`       | An instruction file you edited blocks its update. Move the file aside and rerun.                                                    |
-| A removed server is still in a tool's file             | The entry was edited before removal, so agentplan kept it. Delete it by hand.                                                       |
-| `doctor` fails with `skills must be an object`         | Add `"skills": {}` to `agentplan.jsonc`.                                                                                            |
+| Symptom                                                 | Cause and fix                                                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| A harness's MCP file is not written                     | The harness is off (not detected, not in `harnesses`) or no server is declared. Check `agentplan list`, then set `harnesses.<harnessId>`. |
+| `generate` keeps reporting an MCP entry as `preserved`  | You edited it, so it is yours. Restore the original value or delete the entry, then run `generate` to hand it back.                       |
+| `generate` exits `1` with `Generate incomplete.`        | An instruction file you edited blocks its update. Move the file aside and rerun.                                                          |
+| A removed server is still in a tool's file              | The entry was edited before removal, so agentplan kept it. Delete it by hand.                                                             |
+| `generate` stops with `Cannot read agentplan.lock.json` | The lock is corrupt. Restore it from version control, or delete it so `generate` rebuilds ownership from scratch.                         |
+| `generate` stops on a lock `from a newer agentplan`     | A newer agentplan wrote the lock, for example on another branch. Upgrade with `agentplan update`.                                         |
+| `doctor` fails with `skills must be an object`          | Make `skills` an object such as `{}`, or remove the key.                                                                                  |
+
+## Upgrading to 2.0
+
+[Migrating to agentplan 2.0](migrating-to-2.0.md) walks through every renamed
+key, the new skill keys, and what the first 2.0 `generate` does with files 1.x
+wrote. `agentplan docs migrating-to-2.0` prints it offline.

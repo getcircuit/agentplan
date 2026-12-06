@@ -1,11 +1,11 @@
 // Small pure helpers shared across the skills components. The skill key is the
 // stable identity used everywhere a skill is keyed (rows, members, anchors): the
-// preference source, falling back to the name. It matches the store's internal
-// skillKeyOf so a row's key lines up with its preference rule.
+// skill's path from the project root, which is also its exact-path preference
+// key, falling back to the name. It matches the store's internal skillKeyOf.
 import type { RuleKind, Skill } from './types'
 
 export function skillKey(skill: Skill): string {
-  return skill.source ?? skill.name ?? ''
+  return skill.sourcePath ?? skill.name ?? ''
 }
 
 // A quiet annotation for members governed by a more specific rule than a group's
@@ -21,25 +21,28 @@ export function exceptionsNote(count: number): string {
 type Reason = { kind: RuleKind; label: string }
 
 // A short, human chip for the row header, shown ONLY when a non-obvious rule
-// governs the skill. The plain default, the skill's own group, and the skill's
-// own override are conveyed by the group it sits under and the edited/lock
-// markers, so a chip there would be noise; null suppresses it.
-export function ruleChip(reason: Reason | undefined): string | null {
+// governs the skill. The plain default, the skill's own group rule (`groupKey`),
+// and the skill's own path rule are conveyed by the group it sits under and the
+// edited/lock markers, so a chip there would be noise; null suppresses it.
+export function ruleChip(
+  reason: (Reason & { pattern: string }) | undefined,
+  groupKey: string | null,
+): string | null {
   if (!reason) return null
   switch (reason.kind) {
-    case 'cross-cutting':
-      return `${reason.label} · every repo`
+    case 'name':
+      return `name: ${reason.label}`
     case 'skillset':
       return `skillset: ${reason.label}`
-    case 'source':
-      return `source: ${reason.label}`
+    case 'path-glob':
+      return reason.pattern === groupKey ? null : `path: ${reason.label}`
     default:
       return null
   }
 }
 
 // A plain-language explanation of why a skill is on or off, for the expanded
-// detail. Replaces the raw key + "via manifest" (which was constant noise).
+// detail. Shows the rule in words instead of the raw key and its constant `skills:` origin.
 export function whyText(
   reason: Reason | undefined,
   on: boolean,
@@ -55,15 +58,13 @@ export function whyText(
       return on
         ? 'On by the workspace default.'
         : 'Off by default (no rule matched).'
-    case 'group':
-      return `${state} by the ${reason.label} group default.`
-    case 'cross-cutting':
-      return `${state} by the ${reason.label} rule, which applies in every repo.`
+    case 'path-glob':
+      return `${state} by the ${reason.label} path rule.`
+    case 'name':
+      return `${state} by the ${reason.label} name rule, which applies wherever the skill lives.`
     case 'skillset':
       return `${state} by the ${reason.label} skillset.`
-    case 'source':
-      return `${state} by the ${reason.label} source default.`
-    case 'exact':
+    case 'path':
       return provenance === 'user'
         ? `${state} by your own rule.`
         : `${state} by a rule in the base config.`

@@ -25,6 +25,45 @@ const gemini = createJsoncOwnedEntryStrategy({ containerPath: ['mcpServers'] })
 /** Settings-shaped: root container (`[]`), managed entries are top-level keys. */
 const settings = createJsoncOwnedEntryStrategy({ containerPath: [] })
 
+test('removes a nested managed server without removing nearby settings or comments', () => {
+  const strategy = createJsoncOwnedEntryStrategy({
+    containerPath: ['mcp', 'servers'],
+  })
+  const input = `{
+    "mcp": {
+      // Keep this startup setting.
+      "timeout": { "startup": 5000 },
+      "servers": { "docs": { "type": "local", "command": ["docs"] } }
+    }
+  }`
+  const output = strategy.applyEntries(input, [], ['docs'])
+
+  expect(output).toContain('// Keep this startup setting.')
+  expect(
+    JSON.parse(output.replace('// Keep this startup setting.', '')),
+  ).toEqual({
+    mcp: { timeout: { startup: 5000 } },
+  })
+  expect(
+    strategy.residueWithoutEntries(strategy.parse(input), ['docs']),
+  ).toEqual(strategy.residueWithoutEntries(strategy.parse(output), ['docs']))
+})
+
+test('removes empty parents when the last nested managed server is removed', () => {
+  const strategy = createJsoncOwnedEntryStrategy({
+    containerPath: ['mcp', 'servers'],
+  })
+  const input = strategy.birthDocument([
+    { name: 'docs', value: { command: ['docs'] } },
+  ])
+  const output = strategy.applyEntries(input, [], ['docs'])
+
+  expect(JSON.parse(output)).toEqual({})
+  expect(
+    strategy.residueWithoutEntries(strategy.parse(input), ['docs']),
+  ).toEqual({})
+})
+
 /**
  * Narrows the strategy's opaque parsed document to a plain record so tests can
  * read its top-level keys. `parse` returns `unknown` at the type boundary (the
@@ -252,10 +291,7 @@ test('last-entry removal keeps an emptied container when a user comment remains 
   expect(asRecord(doc).theme).toBe('dark')
 })
 
-test('a comment attached inside the REMOVED entry is forfeit and the container drops', () => {
-  // Comments within the removed entry's own span are part of the entry (the
-  // accepted forfeit); once the entry goes, nothing user-authored
-  // remains inside the container, so the emptied container key drops as usual.
+test('a comment inside a removed entry remains in the emptied container', () => {
   const text = `{
   "theme": "dark",
   "mcp": {
@@ -269,8 +305,20 @@ test('a comment attached inside the REMOVED entry is forfeit and the container d
   const output = opencode.applyEntries(text, [], ['linear'])
   const doc = opencode.parse(output)
   expect(doc).toBeDefined()
-  expect('mcp' in asRecord(doc)).toBe(false)
+  expect('mcp' in asRecord(doc)).toBe(true)
+  expect(opencode.extractEntryValue(doc, 'linear')).toBeUndefined()
+  expect(output).toContain('// this comment lives inside the managed entry')
   expect(asRecord(doc).theme).toBe('dark')
+})
+
+test('updating an entry preserves comments inside its old value', () => {
+  const text = '{"mcp":{"linear":{"url":"old",/* keep */"enabled":true}}}'
+  const value = { url: 'new', enabled: false }
+  const output = opencode.applyEntries(text, [{ name: 'linear', value }], [])
+  expect(output).toContain('/* keep */')
+  expect(opencode.extractEntryValue(opencode.parse(output), 'linear')).toEqual(
+    value,
+  )
 })
 
 test('birthDocument writes $schema for opencode and only the managed container', () => {

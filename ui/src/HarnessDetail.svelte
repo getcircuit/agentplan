@@ -5,19 +5,19 @@
   // user-set) over the body. The body explains detection and the gate in prose,
   // and when the harness is enabled it shows what it receives: a count of the
   // active skills and MCP servers materialized for every enabled harness. Resetting
-  // reverts the user gate to the inherited default via target.unset.
+  // reverts the user gate to the inherited default via harness.unset.
   import { store } from './store.svelte'
   import DetailHeader from './lib/DetailHeader.svelte'
   import Switch from './lib/Switch.svelte'
   import Badge from './lib/Badge.svelte'
   import Provenance from './lib/Provenance.svelte'
-  import type { Target } from './types'
+  import type { Harness } from './types'
 
-  let { target }: { target: Target } = $props()
+  let { harness }: { harness: Harness } = $props()
 
-  const on = $derived(store.targetOn(target))
-  const inherited = $derived(target.provenance === 'inherited')
-  const overridden = $derived(store.isTargetOverridden(target))
+  const on = $derived(store.harnessOn(harness))
+  const inherited = $derived(harness.provenance === 'inherited')
+  const overridden = $derived(store.isHarnessOverridden(harness))
 
   // What an enabled harness receives. Active skills and MCP servers go to EVERY
   // enabled harness uniformly, so the resolved counts are cheap reads off the
@@ -26,10 +26,10 @@
   const mcpCount = $derived((store.config?.mcp ?? []).filter((server) => store.mcpOn(server)).length)
 </script>
 
-<DetailHeader title={target.label}>
+<DetailHeader title={harness.label}>
   {#snippet eyebrow()}
-    {#if target.active}
-      <Badge role="quiet" title="This tool looks installed and its bridge is active">
+    {#if harness.detected}
+      <Badge role="quiet" title="This harness looks installed on this machine">
         detected
       </Badge>
     {:else}
@@ -55,7 +55,7 @@
         type="button"
         class="btn quiet"
         title="Remove your gate; falls back to the inherited default"
-        onclick={() => store.unsetTarget(target.agentId)}
+        onclick={() => store.unsetHarness(harness.harnessId)}
       >
         Reset to default
       </button>
@@ -65,8 +65,8 @@
   {#snippet status()}
     <Switch
       state={on ? 'on' : 'off'}
-      label={`Toggle harness ${target.label}`}
-      onToggle={() => store.setTarget(target.agentId, on ? 'disabled' : 'enabled')}
+      label={`Toggle harness ${harness.label}`}
+      onToggle={() => store.setHarness(harness.harnessId, on ? 'disabled' : 'enabled')}
     />
     <span>{on ? 'Enabled' : 'Disabled'}</span>
   {/snippet}
@@ -74,7 +74,7 @@
 
 <div class="body">
   <p class="desc">
-    {#if target.active}
+    {#if harness.detected}
       Detected on this host: the tool looks installed and its bridge can be built.
     {:else}
       Not detected on this host. You can still enable the gate; the bridge builds once the tool is present.

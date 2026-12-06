@@ -1,7 +1,7 @@
 <script lang="ts">
   // The add-skill-source form, opened in the detail column. A new root is a path
-  // plus an exposure: global links a skill by its own name, scoped namespaces it
-  // by its folder. Browse opens the OS folder dialog (server-side) and drops the
+  // plus an exposure: global links a skill by its own name, scoped prefixes it
+  // with its folder. Browse opens the OS folder dialog (server-side) and drops the
   // chosen workspace-relative path into the field; a cancel returns null and
   // leaves the field untouched. On submit the root is added and the form yields.
   import { store } from './store.svelte'
@@ -60,7 +60,7 @@
       <option value="scoped">scoped</option>
     </select>
     <span class="help">
-      global links a skill by its own name; scoped namespaces it by its folder (frontend/pr becomes
+      global links a skill by its own name; scoped prefixes it with its folder (frontend/pr becomes
       frontend-pr)
     </span>
   </label>

@@ -52,7 +52,7 @@ test('copied skill packages preserve nested file modes and repair executable-bit
           skills: { global: ['skills'], scoped: [] },
         },
         skills: { '*': 'enabled' },
-        targets: {},
+        harnesses: {},
       },
       null,
       2,

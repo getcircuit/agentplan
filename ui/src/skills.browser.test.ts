@@ -12,7 +12,7 @@ import './app.css'
 
 import type { ConfigOp } from './types'
 import { applyConfigOp, deferMutationResponse, importStore, setupStore } from './test-harness'
-import { seedState, seedSkill } from './test-fixtures'
+import { seedState, seedSkill, skillRoots } from './test-fixtures'
 
 vi.mock('./api', async () => (await import('./test-harness')).buildApiMock())
 
@@ -21,8 +21,8 @@ const store = await importStore()
 setupStore(store)
 
 // The row chip speaks plain language and appears only when a non-obvious rule
-// governs the skill. A cross-cutting rule gets a human chip; a plain group-default
-// skill gets none; and the raw preference key never shows as a row label.
+// governs the skill. A name rule gets a human chip; a skill governed by its own
+// group's path glob gets none; and the raw preference key never shows as a row label.
 test('the skill row chip reads in plain language, only when a non-obvious rule applies', async () => {
   const state = seedState()
 
@@ -32,29 +32,30 @@ test('the skill row chip reads in plain language, only when a non-obvious rule a
   state.config.skills = [
     seedSkill({
       name: 'frontend-coding',
-      source: 'frontend:coding',
+      sourcePath: 'frontend/coding',
+      sourceRoot: 'frontend',
       enabled: true,
-      reason: { pattern: 'frontend:*', via: 'manifest', kind: 'group', label: 'frontend' },
+      reason: { pattern: 'frontend/**', kind: 'path-glob', label: 'frontend/**' },
     }),
     seedSkill({
       name: 'frontend-pr',
-      source: 'frontend:pr',
+      sourcePath: 'frontend/pr',
+      sourceRoot: 'frontend',
       enabled: false,
-      reason: { pattern: '*:.agents/skills/pr', via: 'manifest', kind: 'cross-cutting', label: 'pr' },
+      reason: { pattern: 'frontend-pr', kind: 'name', label: 'frontend-pr' },
     }),
   ]
+  state.config.sources.skills = skillRoots(state.config.skills)
   store.state = state
   store.section = 'skills'
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
   const { container } = render(SkillsPane)
 
-  // The cross-cutting skill gets a plain-language chip.
-  await expect.element(page.getByText('pr · every repo')).toBeInTheDocument()
-  // The raw key is only in the tooltip, never rendered text; the group-default
-  // skill carries no chip at all.
-  expect(container.textContent).not.toContain('*:.agents/skills/pr')
-  expect(container.textContent).not.toContain('frontend:*')
+  // The name-ruled skill gets a plain-language chip.
+  await expect.element(page.getByText('name: frontend-pr')).toBeInTheDocument()
+  // The skill governed by its own group's glob carries no chip at all.
+  expect(container.textContent).not.toContain('path: frontend/**')
 })
 
 // The issues tray is keyboard-dismissable: opening it from the pill and pressing
@@ -101,19 +102,20 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
 
   const state = seedState()
 
-  // A skill whose winning rule is the user's own exact key (source == pattern).
+  // A skill whose winning rule is the user's own exact path (sourcePath == pattern).
   state.config.skills = [
     seedSkill({
       name: 'pinned',
-      source: 'base:pinned',
+      sourcePath: 'base/pinned',
+      sourceRoot: 'base',
       enabled: true,
       provenance: 'user',
-      reason: { pattern: 'base:pinned', via: 'manifest', kind: 'exact', label: 'pinned' },
+      reason: { pattern: 'base/pinned', kind: 'path', label: 'pinned' },
     }),
   ]
   store.state = state
   store.section = 'skills'
-  store.selected = { skills: 'base:pinned' }
+  store.selected = { skills: 'base/pinned' }
 
   const SkillsPane = (await import('./SkillsPane.svelte')).default
 
@@ -125,7 +127,7 @@ test('reset-to-default on a skill calls skill.unset with the exact key', async (
   const op = applyConfigOp.mock.calls[0][0] as Extract<ConfigOp, { kind: 'skill.unset' }>
 
   expect(op.kind).toBe('skill.unset')
-  expect(op.key).toBe('base:pinned')
+  expect(op.key).toBe('base/pinned')
 })
 
 // Selecting a skill opens its detail with the plain-language why; with nothing
@@ -139,9 +141,10 @@ test('selecting a skill opens its detail and shows the why', async () => {
   state.config.skills = [
     seedSkill({
       name: 'pr',
-      source: 'frontend:pr',
+      sourcePath: 'frontend/pr',
+      sourceRoot: 'frontend',
       enabled: false,
-      reason: { pattern: '*:.agents/skills/pr', via: 'manifest', kind: 'cross-cutting', label: 'pr' },
+      reason: { pattern: 'pr', kind: 'name', label: 'pr' },
     }),
   ]
   store.state = state
@@ -158,10 +161,10 @@ test('selecting a skill opens its detail and shows the why', async () => {
     .toBeInTheDocument()
 
   // Selecting the row opens its detail, which carries the plain-language why for
-  // the cross-cutting rule plus the winning preference key.
+  // the name rule plus the winning preference key.
   await page.getByRole('button', { name: 'Select skill pr' }).click()
   await expect
-    .element(page.getByText('Off by the pr rule, which applies in every repo.'))
+    .element(page.getByText('Off by the pr name rule, which applies wherever the skill lives.'))
     .toBeInTheDocument()
   // The skill is off and inherited (not yet overridden), so its action offers to
   // override-and-enable.

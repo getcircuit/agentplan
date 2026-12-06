@@ -1,19 +1,28 @@
-import type { AgentId } from './agents/contract.ts'
+import * as v from './vendor/valibot.mjs'
 
-// The one shared per-agent gate preference. Surface-neutral: a root `targets`
-// entry sets this for every surface owned by that agent, so it
-// lives at the gate layer, not under `mcp/`.
-type TargetPreference = 'enabled' | 'disabled'
-
-// 'explicit' marks a gate set by a root `targets` entry; 'detected' marks one
-// the agent earned by host detection; 'default' marks the disabled fallback for
-// an undetected agent with no explicit entry.
-type McpPreferenceSource = 'explicit' | 'detected' | 'default'
+import type { HarnessId } from './agents/contract.ts'
 
 /**
- * The one shared per-agent gate, resolved once from the root `targets` map and
- * the detected-agent set. Every surface planner consumes it; each surface then
- * ANDs its own intrinsic precondition
+ * The one shared per-harness gate preference. Surface-neutral: a root
+ * `harnesses` entry sets this for every surface owned by that harness, so it
+ * lives at the gate layer, not under `mcp/`.
+ */
+const harnessPreferenceSchema = v.picklist(['enabled', 'disabled'])
+
+type HarnessPreference = v.InferOutput<typeof harnessPreferenceSchema>
+
+/**
+ * Why a harness gate has its value: 'explicit' marks a gate set by a root
+ * `harnesses` entry; 'detected' marks one the harness earned by host
+ * detection; 'default' marks the disabled fallback for an undetected harness
+ * with no explicit entry.
+ */
+type GateSource = 'explicit' | 'detected' | 'default'
+
+/**
+ * The one shared per-harness gate, resolved once from the root `harnesses` map
+ * and the detected-harness set. Every surface planner consumes it; each surface
+ * then ANDs its own intrinsic precondition
  * (only MCP has one: servers must be declared). See ADR 0002, Constraint A.
  *
  * This lives at the surface-neutral layer, not under `mcp/`, because the gate is
@@ -21,19 +30,19 @@ type McpPreferenceSource = 'explicit' | 'detected' | 'default'
  * `mcp/` stay a leaf that nothing in the harness or custom-agents path imports
  * for a runtime value.
  *
- *   gate(agent) = explicit targets[agent] if present, else (detected ? enabled : disabled)
+ *   gate(harness) = explicit harnesses[harness] if present, else (detected ? enabled : disabled)
  */
-type AgentGate = {
-  value: TargetPreference
-  source: McpPreferenceSource
+type HarnessGate = {
+  value: HarnessPreference
+  source: GateSource
 }
 
-function resolveAgentGate(
-  agentId: AgentId,
-  targets: Record<string, TargetPreference>,
+function resolveHarnessGate(
+  harnessId: HarnessId,
+  harnesses: Record<string, HarnessPreference>,
   detected: boolean,
-): AgentGate {
-  const explicit = targets[agentId]
+): HarnessGate {
+  const explicit = harnesses[harnessId]
 
   if (explicit) {
     return { value: explicit, source: 'explicit' }
@@ -46,5 +55,5 @@ function resolveAgentGate(
   return { value: 'disabled', source: 'default' }
 }
 
-export { resolveAgentGate }
-export type { AgentGate, McpPreferenceSource, TargetPreference }
+export { resolveHarnessGate, harnessPreferenceSchema }
+export type { HarnessGate, GateSource, HarnessPreference }

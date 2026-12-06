@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import type { CanonicalAgent } from './parse.ts'
 import {
@@ -11,22 +11,34 @@ import {
   planCustomAgentArtifacts,
   readerConflictDetail,
 } from './runtime-artifacts.ts'
+import { checkSingleDefinition } from './scan-graph.ts'
 
-test('reader-conflict remediation distinguishes the harness target from its surface', () => {
+// The registry always satisfies the single-definition rule, so one test makes
+// the check report a problem to prove how the planner surfaces it.
+vi.mock('./scan-graph.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./scan-graph.ts')>()
+
+  return {
+    ...original,
+    checkSingleDefinition: vi.fn(original.checkSingleDefinition),
+  }
+})
+
+test('reader-conflict remediation distinguishes the harness from its surface', () => {
   const detail = readerConflictDetail({
     agentName: 'scout',
     dir: '.reader/agents',
     field: 'readonly',
     ownerSurfaceId: 'owner-surface',
     readerSurfaceId: 'reader-surface',
-    readerAgentId: 'reader-agent',
+    readerHarnessId: 'reader-agent',
   })
 
   expect(detail).toContain(
     '"reader-agent" harness through its "reader-surface" custom-agent surface',
   )
-  expect(detail).toContain('targets.reader-agent = "disabled"')
-  expect(detail).not.toContain('targets.reader-surface = "disabled"')
+  expect(detail).toContain('harnesses.reader-agent = "disabled"')
+  expect(detail).not.toContain('harnesses.reader-surface = "disabled"')
 })
 
 function agent(overrides: Partial<CanonicalAgent> = {}): CanonicalAgent {
@@ -42,14 +54,14 @@ function agent(overrides: Partial<CanonicalAgent> = {}): CanonicalAgent {
 test('plans one owned-file write per (agent, enabled harness)', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['claudeCode', 'gemini']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code', 'gemini']),
     previousArtifacts: [],
   })
 
   const ids = plan.ledger.map((entry) => entry.id).sort()
 
   expect(ids).toEqual([
-    ownedArtifactId('claudeCode', 'scout'),
+    ownedArtifactId('claude-code', 'scout'),
     ownedArtifactId('gemini', 'scout'),
   ])
   // Lock id shape is per file: custom-agent:<surfaceId>:<agentName>.
@@ -59,25 +71,25 @@ test('plans one owned-file write per (agent, enabled harness)', () => {
 test('a harness not in the enabled set materializes nothing for it', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['claudeCode']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code']),
     previousArtifacts: [],
   })
 
-  expect(plan.activeSurfaceIds).toEqual(['claudeCode'])
+  expect(plan.activeSurfaceIds).toEqual(['claude-code'])
 })
 
 test('an explicitly enabled but undetected harness materializes (fix #1)', () => {
-  // The resolved enabled set is computed upstream (resolveAgentGate makes an
+  // The resolved enabled set is computed upstream (resolveHarnessGate makes an
   // explicit `targets.gemini = "enabled"` win over detection), so the planner
   // sees gemini as enabled even though it was never detected on the host. Before
   // the fix the planner only honored detection and wrongly skipped it.
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['claudeCode', 'gemini']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code', 'gemini']),
     previousArtifacts: [],
   })
 
-  expect(plan.activeSurfaceIds.sort()).toEqual(['claudeCode', 'gemini'])
+  expect(plan.activeSurfaceIds.sort()).toEqual(['claude-code', 'gemini'])
 })
 
 test('pi without its extension signal is skipped, not materialized', () => {
@@ -88,7 +100,7 @@ test('pi without its extension signal is skipped, not materialized', () => {
 
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['pi']),
+    enabledHarnesses: new Set<HarnessId>(['pi']),
     previousArtifacts: [],
   })
 
@@ -101,7 +113,7 @@ test('an owner that cannot express the readonly restriction skips that pair with
   // the restricted agent rather than emitting a more-capable version.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['junie', 'cursor']),
+    enabledHarnesses: new Set<HarnessId>(['junie', 'cursor']),
     previousArtifacts: [],
   })
 
@@ -118,14 +130,14 @@ test('readonly: true materializes safely across real cross-reading owners', () =
   // against parent permission overrides, so that pair is skipped safely.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['claudeCode', 'codex', 'cursor']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code', 'codex', 'cursor']),
     previousArtifacts: [],
   })
 
   expect(
     plan.diagnostics.some((d) => d.code === 'custom-agent-reader-conflict'),
   ).toBe(false)
-  expect(plan.activeSurfaceIds.sort()).toEqual(['claudeCode', 'cursor'])
+  expect(plan.activeSurfaceIds.sort()).toEqual(['claude-code', 'cursor'])
   expect(
     plan.operations.writes.find(
       (w) => w.rootRelativePath === '.claude/agents/scout.md',
@@ -144,7 +156,7 @@ test('readonly: true materializes safely across real cross-reading owners', () =
 test('codex: a clean agent materializes a .codex/agents/<name>.toml', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['codex']),
+    enabledHarnesses: new Set<HarnessId>(['codex']),
     previousArtifacts: [],
   })
 
@@ -163,7 +175,7 @@ test('codex: a clean agent materializes a .codex/agents/<name>.toml', () => {
 test('codex capability safety: a readonly agent is skipped', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['codex']),
+    enabledHarnesses: new Set<HarnessId>(['codex']),
     previousArtifacts: [],
   })
 
@@ -181,7 +193,7 @@ test('codex capability safety: a readonly agent is skipped', () => {
 test('codex + cursor: a readonly agent materializes only for Cursor', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['codex', 'cursor']),
+    enabledHarnesses: new Set<HarnessId>(['codex', 'cursor']),
     previousArtifacts: [],
   })
 
@@ -205,20 +217,20 @@ test('readonly: false is NOT capability-restricting, so it never trips a reader 
   // agent, so both materialize with no error.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: false })],
-    enabledTargets: new Set<AgentId>(['claudeCode', 'cursor']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code', 'cursor']),
     previousArtifacts: [],
   })
 
   expect(
     plan.diagnostics.some((d) => d.code === 'custom-agent-reader-conflict'),
   ).toBe(false)
-  expect(plan.activeSurfaceIds.sort()).toEqual(['claudeCode', 'cursor'])
+  expect(plan.activeSurfaceIds.sort()).toEqual(['claude-code', 'cursor'])
 })
 
 test('readonly: true remains capability-restricting when Cursor renders it (fix B)', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['cursor']),
+    enabledHarnesses: new Set<HarnessId>(['cursor']),
     previousArtifacts: [],
   })
 
@@ -231,7 +243,7 @@ test('readonly: true skips a non-cursor harness while cursor (the only expresser
   // cross-read edge, so no reader conflict occurs.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['junie', 'cursor']),
+    enabledHarnesses: new Set<HarnessId>(['junie', 'cursor']),
     previousArtifacts: [],
   })
 
@@ -249,7 +261,7 @@ test('opencode expresses readonly through its permission binding: a readonly age
   // provider-specific tools cannot bypass the portable restriction.
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['opencode']),
+    enabledHarnesses: new Set<HarnessId>(['opencode']),
     previousArtifacts: [],
   })
 
@@ -267,14 +279,14 @@ test('opencode expresses readonly through its permission binding: a readonly age
   expect(write?.content).not.toContain('  task: allow')
 })
 
-test('claudeCode expresses a readonly agent through its read-only tool allowlist', () => {
+test('claude-code expresses a readonly agent through its read-only tool allowlist', () => {
   const plan = planCustomAgentArtifacts({
     agents: [agent({ readonly: true })],
-    enabledTargets: new Set<AgentId>(['claudeCode']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code']),
     previousArtifacts: [],
   })
 
-  expect(plan.activeSurfaceIds).toEqual(['claudeCode'])
+  expect(plan.activeSurfaceIds).toEqual(['claude-code'])
   expect(plan.operations.writes[0]?.content).toContain(
     'tools: Read, Grep, Glob',
   )
@@ -282,7 +294,7 @@ test('claudeCode expresses a readonly agent through its read-only tool allowlist
 
 test('a removed source agent plans a removal of its stale owned file', () => {
   const stale: OwnedArtifact = {
-    id: ownedArtifactId('claudeCode', 'gone'),
+    id: ownedArtifactId('claude-code', 'gone'),
     path: '.claude/agents/gone.md',
     kind: 'file',
     contentHash: 'abc',
@@ -290,7 +302,7 @@ test('a removed source agent plans a removal of its stale owned file', () => {
 
   const plan = planCustomAgentArtifacts({
     agents: [],
-    enabledTargets: new Set<AgentId>(['claudeCode']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code']),
     previousArtifacts: [stale],
   })
 
@@ -299,7 +311,7 @@ test('a removed source agent plans a removal of its stale owned file', () => {
   ])
 })
 
-test('a forged custom-agent record at an owned-entry surface path is never removed, but retained', () => {
+test('a forged custom-agent record at an owned-entry surface path is never removed and claims nothing', () => {
   // Data-safety: a
   // forged/stale/migrated custom-agent record whose PATH is a co-authored
   // owned-entry surface — `.claude/settings.json` (a settings surface) or
@@ -308,10 +320,9 @@ test('a forged custom-agent record at an owned-entry surface path is never remov
   // file, and renders custom agents only into `.../agents/` dirs, so such a
   // record is only ever a forged/corrupt claim. `operations.removals` is exactly
   // what the executor unlinks, so a path absent from it is never unlinked. The
-  // record is retained in the ledger so the stale claim keeps guarding the file,
-  // mirroring the native-files guard.
+  // record is not carried into the new ledger.
   const forgedSettings: OwnedArtifact = {
-    id: 'custom-agent:claudeCode:evil',
+    id: 'custom-agent:claude-code:evil',
     path: '.claude/settings.json',
     kind: 'file',
     contentHash: 'matching-on-disk-hash-a',
@@ -325,7 +336,7 @@ test('a forged custom-agent record at an owned-entry surface path is never remov
 
   const plan = planCustomAgentArtifacts({
     agents: [],
-    enabledTargets: new Set<AgentId>(['claudeCode', 'opencode']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code', 'opencode']),
     previousArtifacts: [forgedSettings, forgedMcp],
   })
 
@@ -336,18 +347,8 @@ test('a forged custom-agent record at an owned-entry surface path is never remov
   expect(removedPaths).not.toContain('.claude/settings.json')
   expect(removedPaths).not.toContain('opencode.json')
 
-  // Both records are retained in the ledger, so the claims keep guarding the
-  // files until a real migration removes them.
-  expect(plan.ledger).toContainEqual(forgedSettings)
-  expect(plan.ledger).toContainEqual(forgedMcp)
-
-  // Each preserved claim raised the stale-claim warning naming its path.
-  const staleSources = plan.diagnostics
-    .filter((d) => d.code === 'custom-agent-owned-entry-stale-claim')
-    .map((d) => d.source)
-    .sort()
-
-  expect(staleSources).toEqual(['.claude/settings.json', 'opencode.json'])
+  expect(plan.ledger).toEqual([])
+  expect(plan.diagnostics).toEqual([])
 })
 
 test('a stale custom-agent record at a normal agents-dir path is still removed', () => {
@@ -355,7 +356,7 @@ test('a stale custom-agent record at a normal agents-dir path is still removed',
   // a real custom-agent output path (`.claude/agents/gone.md`) must still be
   // removed, so legitimate cleanup is byte-identical to before the guard.
   const stale: OwnedArtifact = {
-    id: ownedArtifactId('claudeCode', 'gone'),
+    id: ownedArtifactId('claude-code', 'gone'),
     path: '.claude/agents/gone.md',
     kind: 'file',
     contentHash: 'abc',
@@ -363,23 +364,18 @@ test('a stale custom-agent record at a normal agents-dir path is still removed',
 
   const plan = planCustomAgentArtifacts({
     agents: [],
-    enabledTargets: new Set<AgentId>(['claudeCode']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code']),
     previousArtifacts: [stale],
   })
 
   expect(plan.operations.removals.map((r) => r.rootRelativePath)).toEqual([
     '.claude/agents/gone.md',
   ])
-  expect(
-    plan.diagnostics.some(
-      (d) => d.code === 'custom-agent-owned-entry-stale-claim',
-    ),
-  ).toBe(false)
 })
 
 test('an existing owned file carries its previous hash so the executor can update it in place', () => {
   const previous: OwnedArtifact = {
-    id: ownedArtifactId('claudeCode', 'scout'),
+    id: ownedArtifactId('claude-code', 'scout'),
     path: '.claude/agents/scout.md',
     kind: 'file',
     contentHash: 'previous-hash',
@@ -387,7 +383,7 @@ test('an existing owned file carries its previous hash so the executor can updat
 
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['claudeCode']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code']),
     previousArtifacts: [previous],
   })
 
@@ -398,13 +394,43 @@ test('an existing owned file carries its previous hash so the executor can updat
   expect(write?.previousContentHash).toBe('previous-hash')
 })
 
-test('the six first-class markdown targets materialize when enabled', () => {
+test('several definitions for one harness are reported as custom-agent-several-definitions', () => {
+  vi.mocked(checkSingleDefinition).mockReturnValueOnce([
+    {
+      surfaceId: 'cursor',
+      agentName: 'scout',
+      reason: 'cursor would load scout from two directories',
+    },
+  ])
+
+  const plan = planCustomAgentArtifacts({
+    agents: [agent()],
+    enabledHarnesses: new Set<HarnessId>(['cursor']),
+    previousArtifacts: [],
+  })
+
+  expect(
+    plan.diagnostics.filter(
+      (d) => d.code === 'custom-agent-several-definitions',
+    ),
+  ).toEqual([
+    {
+      severity: 'error',
+      code: 'custom-agent-several-definitions',
+      summary: 'Single-definition conformance failure for cursor',
+      detail: 'cursor would load scout from two directories',
+      source: 'scout',
+    },
+  ])
+})
+
+test('the six first-class markdown harnesses materialize when enabled', () => {
   // Pi is excluded here because it is gated on a separate extension signal,
   // covered by its own test; this asserts the six first-class harnesses all
   // materialize from one enabled set.
-  const firstClass: AgentId[] = [
+  const firstClass: HarnessId[] = [
     'opencode',
-    'claudeCode',
+    'claude-code',
     'cursor',
     'junie',
     'gemini',
@@ -413,7 +439,7 @@ test('the six first-class markdown targets materialize when enabled', () => {
 
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(firstClass),
+    enabledHarnesses: new Set<HarnessId>(firstClass),
     previousArtifacts: [],
   })
 
@@ -431,7 +457,7 @@ test('pi WITH its specific subagent signal present materializes', () => {
 
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['pi']),
+    enabledHarnesses: new Set<HarnessId>(['pi']),
     previousArtifacts: [],
   })
 
@@ -453,7 +479,7 @@ test('pi with only the parent extensions/subagent dir (no agents leaf) is skippe
 
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['pi']),
+    enabledHarnesses: new Set<HarnessId>(['pi']),
     previousArtifacts: [],
   })
 
@@ -474,7 +500,7 @@ test('pi with only a generic extensions dir (no subagent signal) is skipped', ()
 
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['pi']),
+    enabledHarnesses: new Set<HarnessId>(['pi']),
     previousArtifacts: [],
   })
 
@@ -503,7 +529,7 @@ test('pi honors PI_CODING_AGENT_DIR for the home, not ~/.pi/agent', () => {
 
   const plan = planCustomAgentArtifacts({
     agents: [agent()],
-    enabledTargets: new Set<AgentId>(['pi']),
+    enabledHarnesses: new Set<HarnessId>(['pi']),
     previousArtifacts: [],
   })
 

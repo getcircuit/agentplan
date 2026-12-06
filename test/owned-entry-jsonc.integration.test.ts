@@ -75,9 +75,8 @@ const opencodePath = () => path.join(rootDir, 'opencode.json')
 /** A GenerateResult carrying exactly one owned-entry operation on the opencode file. */
 function generateResultWith(operation: OwnedEntryOperation): GenerateResult {
   const lock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [],
   }
 
@@ -106,12 +105,12 @@ function generateResultWith(operation: OwnedEntryOperation): GenerateResult {
     harnesses: {},
     surfacePlans,
     mcp: { servers: {} },
-    orphanedMcpArtifacts: [],
     configCreated: false,
     defaultConfigContent: null,
-    detectedTargets: new Set(),
-    disabledTargets: new Set(),
-    enabledTargets: new Set(),
+    detectedHarnesses: new Set(),
+    disabledHarnesses: new Set(),
+    enabledHarnesses: new Set(),
+    previousArtifacts: [],
   }
 }
 
@@ -291,9 +290,8 @@ test('clean, with the default production resolver, splices managed entries out o
   // Write the lock as generate would have: one owned-entry record claiming only
   // the managed `linear` entry by its canonical hash.
   const lock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [
       {
         id: 'mcp-entries:opencode',
@@ -346,9 +344,8 @@ test('clean preserves a drifted managed entry (user edited it) and retains the l
 `,
   )
   const lock: Lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     instructions: { sources: [] },
-    harnesses: {},
     artifacts: [
       {
         id: 'mcp-entries:opencode',

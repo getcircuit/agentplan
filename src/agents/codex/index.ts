@@ -1,5 +1,5 @@
 import { CANONICAL_AGENTS_FILENAME } from '../contract.ts'
-import { defineAgent } from '../define-agent.ts'
+import { defineHarness } from '../define-agent.ts'
 import type { McpConfig, McpOAuthConfig } from '../../mcp/validator.ts'
 import { field, unsupported } from '../../custom-agents/trait-bindings.ts'
 import { omitUndefined } from '../../validation.ts'
@@ -19,7 +19,7 @@ const CODEX_MCP_FIELD_ORDER = [
   'oauth_resource',
 ]
 
-export const agent = defineAgent({
+export const harness = defineHarness({
   id: 'codex',
   label: 'Codex',
   detection: {
@@ -49,7 +49,7 @@ export const agent = defineAgent({
         traits: {
           name: field('name'),
           description: field('description'),
-          surface: unsupported(),
+          launchable: unsupported(),
           // Codex reapplies the parent turn's live permission overrides when it
           // spawns a custom agent, so sandbox_mode cannot enforce portable
           // readonly semantics. Skip instead of emitting a broadenable agent.
@@ -57,7 +57,7 @@ export const agent = defineAgent({
         },
       },
     ],
-    nativeFiles: [{ root: '.codex' }],
+    harnessFiles: [{ root: '.codex' }],
   },
 })
 

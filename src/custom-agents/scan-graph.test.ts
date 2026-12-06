@@ -41,7 +41,7 @@ function syntheticOwner(dir: string): CustomAgentsSurface {
       name: { kind: 'field', key: 'name' },
       description: { kind: 'field', key: 'description' },
       readonly: { kind: 'field', key: 'readonly' },
-      surface: { kind: 'unsupported' },
+      launchable: { kind: 'unsupported' },
     },
     crossReadsSurfaceIds: [],
     extensionSignal: null,
@@ -98,22 +98,22 @@ test('CROSS_READ_DIRS identifiers are all registered custom-agent surfaceIds and
 })
 
 test('enabledReadersOfDir returns the owner plus enabled cross-readers', () => {
-  // .claude/agents is owned by claudeCode and cross-read by cursor.
-  const bothEnabled = new Set(['claudeCode', 'cursor'])
+  // .claude/agents is owned by claude-code and cross-read by cursor.
+  const bothEnabled = new Set(['claude-code', 'cursor'])
   const readerIds = enabledReadersOfDir('.claude/agents', bothEnabled)
     .map(({ surface }) => surface.surfaceId)
     .sort()
 
-  expect(readerIds).toEqual(['claudeCode', 'cursor'])
+  expect(readerIds).toEqual(['claude-code', 'cursor'])
 
   // With cursor disabled, only the owner reads it.
-  const ownerOnly = new Set(['claudeCode'])
+  const ownerOnly = new Set(['claude-code'])
 
   expect(
     enabledReadersOfDir('.claude/agents', ownerOnly).map(
       ({ surface }) => surface.surfaceId,
     ),
-  ).toEqual(['claudeCode'])
+  ).toEqual(['claude-code'])
 })
 
 test('readerCapabilityConflicts stays empty for .claude/agents when every reader can enforce readonly', () => {
@@ -124,7 +124,7 @@ test('readerCapabilityConflicts stays empty for .claude/agents when every reader
     surface: syntheticOwner('.claude/agents'),
     agentName: 'restricted',
     restrictingFields: ['readonly'],
-    enabledSurfaceIds: new Set(['synthetic-owner', 'claudeCode', 'cursor']),
+    enabledSurfaceIds: new Set(['synthetic-owner', 'claude-code', 'cursor']),
   })
 
   expect(conflicts).toEqual([])
@@ -174,7 +174,7 @@ test('writing every enabled harness own dir yields single-definition conformance
   // Claude and Cursor both enabled, both own-dir files written for `foo`.
   // Cursor cross-reads .claude/agents, but its own .cursor/agents/foo wins, so
   // there is no un-deduped duplicate and no foreign-only definition.
-  const enabled = new Set(['claudeCode', 'cursor'])
+  const enabled = new Set(['claude-code', 'cursor'])
   const writesByDir = new Map([
     ['.claude/agents', new Set(['foo'])],
     ['.cursor/agents', new Set(['foo'])],
@@ -272,7 +272,7 @@ test('scanForSurface reads ownDirWins from the registry surface, not a hardcoded
       name: { kind: 'field', key: 'name' },
       description: { kind: 'field', key: 'description' },
       readonly: { kind: 'unsupported' },
-      surface: { kind: 'unsupported' },
+      launchable: { kind: 'unsupported' },
     },
     crossReadsSurfaceIds: [],
     extensionSignal: null,

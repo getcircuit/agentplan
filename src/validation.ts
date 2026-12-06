@@ -102,84 +102,6 @@ function joinPath(path: string, key: string): string {
   return `${path}${formatObjectKey(key)}`
 }
 
-function rejectUnknownKeys(
-  value: Record<string, unknown>,
-  allowedKeys: ReadonlySet<string> | readonly string[],
-  path: string,
-  errors: ValidationIssue[],
-): void {
-  const allowed =
-    allowedKeys instanceof Set ? allowedKeys : new Set(allowedKeys)
-
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) {
-      errors.push({ path: joinPath(path, key), message: 'is not supported' })
-    }
-  }
-}
-
-function rejectFields(
-  value: Record<string, unknown>,
-  fields: readonly string[],
-  path: string,
-  errors: ValidationIssue[],
-  message = 'is not valid for this MCP server type',
-): void {
-  for (const field of fields) {
-    if (value[field] !== undefined) {
-      errors.push({ path: joinPath(path, field), message })
-    }
-  }
-}
-
-function validateOptionalString(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): string | undefined {
-  if (value === undefined) {
-    return undefined
-  }
-
-  if (typeof value !== 'string' || value.trim() === '') {
-    errors.push({ path, message: 'must be a non-empty string' })
-
-    return undefined
-  }
-
-  return value
-}
-
-function validateOptionalStringArray(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): string[] | undefined {
-  if (value === undefined) {
-    return undefined
-  }
-
-  if (!Array.isArray(value)) {
-    errors.push({ path, message: 'must be an array of strings' })
-
-    return undefined
-  }
-
-  const result: string[] = []
-
-  value.forEach((item, index) => {
-    if (typeof item !== 'string') {
-      errors.push({ path: `${path}[${index}]`, message: 'must be a string' })
-
-      return
-    }
-
-    result.push(item)
-  })
-
-  return result
-}
-
 function validateStringRecord(
   value: unknown,
   path: string,
@@ -209,37 +131,6 @@ function validateStringRecord(
   return result
 }
 
-function validateOptionalStringRecord(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-  options: { objectMessage?: string } = {},
-): Record<string, string> | undefined {
-  if (value === undefined) {
-    return undefined
-  }
-
-  return validateStringRecord(value, path, errors, options)
-}
-
-function validateOptionalPositiveNumber(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): number | undefined {
-  if (value === undefined) {
-    return undefined
-  }
-
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    errors.push({ path, message: 'must be a positive number' })
-
-    return undefined
-  }
-
-  return value
-}
-
 function validateRequiredBoolean(
   value: unknown,
   path: string,
@@ -252,24 +143,6 @@ function validateRequiredBoolean(
   errors.push({ path, message: 'must be a boolean' })
 
   return null
-}
-
-function validateEnumValue<T extends string>(
-  value: unknown,
-  values: ReadonlySet<T> | readonly T[],
-  path: string,
-  errors: ValidationIssue[],
-  message: string,
-): T | undefined {
-  const allowed = values instanceof Set ? values : new Set(values)
-
-  if (typeof value !== 'string' || !allowed.has(value as T)) {
-    errors.push({ path, message })
-
-    return undefined
-  }
-
-  return value as T
 }
 
 function formatValidationIssues(errors: readonly ValidationIssue[]): string {
@@ -334,13 +207,6 @@ export {
   ok,
   omitUndefined,
   parseJsonc,
-  rejectFields,
-  rejectUnknownKeys,
-  validateEnumValue,
-  validateOptionalPositiveNumber,
-  validateOptionalString,
-  validateOptionalStringArray,
-  validateOptionalStringRecord,
   validateRequiredBoolean,
   validateStringRecord,
   validateStringRecordForOutput,

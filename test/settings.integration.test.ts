@@ -15,7 +15,7 @@ import { parse as parseToml } from '../src/vendor/smol-toml.mjs'
 
 // End-to-end coverage for the settings surface wired into generate/apply.
 // These shell out to the real CLI in a temp
-// workspace, mirroring the nativeFiles LIVE tests, so the whole hot path (config
+// workspace, mirroring the harnessFiles LIVE tests, so the whole hot path (config
 // read, extends fold, settings plan, owned-entry apply, lock, doctor, clean) runs
 // — including the CO-HOSTED case where one file carries BOTH an MCP owned-entry op
 // and a settings owned-entry op that must compose disjointly by key.
@@ -37,7 +37,7 @@ function makeTempWorkspace(): string {
   // A private, EMPTY fake home so detection never sees the developer's real one
   // AND never auto-detects a harness of its own: no `.claude` (or any harness)
   // dir lives here, so nothing is detected and every surface gate is driven
-  // PURELY by explicit `targets`. This is what makes the gate provable — a
+  // PURELY by explicit `harnesses`. This is what makes the gate provable — a
   // mis-keyed gate cannot pass on the back of an incidental detection.
   realFs.mkdirSync(realPath.join(workspaceRoot, '.fake-home'), {
     recursive: true,
@@ -201,7 +201,7 @@ test('LIVE: settings own a JSON key and a TOML key, preserve user keys, and doct
         },
       ],
     },
-    targets: { opencode: 'enabled', codex: 'enabled' },
+    harnesses: { opencode: 'enabled', codex: 'enabled' },
     skills: {},
   })
 
@@ -258,7 +258,7 @@ test('LIVE: a user edit to an owned settings key drift-preserves that key', () =
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -304,7 +304,7 @@ test('LIVE: doctor names a drifted settings key as a settings key, not an MCP se
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -343,7 +343,7 @@ test('LIVE: dropping a settings entry removes its owned keys and keeps the user 
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -356,7 +356,7 @@ test('LIVE: dropping a settings entry removes its owned keys and keeps the user 
   // proven, its value still matches the recorded hash), the user's key stays.
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -373,7 +373,7 @@ test('LIVE: dropping a settings entry removes its owned keys and keeps the user 
 
 test('LIVE: disabling a target removes its owned keys and keeps the user keys (uniform disable lifecycle)', () => {
   // Disabling a harness REMOVES its owned
-  // settings keys, the same disable lifecycle MCP and native files honor. So
+  // settings keys, the same disable lifecycle MCP and harness files honor. So
   // disabling opencode must splice the owned `theme` OUT (its value still hashes
   // to the recorded proof), leave the user's `username` intact, and drop the
   // ledger claim. The earlier contract retained the file + claim; this pins the
@@ -397,7 +397,7 @@ test('LIVE: disabling a target removes its owned keys and keeps the user keys (u
     skills: {},
   }
 
-  writeConfig(root, { ...settingsConfig, targets: { opencode: 'enabled' } })
+  writeConfig(root, { ...settingsConfig, harnesses: { opencode: 'enabled' } })
 
   expect(runGenerate(root, ['--text']).status).toBe(0)
   expect(
@@ -406,7 +406,7 @@ test('LIVE: disabling a target removes its owned keys and keeps the user keys (u
   expect(ownedEntryRecords(root, 'settings-entries:')).toHaveLength(1)
 
   // Now DISABLE opencode and regenerate.
-  writeConfig(root, { ...settingsConfig, targets: { opencode: 'disabled' } })
+  writeConfig(root, { ...settingsConfig, harnesses: { opencode: 'disabled' } })
 
   expect(runGenerate(root, ['--text']).status).toBe(0)
 
@@ -445,7 +445,7 @@ test('LIVE: a user-edited owned key is PRESERVED when the target is disabled (re
     skills: {},
   }
 
-  writeConfig(root, { ...settingsConfig, targets: { opencode: 'enabled' } })
+  writeConfig(root, { ...settingsConfig, harnesses: { opencode: 'enabled' } })
   expect(runGenerate(root, ['--text']).status).toBe(0)
   expect(ownedEntryRecords(root, 'settings-entries:')).toHaveLength(1)
 
@@ -456,7 +456,7 @@ test('LIVE: a user-edited owned key is PRESERVED when the target is disabled (re
     'opencode.json',
     '{\n  "username": "kai",\n  "theme": "catppuccin"\n}\n',
   )
-  writeConfig(root, { ...settingsConfig, targets: { opencode: 'disabled' } })
+  writeConfig(root, { ...settingsConfig, harnesses: { opencode: 'disabled' } })
   expect(runGenerate(root, ['--text']).status).toBe(0)
 
   // The removal declined: the user's edited value is preserved, not clobbered.
@@ -495,11 +495,11 @@ test('LIVE: re-enabling a target after a disabled round re-materializes the owne
   }
 
   // Enabled: agentplan owns `theme`.
-  writeConfig(root, { ...settingsConfig, targets: { opencode: 'enabled' } })
+  writeConfig(root, { ...settingsConfig, harnesses: { opencode: 'enabled' } })
   expect(runGenerate(root, ['--text']).status).toBe(0)
 
   // Disabled: the owned key is removed and the claim dropped.
-  writeConfig(root, { ...settingsConfig, targets: { opencode: 'disabled' } })
+  writeConfig(root, { ...settingsConfig, harnesses: { opencode: 'disabled' } })
   expect(runGenerate(root, ['--text']).status).toBe(0)
   expect(
     parseJsonc<Record<string, unknown>>(read(root, 'opencode.json')).theme,
@@ -509,7 +509,7 @@ test('LIVE: re-enabling a target after a disabled round re-materializes the owne
   // Re-enable with the fragment's value CHANGED — the key is re-materialized from
   // the fragment's CURRENT value, a fresh proven claim.
   writeFile(root, 'base/opencode.keys.json', '{ "theme": "catppuccin" }\n')
-  writeConfig(root, { ...settingsConfig, targets: { opencode: 'enabled' } })
+  writeConfig(root, { ...settingsConfig, harnesses: { opencode: 'enabled' } })
   expect(runGenerate(root, ['--text']).status).toBe(0)
 
   const opencode = parseJsonc<Record<string, unknown>>(
@@ -547,7 +547,7 @@ test('LIVE co-hosted: one file carries BOTH an MCP server and settings keys, com
     // The SAME file (opencode.json) is an MCP owned-entry target AND a settings
     // target: the MCP surface owns the `mcp` block, settings owns `theme`.
     mcp: { linear: { url: 'https://linear.example' } },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -559,7 +559,7 @@ test('LIVE co-hosted: one file carries BOTH an MCP server and settings keys, com
   )
   // BOTH surfaces' content is present on the one file...
   expect(opencode.mcp).toMatchObject({
-    linear: { url: 'https://linear.example' },
+    servers: { linear: { url: 'https://linear.example' } },
   })
   expect(opencode.theme).toBe('tokyonight')
   // ...and the user's own key survived both splices.
@@ -617,7 +617,7 @@ test('LIVE co-hosted TOML: codex config carries an MCP server AND settings keys 
       ],
     },
     mcp: { linear: { url: 'https://linear.example' } },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -696,7 +696,7 @@ test('LIVE co-hosted TOML: a nested Codex feature table lands beside MCP and use
       ],
     },
     mcp: { linear: { url: 'https://linear.example' } },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -741,7 +741,7 @@ test('LIVE: a declined settings write is surfaced LOUDLY, never silent', () => {
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -784,7 +784,7 @@ test('LIVE: a warning-only settings run still exits 0', () => {
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -815,7 +815,7 @@ test('LIVE: a non-string keys member fails the build and writes nothing', () => 
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -842,7 +842,7 @@ const PARITY_SAMPLES: Record<
     ownedKey: 'theme',
     ownedValue: 'tokyonight',
   },
-  claudeCode: {
+  'claude-code': {
     userKey: 'model',
     userValue: 'sonnet',
     ownedKey: 'outputStyle',
@@ -874,14 +874,14 @@ const PARITY_SAMPLES: Record<
   },
 }
 
-test('LIVE cross-harness parity: every registry settings surface owns a key gated by explicit targets, the user key survives, and the settings-entries:<owner> record proves the owning surface', () => {
+test('LIVE cross-harness parity: every registry settings surface owns a key gated by explicit harnesses, the user key survives, and the settings-entries:<owner> record proves the owning surface', () => {
   // Cross-harness by construction: the SAME
   // `{ from, to, keys }` shape must resolve (format / path / reserved-key / gate)
   // for EVERY registered settings surface, JSON or TOML, not a hardcoded list of
   // paths. The cases are DERIVED from `SETTINGS_TARGETS` — the target path, owner,
   // and format come from the registry row, so a newly added settings harness is
   // covered automatically. Two things this proves beyond "the key landed":
-  //   1. the gate is driven PURELY by the explicit `targets` entry (the fixture
+  //   1. the gate is driven PURELY by the explicit `harnesses` entry (the fixture
   //      auto-detects nothing), so the write is gated, not detected;
   //   2. the lock record id is `settings-entries:<owner>` — the RIGHT owning
   //      surface owns the key, so a mis-keyed gate cannot pass on the wrong record.
@@ -924,7 +924,7 @@ test('LIVE cross-harness parity: every registry settings surface owns a key gate
         ],
       },
       // Gate purely by the explicit target for this surface's targetId.
-      targets: { [surface.targetId]: 'enabled' },
+      harnesses: { [surface.targetId]: 'enabled' },
       skills: {},
     })
 
@@ -963,7 +963,7 @@ test('LIVE cross-harness parity: every registry settings surface owns a key gate
 })
 
 test('LIVE gate over detection: an explicitly disabled harness writes no settings even when its host config is detected', () => {
-  // The gate: resolveAgentGate = explicit targets[agent] ??
+  // The gate: resolveHarnessGate = explicit harnesses[harness] ??
   // (detected ? enabled : disabled). The negative proof that the GATE, not
   // detection, is what suppresses the write: make opencode DETECTED (create its
   // global config dir under the fake HOME) yet EXPLICITLY disable it. If detection
@@ -988,7 +988,7 @@ test('LIVE gate over detection: an explicitly disabled harness writes no setting
         },
       ],
     },
-    targets: { opencode: 'disabled' },
+    harnesses: { opencode: 'disabled' },
     skills: {},
   })
 
@@ -1024,7 +1024,7 @@ test("LIVE own-all (no keys): owns the fragment's current top-level keys, tracki
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1124,7 +1124,7 @@ test('LIVE extends composition: base and child own disjoint keys of one file, an
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1156,7 +1156,7 @@ test('LIVE extends composition: base and child own disjoint keys of one file, an
         { to: 'opencode.json', drop: ['theme'] },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1211,7 +1211,7 @@ test('LIVE clean: splices only the owned settings key, keeps the user key and co
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1280,7 +1280,7 @@ test('LIVE co-hosted clean (JSON): a MANAGED MCP server and a MANAGED settings k
     },
     // The agentplan-MANAGED MCP server co-hosts the same file as the settings key.
     mcp: { linear: { url: 'https://linear.example' } },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1293,7 +1293,7 @@ test('LIVE co-hosted clean (JSON): a MANAGED MCP server and a MANAGED settings k
   expect(generated.theme).toBe('tokyonight')
   expect(generated.username).toBe('kai')
   expect(generated.mcp).toMatchObject({
-    linear: { url: 'https://linear.example' },
+    servers: { linear: { url: 'https://linear.example' } },
     userServer: { url: 'https://user.example' },
   })
 
@@ -1357,7 +1357,7 @@ test('LIVE co-hosted clean (TOML): a MANAGED MCP server and a MANAGED settings k
       ],
     },
     mcp: { linear: { url: 'https://linear.example' } },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -1431,7 +1431,7 @@ test('LIVE: an object-valued settings key is owned whole and the user key surviv
         },
       ],
     },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -1470,7 +1470,7 @@ test('LIVE: an array-valued settings key births the file with the array merged',
         },
       ],
     },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -1527,7 +1527,7 @@ test('LIVE squatter: a user key with the same name that pre-exists is preserved 
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1582,7 +1582,7 @@ test('LIVE same-value squatter round-trip: a user key that coincidentally equals
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   }
   writeConfig(root, withSettings)
@@ -1603,7 +1603,7 @@ test('LIVE same-value squatter round-trip: a user key that coincidentally equals
   // been wrongly adopted, this would remove the user's `theme` key. It must stay.
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1640,7 +1640,7 @@ test('LIVE reserved-key rejection (JSON): a settings entry targeting the co-host
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1673,7 +1673,7 @@ test('LIVE reserved-key rejection (TOML): a settings entry targeting the codex M
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -1703,7 +1703,7 @@ test('LIVE same-layer duplicate (to,key): two entries owning one key of one file
         { from: 'base/b.keys.json', to: 'opencode.json', keys: ['theme'] },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1760,7 +1760,7 @@ test('LIVE cross-layer override: a base and a child owning the same (to,key) res
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1814,7 +1814,7 @@ test('LIVE resort (JSON top-level): the user reorders the whole file around the 
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -1881,7 +1881,7 @@ test('LIVE resort (JSON inner object): the user reorders keys INSIDE a managed o
         },
       ],
     },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -1948,7 +1948,7 @@ test('LIVE resort (TOML top-level): the user reorders top-level keys/tables arou
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -2019,7 +2019,7 @@ test('LIVE resort (MCP top-level): the user reorders opencode.json top-level key
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
     mcp: { linear: { url: 'https://linear.example' } },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -2059,16 +2059,16 @@ test('LIVE resort (MCP top-level): the user reorders opencode.json top-level key
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
     mcp: { linear: { url: 'https://linear.v2' } },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
   expect(runGenerate(root, ['--text']).status).toBe(0)
   const updated = parseJsonc<Record<string, unknown>>(
     read(root, 'opencode.json'),
   )
-  expect((updated.mcp as Record<string, { url: string }>).linear.url).toBe(
-    'https://linear.v2',
-  )
+  expect(updated.mcp).toMatchObject({
+    servers: { linear: { url: 'https://linear.v2' } },
+  })
   expect(updated.username).toBe('kai')
   expect(updated.editor).toBe('vim')
 })
@@ -2090,7 +2090,7 @@ test('LIVE: a settings write reports under "Settings keys:" and is visible in --
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -2138,7 +2138,7 @@ function writePermissionsConfig(root: string): void {
         },
       ],
     },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 }
@@ -2351,7 +2351,7 @@ test('LIVE array-merge: a user-authored empty array container is not deleted on 
   // Drop the declaration entirely: teardown strips our `BaseRule`.
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -2617,7 +2617,7 @@ test('LIVE array-merge: own-all a fragment whose permissions holds arrays merges
         { from: 'base/claude.keys.json', to: '.claude/settings.json' },
       ],
     },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -2696,7 +2696,7 @@ test('LIVE array-merge: a scalar key that becomes an array across runs migrates 
         },
       ],
     },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -2726,6 +2726,54 @@ test('LIVE array-merge: a scalar key that becomes an array across runs migrates 
   expect(ownedEntryRecords(root, 'settings-entries:')).toHaveLength(0)
   expect(arrayEntryRecords(root, 'settings-array:')).toHaveLength(1)
 
+  expect(runAgentplan(root, ['doctor']).status).toBe(0)
+})
+
+test("LIVE array-merge: a key whose value drops its arrays writes the new value and keeps the user's elements", () => {
+  const root = makeTempWorkspace()
+
+  // Run 1: `permissions` contains an array, so agentplan owns it leaf by leaf.
+  writeFile(
+    root,
+    'base/claude.keys.json',
+    `${JSON.stringify({ permissions: { defaultMode: 'plan', allow: ['Bash(ls)'] } })}\n`,
+  )
+  writePermissionsConfig(root)
+  expect(runGenerate(root, ['--text']).status).toBe(0)
+
+  // The user adds their own element beside agentplan's.
+  const settingsPath = realPath.join(root, '.claude/settings.json')
+  const firstRun = parseJsonc<{ permissions: { allow: string[] } }>(
+    read(root, '.claude/settings.json'),
+  )
+  firstRun.permissions.allow.push('Read(docs)')
+  realFs.writeFileSync(settingsPath, `${JSON.stringify(firstRun, null, 2)}\n`)
+
+  // Run 2: the fragment's `permissions` no longer contains an array.
+  writeFile(
+    root,
+    'base/claude.keys.json',
+    `${JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } })}\n`,
+  )
+  expect(runGenerate(root, ['--text']).status).toBe(0)
+  // agentplan's element is gone, the user's stays, and the new mode landed.
+  expect(readPermissions(root)).toEqual({
+    defaultMode: 'acceptEdits',
+    allow: ['Read(docs)'],
+  })
+
+  // Run 3: the fragment changes again, and agentplan still owns the mode.
+  writeFile(
+    root,
+    'base/claude.keys.json',
+    `${JSON.stringify({ permissions: { defaultMode: 'default' } })}\n`,
+  )
+  const third = runGenerate(root, ['--text'])
+  expect(third.status).toBe(0)
+  expect(readPermissions(root)).toEqual({
+    defaultMode: 'default',
+    allow: ['Read(docs)'],
+  })
   expect(runAgentplan(root, ['doctor']).status).toBe(0)
 })
 
@@ -2784,7 +2832,7 @@ test('LIVE array-merge: a drifted owned scalar that the fragment turns into an a
         },
       ],
     },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -2852,7 +2900,7 @@ test('LIVE array-merge: teardown never deletes a user scalar whose value equals 
   // runs over the user's scalar. It must be left completely alone.
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -2923,10 +2971,11 @@ test('LIVE array-merge: a forged empty-hash array lock record grants no authorit
     realPath.join(root, 'agentplan.lock.json'),
     `${JSON.stringify(
       {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        instructions: { sources: [] },
         artifacts: [
           {
-            id: 'settings-array:claudeCode',
+            id: 'settings-array:claude-code',
             path: '.claude/settings.json',
             kind: 'owned-array-entries',
             paths: { '["permissions","allow"]': [] },
@@ -2942,7 +2991,7 @@ test('LIVE array-merge: a forged empty-hash array lock record grants no authorit
   // drive a strip that deletes the empty `permissions` object.
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -3068,7 +3117,7 @@ test('LIVE array-merge TOML: a datetime sibling of a merged array is preserved b
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3120,7 +3169,7 @@ test('LIVE array-merge: a top-level TOML datetime settings key is declined alone
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3164,7 +3213,7 @@ test('LIVE array-merge: a datetime added next to an owned array is preserved and
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3225,7 +3274,7 @@ test('LIVE array-merge TOML: reformatting an owned array to multi-line declines 
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
   expect(runGenerate(root, ['--text']).status).toBe(0)
@@ -3385,7 +3434,7 @@ test('LIVE array-merge TOML: an array of inline-table (object) elements declines
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
   expect(runGenerate(root, ['--text']).status).toBe(0)
@@ -3447,7 +3496,7 @@ test('LIVE array-merge: clean surgically strips an owned array element while pre
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3504,7 +3553,7 @@ test('LIVE array-merge TOML: a comment on a sibling key survives a merge', () =>
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3543,7 +3592,7 @@ test('LIVE array-merge TOML: a user-authored empty array container is not delete
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3559,7 +3608,7 @@ test('LIVE array-merge TOML: a user-authored empty array container is not delete
   // Drop the declaration entirely: teardown strips our `BaseRule`.
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3601,7 +3650,7 @@ test('LIVE array-merge TOML: an agentplan-OWNED datetime value declines (narrow 
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3651,7 +3700,7 @@ test('LIVE array-merge: a top-level datetime declines alone while sibling array-
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -3716,7 +3765,7 @@ test('LIVE array-merge: a user key named __proto__ survives merge and teardown',
   // Drop `permissions` from the config so teardown/stripNode runs over it.
   writeConfig(root, {
     sources: { instructions: [], settings: [] },
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     skills: {},
   })
 
@@ -3741,7 +3790,7 @@ function writeCodexPolicyConfig(root: string): void {
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 }
@@ -3898,7 +3947,7 @@ test('LIVE clean whole-value: a stripped settings key drops its claim, so a late
         },
       ],
     },
-    targets: { opencode: 'enabled' },
+    harnesses: { opencode: 'enabled' },
     skills: {},
   })
 
@@ -3965,7 +4014,7 @@ test('LIVE clean array: a stripped array element drops its claim, so a later use
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -4020,7 +4069,7 @@ test('LIVE settings: a scalar key that MIGRATES to a datetime keeps its ownershi
         },
       ],
     },
-    targets: { codex: 'enabled' },
+    harnesses: { codex: 'enabled' },
     skills: {},
   })
 
@@ -4079,7 +4128,7 @@ test('LIVE settings: a datetime-declined whole-value key whose value the user ED
         },
       ],
     },
-    targets: { codex: 'enabled' as const },
+    harnesses: { codex: 'enabled' as const },
     skills: {},
   }
   writeConfig(root, withDeadline)
@@ -4175,7 +4224,7 @@ test('LIVE settings: a datetime re-prove through a SYMLINKED ANCESTOR retains no
         },
       ],
     },
-    targets: { codex: 'enabled' as const },
+    harnesses: { codex: 'enabled' as const },
     skills: {},
   }
 

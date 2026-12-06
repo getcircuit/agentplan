@@ -103,7 +103,7 @@ test('non-clobber ownership holds across varied content (seeded property test)',
       userConfig: {
         $schema: './agentplan.schema.json',
         sources: { instructions: ['doc.md'] },
-        targets: { claudeCode: 'enabled' },
+        harnesses: { 'claude-code': 'enabled' },
       },
       sourceFiles: { 'doc.md': randomBody(rng) },
     })
@@ -115,7 +115,7 @@ test('non-clobber ownership holds across varied content (seeded property test)',
     const originalContent = fs.readFileSync(CLAUDE_PATH, 'utf8')
     const originalLock = JSON.parse(fs.readFileSync(LOCK_PATH, 'utf8'))
     const claudeEntry = (originalLock.artifacts ?? []).find(
-      (entry: { id?: unknown }) => entry.id === 'instructions:claudeCode',
+      (entry: { id?: unknown }) => entry.id === 'instructions:claude-code',
     )
 
     expect(claudeEntry, `seed ${seed}: CLAUDE.md must be owned`).toBeDefined()
@@ -128,7 +128,7 @@ test('non-clobber ownership holds across varied content (seeded property test)',
 
     expect(
       drift.diagnostics.find(
-        (d) => d.code === 'owned-artifact-diverged' && d.source === 'CLAUDE.md',
+        (d) => d.code === 'owned-artifact-drifted' && d.source === 'CLAUDE.md',
       ),
       `seed ${seed}: doctor must detect the byte flip as drift`,
     ).toBeDefined()

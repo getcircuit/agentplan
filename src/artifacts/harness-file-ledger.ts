@@ -1,8 +1,8 @@
 import type { ArtifactOutcome } from './materialize.ts'
 import type { OwnedArtifact } from './ledger.ts'
 
-/** The native-file variant of the ledger union, narrowed for its builder. */
-type NativeFileArtifact = Extract<OwnedArtifact, { kind: 'native-file' }>
+/** The harness-file variant of the ledger union, narrowed for its builder. */
+type HarnessFileArtifact = Extract<OwnedArtifact, { kind: 'harness-file' }>
 
 /**
  * One materialization outcome keyed by root-relative path. Mirrors the relevant
@@ -11,12 +11,12 @@ type NativeFileArtifact = Extract<OwnedArtifact, { kind: 'native-file' }>
  * how it resolved, not whether the touch was a write or a removal — that is
  * already implied by which input list the outcome arrives in.
  */
-type NativeFileOutcome = { path: string; result: ArtifactOutcome['result'] }
+type HarnessFileOutcome = { path: string; result: ArtifactOutcome['result'] }
 
 /**
- * Derives the NEXT native-file ledger from the prior ledger, this run's desired
+ * Derives the NEXT harness-file ledger from the prior ledger, this run's desired
  * records, and the per-path materialization outcomes. Pure: no filesystem, no
- * clock, no I/O. The result is the authoritative native-file section for the
+ * clock, no I/O. The result is the authoritative harness-file section for the
  * lock about to be written.
  *
  * The transition table below is keyed by path over the union of prior
@@ -38,12 +38,12 @@ type NativeFileOutcome = { path: string; result: ArtifactOutcome['result'] }
  * or exec-bit change, since the desired record already holds the new proof.
  *
  * TRADEOFF — squatter protection over crash recovery. An unowned
- * byte-identical squatter and a native file written just before a crash (pre-lock)
+ * byte-identical squatter and a harness file written just before a crash (pre-lock)
  * are indistinguishable on rerun: both are "path exists, no prior record, this run
  * adopts nothing new." This function chooses squatter protection — the
  * `none + declined -> no record` row leaves the user's pre-existing file
  * unclaimed. The cost is that a pre-lock crash can orphan a freshly created
- * native file (removable by hand); auto-recovering it would require adopting
+ * harness file (removable by hand); auto-recovering it would require adopting
  * byte-identical files, which would also silently adopt user squatters. Real
  * recovery needs a write-ahead journal, out of scope for v1. Do NOT "fix" the
  * squatter row into an adopt: it would trade this protection away.
@@ -66,15 +66,15 @@ type NativeFileOutcome = { path: string; result: ArtifactOutcome['result'] }
  *
  * @throws if any input list contains a duplicate path.
  */
-function deriveNativeFileLedger(input: {
-  prior: NativeFileArtifact[]
+function deriveHarnessFileLedger(input: {
+  prior: HarnessFileArtifact[]
   /** What the plan wanted to write this run; its proof is recorded on success. */
-  desired: NativeFileArtifact[]
+  desired: HarnessFileArtifact[]
   /** Outcome per desired path (a write). */
-  writeOutcomes: NativeFileOutcome[]
+  writeOutcomes: HarnessFileOutcome[]
   /** Outcome per prior path that had no desired write (a removal). */
-  removalOutcomes: NativeFileOutcome[]
-}): NativeFileArtifact[] {
+  removalOutcomes: HarnessFileOutcome[]
+}): HarnessFileArtifact[] {
   // Fail loud on a duplicate path within any single input list, BEFORE the
   // transition runs. Building the maps below is last-wins, so a duplicate would
   // otherwise silently resolve by input order and make ownership non-
@@ -105,7 +105,7 @@ function deriveNativeFileLedger(input: {
     ...new Set([...priorByPath.keys(), ...desiredByPath.keys()]),
   ].sort()
 
-  const next: NativeFileArtifact[] = []
+  const next: HarnessFileArtifact[] = []
   for (const path of paths) {
     const prior = priorByPath.get(path)
     const desired = desiredByPath.get(path)
@@ -150,11 +150,13 @@ function assertUniquePaths(items: { path: string }[], listName: string): void {
   const seen = new Set<string>()
   for (const item of items) {
     if (seen.has(item.path)) {
-      throw new Error(`duplicate native-file path in ${listName}: ${item.path}`)
+      throw new Error(
+        `duplicate harness-file path in ${listName}: ${item.path}`,
+      )
     }
     seen.add(item.path)
   }
 }
 
-export { deriveNativeFileLedger }
-export type { NativeFileOutcome, NativeFileArtifact }
+export { deriveHarnessFileLedger }
+export type { HarnessFileOutcome, HarnessFileArtifact }

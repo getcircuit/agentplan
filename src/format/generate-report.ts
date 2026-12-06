@@ -44,7 +44,7 @@ type GenerateReport = {
    * report 'updated', 'unchanged', or 'preserved'. Null means no canonical
    * operation was planned or executed.
    */
-  agents: 'planned' | 'updated' | 'unchanged' | 'preserved' | null
+  agentsMd: 'planned' | 'updated' | 'unchanged' | 'preserved' | null
   /**
    * Owned MCP entry rows (opencode, Gemini): one row per managed server entry,
    * in `file :: entry` form, verbed per entry ('written' | 'removed' |
@@ -72,13 +72,13 @@ type GenerateReport = {
     rootRelativePath: string
   })[]
   /** Harness surface rows: instruction bridges and skills bridge symlinks. */
-  harnessArtifacts: GenerateSurfaceRow[]
-  /** Skills runtime rows: package symlinks, proxy packages, legacy cleanup. */
+  bridgeArtifacts: GenerateSurfaceRow[]
+  /** Skills runtime rows: copied packages and proxy packages. */
   skillArtifacts: GenerateSurfaceRow[]
   /** Custom-agent rows: per-harness subagent definition files. */
   customAgentArtifacts: GenerateSurfaceRow[]
-  /** Native-file rows: whole-file harness artifacts. */
-  nativeFileArtifacts: GenerateSurfaceRow[]
+  /** Harness-file rows: whole-file harness artifacts. */
+  harnessFileArtifacts: GenerateSurfaceRow[]
 }
 
 /** Projects engine results into the structured generate report consumed by JSON and text output. */
@@ -91,7 +91,7 @@ export function buildGenerateReport(
   // On a real run, harness and skill rows come from the executor's outcomes,
   // already filtered to what actually changed. On a dry run there are no
   // outcomes, so both sections are derived from the planned operations.
-  const harnessArtifacts = result.dryRun
+  const bridgeArtifacts = result.dryRun
     ? planRowsFromOperations(harnessSurfaceOperations(result))
     : outcomeRows(applied?.harnessOutcomes ?? []).filter(
         (row) => row.state !== 'unchanged',
@@ -109,11 +109,11 @@ export function buildGenerateReport(
       )
     : outcomeRows(applied?.customAgentOutcomes ?? [])
 
-  const nativeFileArtifacts = result.dryRun
+  const harnessFileArtifacts = result.dryRun
     ? planRowsFromOperations(
-        dryRunPlans?.nativeFileOperations ?? emptyArtifactOperations(),
+        dryRunPlans?.harnessFileOperations ?? emptyArtifactOperations(),
       )
-    : outcomeRows(applied?.nativeFileOutcomes ?? [])
+    : outcomeRows(applied?.harnessFileOutcomes ?? [])
 
   // Owned MCP entries (opencode, Gemini): the executor's per-entry outcomes on
   // a real run (only the 'mcp'-surface outcomes; settings ride their own list
@@ -146,12 +146,12 @@ export function buildGenerateReport(
       (write) => write.rootRelativePath === 'AGENTS.md',
     ),
   )
-  const agents =
+  const agentsMd =
     result.dryRun && canonicalWritePlanned
       ? 'planned'
       : (applied?.agentsOutcome ?? null)
 
-  const harnessChanged = harnessArtifacts.some(
+  const harnessChanged = bridgeArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
 
@@ -177,37 +177,37 @@ export function buildGenerateReport(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
 
-  // A native-file-only change (a new/updated/removed nativeFiles pair) likewise
+  // A harness-file-only change (a new/updated/removed harnessFiles pair) likewise
   // must flip noOp: without this a run whose only change was a native source
   // edit would report "No changes" while disk changed.
-  const nativeFilesChanged = nativeFileArtifacts.some(
+  const harnessFilesChanged = harnessFileArtifacts.some(
     (row) => !HIDDEN_TEXT_SURFACE_STATES.has(row.state),
   )
 
   const noOp =
-    agents !== 'updated' &&
-    agents !== 'planned' &&
-    agents !== 'preserved' &&
+    agentsMd !== 'updated' &&
+    agentsMd !== 'planned' &&
+    agentsMd !== 'preserved' &&
     !ownedEntriesChanged &&
     !settingsEntriesChanged &&
     !harnessChanged &&
     !skillsChanged &&
     !customAgentsChanged &&
-    !nativeFilesChanged
+    !harnessFilesChanged
 
   return {
     configPath: path.resolve(configPath),
     dryRun: result.dryRun,
     incomplete: hasErrors(data.diagnostics) || data.blockedUpdates.length > 0,
     noOp,
-    agents,
+    agentsMd,
     ownedEntryArtifacts,
     settingsOwnedEntryArtifacts,
     settingsArrayMergeDeclined,
-    harnessArtifacts,
+    bridgeArtifacts,
     skillArtifacts,
     customAgentArtifacts,
-    nativeFileArtifacts,
+    harnessFileArtifacts,
   }
 }
 
@@ -441,18 +441,18 @@ export function formatGenerateReportText(report: GenerateReport): string {
     return lines.join('\n')
   }
 
-  if (report.agents === 'updated') {
+  if (report.agentsMd === 'updated') {
     lines.push('', 'AGENTS.md updated')
-  } else if (report.agents === 'planned') {
+  } else if (report.agentsMd === 'planned') {
     lines.push('', 'AGENTS.md update planned')
-  } else if (report.agents === 'preserved') {
+  } else if (report.agentsMd === 'preserved') {
     lines.push('', 'AGENTS.md preserved (ownership could not be verified)')
   }
 
-  appendSurfaceSection(lines, 'Harness surfaces:', report.harnessArtifacts)
+  appendSurfaceSection(lines, 'Bridges:', report.bridgeArtifacts)
   appendSurfaceSection(lines, 'Skills runtime:', report.skillArtifacts)
   appendSurfaceSection(lines, 'Custom agents:', report.customAgentArtifacts)
-  appendSurfaceSection(lines, 'Native files:', report.nativeFileArtifacts)
+  appendSurfaceSection(lines, 'Harness files:', report.harnessFileArtifacts)
   appendSurfaceSection(
     lines,
     'Managed MCP entries:',

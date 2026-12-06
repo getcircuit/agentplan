@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { hasErrors } from '../diagnostics.ts'
 import { doctorCustomAgents } from './doctor-custom-agents.ts'
@@ -31,14 +31,14 @@ function writeAgent(root: string, name: string): void {
   fs.writeFileSync(full, `---\nname: ${name}\ndescription: d\n---\nBody.\n`)
 }
 
-const enabled = new Set<AgentId>(['claudeCode'])
+const enabled = new Set<HarnessId>(['claude-code'])
 
 test('rejects a non-array sources.customAgents', () => {
   const root = tempRoot()
   const result = doctorCustomAgents({
     rootDir: root,
     sources: undefined,
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
     rawCustomAgentsSource: 'not-an-array',
   })
@@ -56,7 +56,7 @@ test('rejects the removed object sources.customAgents shape', () => {
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
     rawCustomAgentsSource: { global: ['.agents/agents'] },
   })
@@ -73,22 +73,49 @@ test('flags a desired agent file not yet in the lock as needing generate', () =>
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
     rawCustomAgentsSource: ['.agents/agents'],
   })
 
   const drift = result.diagnostics.find(
-    (d) => d.code === 'custom-agent-target-skipped',
+    (d) => d.code === 'custom-agent-not-generated',
   )
 
   expect(drift?.summary).toContain('not yet generated')
 })
 
-test('flags a stale lock entry whose source no longer resolves', () => {
+test("an unclaimed file at an agent path is the user's: doctor warns and points at deleting it", () => {
+  const root = tempRoot()
+
+  writeAgent(root, 'scout')
+  fs.mkdirSync(path.join(root, '.claude/agents'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.claude/agents/scout.md'), 'mine\n')
+
+  const result = doctorCustomAgents({
+    rootDir: root,
+    sources: ['.agents/agents'],
+    enabledHarnesses: enabled,
+    previousArtifacts: [],
+    rawCustomAgentsSource: ['.agents/agents'],
+  })
+
+  expect(result.diagnostics.map((d) => d.code)).not.toContain(
+    'custom-agent-not-generated',
+  )
+  expect(
+    result.diagnostics.find((d) => d.code === 'custom-agent-file-unowned'),
+  ).toMatchObject({
+    severity: 'warning',
+    source: '.claude/agents/scout.md',
+  })
+  expect(hasErrors(result.diagnostics)).toBe(false)
+})
+
+test('flags an orphaned lock record whose source no longer resolves', () => {
   const root = tempRoot()
   const stale: OwnedArtifact = {
-    id: 'custom-agent:claudeCode:gone',
+    id: 'custom-agent:claude-code:gone',
     path: '.claude/agents/gone.md',
     kind: 'file',
     contentHash: 'abc',
@@ -97,18 +124,18 @@ test('flags a stale lock entry whose source no longer resolves', () => {
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [stale],
     rawCustomAgentsSource: ['.agents/agents'],
   })
 
-  const stalediag = result.diagnostics.find(
+  const orphaned = result.diagnostics.find(
     (d) =>
-      d.code === 'custom-agent-target-skipped' &&
-      d.summary.includes('stale custom agent ownership'),
+      d.code === 'custom-agent-orphaned-record' &&
+      d.summary.includes('orphaned custom agent record'),
   )
 
-  expect(stalediag).toBeDefined()
+  expect(orphaned).toBeDefined()
 })
 
 test('reports the source-output overlap diagnostic', () => {
@@ -118,7 +145,7 @@ test('reports the source-output overlap diagnostic', () => {
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.claude/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [],
     rawCustomAgentsSource: ['.claude/agents'],
   })
@@ -135,7 +162,7 @@ test('a synced surface (lock matches desired) reports no drift', () => {
 
   writeAgent(root, 'scout')
   const locked: OwnedArtifact = {
-    id: 'custom-agent:claudeCode:scout',
+    id: 'custom-agent:claude-code:scout',
     path: '.claude/agents/scout.md',
     kind: 'file',
     contentHash: 'whatever',
@@ -144,19 +171,23 @@ test('a synced surface (lock matches desired) reports no drift', () => {
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [locked],
     rawCustomAgentsSource: ['.agents/agents'],
   })
 
   expect(
-    result.diagnostics.filter((d) => d.code === 'custom-agent-target-skipped'),
+    result.diagnostics.filter(
+      (d) =>
+        d.code === 'custom-agent-not-generated' ||
+        d.code === 'custom-agent-orphaned-record',
+    ),
   ).toEqual([])
 })
 
-test('an agent declaring surface: primary surfaces the afford notice and doctor still exits 0', () => {
+test('an agent declaring launchable: true surfaces the afford notice and doctor still exits 0', () => {
   // doctor re-runs generate, so the planner-level afford notice an invocation
-  // harness (Claude Code) attaches for surface: primary must propagate here. The
+  // harness (Claude Code) attaches for launchable: true must propagate here. The
   // synced lock entry keeps the re-plan free of drift errors, so the only
   // diagnostic is the notice, which is informational and never an error.
   const root = tempRoot()
@@ -165,10 +196,10 @@ test('an agent declaring surface: primary surfaces the afford notice and doctor 
   fs.mkdirSync(path.dirname(full), { recursive: true })
   fs.writeFileSync(
     full,
-    '---\nname: scout\ndescription: d\nsurface: primary\n---\nBody.\n',
+    '---\nname: scout\ndescription: d\nlaunchable: true\n---\nBody.\n',
   )
   const locked: OwnedArtifact = {
-    id: 'custom-agent:claudeCode:scout',
+    id: 'custom-agent:claude-code:scout',
     path: '.claude/agents/scout.md',
     kind: 'file',
     contentHash: 'whatever',
@@ -177,13 +208,13 @@ test('an agent declaring surface: primary surfaces the afford notice and doctor 
   const result = doctorCustomAgents({
     rootDir: root,
     sources: ['.agents/agents'],
-    enabledTargets: enabled,
+    enabledHarnesses: enabled,
     previousArtifacts: [locked],
     rawCustomAgentsSource: ['.agents/agents'],
   })
 
   const afford = result.diagnostics.find(
-    (d) => d.code === 'custom-agent-surface-afford',
+    (d) => d.code === 'custom-agent-launchable-afford',
   )
 
   expect(afford?.severity).toBe('notice')

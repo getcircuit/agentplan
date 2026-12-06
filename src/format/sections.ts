@@ -1,5 +1,5 @@
-import { AGENTS } from '../agents/index.ts'
-import type { ListResult } from '../list.ts'
+import { HARNESSES } from '../agents/index.ts'
+import type { HarnessListEntry, ListResult } from '../list.ts'
 import type { ListSkillsResult } from '../skills/index.ts'
 import { stdoutColor } from './colors.ts'
 
@@ -21,13 +21,13 @@ export function appendSourcesSection(
 
   const originW = 6
   const anyMatchedBy = sources.some((source) => Boolean(source.matchedBy))
-  const anyTargeted = sources.some((source) => source.targets !== undefined)
+  const anyBridgeOnly = sources.some((source) => source.harnesses !== undefined)
   const audienceW = Math.max(
     8,
     ...sources.map(
       (source) =>
-        (source.targets
-          ? audienceFormatter.format(source.targets)
+        (source.harnesses
+          ? audienceFormatter.format(source.harnesses)
           : 'universal'
         ).length,
     ),
@@ -36,14 +36,14 @@ export function appendSourcesSection(
   const header = [
     `  ${'PATH'.padEnd(pathW)}`,
     'ORIGIN'.padEnd(originW),
-    ...(anyTargeted ? ['AUDIENCE'.padEnd(audienceW)] : []),
+    ...(anyBridgeOnly ? ['AUDIENCE'.padEnd(audienceW)] : []),
     ...(anyMatchedBy ? ['MATCHED BY'] : []),
   ].join('  ')
 
   const divider = [
     `  ${'-'.repeat(pathW)}`,
     '-'.repeat(originW),
-    ...(anyTargeted ? ['-'.repeat(audienceW)] : []),
+    ...(anyBridgeOnly ? ['-'.repeat(audienceW)] : []),
     ...(anyMatchedBy ? ['-'.repeat(20)] : []),
   ].join('  ')
 
@@ -61,7 +61,7 @@ export function appendSourcesSection(
         ? stdoutColor(origin, 'blue')
         : stdoutColor(origin, 'green')
 
-    if (!anyMatchedBy && !anyTargeted) {
+    if (!anyMatchedBy && !anyBridgeOnly) {
       lines.push(`  ${sourcePath}  ${originColored}`)
       continue
     }
@@ -70,14 +70,16 @@ export function appendSourcesSection(
       ? stdoutColor(source.matchedBy, 'cyan')
       : '-'
     const audience = (
-      source.targets ? audienceFormatter.format(source.targets) : 'universal'
+      source.harnesses
+        ? audienceFormatter.format(source.harnesses)
+        : 'universal'
     ).padEnd(audienceW)
 
     lines.push(
       [
         `  ${sourcePath}`,
         originColored,
-        ...(anyTargeted ? [audience] : []),
+        ...(anyBridgeOnly ? [audience] : []),
         ...(anyMatchedBy ? [matchedBy] : []),
       ].join('  '),
     )
@@ -85,75 +87,69 @@ export function appendSourcesSection(
 }
 
 /**
- * Home-relative detection path reported alongside an undetected agent so the
- * reader sees what registry detection actually looked for. Returns the first
- * `globalConfigPaths` entry, prefixed with `~/` to make the home anchor
- * legible. Null when the agent declares no detection paths.
- *
- * `key` is an `AgentId`: both the universal-agent caller and the bridge caller
- * now key their maps by agent id.
+ * Why a harness is not enabled, shown beside its dimmed name: `disabled` when
+ * the config turns it off, otherwise the home-relative path detection looked
+ * for, prefixed with `~/` to make the home anchor legible. Null when an
+ * undetected harness declares no detection paths.
  */
-function inactiveAgentReason(key: string): string | null {
-  const agent = AGENTS.find((entry) => entry.id === key)
-  const firstPath = agent?.detection?.globalConfigPaths?.[0]
+function disabledHarnessReason(entry: HarnessListEntry): string | null {
+  if (entry.reason === 'config') return 'disabled'
+
+  const harness = HARNESSES.find((candidate) => candidate.id === entry.id)
+  const firstPath = harness?.detection?.globalConfigPaths?.[0]
 
   return firstPath ? `no ~/${firstPath}` : null
 }
 
+/** One harness name, dimmed with its reason when the harness is not enabled. */
+function harnessEntryText(entry: HarnessListEntry): string {
+  if (entry.enabled) return entry.id
+
+  const reason = disabledHarnessReason(entry)
+
+  return stdoutColor(reason ? `${entry.id} (${reason})` : entry.id, 'dim')
+}
+
 /**
- * Renders the agents block: one line for bridge harnesses (those that get a
- * generated instruction/skill bridge), one line for universal agents that
- * consume AGENTS.md natively. A dim legend above the block defines the two
- * categories the first time the reader meets them; inactive or undetected
- * names are dimmed in place with the searched detection path so the reader
- * sees both the full menu of agents the workspace supports AND why each
- * absent entry is absent.
+ * Renders the harnesses block: one line for harnesses with a bridge (a
+ * generated instruction or skills bridge), one line for harnesses that read
+ * AGENTS.md natively. A dim legend above the block defines the two categories
+ * the first time the reader meets them; harnesses that are not enabled are
+ * dimmed in place with the reason, so the reader sees both every harness the
+ * project supports AND why each absent entry is absent.
  */
 export function appendHarnessesSection(
   lines: string[],
   result: ListResult,
 ): void {
-  const bridgeEntries = Object.entries(result.harnesses).map(
-    ([name, harness]) => {
-      if (harness.active) return name
-      const reason = inactiveAgentReason(name)
-      const label = reason ? `${name} (${reason})` : name
+  const bridged = result.harnesses
+    .filter((entry) => entry.bridge !== 'none')
+    .map(harnessEntryText)
+  const native = result.harnesses
+    .filter((entry) => entry.bridge === 'none')
+    .map(harnessEntryText)
 
-      return stdoutColor(label, 'dim')
-    },
-  )
-
-  const universalEntries = result.universalAgents.map((agent) => {
-    if (agent.detected) return agent.id
-    const reason = inactiveAgentReason(agent.id)
-    const label = reason ? `${agent.id} (${reason})` : agent.id
-
-    return stdoutColor(label, 'dim')
-  })
-
-  if (bridgeEntries.length === 0 && universalEntries.length === 0) {
+  if (bridged.length === 0 && native.length === 0) {
     return
   }
 
   lines.push(
     stdoutColor(
-      'Agents: bridges write a per-tool file; universal agents read AGENTS.md.',
+      'Harnesses: a bridge is a per-harness copy of AGENTS.md or link to .agents/skills; the others read AGENTS.md directly.',
       'dim',
     ),
   )
 
-  if (bridgeEntries.length > 0) {
-    lines.push(`${stdoutColor('Bridges:', 'bold')} ${bridgeEntries.join(', ')}`)
+  if (bridged.length > 0) {
+    lines.push(`${stdoutColor('Bridged:', 'bold')} ${bridged.join(', ')}`)
   }
 
-  if (universalEntries.length > 0) {
-    lines.push(
-      `${stdoutColor('Universal:', 'bold')} ${universalEntries.join(', ')}`,
-    )
+  if (native.length > 0) {
+    lines.push(`${stdoutColor('Native:', 'bold')} ${native.join(', ')}`)
   }
 }
 
-/** Renders one line per declared MCP server: `name -> targets` or `name (disabled)`. */
+/** Renders one line per declared MCP server: `name -> harnesses` or `name (disabled)`. */
 function appendMcpServerLines(lines: string[], result: ListResult): void {
   for (const server of result.mcp.servers) {
     if (!server.enabled) {
@@ -161,9 +157,9 @@ function appendMcpServerLines(lines: string[], result: ListResult): void {
       continue
     }
 
-    const targets = server.materializedTargets.join(', ')
+    const harnesses = server.materializedHarnesses.join(', ')
 
-    lines.push(`  ${server.name} -> ${targets}`)
+    lines.push(`  ${server.name} -> ${harnesses}`)
   }
 }
 
@@ -194,23 +190,23 @@ export function appendMcpSectionText(
 }
 
 /**
- * Renders the Native files section: one line per whole-file harness artifact
+ * Renders the Harness files section: one line per whole-file harness artifact
  * agentplan owns, each an `(exec)`-marked path when its exec bit is
- * recorded. Nothing is printed when no native files are owned, so a workspace
- * with no `sources.files` shows no empty header. Without this section a
- * configured `sources.files` pair leaves no trace in `agentplan list` text even
+ * recorded. Nothing is printed when no harness files are owned, so a workspace
+ * with no `sources.harnessFiles` shows no empty header. Without this section a
+ * configured `sources.harnessFiles` pair leaves no trace in `agentplan list` text even
  * though it reaches the JSON.
  */
-export function appendNativeFilesSection(
+export function appendHarnessFilesSection(
   lines: string[],
   result: ListResult,
 ): void {
-  if (result.nativeFiles.length === 0) {
+  if (result.harnessFiles.length === 0) {
     return
   }
 
-  lines.push('', stdoutColor('Native files:', 'bold'))
-  for (const file of result.nativeFiles) {
+  lines.push('', stdoutColor('Harness files:', 'bold'))
+  for (const file of result.harnessFiles) {
     const marker = file.executable ? ` ${stdoutColor('(exec)', 'dim')}` : ''
     lines.push(`  ${file.path}${marker}`)
   }
@@ -230,18 +226,14 @@ function summarizeNames(names: string[]): string {
 }
 
 /**
- * Groups enabled scoped skills by their repo prefix and renders the top three
- * repos by count as `repo (count)`, then `+n more repos`. A scoped skill's
- * repo is the namespace before the first `:` in its source.
+ * Groups enabled scoped skills by their scope folder and renders the top three
+ * by count as `repo (count)`, then `+n more repos`.
  */
-function summarizeScopedRepos(
-  scopedSkills: Array<{ source?: string }>,
-): string {
+function summarizeScopedRepos(scopedSkills: Array<{ scope?: string }>): string {
   const countsByRepo = new Map<string, number>()
 
   for (const skill of scopedSkills) {
-    const repo =
-      typeof skill.source === 'string' ? skill.source.split(':')[0] : ''
+    const repo = skill.scope ?? ''
 
     if (!repo) continue
     countsByRepo.set(repo, (countsByRepo.get(repo) ?? 0) + 1)
@@ -268,7 +260,7 @@ function summarizeScopedRepos(
  * Renders the Skills section from the summary in ListResult plus, when
  * available, the full inventory used only to name a few representative skills.
  * Disabled skills are counted, never named. Degrades to a dim note when the
- * skills lock was missing or unreadable.
+ * skill inventory could not be read.
  */
 export function appendSkillsSection(
   lines: string[],
@@ -280,7 +272,7 @@ export function appendSkillsSection(
   if (!result.skills) {
     lines.push(
       stdoutColor(
-        'Skills: not generated yet (run agentplan skills generate)',
+        'Skills: unavailable, the config or skill sources could not be read (run agentplan doctor)',
         'dim',
       ),
     )

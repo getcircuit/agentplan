@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { expect, test } from 'vitest'
-import type { Agent } from '../src/agents/contract.ts'
+import type { Harness } from '../src/agents/contract.ts'
 import {
   markedBlock,
   markedCustomAgentSupportBlock,
@@ -46,7 +46,7 @@ test('README support tables match the registry-rendered tables', () => {
 })
 
 test('the support table renders every same-kind surface instead of selecting the first', () => {
-  const synthetic: Agent = {
+  const synthetic: Harness = {
     id: 'pi',
     label: 'Synthetic',
     detection: null,

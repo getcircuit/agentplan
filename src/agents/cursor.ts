@@ -1,5 +1,5 @@
 import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
-import { defineAgent } from './define-agent.ts'
+import { defineHarness } from './define-agent.ts'
 import { MCP_SERVERS_CONTAINER_KEY, mapMcpServersEntry } from './mcp-servers.ts'
 import { field, unsupported } from '../custom-agents/trait-bindings.ts'
 
@@ -19,7 +19,7 @@ import { field, unsupported } from '../custom-agents/trait-bindings.ts'
  * options are passed. A disabled server maps to `undefined` (omitted): Cursor
  * has no in-file disabled stub.
  */
-export const agent = defineAgent({
+export const harness = defineHarness({
   id: 'cursor',
   label: 'Cursor',
   detection: {
@@ -50,12 +50,12 @@ export const agent = defineAgent({
         traits: {
           name: field('name'),
           description: field('description'),
-          surface: unsupported(),
+          launchable: unsupported(),
           readonly: field('readonly'),
         },
-        reads: ['claudeCode', 'codex'],
+        reads: ['claude-code', 'codex'],
       },
     ],
-    nativeFiles: [{ root: '.cursor' }],
+    harnessFiles: [{ root: '.cursor' }],
   },
 })

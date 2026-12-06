@@ -25,7 +25,7 @@ test.each([0o600, 0o644])(
       configPath,
       JSON.stringify({
         sources: { instructions: [] },
-        targets: { claudeCode: 'enabled', codex: 'enabled' },
+        harnesses: { 'claude-code': 'enabled', codex: 'enabled' },
         mcp: { docs: { command: 'node', args: ['docs.js'] } },
       }),
     )

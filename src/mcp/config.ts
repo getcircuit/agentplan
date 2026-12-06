@@ -12,8 +12,8 @@ type McpConfigResolution =
   | { ok: false; errors: ValidationIssue[]; source: 'base' | 'merged' }
 
 // In v2 `mcp` is a bare server map. The merge replaces whole base servers with
-// user servers (with the `{ enabled: true }` re-enable stub), then validates the
-// flattened map. Root `targets` resolves separately in gate-config.
+// user servers (except for enablement-only overrides), then validates the
+// flattened map. Root `harnesses` resolves separately in gate-config.
 function resolveMcpConfig(
   baseValue: unknown,
   userValue: unknown,
@@ -25,7 +25,11 @@ function resolveMcpConfig(
   }
 
   const mergedResult = validateMcpConfig(
-    mergeRawMcpConfig(baseValue, userValue),
+    isRecord(baseValue) && isRecord(userValue)
+      ? mergeRawServers(baseValue, userValue)
+      : userValue === undefined
+        ? baseValue
+        : userValue,
   )
 
   if (!mergedResult.ok) {
@@ -44,7 +48,7 @@ function resolveMcpConfig(
 }
 
 /**
- * A user override carrying extra fields next to `enabled: true` replaces the
+ * A user override carrying extra fields next to `enabled` replaces the
  * whole base entry by design, which can then fail validation. Point at the
  * actual mistake: the override dropped the connection field the base carried.
  */
@@ -67,38 +71,30 @@ function withPartialOverrideHints(
     if (
       baseValue[name] === undefined ||
       !isRecord(userServer) ||
-      userServer.enabled !== true
+      typeof userServer.enabled !== 'boolean'
     ) {
       return error
     }
 
     return {
       ...error,
-      message: `${error.message} (a server override replaces the whole base entry; restate the full server, or use { "enabled": true } alone to re-enable it)`,
+      message: `${error.message} (a server override replaces the whole base entry; restate the full server, or set only "enabled" and "timeoutMs" to keep its connection settings)`,
     }
   })
 }
 
-function mergeRawMcpConfig(baseValue: unknown, userValue: unknown): unknown {
-  return mergeRawServers(baseValue, userValue)
-}
-
-function mergeRawServers(baseValue: unknown, userValue: unknown): unknown {
-  if (userValue === undefined) {
-    return baseValue
-  }
-
-  if (!isRecord(baseValue) || !isRecord(userValue)) {
-    return userValue
-  }
-
+/** Folds a later raw server map over the previous map. */
+function mergeRawServers(
+  baseValue: Record<string, unknown>,
+  userValue: Record<string, unknown>,
+): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...baseValue }
 
   for (const [serverName, userServer] of Object.entries(userValue)) {
     const baseServer = baseValue[serverName]
 
-    if (isEnabledOnlyServer(userServer) && baseServer !== undefined) {
-      merged[serverName] = { ...baseServer, enabled: true }
+    if (isEnablementOverride(userServer) && isRecord(baseServer)) {
+      merged[serverName] = { ...baseServer, ...userServer }
       continue
     }
 
@@ -108,11 +104,20 @@ function mergeRawServers(baseValue: unknown, userValue: unknown): unknown {
   return merged
 }
 
-function isEnabledOnlyServer(value: unknown): boolean {
+/**
+ * True when a server value sets `enabled`, and optionally `timeoutMs`, and
+ * nothing else. Such a value overrides those fields of the base server with
+ * the same name and keeps its connection settings.
+ */
+function isEnablementOverride(
+  value: unknown,
+): value is { enabled: boolean; timeoutMs?: unknown } {
   return (
-    isRecord(value) && Object.keys(value).length === 1 && value.enabled === true
+    isRecord(value) &&
+    typeof value.enabled === 'boolean' &&
+    Object.keys(value).every((key) => key === 'enabled' || key === 'timeoutMs')
   )
 }
 
-export { resolveMcpConfig }
+export { mergeRawServers, resolveMcpConfig }
 export type { McpConfigResolution }

@@ -70,7 +70,7 @@
       <button
         type="button"
         class="btn normal danger"
-        onclick={() => store.removeInstructionSource(source.path, source.targets)}
+        onclick={() => store.removeInstructionSource(source.path, source.harnesses)}
       >
         Remove
       </button>
@@ -79,8 +79,8 @@
 </DetailHeader>
 
 <div class="body">
-  {#if source.targets}
-    <p class="muted">Targets {source.targets.join(', ')} instruction bridges.</p>
+  {#if source.harnesses}
+    <p class="muted">Feeds only the {source.harnesses.join(', ')} instruction files, not AGENTS.md.</p>
   {/if}
   {#if matched.length === 0}
     <p class="muted">This pattern contributes no content right now.</p>

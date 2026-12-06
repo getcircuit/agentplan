@@ -2,18 +2,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  isAgentInstalled,
+  isHarnessInstalled,
   planHarnessArtifacts,
   resolveHarnesses,
 } from './harnesses.ts'
 import type { HarnessResolution } from './harnesses.ts'
 import {
-  AGENTS,
-  AGENT_IDS,
+  HARNESSES,
+  HARNESS_IDS,
   assertRegistryWritePathsContained,
   mcpSurfaces,
 } from './agents/index.ts'
-import type { AgentId } from './agents/contract.ts'
+import type { HarnessId } from './agents/contract.ts'
 import { configLayer, loadInheritedConfig } from './declared-config.ts'
 import type {
   ConfigLayer,
@@ -22,35 +22,44 @@ import type {
 } from './declared-config.ts'
 import { renderInstructions, resolveInstructions } from './instructions.ts'
 import type { InstructionContents, InstructionMatch } from './instructions.ts'
-import { instructionSourceSchema } from './instruction-config.ts'
-import type { InstructionConfigEntry } from './instruction-config.ts'
-import { hasErrors, warning as diagWarning } from './diagnostics.ts'
+import {
+  error as diagError,
+  hasErrors,
+  warning as diagWarning,
+} from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
-import { resolveAgentGate } from './gate.ts'
-import type { TargetPreference } from './gate.ts'
-import { resolveRootTargets } from './gate-config.ts'
-import { planMcpOrphanRemovals } from './mcp/materialize.ts'
+import { resolveHarnessGate } from './gate.ts'
+import type { HarnessPreference } from './gate.ts'
+import { resolveRootHarnesses } from './gate-config.ts'
 import {
   buildOwnedEntryMcpPlan,
   projectOwnedEntryMcpTargets,
 } from './mcp/owned-entry-planner.ts'
 import type { OwnedEntryTargetProjection } from './mcp/owned-entry-planner.ts'
-import { migrateOwnedEntryLock } from './mcp/owned-entry-migration.ts'
-import { readUnifiedMcpOwnership } from './mcp/targets.ts'
-import { isContainedRelativePath } from './artifacts/ledger.ts'
-import type { ArtifactLedgerRecord, OwnedArtifact } from './artifacts/ledger.ts'
+import { emptyOperations } from './artifacts/materialize.ts'
+import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './artifacts/surface-plan.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import type { McpConfig } from './mcp/validator.ts'
 import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
-import type { Lock, ResolvedInstructionSource } from './lock.ts'
-import { isRecord, parseJsonc } from './validation.ts'
 import {
-  skillPreferenceKeyPatternSource,
-  skillPreferenceValues,
-} from './user-config-contract.ts'
-import { validateUserConfigShape } from './config-shape.ts'
+  FOREIGN_LOCK_DETAIL,
+  foreignLockVersionText,
+  LOCK_SCHEMA_VERSION,
+  newerLockRefusal,
+  readLock,
+  unreadableLockRefusal,
+} from './lock.ts'
+import type { Lock, ResolvedInstructionSource } from './lock.ts'
+import { parseJsonc } from './validation.ts'
+import type { UserConfig } from './user-config-contract.ts'
+import { parseUserConfig } from './config-shape.ts'
+import {
+  lock1xTakeoverDetail,
+  takeOverLock1x,
+} from './upgrade-from-1x/lock-1x.ts'
+import userConfigJsonSchema from './user-config.schema.json' with { type: 'json' }
 
 // Types
 
@@ -62,7 +71,7 @@ type GeneratorOptions = {
    * read paths (doctor, list) that already detect for their own surfaces do not
    * re-probe the filesystem inside generate. Omit to detect here.
    */
-  detectedTargets?: Set<AgentId>
+  detectedHarnesses?: Set<HarnessId>
   /**
    * Pre-parsed, pre-validated user config, threaded by `generateWorkspace` so a
    * single full-generate run reads `agentplan.jsonc` exactly once and every
@@ -87,26 +96,22 @@ type GeneratorContext = {
 type ResolvedConfig = {
   instructionSources: InstructionSource[]
   instructionExclusions: InstructionExclusion[]
-  /** The unified root gate, keyed by AgentId, validated and merged. */
-  targets: Record<string, TargetPreference>
+  /** The unified root gate, keyed by HarnessId, validated and merged. */
+  harnesses: Record<string, HarnessPreference>
   mcp: McpConfig
 }
 
 type PackageCapabilityPlan = {
   harnesses: Record<string, HarnessResolution>
-  /** Targets whose harness was detected as installed on this machine. */
-  detectedTargets: Set<AgentId>
+  /** Harnesses detected as installed on this machine. */
+  detectedHarnesses: Set<HarnessId>
 }
 
 type McpCapabilityPlan = {
   configPath: string
   mcp: McpConfig
-  /**
-   * Retired whole-file MCP lock claims scheduled for cleanup. No MCP surface
-   * owns a whole file any longer; doctor reports these and generate
-   * removes them.
-   */
-  orphanedMcpArtifacts: ArtifactLedgerRecord[]
+  /** The root `harnesses` gate, validated and merged over the `extends` chain. */
+  harnesses: Record<string, HarnessPreference>
   /**
    * Owned-entry surface projections (opencode, Gemini, ...). Every MCP surface
    * is owned-entry, so list and report views read desired/materialized state
@@ -142,55 +147,28 @@ type GenerateResult = {
   surfacePlans: SurfacePlan[]
   /** Normalized MCP config after base/user resolution. */
   mcp: McpConfig
-  /**
-   * Retired whole-file MCP lock claims this run schedules for removal (a surface
-   * that once owned a whole file and no longer exists). Empty in the common case.
-   */
-  orphanedMcpArtifacts: ArtifactLedgerRecord[]
   /** Whether the user config file was created because it was missing. */
   configCreated: boolean
   /** Default config content when configCreated is true. */
   defaultConfigContent: string | null
-  /** Agent ids whose harness was detected installed, for surfaces gated on detection. */
-  detectedTargets: Set<AgentId>
-  /** Agent ids the root `targets` gate explicitly set to disabled. */
-  disabledTargets: Set<string>
+  /** Harness ids whose tool was detected installed, for surfaces gated on detection. */
+  detectedHarnesses: Set<HarnessId>
+  /** Harness ids the root `harnesses` gate explicitly set to disabled. */
+  disabledHarnesses: Set<string>
   /**
-   * The resolved enabled-harness set: for every agent id, resolveAgentGate's
-   * verdict (explicit `targets.<id> = "enabled"` wins over detection; explicit
+   * The resolved enabled-harness set: for every harness id, resolveHarnessGate's
+   * verdict (explicit `harnesses.<id> = "enabled"` wins over detection; explicit
    * "disabled" loses; otherwise detection decides). The custom-agents surface
    * gates on THIS so an explicitly enabled but undetected harness still
    * materializes and still counts as a cross-reader for conflict detection.
    */
-  enabledTargets: Set<AgentId>
-}
-
-/** Sources section shape — shared between base and user configs. */
-type SourcesConfig = {
-  instructions?: InstructionConfigEntry[]
-  skills?: {
-    global?: string[]
-    scoped?: string[]
-  }
-  customAgents?: string[]
-}
-
-/**
- * A skill preference value as it appears in the user config. The string union
- * mirrors the runtime contract `generateSkills` enforces (`validateSkillPreferences`
- * is the boundary that rejects anything else); declaring it here lets the parsed
- * snapshot flow into the skill generator without a cast.
- */
-type SkillPreferenceValue = 'disabled' | 'enabled' | `file:${string}`
-
-/** User config shape after JSONC parsing. */
-type UserConfig = {
-  $schema?: string
-  extends?: string | string[]
-  sources?: SourcesConfig
-  skills?: Record<string, SkillPreferenceValue>
-  targets?: unknown
-  mcp?: unknown
+  enabledHarnesses: Set<HarnessId>
+  /**
+   * The prior ownership records this run planned against: the current lock's,
+   * or those taken over from an older lock. The surfaces generateWorkspace
+   * plans outside this function read these too, so every surface agrees.
+   */
+  previousArtifacts: OwnedArtifact[]
 }
 
 // Utilities
@@ -202,11 +180,37 @@ function resolveContextPath(ctx: GeneratorContext, filePath: string): string {
   return resolveUserPath(ctx.rootDir, filePath)
 }
 
-function readJsonc<T>(ctx: GeneratorContext, filePath: string): T | null {
-  const absolutePath = resolveContextPath(ctx, filePath)
+/**
+ * Reads the user config file through the read schema, or returns null when the
+ * file is absent. Throws a UserFacingError naming every shape problem.
+ */
+function readUserConfigFile(ctx: GeneratorContext): UserConfig | null {
+  const absolutePath = resolveContextPath(ctx, ctx.userConfigPath)
 
   if (!fs.existsSync(absolutePath)) return null
-  return parseJsonc<T>(fs.readFileSync(absolutePath, 'utf8'))
+
+  return userConfigFromText(
+    fs.readFileSync(absolutePath, 'utf8'),
+    ctx.userConfigPath,
+  )
+}
+
+/**
+ * Parses user config text and checks it against the read schema. Throws a
+ * UserFacingError naming every shape problem, attributed to `configPath`.
+ */
+function userConfigFromText(text: string, configPath: string): UserConfig {
+  const { config, diagnostics } = parseUserConfig(parseJsonc<unknown>(text))
+
+  if (config === null) {
+    const summary = diagnostics.map((d) => d.summary).join('\n')
+
+    throw new UserFacingError(
+      `invalid agentplan config in ${configPath}\n${summary}`,
+    )
+  }
+
+  return config
 }
 
 /**
@@ -222,35 +226,18 @@ function resolveExistingUserConfig(
     return snapshot.exists ? snapshot.config : null
   }
 
-  return readJsonc<UserConfig>(ctx, ctx.userConfigPath)
+  return readUserConfigFile(ctx)
 }
 
 // Config loading and merging
 
 function loadUserConfig(ctx: GeneratorContext): UserConfig {
-  const config = readJsonc<UserConfig>(ctx, ctx.userConfigPath)
-
-  if (!config) {
-    return { sources: { instructions: [] } }
-  }
-
-  const shapeDiagnostics: Diagnostic[] = []
-
-  validateUserConfigShape(config, shapeDiagnostics)
-  if (shapeDiagnostics.length > 0) {
-    const summary = shapeDiagnostics.map((d) => d.summary).join('\n')
-
-    throw new UserFacingError(
-      `invalid agentplan config in ${ctx.userConfigPath}\n${summary}`,
-    )
-  }
-
-  return config
+  return readUserConfigFile(ctx) ?? { sources: { instructions: [] } }
 }
 
 /**
  * Merges base and user config. Instruction sources are concatenated and
- * deduplicated. Skill sources are merged per category. The root `targets` gate
+ * deduplicated. Skill sources are merged per category. The root `harnesses` gate
  * and the `mcp` server map are merged with user values overriding base values
  * per key, then validated.
  */
@@ -261,18 +248,18 @@ function resolveConfig(
 ): ResolvedConfig {
   const user = configLayer(userConfig)
 
-  const targetsResult = resolveRootTargets(
-    inherited.targets,
-    userConfig.targets,
+  const harnessesResult = resolveRootHarnesses(
+    inherited.harnesses,
+    userConfig.harnesses,
   )
 
-  if (!targetsResult.ok) {
+  if (!harnessesResult.ok) {
     throw configResolutionError(
       ctx,
       userConfig,
-      targetsResult.source,
-      targetsResult.errors,
-      'targets',
+      harnessesResult.source,
+      harnessesResult.errors,
+      'harnesses',
     )
   }
 
@@ -294,15 +281,17 @@ function resolveConfig(
       ...inherited.instructionExclusions,
       ...user.instructionExclusions,
     ],
-    targets: targetsResult.value,
+    harnesses: harnessesResult.value,
     mcp: mcpResult.value,
   }
 }
 
 /**
- * Loads the inherited config for a read-only command such as `list` or the
- * dashboard. A missing or malformed base becomes a warning and its content is
- * skipped, so the command still shows the rest. Writing commands use
+ * Loads the inherited config for a read-only view such as the dashboard or the
+ * MCP plan `list` reports. A missing or rejected base becomes a warning and its
+ * content is skipped, so the view still shows the rest. The CLI commands that
+ * read bases fail on such a base before they get here (see
+ * `inheritedConfigDiagnostics`); writing commands use
  * `loadValidatedInheritedConfig`, which rejects the same config.
  */
 function loadInheritedConfigForReading(
@@ -325,11 +314,13 @@ function loadInheritedConfigForReading(
 }
 
 /**
- * Returns a warning for each extends base the config declares that is missing
- * or malformed. Read-only commands use it to name a broken base even when no
- * lock exists yet. Returns nothing when the config itself cannot be read.
+ * Returns the diagnostics for the extends bases a config declares, at their
+ * own severity: an error for each base that is missing, malformed or rejected
+ * by the config shape check, and a warning for a truncated extends chain.
+ * Commands that read bases fail on an error here, as generate does. Returns
+ * nothing when the config itself cannot be read.
  */
-function inheritedConfigWarnings(configPath: string): Diagnostic[] {
+function inheritedConfigDiagnostics(configPath: string): Diagnostic[] {
   const ctx: GeneratorContext = {
     rootDir: path.dirname(path.resolve(configPath)),
     userConfigPath: path.resolve(configPath),
@@ -343,9 +334,99 @@ function inheritedConfigWarnings(configPath: string): Diagnostic[] {
   }
 
   const diagnostics: Diagnostic[] = []
-  loadInheritedConfigForReading(ctx, userConfig.extends, diagnostics)
+  loadInheritedConfig(ctx.rootDir, userConfig.extends, diagnostics)
 
   return diagnostics
+}
+
+/**
+ * Checks that a parsed config's root `harnesses` gate and `mcp` servers
+ * resolve over its extends bases, as generate requires before it plans.
+ * Returns one error for each section that does not resolve, naming the file
+ * that carries the problem. A base that fails to load contributes nothing
+ * here; {@link inheritedConfigDiagnostics} reports it.
+ */
+function resolvedConfigDiagnostics(
+  configPath: string,
+  userConfig: UserConfig,
+): Diagnostic[] {
+  const ctx: GeneratorContext = {
+    rootDir: path.dirname(path.resolve(configPath)),
+    userConfigPath: path.resolve(configPath),
+  }
+  const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends, [])
+  const diagnostics: Diagnostic[] = []
+  const harnesses = resolveRootHarnesses(
+    inherited.harnesses,
+    userConfig.harnesses,
+  )
+
+  if (!harnesses.ok) {
+    const { message } = configResolutionError(
+      ctx,
+      userConfig,
+      harnesses.source,
+      harnesses.errors,
+      'harnesses',
+    )
+
+    diagnostics.push(diagError('config-harnesses-invalid', message))
+  }
+
+  const mcp = resolveMcpConfig(inherited.mcp, userConfig.mcp)
+
+  if (!mcp.ok) {
+    const { message } = configResolutionError(
+      ctx,
+      userConfig,
+      mcp.source,
+      mcp.errors,
+      'MCP config',
+    )
+
+    diagnostics.push(diagError('mcp-config-invalid', message))
+  }
+
+  return diagnostics
+}
+
+/**
+ * Returns every reason generate would reject a config before planning: its
+ * extends bases ({@link inheritedConfigDiagnostics}), then, when they load,
+ * its `harnesses` and `mcp` sections ({@link resolvedConfigDiagnostics}).
+ * Returns nothing when the config itself cannot be read.
+ */
+function configContractDiagnostics(configPath: string): Diagnostic[] {
+  const ctx: GeneratorContext = {
+    rootDir: path.dirname(path.resolve(configPath)),
+    userConfigPath: path.resolve(configPath),
+  }
+  let userConfig: UserConfig
+
+  try {
+    userConfig = loadUserConfig(ctx)
+  } catch {
+    return []
+  }
+
+  const diagnostics: Diagnostic[] = []
+
+  loadInheritedConfig(ctx.rootDir, userConfig.extends, diagnostics)
+  if (hasErrors(diagnostics)) return diagnostics
+
+  return [...diagnostics, ...resolvedConfigDiagnostics(configPath, userConfig)]
+}
+
+/**
+ * Returns {@link inheritedConfigDiagnostics} as warnings, for the dashboard
+ * and the `list` report, which show a broken base as an issue next to the
+ * rest of the state.
+ */
+function inheritedConfigWarnings(configPath: string): Diagnostic[] {
+  return inheritedConfigDiagnostics(configPath).map((diagnostic) => ({
+    ...diagnostic,
+    severity: 'warning',
+  }))
 }
 
 function loadValidatedInheritedConfig(
@@ -402,29 +483,29 @@ function configResolutionError(
 
 function buildPackageCapabilityPlan(
   resolved: ResolvedConfig,
-  detectedTargets: Set<AgentId>,
+  detectedHarnesses: Set<HarnessId>,
 ): PackageCapabilityPlan {
   return {
-    harnesses: resolveHarnesses(resolved.targets, detectedTargets),
-    detectedTargets,
+    harnesses: resolveHarnesses(resolved.harnesses, detectedHarnesses),
+    detectedHarnesses,
   }
 }
 
 /**
- * Probes which harnesses appear installed on this machine, keyed by agent id.
- * Detection is per-agent, independent of which surfaces an agent owns: a
+ * Probes which harnesses appear installed on this machine, keyed by harness id.
+ * Detection is per-harness, independent of which surfaces a harness owns: a
  * harness with only an instruction bridge must be detectable too. The
- * MCP planner gates each surface by its agent's `targetId`, so this per-agent
+ * MCP planner gates each surface by its harness's `targetId`, so this per-harness
  * set drives detection defaults directly. This is the single place generation
  * reads the host filesystem for detection; the registry and the planner stay
  * free of host-fs probing.
  */
-function detectInstalledTargets(): Set<AgentId> {
-  const detected = new Set<AgentId>()
+function detectInstalledHarnesses(): Set<HarnessId> {
+  const detected = new Set<HarnessId>()
 
-  for (const agent of AGENTS) {
-    if (isAgentInstalled(agent.detection)) {
-      detected.add(agent.id)
+  for (const harness of HARNESSES) {
+    if (isHarnessInstalled(harness.detection)) {
+      detected.add(harness.id)
     }
   }
 
@@ -434,21 +515,18 @@ function detectInstalledTargets(): Set<AgentId> {
 // Lock
 
 /**
- * Assembles the unified instruction lock from resolved sources and harness
- * state. The unified `artifacts[]` ledger carries every surface's ownership: any
- * carried-forward MCP records lead (a deferred owned-entry migration whose file
- * did not parse this run), then the harness skill bridge symlinks. Apply derives
- * instruction file claims from execution outcomes and appends them alongside
- * owned-entry MCP, skills, and custom-agent entries.
+ * Assembles the unified instruction lock from resolved sources and the bridge
+ * ledger. The unified `artifacts[]` ledger carries every surface's ownership:
+ * this run's skill bridge symlinks lead, and apply derives instruction file
+ * claims from execution outcomes and appends them alongside owned-entry MCP,
+ * skills, and custom-agent entries.
  */
 function buildLock(
   resolvedSources: InstructionMatch[],
-  harnesses: Record<string, HarnessResolution>,
   harnessLedger: OwnedArtifact[],
-  mcpCarryForwardLedger: OwnedArtifact[],
 ): Lock {
   return {
-    schemaVersion: 1,
+    schemaVersion: LOCK_SCHEMA_VERSION,
     instructions: {
       sources: resolvedSources.map((source) => {
         const entry: ResolvedInstructionSource = {
@@ -459,106 +537,89 @@ function buildLock(
         if (source.matchedBy) {
           entry.matchedBy = source.matchedBy
         }
-        if (source.targets) {
-          entry.targets = source.targets
+        if (source.harnesses) {
+          entry.harnesses = source.harnesses
         }
 
         return entry
       }),
     },
-    harnesses: Object.fromEntries(
-      Object.entries(harnesses).map(([name, resolution]) => [
-        name,
-        { active: resolution.active, reason: resolution.reason },
-      ]),
-    ),
-    artifacts: [...mcpCarryForwardLedger, ...harnessLedger],
+    artifacts: [...harnessLedger],
   }
 }
 
 /**
- * Reads and parses the lock document once. The readers below
- * (`readPreviousOwnedArtifacts` and `readUnifiedMcpOwnership`) extract their
- * sections from this single parse instead of each reopening and reparsing the
- * file. Returns null when the lock is missing or unparseable; callers degrade to
- * their empty result exactly as a per-reader read failure did before.
+ * The prior lock's ownership as this run may use it. A lock this version wrote
+ * grants its records. An older lock adds a `lock-schema-version` warning and
+ * grants the records src/upgrade-from-1x translates from it, each proved by
+ * what is on disk now so this run overwrites it, or none when it translates
+ * nothing. An unreadable lock or one a newer agentplan wrote throws a
+ * {@link UserFacingError} before anything is planned, because this run would
+ * replace it with a lock that drops every record it held.
+ *
+ * `trustsGeneratedHeader` is true only when there is no lock at all. Once a
+ * lock exists, only its records prove ownership: a header-marked file it does
+ * not record may hold the user's edits, and a fresh lock written by this run
+ * would otherwise turn the header into proof on the next run.
  */
-function readLockDocument(ctx: GeneratorContext): unknown {
+function previousOwnership(
+  ctx: GeneratorContext,
+  diagnostics: Diagnostic[],
+): { artifacts: OwnedArtifact[]; trustsGeneratedHeader: boolean } {
   const lockPath = siblingGeneratedPath(ctx.userConfigPath, 'lock.json')
+  const read = readLock(lockPath)
 
-  if (!fs.existsSync(lockPath)) return null
-  try {
-    return JSON.parse(fs.readFileSync(lockPath, 'utf8')) as unknown
-  } catch {
-    return null
+  if (read.status === 'unreadable') {
+    throw new UserFacingError(
+      `${unreadableLockRefusal(lockPath)} No files were written.`,
+    )
+  }
+  if (read.status === 'newer-version') {
+    throw new UserFacingError(
+      `${newerLockRefusal(lockPath, read.schemaVersion)} No files were written.`,
+    )
+  }
+  if (read.status === 'older-version') {
+    const takenOver = takeOverLock1x(read.document, ctx.rootDir)
+    const versionText = `agentplan.lock.json has ${foreignLockVersionText(read.schemaVersion)}`
+
+    diagnostics.push(
+      takenOver === null
+        ? diagWarning(
+            'lock-schema-version',
+            `${versionText}; rebuilding ownership from scratch`,
+            {
+              detail: FOREIGN_LOCK_DETAIL,
+              fix: {
+                kind: 'note',
+                text: 'Delete each file or entry reported as preserved that agentplan should manage again, then rerun agentplan generate.',
+              },
+            },
+          )
+        : diagWarning(
+            'lock-schema-version',
+            `${versionText}; taking over and overwriting what it records`,
+            {
+              detail: lock1xTakeoverDetail(read.document, ctx.rootDir),
+              fix: {
+                kind: 'note',
+                text: 'Review the changes with git diff, and move any edit you want to keep into the sources agentplan generates from.',
+              },
+            },
+          ),
+    )
+
+    return { artifacts: takenOver ?? [], trustsGeneratedHeader: false }
+  }
+
+  return {
+    artifacts: read.status === 'current' ? read.artifacts : [],
+    trustsGeneratedHeader: read.status === 'missing',
   }
 }
 
 /**
- * Gates the lock by schemaVersion before its ownership is trusted. doctor warns
- * on a foreign schemaVersion and treats the lock as stale; generate must do the
- * same on the write path, or it would read ownership out of a lock a different
- * version wrote and either mis-claim files it does not own or fail to reclaim
- * files it does. A null lock, or one whose schemaVersion is not the version this
- * build writes (1), is treated as no prior ownership: every owned-artifact and
- * MCP-target reader then degrades to empty, so this run re-establishes ownership
- * from scratch. The mismatch is surfaced as a warning, mirroring doctor.
- */
-function lockForOwnership(lock: unknown, diagnostics: Diagnostic[]): unknown {
-  if (lock === null) return null
-  if (isRecord(lock) && lock.schemaVersion === 1) return lock
-
-  diagnostics.push(
-    diagWarning(
-      'lock-schema-version',
-      'agentplan.lock.json has an unrecognized schemaVersion (this version writes 1); re-establishing ownership from scratch',
-    ),
-  )
-
-  return null
-}
-
-/**
- * Reads the previous harness-surface ownership records from the lock's
- * unified artifacts section. Same trust rules as the MCP reader: entries are
- * structural, paths must stay inside the root, and a record missing its proof
- * field is reporting residue with no authority.
- */
-function readPreviousOwnedArtifacts(lock: unknown): OwnedArtifact[] {
-  if (!isRecord(lock) || !Array.isArray(lock.artifacts)) return []
-
-  const entries: OwnedArtifact[] = []
-
-  for (const entry of lock.artifacts) {
-    if (!isRecord(entry)) continue
-    if (typeof entry.id !== 'string') continue
-    if (typeof entry.path !== 'string') continue
-    if (!isContainedRelativePath(entry.path)) continue
-    if (entry.kind === 'file' && typeof entry.contentHash === 'string') {
-      entries.push({
-        id: entry.id,
-        path: entry.path,
-        kind: 'file',
-        contentHash: entry.contentHash,
-      })
-      continue
-    }
-
-    if (entry.kind === 'symlink' && typeof entry.linkTarget === 'string') {
-      entries.push({
-        id: entry.id,
-        path: entry.path,
-        kind: 'symlink',
-        linkTarget: entry.linkTarget,
-      })
-    }
-  }
-
-  return entries
-}
-
-/**
- * Runs each MCP surface's per-target runtime diagnostics (`collectDiagnostics`)
+ * Runs each MCP surface's per-surface runtime diagnostics (`collectDiagnostics`)
  * against the servers that surface actually materializes. Every MCP surface is
  * owned-entry now, so the emitting-server set is derived from the
  * same inputs the owned-entry planner materializes from — the surface's gate
@@ -567,27 +628,23 @@ function readPreviousOwnedArtifacts(lock: unknown): OwnedArtifact[] {
  * Code's pending-approval notice and opencode's remote-OAuth warning went dark).
  *
  * A server is "emitting" for a surface when it is enabled AND the surface's
- * owned-entry mapper produces a value for it. This matches the old whole-file
- * `emit && enabled` server-plan filter: opencode's disabled `{ enabled: false }`
- * stubs are emitted but were never fed to diagnostics. A gated-off surface
- * collects nothing; a surface with zero emitting servers gets an empty input,
- * which every collector treats as a no-op — the owned-entry analogue of the old
- * "only materializing targets get runtime diagnostics" rule.
+ * owned-entry mapper produces a value for it. Also passes omitted names so an
+ * adapter can explain when its format cannot represent a server.
  */
-function collectAgentMcpDiagnostics(
+function collectHarnessMcpDiagnostics(
   mcp: McpConfig,
-  targets: Record<string, TargetPreference>,
-  detectedTargets: Set<AgentId>,
+  harnesses: Record<string, HarnessPreference>,
+  detectedHarnesses: Set<HarnessId>,
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = []
 
-  for (const { agent, surface } of mcpSurfaces()) {
+  for (const { harness, surface } of mcpSurfaces()) {
     if (!surface.collectDiagnostics) continue
 
-    const gate = resolveAgentGate(
-      agent.id,
-      targets,
-      detectedTargets.has(agent.id),
+    const gate = resolveHarnessGate(
+      harness.id,
+      harnesses,
+      detectedHarnesses.has(harness.id),
     )
     if (gate.value !== 'enabled') continue
 
@@ -598,7 +655,10 @@ function collectAgentMcpDiagnostics(
       )
       .map(([name, server]) => ({ name, server }))
 
-    diagnostics.push(...surface.collectDiagnostics({ servers }))
+    const omittedServers = Object.entries(mcp.servers)
+      .filter(([name, server]) => surface.mapServer(server, name) === undefined)
+      .map(([name]) => name)
+    diagnostics.push(...surface.collectDiagnostics({ servers, omittedServers }))
   }
 
   return diagnostics
@@ -606,305 +666,28 @@ function collectAgentMcpDiagnostics(
 
 // Schema
 
-/** Generates the agentplan.schema.json contract including target and skill preference validation. */
+/**
+ * The `agentplan.schema.json` contract editors use, before skill autocomplete
+ * is merged in. Generated from the valibot user config schema by
+ * `yarn gen:config-schema`; a fresh copy each call, so callers may change it.
+ */
 function buildUserSchema(): Record<string, unknown> {
-  return {
-    $schema: 'https://json-schema.org/draft/2020-12/schema',
-    title: 'Agentplan Configuration',
-    type: 'object',
-    additionalProperties: false,
-    properties: {
-      $schema: { type: 'string' },
-      extends: {
-        type: ['string', 'array'],
-        items: { type: 'string' },
-        description:
-          'Path to a base config to extend, or an array of base config paths merged in order. Sources, skills, targets, and mcp servers from the base(s) are merged with this config. Omit to use this config as the full truth.',
-      },
-      sources: {
-        type: 'object',
-        description:
-          'External content pulled from disk: instructions, skills, custom agents, whole harness-native files, and co-authored settings keys.',
-        additionalProperties: false,
-        properties: {
-          instructions: instructionSourceSchema,
-          skills: {
-            type: 'object',
-            description: 'Directories to discover skill packages from.',
-            additionalProperties: false,
-            properties: {
-              global: {
-                type: 'array',
-                description:
-                  'Workspace-wide skill source roots. Skills discovered here are exposed by their source name.',
-                items: { type: 'string' },
-              },
-              scoped: {
-                type: 'array',
-                description:
-                  'Repo-scoped skill source roots. Supports glob patterns. Skills discovered here are prefixed with the repo namespace.',
-                items: { type: 'string' },
-              },
-            },
-          },
-          customAgents: {
-            type: 'array',
-            description:
-              'Custom-agent (subagent) source roots. Each directory holds markdown+frontmatter agent files. Global-only: scanned with no repo-scoped namespacing. Supports glob patterns for multi-repo workspaces.',
-            items: { type: 'string' },
-          },
-          files: buildNativeFilesSchema(),
-          settings: buildSettingsSchema(),
-        },
-      },
-      skills: {
-        type: 'object',
-        description:
-          'Skill enablement overrides. Keys are selector patterns, values are "enabled" or "disabled".',
-        propertyNames: {
-          pattern: skillPreferenceKeyPatternSource,
-        },
-        additionalProperties: {
-          oneOf: [
-            { enum: [...skillPreferenceValues] },
-            {
-              type: 'string',
-              pattern: '^file:',
-              description: 'Pin to a specific source path.',
-            },
-          ],
-        },
-      },
-      targets: {
-        type: 'object',
-        description:
-          'Per-agent gate. One entry gates an agent across every surface it owns (instruction bridge, skills bridge, MCP artifact). Values are "enabled" or "disabled". Omit an agent to follow host detection.',
-        additionalProperties: false,
-        properties: Object.fromEntries(
-          AGENT_IDS.map((agentId) => [
-            agentId,
-            { enum: ['enabled', 'disabled'] },
-          ]),
-        ),
-      },
-      mcp: buildMcpSchema(),
-    },
-  }
-}
-
-/**
- * JSON Schema for the `sources.files` array (the internal concept name is
- * `native-file`). Each entry is either a materializing `{ from, to }` pair
- * or a `{ to, drop: true }` tombstone that suppresses an inherited destination.
- * The two shapes are modeled as a `oneOf` so editor autocomplete offers the right
- * fields for each; the entry shape (from-xor-drop) is re-validated at resolve
- * time by `resolveNativeFiles`, not here, so the schema stays a convenience
- * surface, not the source of truth.
- */
-function buildNativeFilesSchema(): Record<string, unknown> {
-  return {
-    type: 'array',
-    description:
-      'Harness-native whole files to materialize verbatim, declared as source → destination pairs (the cp/rsync direction). `from` is a file, a glob, or a folder (trailing `/`); `to` is a file or a folder (trailing `/`). Targets are restricted to known harness directories. Under `extends`, a downstream entry repoints an inherited `to` (same `to`, own `from`) or drops it (`{ to, drop: true }`).',
-    items: {
-      oneOf: [
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['from', 'to'],
-          properties: {
-            from: {
-              type: 'string',
-              description:
-                'Source path, resolved against the config root: a literal file, a glob (any `*`), or a folder (trailing `/`, copied recursively). Content is copied verbatim.',
-            },
-            to: {
-              type: 'string',
-              description:
-                'Root-relative destination. Trailing `/` = a directory target; otherwise a file target. Must land inside a known harness directory.',
-            },
-          },
-        },
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['to', 'drop'],
-          properties: {
-            to: {
-              type: 'string',
-              description:
-                'The exact declared destination of an inherited entry to suppress.',
-            },
-            drop: {
-              const: true,
-              description:
-                'Suppress the inherited entry whose declared `to` exactly matches this one.',
-            },
-          },
-        },
-      ],
-    },
-  }
-}
-
-/**
- * JSON Schema for the `sources.settings` array. Each entry is either
- * a materializing `{ from, to }` (write keys of the source fragment into the
- * co-authored target `to`) or a `{ to, drop: [...] }` per-key tombstone (stop
- * inheriting those keys of `to`). The two shapes are a `oneOf` so editor
- * autocomplete offers the right fields for each. On a materializing entry `keys`
- * is OPTIONAL: omitted, it owns every top-level key in the fragment; an array
- * narrows to a subset. `keys` and `drop` never coexist: `keys` narrows OWNING
- * (only alongside `from`), `drop` lists the inherited keys a tombstone suppresses.
- * This is a convenience surface only: reserved-key rejection and the non-scalar
- * stance are re-validated by the settings resolver, not here.
- */
-function buildSettingsSchema(): Record<string, unknown> {
-  const keysList = {
-    type: 'array',
-    items: { type: 'string' },
-    description:
-      'The top-level keys of the source to own in the target, at `(to, key)` granularity.',
-  }
-
-  return {
-    type: 'array',
-    description:
-      'Co-authored settings keys to own inside a harness’s own config file, sourced from a fragment. Each entry writes keys of `from` into the user-owned `to`, owning only those keys (per-key hash, drift-preserve, removal). `keys` is optional: omitted, the entry owns every top-level key in the fragment; an array narrows to a subset. Under `extends`, a downstream entry overrides an inherited `(to, key)` (own it again) or drops it (`{ to, drop: [...] }`).',
-    items: {
-      oneOf: [
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['from', 'to'],
-          properties: {
-            from: {
-              type: 'string',
-              description:
-                'Source fragment path, resolved against the config root. Holds the keys to own; content is read at generate.',
-            },
-            to: {
-              type: 'string',
-              description:
-                'Root-relative destination config file (e.g. `.claude/settings.json`, `.codex/config.toml`). Its harness, format, reserved keys, and gate come from the registry.',
-            },
-            keys: {
-              ...keysList,
-              description:
-                'Optional. The top-level keys of the source to own in the target. Omit to own every top-level key present in the fragment; list an array to own exactly that subset.',
-            },
-          },
-        },
-        {
-          type: 'object',
-          additionalProperties: false,
-          required: ['to', 'drop'],
-          properties: {
-            to: {
-              type: 'string',
-              description:
-                'The exact declared destination of the inherited entry whose keys to suppress.',
-            },
-            drop: {
-              type: 'array',
-              items: { type: 'string' },
-              minItems: 1,
-              description:
-                'The inherited top-level keys of `to` to stop inheriting, keeping the sibling keys.',
-            },
-          },
-        },
-      ],
-    },
-  }
-}
-
-function buildMcpSchema(): Record<string, unknown> {
-  return {
-    type: 'object',
-    description:
-      'Bare MCP server map. Every key is a server name, every value a server definition. User entries override base entries by name. The server type is inferred from command (local) or url (remote); an explicit type is rejected.',
-    propertyNames: {
-      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$',
-    },
-    additionalProperties: {
-      oneOf: [
-        buildDisabledMcpServerSchema(),
-        buildLocalMcpServerSchema(),
-        buildRemoteMcpServerSchema(),
-      ],
-    },
-  }
-}
-
-function buildBaseMcpServerSchema(): Record<string, unknown> {
-  return {
-    type: 'object',
-    properties: buildBaseMcpServerProperties(),
-  }
-}
-
-function buildBaseMcpServerProperties(): Record<string, unknown> {
-  return {
-    enabled: { type: 'boolean', default: true },
-    timeoutMs: { type: 'number', exclusiveMinimum: 0 },
-  }
-}
-
-function buildDisabledMcpServerSchema(): Record<string, unknown> {
-  return {
-    ...buildBaseMcpServerSchema(),
-    additionalProperties: false,
-    properties: {
-      enabled: { const: false },
-      timeoutMs: { type: 'number', exclusiveMinimum: 0 },
-    },
-    required: ['enabled'],
-  }
-}
-
-function buildLocalMcpServerSchema(): Record<string, unknown> {
-  return {
-    ...buildBaseMcpServerSchema(),
-    additionalProperties: false,
-    properties: {
-      ...buildBaseMcpServerProperties(),
-      command: { type: 'string', minLength: 1 },
-      args: { type: 'array', items: { type: 'string' }, default: [] },
-      env: { type: 'object', additionalProperties: { type: 'string' } },
-      cwd: { type: 'string', minLength: 1 },
-    },
-    required: ['command'],
-  }
-}
-
-function buildRemoteMcpServerSchema(): Record<string, unknown> {
-  return {
-    ...buildBaseMcpServerSchema(),
-    additionalProperties: false,
-    properties: {
-      ...buildBaseMcpServerProperties(),
-      url: { type: 'string', format: 'uri' },
-      headers: { type: 'object', additionalProperties: { type: 'string' } },
-      oauth: { oneOf: [{ type: 'boolean' }, { type: 'object' }] },
-    },
-    required: ['url'],
-  }
+  return structuredClone(userConfigJsonSchema)
 }
 
 /**
  * Builds the starter `agentplan.jsonc` that `generate` writes when no config
- * exists. It lists every registered harness in `targets`: "enabled" when the
+ * exists. It lists every registered harness in `harnesses`: "enabled" when the
  * harness was detected on this machine, "disabled" otherwise. Listing each one
  * keeps the committed file from depending on the next person's home directory,
  * because an omitted harness falls back to that person's detection.
  */
-function defaultUserConfigTemplate(detectedTargets: Set<AgentId>): string {
-  const targetLines = AGENT_IDS.map((agentId, index) => {
-    const preference = detectedTargets.has(agentId) ? 'enabled' : 'disabled'
-    const separator = index < AGENT_IDS.length - 1 ? ',' : ''
+function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
+  const harnessLines = HARNESS_IDS.map((harnessId, index) => {
+    const preference = detectedHarnesses.has(harnessId) ? 'enabled' : 'disabled'
+    const separator = index < HARNESS_IDS.length - 1 ? ',' : ''
 
-    return `    "${agentId}": "${preference}"${separator}`
+    return `    "${harnessId}": "${preference}"${separator}`
   })
 
   return [
@@ -918,78 +701,26 @@ function defaultUserConfigTemplate(detectedTargets: Set<AgentId>): string {
     '    }',
     '  },',
     '  "skills": {},',
-    '  "targets": {',
-    ...targetLines,
+    '  "harnesses": {',
+    ...harnessLines,
     '  }',
     '}',
     '',
   ].join('\n')
 }
 
-/** Reads and migrates prior MCP ownership before planning its removals. */
-function planPreviousMcp(
-  ctx: GeneratorContext,
-  mcp: McpConfig,
-  diagnostics: Diagnostic[],
-) {
-  // One read of the lock document feeds both the MCP ownership reader and the
-  // harness-artifact reader below. A lock with a foreign schemaVersion is gated
-  // to null here, so both readers degrade to empty and ownership is rebuilt from
-  // scratch rather than trusted out of a mismatched-schema lock.
-  const rawPreviousLock = lockForOwnership(readLockDocument(ctx), diagnostics)
-
-  // Pre-plan migration: a lock upgrading from whole-file ownership of
-  // opencode.json / .gemini/settings.json / .codex/config.toml is converted here,
-  // BEFORE any planner runs, into per-entry `mcp-entries:<id>` records. Every
-  // reader below (the orphan reader AND the owned-entry planners) then sees the
-  // migrated lock, so a migrated surface's previousHashes carry its adopted
-  // servers and removal derivation splices out the ones the config dropped. The
-  // migrated whole-file records are gone from this lock, so nothing carries them
-  // forward into the rebuilt lock.
-  const migration = migrateOwnedEntryLock(rawPreviousLock, mcp, ctx.rootDir)
-  const previousLock = migration.lock
-  diagnostics.push(...migration.diagnostics)
-
-  // Retired whole-file MCP claims: no MCP surface owns a whole file, so every
-  // whole-file `mcp:<id>` record still in the lock (minus
-  // the owned-entry surfaces the migration handles) is a retired surface whose
-  // old file must be cleaned up. The planner splits them by PATH: a claim over
-  // an owned-entry surface path (a malformed or renamed id the migration cannot
-  // recognize, e.g. `mcp:opencode-old` at `opencode.json`) is NEVER removable —
-  // the file is user-owned by declaration — so it is preserved on disk, warned
-  // about, and its stale claim dropped from the rebuilt lock. Everything else is
-  // scheduled as a lock-owned removal below.
-  const mcpOrphanPlan = planMcpOrphanRemovals(
-    readUnifiedMcpOwnership(previousLock),
-  )
-
-  for (const claim of mcpOrphanPlan.preserved) {
-    diagnostics.push(
-      diagWarning(
-        'mcp-owned-entry-stale-claim',
-        `Ignoring stale whole-file lock claim over ${claim.artifactPath}`,
-        {
-          source: claim.artifactPath,
-          detail:
-            `The lock carried a whole-file record (id "mcp:${claim.targetId}") for a file agentplan owns per entry. ` +
-            'The file is preserved untouched and the stale claim is dropped from the lock.',
-        },
-      ),
-    )
-  }
-
-  return { migration, mcpOrphanPlan }
-}
-
-function enabledAgentTargets(
-  targets: Record<string, TargetPreference>,
-  detectedTargets: Set<AgentId>,
-): Set<AgentId> {
-  return new Set<AgentId>(
-    AGENT_IDS.filter(
-      (agentId) =>
-        resolveAgentGate(agentId, targets, detectedTargets.has(agentId))
-          .value === 'enabled',
+function enabledHarnessIds(
+  harnesses: Record<string, HarnessPreference>,
+  detectedHarnesses: Set<HarnessId>,
+): Set<HarnessId> {
+  return new Set<HarnessId>(
+    HARNESS_IDS.filter(
+      (harnessId) =>
+        resolveHarnessGate(
+          harnessId,
+          harnesses,
+          detectedHarnesses.has(harnessId),
+        ).value === 'enabled',
     ),
   )
 }
@@ -1013,8 +744,9 @@ function generate(options: GeneratorOptions): GenerateResult {
   }
 
   const diagnostics: Diagnostic[] = []
-  const detectedTargets = options.detectedTargets ?? detectInstalledTargets()
-  const defaultConfigContent = defaultUserConfigTemplate(detectedTargets)
+  const detectedHarnesses =
+    options.detectedHarnesses ?? detectInstalledHarnesses()
+  const defaultConfigContent = defaultUserConfigTemplate(detectedHarnesses)
   // When generateWorkspace already read + validated the file, reuse that single
   // snapshot; otherwise read it here so direct callers stay self-sufficient.
   const existingConfig = resolveExistingUserConfig(
@@ -1024,22 +756,8 @@ function generate(options: GeneratorOptions): GenerateResult {
 
   const configCreated = !existingConfig
   const userConfig =
-    existingConfig ?? parseJsonc<UserConfig>(defaultConfigContent)
-
-  // A threaded snapshot is already validated by the caller; only the file read
-  // done here needs validating, so the check lives in resolveExistingUserConfig.
-  if (existingConfig !== null && options.userConfigSnapshot === undefined) {
-    const shapeDiagnostics: Diagnostic[] = []
-
-    validateUserConfigShape(existingConfig, shapeDiagnostics)
-    if (shapeDiagnostics.length > 0) {
-      const summary = shapeDiagnostics.map((d) => d.summary).join('\n')
-
-      throw new UserFacingError(
-        `invalid agentplan config in ${ctx.userConfigPath}\n${summary}`,
-      )
-    }
-  }
+    existingConfig ??
+    userConfigFromText(defaultConfigContent, ctx.userConfigPath)
 
   const inherited = loadValidatedInheritedConfig(
     ctx,
@@ -1056,47 +774,36 @@ function generate(options: GeneratorOptions): GenerateResult {
   const instructions = renderInstructions(instructionPlan)
   diagnostics.push(...instructions.diagnostics)
 
-  const packagePlan = buildPackageCapabilityPlan(resolved, detectedTargets)
+  const packagePlan = buildPackageCapabilityPlan(resolved, detectedHarnesses)
   const { harnesses } = packagePlan
 
-  const { migration, mcpOrphanPlan } = planPreviousMcp(
-    ctx,
-    resolved.mcp,
-    diagnostics,
-  )
-  const previousLock = migration.lock
-  const orphanedMcpArtifacts = mcpOrphanPlan.removable
+  const previous = previousOwnership(ctx, diagnostics)
 
   diagnostics.push(
-    ...collectAgentMcpDiagnostics(
+    ...collectHarnessMcpDiagnostics(
       resolved.mcp,
-      resolved.targets,
-      packagePlan.detectedTargets,
+      resolved.harnesses,
+      packagePlan.detectedHarnesses,
     ),
   )
 
   // Owned-entry MCP surfaces (every MCP surface): one grouped
-  // per-entry operation per surface. Reads the migrated, schema-gated lock, so a
-  // migrated surface's previousHashes carry its adopted servers and a
-  // foreign-version lock re-establishes ownership from scratch here too.
+  // per-entry operation per surface.
   const ownedEntryMcpPlan = buildOwnedEntryMcpPlan({
     mcp: resolved.mcp,
-    targets: resolved.targets,
-    detectedTargets: packagePlan.detectedTargets,
-    lock: previousLock,
+    harnesses: resolved.harnesses,
+    detectedHarnesses: packagePlan.detectedHarnesses,
+    previousArtifacts: previous.artifacts,
   })
 
-  const previousOwnedArtifacts = readPreviousOwnedArtifacts(previousLock)
   const harnessPlan = planHarnessArtifacts({
     rootDir: ctx.rootDir,
     canonicalContent: instructions.canonical,
     dryRun: options.dryRun ?? false,
-    instructionContentByAgent: instructions.byAgent,
+    instructionContentByHarness: instructions.byHarness,
     harnesses,
-    previousArtifacts: previousOwnedArtifacts,
-    trustsGeneratedHeader:
-      previousLock !== null ||
-      !fs.existsSync(siblingGeneratedPath(ctx.userConfigPath, 'lock.json')),
+    previousArtifacts: previous.artifacts,
+    trustsGeneratedHeader: previous.trustsGeneratedHeader,
   })
 
   diagnostics.push(...harnessPlan.diagnostics)
@@ -1105,18 +812,14 @@ function generate(options: GeneratorOptions): GenerateResult {
   const surfacePlans: SurfacePlan[] = [
     {
       surfaceId: 'mcp',
-      // The only whole-file MCP work left is cleaning up retired surfaces'
-      // orphaned files; all live materialization is per-entry. The
-      // planner already excluded owned-entry surface paths by construction, so
-      // no removal here can ever target a user-owned per-entry file.
-      operations: mcpOrphanPlan.operations,
+      // All MCP materialization is per-entry, so this surface has no
+      // whole-file operations.
+      operations: emptyOperations(),
       ledger: [],
       diagnostics: [],
       // Every adapter-owned MCP operation rides the mcp surface slot.
       // apply executes them through the owned-entry executor and builds their
-      // outcome-aware ledger records after execution. The within-surface
-      // disjointness guard enforces that no path appears both here and as an
-      // orphan removal.
+      // outcome-aware ledger records after execution.
       ownedEntryOperations: ownedEntryMcpPlan.operations,
     },
     {
@@ -1127,31 +830,25 @@ function generate(options: GeneratorOptions): GenerateResult {
     },
   ]
 
-  // The lock keeps only any Case C carry-forward records (an owned-entry surface
-  // whose file did not parse this run, so its whole-file claim is preserved until
-  // a later run can migrate it). Owned-entry surfaces contribute their per-entry
-  // records after execution in apply, built from outcomes; migrated whole-file
-  // records were already dropped by the pre-plan migration, so only deferred ones
-  // carry forward here.
-  const lock = buildLock(
-    instructionPlan.contributors,
-    harnesses,
-    harnessPlan.ledger,
-    migration.carryForward,
-  )
+  // Owned-entry surfaces contribute their per-entry records after execution in
+  // apply, built from outcomes.
+  const lock = buildLock(instructionPlan.contributors, harnessPlan.ledger)
 
   const schema = buildUserSchema()
-  const disabledTargets = new Set(
-    Object.entries(resolved.targets)
+  const disabledHarnesses = new Set(
+    Object.entries(resolved.harnesses)
       .filter(([, preference]) => preference === 'disabled')
       .map(([id]) => id),
   )
 
-  // The shared gate, resolved per agent id: explicit-enabled wins over
+  // The shared gate, resolved per harness id: explicit-enabled wins over
   // detection, explicit-disabled loses, otherwise detection decides. The
   // custom-agents surface gates on this exact set so detection and explicit
   // gates agree across every surface (fix #1).
-  const enabledTargets = enabledAgentTargets(resolved.targets, detectedTargets)
+  const enabledHarnesses = enabledHarnessIds(
+    resolved.harnesses,
+    detectedHarnesses,
+  )
 
   if (options.dryRun) {
     return {
@@ -1163,12 +860,12 @@ function generate(options: GeneratorOptions): GenerateResult {
       harnesses,
       surfacePlans,
       mcp: resolved.mcp,
-      orphanedMcpArtifacts,
       configCreated,
       defaultConfigContent: configCreated ? defaultConfigContent : null,
-      detectedTargets: packagePlan.detectedTargets,
-      disabledTargets,
-      enabledTargets,
+      detectedHarnesses: packagePlan.detectedHarnesses,
+      disabledHarnesses,
+      enabledHarnesses,
+      previousArtifacts: previous.artifacts,
     }
   }
 
@@ -1181,17 +878,17 @@ function generate(options: GeneratorOptions): GenerateResult {
     harnesses,
     surfacePlans,
     mcp: resolved.mcp,
-    orphanedMcpArtifacts,
     configCreated,
     defaultConfigContent: configCreated ? defaultConfigContent : null,
-    detectedTargets: packagePlan.detectedTargets,
-    disabledTargets,
-    enabledTargets,
+    detectedHarnesses: packagePlan.detectedHarnesses,
+    disabledHarnesses,
+    enabledHarnesses,
+    previousArtifacts: previous.artifacts,
   }
 }
 
 /**
- * Returns the expected canonical and per-agent instruction content for a given
+ * Returns the expected canonical and per-harness instruction content for a given
  * config path without writing files. Doctor uses it to detect canonical and
  * bridge drift.
  */
@@ -1233,23 +930,23 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
     diagnostics,
   )
   const resolved = resolveConfig(ctx, userConfig, inherited)
-  const detectedTargets = options.detectedTargets ?? detectInstalledTargets()
-  const { mcpOrphanPlan } = planPreviousMcp(ctx, resolved.mcp, diagnostics)
+  const detectedHarnesses =
+    options.detectedHarnesses ?? detectInstalledHarnesses()
   diagnostics.push(
-    ...collectAgentMcpDiagnostics(
+    ...collectHarnessMcpDiagnostics(
       resolved.mcp,
-      resolved.targets,
-      detectedTargets,
+      resolved.harnesses,
+      detectedHarnesses,
     ),
   )
 
   return {
     configPath: ctx.userConfigPath,
     mcp: resolved.mcp,
-    orphanedMcpArtifacts: mcpOrphanPlan.removable,
+    harnesses: resolved.harnesses,
     ownedEntryTargets: projectOwnedEntryMcpTargets(
       resolved.mcp,
-      enabledAgentTargets(resolved.targets, detectedTargets),
+      enabledHarnessIds(resolved.harnesses, detectedHarnesses),
     ),
     diagnostics,
   }
@@ -1257,14 +954,16 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
 
 export {
   buildUserSchema,
+  configContractDiagnostics,
   UserFacingError,
-  detectInstalledTargets,
+  detectInstalledHarnesses,
   expectedInstructionContents,
   generate,
+  inheritedConfigDiagnostics,
   inheritedConfigWarnings,
   planMcpCapabilities,
+  resolvedConfigDiagnostics,
   type GenerateResult,
   type McpCapabilityPlan,
-  type UserConfig,
   type UserConfigSnapshot,
 }

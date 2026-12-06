@@ -106,7 +106,7 @@ test('drops an owned-entry record whose path escapes the workspace root', () => 
 test('parses owned-entry records alongside file and symlink records', () => {
   const records = parseOwnedArtifacts([
     {
-      id: 'instructions:claudeCode',
+      id: 'instructions:claude-code',
       path: 'CLAUDE.md',
       kind: 'file',
       contentHash: 'aaa',
@@ -143,7 +143,7 @@ test('parseOwnedEntryHashes rejects a non-record proof value', () => {
 test('parses an owned-array-entries record with a path to KIND-tagged hash proof', () => {
   const records = parseOwnedArtifacts([
     {
-      id: 'settings-array:claudeCode',
+      id: 'settings-array:claude-code',
       path: '.claude/settings.json',
       kind: 'owned-array-entries',
       paths: {
@@ -157,7 +157,7 @@ test('parses an owned-array-entries record with a path to KIND-tagged hash proof
 
   expect(records).toEqual([
     {
-      id: 'settings-array:claudeCode',
+      id: 'settings-array:claude-code',
       path: '.claude/settings.json',
       kind: 'owned-array-entries',
       paths: {
@@ -215,7 +215,7 @@ test('parseOwnedArrayEntryPaths rejects a bad or missing kind, and a scalar with
   expect(
     parseOwnedArtifacts([
       {
-        id: 'settings-array:claudeCode',
+        id: 'settings-array:claude-code',
         path: '.claude/settings.json',
         kind: 'owned-array-entries',
         paths: { [path]: { kind: 'scalar', hashes: ['a', 'b'] } },
@@ -236,7 +236,7 @@ test('parseOwnedArrayEntryPaths rejects an empty-hash path (no authority to dele
   expect(
     parseOwnedArtifacts([
       {
-        id: 'settings-array:claudeCode',
+        id: 'settings-array:claude-code',
         path: '.claude/settings.json',
         kind: 'owned-array-entries',
         paths: { '["permissions","allow"]': { kind: 'array', hashes: [] } },
@@ -277,7 +277,7 @@ test('parseOwnedArrayEntryPaths rejects a duplicate or empty-string hash', () =>
 
 test('a valid owned-array-entries record round-trips through the parser', () => {
   const record = serializeOwnedArrayEntryRecord({
-    id: 'settings-array:claudeCode',
+    id: 'settings-array:claude-code',
     path: '.claude/settings.json',
     paths: {
       '["permissions","allow"]': {
@@ -292,7 +292,7 @@ test('a valid owned-array-entries record round-trips through the parser', () => 
 
 test('serializeOwnedArrayEntryRecord sorts path keys and each element-hash set', () => {
   const record = serializeOwnedArrayEntryRecord({
-    id: 'settings-array:claudeCode',
+    id: 'settings-array:claude-code',
     path: '.claude/settings.json',
     paths: {
       '["permissions","deny"]': { kind: 'array', hashes: ['z', 'a'] },
@@ -301,7 +301,7 @@ test('serializeOwnedArrayEntryRecord sorts path keys and each element-hash set',
   })
 
   expect(record).toEqual({
-    id: 'settings-array:claudeCode',
+    id: 'settings-array:claude-code',
     path: '.claude/settings.json',
     kind: 'owned-array-entries',
     paths: {
@@ -316,12 +316,12 @@ test('serializeOwnedArrayEntryRecord sorts path keys and each element-hash set',
   ])
 })
 
-test('round-trips a native-file record carrying its exec flag', () => {
+test('round-trips a harness-file record carrying its exec flag', () => {
   const records = parseOwnedArtifacts([
     {
-      id: 'native-file:.claude/statusline.sh',
+      id: 'harness-file:.claude/statusline.sh',
       path: '.claude/statusline.sh',
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: 'hash-statusline',
       executable: true,
     },
@@ -329,36 +329,36 @@ test('round-trips a native-file record carrying its exec flag', () => {
 
   expect(records).toEqual([
     {
-      id: 'native-file:.claude/statusline.sh',
+      id: 'harness-file:.claude/statusline.sh',
       path: '.claude/statusline.sh',
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: 'hash-statusline',
       executable: true,
     },
   ])
 })
 
-test('drops a native-file record missing its executable flag', () => {
+test('drops a harness-file record missing its executable flag', () => {
   const records = parseOwnedArtifacts([
     {
-      id: 'native-file:.cursor/sandbox.json',
+      id: 'harness-file:.cursor/sandbox.json',
       path: '.cursor/sandbox.json',
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: 'hash-sandbox',
     },
   ])
 
-  // A native-file record needs both proofs (content hash + exec bit); a missing
+  // A harness-file record needs both proofs (content hash + exec bit); a missing
   // exec flag drops it, the same authority-or-nothing discipline as other kinds.
   expect(records).toEqual([])
 })
 
-test('drops a native-file record whose contentHash is not a string', () => {
+test('drops a harness-file record whose contentHash is not a string', () => {
   const records = parseOwnedArtifacts([
     {
-      id: 'native-file:.cursor/sandbox.json',
+      id: 'harness-file:.cursor/sandbox.json',
       path: '.cursor/sandbox.json',
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: 42,
       executable: false,
     },

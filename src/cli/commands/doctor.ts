@@ -5,13 +5,19 @@ import { doctorSkills } from '../../skills/index.ts'
 import { hasErrors } from '../../diagnostics.ts'
 import { emitDiagnostics, formatVerdict } from '../../format/diagnostics.ts'
 import { doctorCustomAgentsForConfig, readDoctorInputs } from '../inputs.ts'
+import { readLock } from '../../lock.ts'
+import { siblingGeneratedPath } from '../../paths.ts'
+import {
+  findingsBeforeTakeover,
+  isLock1x,
+} from '../../upgrade-from-1x/lock-1x.ts'
 
 /** Verifies every generated or managed artifact against config and sources. */
 function run(ctx: CliContext): number {
   // Each surface keeps its own diagnostics channel; doctor streams them in
   // order, then reports one combined verdict over the union so the footer
   // counts every finding, not just the last surface's.
-  const diagnostics = [
+  const allDiagnostics = [
     ...doctor({ configPath: ctx.configPath }).diagnostics,
     ...doctorSkills({
       configPath: ctx.configPath,
@@ -19,6 +25,11 @@ function run(ctx: CliContext): number {
     }).diagnostics,
     ...doctorCustomAgentsForConfig(ctx.configPath).diagnostics,
   ]
+  const lock = readLock(siblingGeneratedPath(ctx.configPath, 'lock.json'))
+  const diagnostics =
+    lock.status === 'older-version' && isLock1x(lock.document)
+      ? findingsBeforeTakeover(allDiagnostics)
+      : allDiagnostics
 
   if (ctx.format === 'json') {
     // The debuggability surface for a no-telemetry, gh-distributed tool: one

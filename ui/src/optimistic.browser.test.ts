@@ -14,9 +14,9 @@ setupStore(store)
 function targetState(enabled = true) {
   const state = seedState()
 
-  state.config.targets = [{
-    agentId: 'claudeCode', label: 'Claude Code', state: enabled ? 'enabled' : 'disabled',
-    active: enabled, provenance: 'user', effectiveEnabled: enabled,
+  state.config.harnesses = [{
+    harnessId: 'claude-code', label: 'Claude Code', state: enabled ? 'enabled' : 'disabled',
+    detected: enabled, provenance: 'user', effectiveEnabled: enabled,
   }]
   return state
 }
@@ -58,8 +58,8 @@ test('later edits to the same control stay visible until each request settles', 
   first.resolve({ state: targetState(false), warnings: [] })
   await expect.poll(() => applyConfigOp.mock.calls.length).toBe(2)
   expect(applyConfigOp.mock.calls.map(([op]) => op)).toEqual([
-    { kind: 'target.set', agentId: 'claudeCode', state: 'disabled' },
-    { kind: 'target.set', agentId: 'claudeCode', state: 'enabled' },
+    { kind: 'harness.set', harnessId: 'claude-code', state: 'disabled' },
+    { kind: 'harness.set', harnessId: 'claude-code', state: 'enabled' },
   ])
   await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
   expect(store.busy).toBe(true)
@@ -74,20 +74,20 @@ test('a failed edit rolls back only its intent and the next edit still completes
 
   applyConfigOp.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
   store.state = targetState()
-  const failedEdit = store.setTarget('claudeCode', 'disabled')
+  const failedEdit = store.setHarness('claude-code', 'disabled')
   const nextEdit = store.setMcpEnabled('knip', false)
 
   expect(store.optimistic.get('mcp:knip')).toBe(false)
-  first.reject(new Error('Could not save target'))
+  first.reject(new Error('Could not save harness'))
   await failedEdit
-  expect(store.targetOn(targetState().config.targets[0])).toBe(true)
+  expect(store.harnessOn(targetState().config.harnesses[0])).toBe(true)
   expect(store.optimistic.get('mcp:knip')).toBe(false)
-  expect(store.error).toBe('Could not save target')
+  expect(store.error).toBe('Could not save harness')
   expect(store.busy).toBe(true)
   expect(applyConfigOp).toHaveBeenLastCalledWith({ kind: 'mcp.enable', name: 'knip', enabled: false })
   second.resolve({ state: targetState(), warnings: ['Saved with a warning'] })
   await nextEdit
-  expect(store.error).toBe('Could not save target')
+  expect(store.error).toBe('Could not save harness')
   expect(store.notices).toEqual(['Saved with a warning'])
   expect(store.busy).toBe(false)
   expect(store.optimistic.size).toBe(0)
@@ -101,7 +101,7 @@ test('a later successful edit keeps the warnings from an earlier edit in the sam
 
   applyConfigOp.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
   store.state = targetState()
-  const firstEdit = store.setTarget('claudeCode', 'disabled')
+  const firstEdit = store.setHarness('claude-code', 'disabled')
   const secondEdit = store.setMcpEnabled('knip', false)
 
   first.resolve({ state: targetState(false), warnings: ['Skipped a custom agent'] })
@@ -121,9 +121,9 @@ test('regenerate waits for earlier edits and later edits wait for regenerate', a
 
   applyConfigOp.mockReturnValueOnce(editResponse.promise)
   regenerate.mockReturnValueOnce(generateResponse.promise)
-  const first = store.setTarget('claudeCode', 'disabled')
+  const first = store.setHarness('claude-code', 'disabled')
   const generation = store.regenerate()
-  const last = store.setTarget('claudeCode', 'enabled')
+  const last = store.setHarness('claude-code', 'enabled')
 
   expect(regenerate).not.toHaveBeenCalled()
   editResponse.resolve({ state: targetState(false), warnings: [] })
@@ -144,13 +144,13 @@ test('initial loading cannot overwrite a later edit with an older snapshot', asy
   applyConfigOp.mockResolvedValueOnce({ state: targetState(false), warnings: [] })
   store.state = null
   const loading = store.load()
-  const editing = store.setTarget('claudeCode', 'disabled')
+  const editing = store.setHarness('claude-code', 'disabled')
 
   expect(applyConfigOp).not.toHaveBeenCalled()
   initial.resolve({ state: targetState(), warnings: [] })
   await loading
   await editing
-  expect(store.config?.targets[0].effectiveEnabled).toBe(false)
+  expect(store.config?.harnesses[0].effectiveEnabled).toBe(false)
   expect(store.busy).toBe(false)
 })
 

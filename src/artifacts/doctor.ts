@@ -6,21 +6,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { hashText } from '../validation.ts'
-import { MANAGED_MARKER, managedPackageHash } from '../managed-packages.ts'
+import { markerOwnedPackageHash } from '../managed-packages.ts'
 import { type OwnedArtifact, type OwnedEntryArtifact } from './ledger.ts'
 import { type OwnedEntryFormatStrategy } from './owned-entry.ts'
 
 type OwnedArtifactIssue = {
   entry: OwnedArtifact
   /**
-   * missing: nothing at the path; diverged: a file whose content no longer
+   * missing: nothing at the path; drifted: a file whose content no longer
    * hashes to the proof (or a non-file where a file should be); retargeted: a
    * symlink pointing somewhere other than the recorded target (or a
-   * non-symlink where a link should be); exec-drift: a native file whose bytes
+   * non-symlink where a link should be); exec-drift: a harness file whose bytes
    * still match the proof but whose on-disk exec bit (`mode & 0o111`) no longer
    * matches the recorded `executable` state.
    */
-  state: 'missing' | 'diverged' | 'retargeted' | 'exec-drift'
+  state: 'missing' | 'drifted' | 'retargeted' | 'exec-drift'
 }
 
 /**
@@ -41,6 +41,7 @@ type OwnedEntryStrategyResolver = (
  *   proof — intact, agentplan's.
  * - `drifted`: the entry is present but its canonical value no longer matches the
  *   proof — the user edited it, so it is theirs now.
+ * - `location-conflict`: the same name is present in both locations.
  * - `absent`: no such entry in the file — it was removed out from under the lock.
  * - `file-unreadable`: the file is missing or does not parse, so no entry can be
  *   read. A disk problem.
@@ -53,6 +54,7 @@ type OwnedEntryStrategyResolver = (
 type OwnedEntryDiskState =
   | 'managed'
   | 'drifted'
+  | 'location-conflict'
   | 'absent'
   | 'file-unreadable'
   | 'strategy-unresolvable'
@@ -104,6 +106,10 @@ function doctorOwnedEntriesOnDisk(
         rows.push({ record, name, state: 'file-unreadable' })
         continue
       }
+      if (strategy.entryPlacement?.(doc, name) === 'conflict') {
+        rows.push({ record, name, state: 'location-conflict' })
+        continue
+      }
       const current = strategy.extractEntryValue(doc, name)
       if (current === undefined) {
         rows.push({ record, name, state: 'absent' })
@@ -127,9 +133,9 @@ function doctorOwnedArtifactsOnDisk(
   for (const entry of entries) {
     const absolutePath = path.join(rootDir, entry.path)
 
-    // A native file's content ownership is proven by hash exactly like a plain
+    // A harness file's content ownership is proven by hash exactly like a plain
     // file; its exec bit is an additional recorded proof checked below.
-    if (entry.kind === 'file' || entry.kind === 'native-file') {
+    if (entry.kind === 'file' || entry.kind === 'harness-file') {
       let stats
       try {
         stats = fs.lstatSync(absolutePath)
@@ -138,20 +144,20 @@ function doctorOwnedArtifactsOnDisk(
         continue
       }
       if (!stats.isFile()) {
-        issues.push({ entry, state: 'diverged' })
+        issues.push({ entry, state: 'drifted' })
         continue
       }
       const content = fs.readFileSync(absolutePath, 'utf8')
       if (hashText(content) !== entry.contentHash) {
-        issues.push({ entry, state: 'diverged' })
+        issues.push({ entry, state: 'drifted' })
         continue
       }
-      // Bytes match, but a native file also records an exec bit. A drift there
+      // Bytes match, but a harness file also records an exec bit. A drift there
       // (a chmod after materialization, or a `core.fileMode=false` clone that
       // dropped the source bit) is real ownership drift even on identical bytes,
       // so report it distinctly rather than passing the file as intact.
       if (
-        entry.kind === 'native-file' &&
+        entry.kind === 'harness-file' &&
         ((stats.mode & 0o111) !== 0) !== entry.executable
       ) {
         issues.push({ entry, state: 'exec-drift' })
@@ -171,25 +177,10 @@ function doctorOwnedArtifactsOnDisk(
     }
 
     if (entry.kind === 'package') {
-      try {
-        if (!fs.lstatSync(absolutePath).isDirectory()) {
-          issues.push({ entry, state: 'diverged' })
-          continue
-        }
-        const marker = JSON.parse(
-          fs.readFileSync(path.join(absolutePath, MANAGED_MARKER), 'utf8'),
-        ) as { schemaVersion?: unknown; packageSha256?: unknown }
-        if (
-          marker.schemaVersion !== 1 ||
-          marker.packageSha256 !== entry.packageSha256 ||
-          managedPackageHash(absolutePath) !== entry.packageSha256
-        ) {
-          issues.push({ entry, state: 'diverged' })
-        }
-      } catch {
+      if (markerOwnedPackageHash(absolutePath) !== entry.packageSha256) {
         issues.push({
           entry,
-          state: fs.existsSync(absolutePath) ? 'diverged' : 'missing',
+          state: fs.existsSync(absolutePath) ? 'drifted' : 'missing',
         })
       }
       continue

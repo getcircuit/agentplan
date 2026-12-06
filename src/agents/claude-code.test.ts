@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { getMcpSurface } from './index.ts'
 import { mapMcpToMcpServersConfig } from './mcp-servers.ts'
 
-const claudeCodeMcp = getMcpSurface('claudeCode')
+const claudeCodeMcp = getMcpSurface('claude-code')
 
 describe('Claude Code MCP package', () => {
   test('builds project mcpServers output for local servers and omits disabled servers', () => {

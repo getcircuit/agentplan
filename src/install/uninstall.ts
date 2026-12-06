@@ -180,7 +180,7 @@ function rootWouldEmpty(installRoot: string): boolean {
 }
 
 const KEPT_NOTE = [
-  'workspace agentplan.jsonc and generated artifacts (AGENTS.md, lock, schema, bridges, skills, MCP configs)',
+  'project agentplan.jsonc and generated artifacts (AGENTS.md, lock, schema, bridges, skills, MCP configs)',
 ]
 
 /** Remove the self-hosted agentplan install. Returns what was removed and kept. */

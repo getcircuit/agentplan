@@ -98,7 +98,7 @@ test('the built CLI generates in a fresh workspace that extends the shipped defa
       {
         $schema: './agentplan.schema.json',
         extends: './agentplan.default.json',
-        targets: {},
+        harnesses: {},
       },
       null,
       2,

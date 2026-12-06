@@ -26,7 +26,7 @@ function makeTempWorkspace(): string {
 
   // Detection probes HOME, so the spawned CLI must never see the developer's
   // real home. The default fake home carries the opencode marker (still a
-  // detected universal agent and the "marker harness" of the resolved harness
+  // detected native harness and the "marker harness" of the resolved harness
   // map) plus the cursor marker, so the `cursor` MCP surface is
   // detection-defaulted. Every MCP surface owns its server entries inside a
   // user-owned file, so the MCP lifecycle these tests drive is the
@@ -65,15 +65,15 @@ function writeWorkspaceConfig(workspaceRoot: string, args: string[]): void {
 }
 
 /**
- * Writes a v2 config. The `config` argument may carry `targets` (the root gate)
- * and `servers` (a flat server map); both are unwrapped to their v2 positions
- * so existing call sites can keep passing `{ targets, servers }`.
+ * Writes a config. The `config` argument may carry `harnesses` (the root gate)
+ * and `servers` (a flat server map); both are unwrapped to their positions so
+ * call sites can pass `{ harnesses, servers }`.
  */
 function writeWorkspaceMcpConfig(
   workspaceRoot: string,
   config: Record<string, unknown>,
 ): void {
-  const { targets, servers, ...flatServers } = config
+  const { harnesses, servers, ...flatServers } = config
   const mcp =
     servers !== undefined && typeof servers === 'object'
       ? (servers as Record<string, unknown>)
@@ -85,7 +85,7 @@ function writeWorkspaceMcpConfig(
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        targets: targets ?? {},
+        harnesses: harnesses ?? {},
         skills: {},
         mcp,
       },
@@ -96,14 +96,14 @@ function writeWorkspaceMcpConfig(
 }
 
 /**
- * Writes a config with the given harness bridges gated via the root `targets`
+ * Writes a config with the given harness bridges gated via the root `harnesses`
  * map, no MCP servers, and no skill sources. Lets harness-surface tests run
  * independently of which harnesses happen to be auto-detected from the fake
  * home.
  */
 function writeWorkspaceHarnessConfig(
   workspaceRoot: string,
-  targets: Record<string, 'enabled' | 'disabled'>,
+  harnesses: Record<string, 'enabled' | 'disabled'>,
 ): void {
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -111,7 +111,7 @@ function writeWorkspaceHarnessConfig(
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        targets,
+        harnesses,
         skills: {},
       },
       null,
@@ -127,7 +127,7 @@ function writeWorkspaceNoMcpConfig(workspaceRoot: string): void {
       {
         $schema: './agentplan.schema.json',
         sources: { instructions: [] },
-        targets: {},
+        harnesses: {},
         skills: {},
       },
       null,
@@ -174,8 +174,7 @@ function expectNoSentinels(value: string, sentinels: string[]): void {
 /**
  * The whole-file MCP ownership entries from a lock's unified `artifacts[]`.
  * Every MCP surface is owned-entries now, so production locks never
- * carry these; the helper remains so tests can assert the legacy `mcp:` records
- * stay GONE.
+ * carry these; the helper lets tests assert no `mcp:` record appears.
  */
 function mcpLockEntries(lock: {
   artifacts?: Array<{ id?: unknown; path?: unknown; contentHash?: unknown }>
@@ -239,7 +238,7 @@ test('generate creates a fresh cursor MCP workspace journey', () => {
 
   // Every MCP surface is owned-entries: the whole-file artifact
   // report is permanently empty and per-entry rows carry the state instead.
-  // Undetected surfaces (claudeCode, junie) simply plan no operation.
+  // Undetected surfaces (claude-code, junie) simply plan no operation.
   expect(jsonReport.ownedEntryArtifacts).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -296,11 +295,11 @@ test('generate creates a fresh cursor MCP workspace journey', () => {
   })
   // Both detected surfaces project through the owned-entry path. Order-insensitive:
   // the projection is surfaceId-sorted, so compare as sets.
-  expect([...listOutput.mcp.desiredTargets].sort()).toEqual([
+  expect([...listOutput.mcp.desiredHarnesses].sort()).toEqual([
     'cursor',
     'opencode',
   ])
-  expect([...listOutput.mcp.materializedTargets].sort()).toEqual([
+  expect([...listOutput.mcp.materializedHarnesses].sort()).toEqual([
     'cursor',
     'opencode',
   ])
@@ -410,7 +409,7 @@ test('lock entries exist only for owned artifacts', () => {
   })
   expect(mcpLockEntries(lock)).toEqual([])
 
-  for (const unownedSurfaceId of ['claudeCode', 'junie', 'codex', 'copilot']) {
+  for (const unownedSurfaceId of ['claude-code', 'junie', 'codex', 'copilot']) {
     expect(ownedEntryLockRecord(lock, unownedSurfaceId)).toBeUndefined()
   }
 
@@ -457,7 +456,7 @@ test('generate preserves user content in an existing .mcp.json while splicing th
   const workspaceRoot = makeTempWorkspace()
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { opencode: 'disabled', claudeCode: 'enabled' },
+    harnesses: { opencode: 'disabled', 'claude-code': 'enabled' },
     servers: {
       docs: { command: 'node', args: ['docs-server.js'] },
     },
@@ -512,7 +511,7 @@ test('generate preserves user content in an existing .mcp.json while splicing th
   expect(doctorResult.stderr).not.toContain('.mcp.json')
 })
 
-test('generate leaves user-owned artifacts at disabled targets alone across repeated runs', () => {
+test('generate leaves user-owned artifacts at disabled harnesses alone across repeated runs', () => {
   // An undetected, ungated cursor surface plans NOTHING for the user's own
   // .cursor/mcp.json: no owned-entry row ever names it, no claim is recorded,
   // and repeated runs leave the file byte-identical.
@@ -580,7 +579,7 @@ test('generate does NOT re-adopt managed artifacts after another agentplan versi
   // ledger no longer proves agentplan wrote those entries: a byte-identical
   // on-disk entry with no record is INDISTINGUISHABLE from a user-authored
   // squatter, so provenance-first ownership PRESERVES it unclaimed rather than
-  // re-adopting it. This is the accepted native-file tradeoff (squatter protection
+  // re-adopting it. This is the accepted harness-file tradeoff (squatter protection
   // over recovery) generalized to the cross-version path — the safe direction:
   // never re-claim data we cannot prove is ours. The cost is that management does
   // not auto-resume after the lock records are lost; the user re-establishes
@@ -647,7 +646,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   const secret = 'agentplan-claude-local-secret'
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { opencode: 'disabled', claudeCode: 'enabled' },
+    harnesses: { opencode: 'disabled', 'claude-code': 'enabled' },
     servers: {
       docs: {
         command: 'node',
@@ -686,7 +685,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   const lockPath = realPath.join(workspaceRoot, 'agentplan.lock.json')
   const initialMcp = JSON.parse(realFs.readFileSync(mcpPath, 'utf8'))
   const initialLock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
-  const initialRecord = ownedEntryLockRecord(initialLock, 'claudeCode')
+  const initialRecord = ownedEntryLockRecord(initialLock, 'claude-code')
 
   expect(initialMcp).toEqual({
     mcpServers: {
@@ -703,7 +702,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   expect(JSON.stringify(initialLock)).not.toContain(secret)
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { opencode: 'disabled', claudeCode: 'enabled' },
+    harnesses: { opencode: 'disabled', 'claude-code': 'enabled' },
     servers: {
       docs: { command: 'node', args: ['new-docs-server.js'] },
     },
@@ -711,7 +710,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   const updateResult = runGenerate(workspaceRoot, ['--text'])
   const updatedMcp = JSON.parse(realFs.readFileSync(mcpPath, 'utf8'))
   const updatedLock = JSON.parse(realFs.readFileSync(lockPath, 'utf8'))
-  const updatedRecord = ownedEntryLockRecord(updatedLock, 'claudeCode')
+  const updatedRecord = ownedEntryLockRecord(updatedLock, 'claude-code')
 
   expect(updateResult.status).toBe(0)
   expect(updateResult.stdout).toMatch(/written\s+\.mcp\.json :: docs/)
@@ -753,7 +752,7 @@ test('generate protects lock-owned Claude Code MCP artifacts through lifecycle c
   })
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { opencode: 'disabled', claudeCode: 'disabled' },
+    harnesses: { opencode: 'disabled', 'claude-code': 'disabled' },
     servers: {
       docs: { command: 'node', args: ['new-docs-server.js'] },
     },
@@ -792,7 +791,7 @@ test('generate manages Codex .codex/config.toml as owned entries through its lif
     '# user codex config\nmodel = "gpt-5"\n\n[mcp_servers.myTool]\ncommand = "mine"\n',
   )
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { opencode: 'disabled', codex: 'enabled' },
+    harnesses: { opencode: 'disabled', codex: 'enabled' },
     servers: {
       archived: {
         enabled: false,
@@ -865,7 +864,7 @@ test('generate manages Codex .codex/config.toml as owned entries through its lif
 
   // Servers to zero: the managed tables are spliced out, the user's file is kept.
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { opencode: 'disabled', codex: 'enabled' },
+    harnesses: { opencode: 'disabled', codex: 'enabled' },
     servers: {},
   })
   const emptied = runGenerate(workspaceRoot, ['--text'])
@@ -936,7 +935,7 @@ describe.each(mcpServersLifecycleCases)(
       realFs.mkdirSync(artifactDir, { recursive: true })
       realFs.writeFileSync(fullPath, userContent)
       writeWorkspaceMcpConfig(workspaceRoot, {
-        targets: { opencode: 'disabled', [label]: 'enabled' },
+        harnesses: { opencode: 'disabled', [label]: 'enabled' },
         servers: {
           archived: {
             enabled: false,
@@ -980,8 +979,8 @@ describe.each(mcpServersLifecycleCases)(
       )
 
       expect(cohabitList.mcp).toMatchObject({
-        desiredTargets: [label],
-        materializedTargets: [label],
+        desiredHarnesses: [label],
+        materializedHarnesses: [label],
       })
       const cohabitDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
@@ -1049,7 +1048,7 @@ describe.each(mcpServersLifecycleCases)(
       // surfaces have no whole-file staleness projection, so list and doctor
       // stay quiet until the regenerate lands the update and the removal.
       writeWorkspaceMcpConfig(workspaceRoot, {
-        targets: { opencode: 'disabled', [label]: 'enabled' },
+        harnesses: { opencode: 'disabled', [label]: 'enabled' },
         servers: {
           docs: {
             command: 'node',
@@ -1062,8 +1061,8 @@ describe.each(mcpServersLifecycleCases)(
       )
 
       expect(staleList.mcp).toMatchObject({
-        desiredTargets: [label],
-        materializedTargets: [label],
+        desiredHarnesses: [label],
+        materializedHarnesses: [label],
       })
       expect(runAgentplan(workspaceRoot, ['doctor']).status).toBe(0)
       const updateResult = runGenerate(workspaceRoot, ['--text'])
@@ -1114,7 +1113,7 @@ describe.each(mcpServersLifecycleCases)(
       // never deleted, so the nested
       // directory is not pruned either.
       writeWorkspaceMcpConfig(workspaceRoot, {
-        targets: { [label]: 'disabled' },
+        harnesses: { [label]: 'disabled' },
         servers: {
           docs: {
             command: 'node',
@@ -1136,7 +1135,7 @@ describe.each(mcpServersLifecycleCases)(
       // OAuth runtime: the oauth block configures runtime token acquisition
       // and never lands in the emitted entry.
       writeWorkspaceMcpConfig(workspaceRoot, {
-        targets: { opencode: 'disabled', [label]: 'enabled' },
+        harnesses: { opencode: 'disabled', [label]: 'enabled' },
         servers: {
           auth: {
             url: 'https://mcp.example.com/auth',
@@ -1174,8 +1173,8 @@ test('generate keeps no-MCP workspaces free of MCP artifacts', () => {
   expect(dryRunOutput).toMatchObject({
     dryRun: true,
     noOp: false,
-    agents: 'planned',
-    harnessArtifacts: [],
+    agentsMd: 'planned',
+    bridgeArtifacts: [],
   })
   // Canonical instructions are planned independently of MCP. No MCP operation
   // exists and the preview writes no output or ownership files.
@@ -1283,7 +1282,7 @@ test('generate lists harness surface and skill bridge changes under their sectio
   const workspaceRoot = makeTempWorkspace()
 
   writeWorkspaceHarnessConfig(workspaceRoot, {
-    claudeCode: 'enabled',
+    'claude-code': 'enabled',
     opencode: 'disabled',
   })
 
@@ -1293,7 +1292,7 @@ test('generate lists harness surface and skill bridge changes under their sectio
   // The first generate writes AGENTS.md, copies it to CLAUDE.md, and links the
   // Claude skills bridge: each change appears under the right section.
   expect(result.stdout).toContain('AGENTS.md updated')
-  expect(result.stdout).toContain('Harness surfaces:')
+  expect(result.stdout).toContain('Bridges:')
   expect(result.stdout).toMatch(/written\s+CLAUDE\.md/)
   expect(result.stdout).toMatch(/linked\s+\.claude\/skills/)
   expect(result.stdout).not.toContain('No changes.')
@@ -1312,7 +1311,7 @@ test('generate lists harness surface and skill bridge changes under their sectio
 
   expect(settledResult.status).toBe(0)
   expect(settledResult.stdout).toContain('No changes.')
-  expect(settledResult.stdout).not.toContain('Harness surfaces:')
+  expect(settledResult.stdout).not.toContain('Bridges:')
 
   // The JSON report carries the unified no-op signal and the per-surface
   // outcomes. Executor verification of unchanged instruction bytes emits no
@@ -1320,8 +1319,8 @@ test('generate lists harness surface and skill bridge changes under their sectio
   const settledJson = JSON.parse(runGenerate(workspaceRoot, ['--json']).stdout)
 
   expect(settledJson.noOp).toBe(true)
-  expect(settledJson.agents).toBe('unchanged')
-  expect(settledJson.harnessArtifacts).toEqual([])
+  expect(settledJson.agentsMd).toBe('unchanged')
+  expect(settledJson.bridgeArtifacts).toEqual([])
   expect(settledJson.skillArtifacts).toEqual([])
 })
 
@@ -1486,7 +1485,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
   })
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     servers: {
       docs: {
         enabled: false,
@@ -1515,7 +1514,7 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
     'disabled-docs-server.js',
   )
   expect(JSON.stringify(disabledCursor)).not.toContain('inactive-secret')
-  // claudeCode has nothing to emit (its only server is disabled and omitted),
+  // claude-code has nothing to emit (its only server is disabled and omitted),
   // so no .mcp.json is ever born — no empty-map file to launch nothing.
   expect(realFs.existsSync(realPath.join(workspaceRoot, '.mcp.json'))).toBe(
     false,
@@ -1535,24 +1534,24 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
     (server: { name: string }) => server.name === 'docs',
   )
   expect(disabledDocs).toMatchObject({ name: 'docs', enabled: false })
-  expect([...disabledDocs.desiredTargets].sort()).toEqual([
-    'claudeCode',
+  expect([...disabledDocs.desiredHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
     'opencode',
   ])
-  expect([...disabledDocs.materializedTargets].sort()).toEqual(['opencode'])
-  expect([...disabledDocs.omittedTargets].sort()).toEqual([
-    'claudeCode',
+  expect([...disabledDocs.materializedHarnesses].sort()).toEqual(['opencode'])
+  expect([...disabledDocs.omittedHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
   ])
 
   const disabledDoctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
   expect(disabledDoctorResult.status).toBe(0)
-  expect(disabledDoctorResult.stderr).not.toContain('claudeCode')
+  expect(disabledDoctorResult.stderr).not.toContain('claude-code')
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     servers: {
       docs: {
         enabled: true,
@@ -1586,19 +1585,19 @@ test('generate handles disabled server toggles across CLI surfaces', () => {
     (server: { name: string }) => server.name === 'docs',
   )
   expect(reenabledDocs).toMatchObject({ name: 'docs', enabled: true })
-  expect([...reenabledDocs.materializedTargets].sort()).toEqual([
-    'claudeCode',
+  expect([...reenabledDocs.materializedHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
     'opencode',
   ])
-  expect(reenabledDocs.omittedTargets).toEqual([])
+  expect(reenabledDocs.omittedHarnesses).toEqual([])
 })
 
 test('MCP artifact lock list and verify state stay consistent across surfaces', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { claudeCode: 'enabled' },
+    harnesses: { 'claude-code': 'enabled' },
     servers: {
       archived: {
         enabled: false,
@@ -1639,8 +1638,8 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   const listOutput = JSON.parse(listResult.stdout)
 
   // Order-insensitive: sort before compare.
-  expect([...listOutput.mcp.materializedTargets].sort()).toEqual([
-    'claudeCode',
+  expect([...listOutput.mcp.materializedHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
     'opencode',
   ])
@@ -1651,25 +1650,25 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   )
   expect(archivedRow).toMatchObject({ name: 'archived', enabled: false })
   // opencode persists the disabled stub as an owned entry.
-  expect([...archivedRow.materializedTargets].sort()).toEqual(['opencode'])
-  expect([...archivedRow.omittedTargets].sort()).toEqual([
-    'claudeCode',
+  expect([...archivedRow.materializedHarnesses].sort()).toEqual(['opencode'])
+  expect([...archivedRow.omittedHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
   ])
   const docsRow = listOutput.mcp.servers.find(
     (server: { name: string }) => server.name === 'docs',
   )
   expect(docsRow).toMatchObject({ name: 'docs', enabled: true })
-  expect([...docsRow.materializedTargets].sort()).toEqual([
-    'claudeCode',
+  expect([...docsRow.materializedHarnesses].sort()).toEqual([
+    'claude-code',
     'cursor',
     'opencode',
   ])
-  expect(docsRow.omittedTargets).toEqual([])
+  expect(docsRow.omittedHarnesses).toEqual([])
   const doctorResult = runAgentplan(workspaceRoot, ['doctor'])
 
   expect(doctorResult.status).toBe(0)
-  expect(doctorResult.stderr).not.toContain('claudeCode')
+  expect(doctorResult.stderr).not.toContain('claude-code')
 
   const repeatResult = runGenerate(workspaceRoot, ['--text'])
 
@@ -1705,7 +1704,7 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
     userMcpServersContent,
   )
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { cursor: 'disabled', claudeCode: 'enabled' },
+    harnesses: { cursor: 'disabled', 'claude-code': 'enabled' },
     servers: {
       docs: { command: 'node', args: ['docs-server.js'] },
     },
@@ -1737,11 +1736,11 @@ test('MCP artifact lock list and verify state stay consistent across surfaces', 
   })
 })
 
-test('generate materializes multiple MCP targets without schema leakage', () => {
+test('generate materializes MCP for multiple harnesses without schema leakage', () => {
   const workspaceRoot = makeTempWorkspace()
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { claudeCode: 'enabled', junie: 'enabled' },
+    harnesses: { 'claude-code': 'enabled', junie: 'enabled' },
     servers: {
       docs: { command: 'node', args: ['docs-server.js'] },
     },
@@ -1875,7 +1874,7 @@ test('generate materializes representative local MCP server shapes', () => {
 
   expect(result.status).toBe(0)
   expect(result.stdout).not.toContain('${FILESYSTEM_TOKEN}')
-  expect(opencodeConfig.mcp.filesystem).toMatchObject({
+  expect(opencodeConfig.mcp.servers.filesystem).toMatchObject({
     command: [
       'npx',
       '-y',
@@ -1884,28 +1883,28 @@ test('generate materializes representative local MCP server shapes', () => {
     ],
     cwd: 'tools/mcp',
     environment: { FILESYSTEM_TOKEN: '${FILESYSTEM_TOKEN}' },
-    timeout: 10000,
-    enabled: true,
+    timeout: { startup: 10000, catalog: 10000, execution: 10000 },
+    disabled: false,
   })
-  expect(opencodeConfig.mcp.filesystem).not.toHaveProperty('env')
-  expect(opencodeConfig.mcp.nodeScript.command).toEqual([
+  expect(opencodeConfig.mcp.servers.filesystem).not.toHaveProperty('env')
+  expect(opencodeConfig.mcp.servers.nodeScript.command).toEqual([
     'node',
     'scripts/mcp/docs.js',
     '--scope',
     'support tickets',
   ])
-  expect(opencodeConfig.mcp.bunDev.command).toEqual([
+  expect(opencodeConfig.mcp.servers.bunDev.command).toEqual([
     'bunx',
     'tsx',
     'scripts/mcp/dev.ts',
   ])
-  expect(opencodeConfig.mcp.dotnetTool.command).toEqual([
+  expect(opencodeConfig.mcp.servers.dotnetTool.command).toEqual([
     'dnx',
     'mcp-server-package',
     '--option',
     'value with spaces',
   ])
-  expect(opencodeConfig.mcp.noArgs.command).toEqual(['node'])
+  expect(opencodeConfig.mcp.servers.noArgs.command).toEqual(['node'])
   expect(lockText).not.toContain('${FILESYSTEM_TOKEN}')
   expect(lockText).not.toContain('@modelcontextprotocol/server-filesystem')
 })
@@ -1949,27 +1948,26 @@ test('generate materializes representative remote MCP server shapes', () => {
 
   expect(result.status).toBe(0)
   expect(result.stdout).not.toContain('${MCP_REMOTE_TOKEN}')
-  expect(opencodeConfig.mcp.plain).toMatchObject({
+  expect(opencodeConfig.mcp.servers.plain).toMatchObject({
     url: 'https://mcp.example.com/plain',
-    enabled: true,
+    disabled: false,
   })
-  expect(opencodeConfig.mcp.tokenHeader).toMatchObject({
+  expect(opencodeConfig.mcp.servers.tokenHeader).toMatchObject({
     url: 'https://mcp.example.com/authenticated',
     headers: {
       Authorization: 'Bearer ${MCP_REMOTE_TOKEN}',
       'X-Workspace-Id': '${WORKSPACE_ID}',
     },
     oauth: false,
-    enabled: true,
+    disabled: false,
   })
-  expect(opencodeConfig.mcp.oauthObject).toMatchObject({
+  expect(opencodeConfig.mcp.servers.oauthObject).toMatchObject({
     url: 'https://mcp.example.com/oauth',
     oauth: {
-      scopes: ['docs:read'],
-      resource: 'https://mcp.example.com',
+      scope: 'docs:read',
     },
-    timeout: 15000,
-    enabled: true,
+    timeout: { startup: 15000, catalog: 15000, execution: 15000 },
+    disabled: false,
   })
   expect(lockText).not.toContain('${MCP_REMOTE_TOKEN}')
   expect(lockText).not.toContain('https://mcp.example.com/authenticated')
@@ -2023,7 +2021,7 @@ test('MCP secrets stay out of CLI reports lock metadata and validation errors', 
 
   expect(opencodeText).toContain('agentplan-env-secret-value')
   expect(opencodeText).toContain('agentplan-header-secret-value')
-  expect(opencodeText).not.toContain('agentplan-disabled-secret-value')
+  expect(opencodeText).toContain('agentplan-disabled-secret-value')
 
   const lockText = realFs.readFileSync(
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
@@ -2133,7 +2131,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   const serverRemovalList = JSON.parse(listAfterServerRemoval.stdout)
 
   // Order-insensitive: sort before compare.
-  expect([...serverRemovalList.mcp.materializedTargets].sort()).toEqual([
+  expect([...serverRemovalList.mcp.materializedHarnesses].sort()).toEqual([
     'cursor',
     'opencode',
   ])
@@ -2141,14 +2139,14 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   const removalDocs = serverRemovalList.mcp.servers[0]
   expect(removalDocs).toMatchObject({ name: 'docs' })
   // Order-insensitive: sort before compare.
-  expect([...removalDocs.materializedTargets].sort()).toEqual([
+  expect([...removalDocs.materializedHarnesses].sort()).toEqual([
     'cursor',
     'opencode',
   ])
   expect(runAgentplan(workspaceRoot, ['doctor']).status).toBe(0)
 
   writeWorkspaceMcpConfig(workspaceRoot, {
-    targets: { cursor: 'disabled' },
+    harnesses: { cursor: 'disabled' },
     servers: {
       docs: {
         command: 'node',
@@ -2156,12 +2154,12 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
       },
     },
   })
-  const disabledTargetResult = runGenerate(workspaceRoot, ['--text'])
+  const disabledHarnessResult = runGenerate(workspaceRoot, ['--text'])
 
-  expect(disabledTargetResult.status).toBe(0)
+  expect(disabledHarnessResult.status).toBe(0)
   // Disabling cursor splices its managed entry OUT; the file itself survives
   // (the file is never deleted).
-  expect(disabledTargetResult.stdout).toMatch(
+  expect(disabledHarnessResult.stdout).toMatch(
     /removed\s+\.cursor\/mcp\.json :: docs/,
   )
   expect(
@@ -2182,7 +2180,7 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
   const targetRemovalList = JSON.parse(listAfterTargetRemoval.stdout)
 
   // cursor is disabled; opencode (detected) still manages docs via entries.
-  expect(targetRemovalList.mcp.materializedTargets).toEqual(['opencode'])
+  expect(targetRemovalList.mcp.materializedHarnesses).toEqual(['opencode'])
   expect(targetRemovalList.managedEntries).not.toContainEqual(
     expect.objectContaining({ file: '.cursor/mcp.json' }),
   )
@@ -2214,8 +2212,8 @@ test('generate keeps MCP cleanup lifecycle understandable across CLI surfaces', 
 
 test('generate never deletes lock-listed artifacts outside the workspace root', () => {
   // The lock arrives from disk and can carry any path, e.g. via a pulled
-  // branch. An entry whose path escapes the root would be classified as an
-  // orphaned artifact and unlinked when its hash matches; it must be dropped.
+  // branch. An entry whose path escapes the root must be dropped on read and
+  // never unlinked, even when its hash matches.
   const parentRoot = realFs.mkdtempSync(
     realPath.join(os.tmpdir(), 'agentplan-escape-'),
   )
@@ -2239,26 +2237,16 @@ test('generate never deletes lock-listed artifacts outside the workspace root', 
     realPath.join(workspaceRoot, 'agentplan.lock.json'),
     `${JSON.stringify(
       {
-        schemaVersion: 1,
+        schemaVersion: 2,
         instructions: { sources: [] },
-        harnesses: {},
-        skills: [],
-        targets: [
+        artifacts: [
           {
-            targetId: 'opencode',
-            artifactPath: '../victim.json',
+            id: 'mcp:retired',
+            path: '../victim.json',
+            kind: 'file',
             contentHash: victimHash,
           },
         ],
-        mcp: {
-          targets: [
-            {
-              targetId: 'opencode',
-              artifactPath: '../victim.json',
-              contentHash: victimHash,
-            },
-          ],
-        },
       },
       null,
       2,
@@ -2393,12 +2381,12 @@ test('generate reports path-aware MCP validation errors without partial writes',
 
 /**
  * Writes a config whose only surface is the custom-agents source dir, with the
- * given root `targets` gate. Keeps instruction/MCP/skill surfaces empty so a
+ * given root `harnesses` gate. Keeps instruction/MCP/skill surfaces empty so a
  * custom-agent run is exercised in isolation.
  */
 function writeWorkspaceCustomAgentsConfig(
   workspaceRoot: string,
-  targets: Record<string, 'enabled' | 'disabled'>,
+  harnesses: Record<string, 'enabled' | 'disabled'>,
 ): void {
   realFs.writeFileSync(
     realPath.join(workspaceRoot, 'agentplan.jsonc'),
@@ -2409,7 +2397,7 @@ function writeWorkspaceCustomAgentsConfig(
           instructions: [],
           customAgents: ['.agents/agents'],
         },
-        targets,
+        harnesses,
         skills: {},
       },
       null,
@@ -2433,8 +2421,8 @@ function writeCustomAgent(
 test('LIVE: an unknown frontmatter field FAILS generate (nonzero, nothing written)', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  // claudeCode enabled via explicit gate so the agent has a real target.
-  writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
+  // claude-code enabled via explicit gate so the agent has a real target.
+  writeWorkspaceCustomAgentsConfig(workspaceRoot, { 'claude-code': 'enabled' })
   writeCustomAgent(
     workspaceRoot,
     'scout',
@@ -2457,7 +2445,7 @@ test('LIVE: an unknown frontmatter field FAILS generate (nonzero, nothing writte
 test('LIVE: one valid and one invalid agent abort the whole run with zero writes', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
+  writeWorkspaceCustomAgentsConfig(workspaceRoot, { 'claude-code': 'enabled' })
   // A perfectly valid agent sits beside a broken one in the same run. The broken
   // one carries an unknown frontmatter field, so the run must abort BEFORE apply:
   // generate is all-or-nothing, so the valid agent's file must NOT land just
@@ -2493,7 +2481,7 @@ test('LIVE: one valid and one invalid agent abort the whole run with zero writes
 test('LIVE: a non-portable namespaced field (model) FAILS generate with custom-agent-unknown-field', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
+  writeWorkspaceCustomAgentsConfig(workspaceRoot, { 'claude-code': 'enabled' })
   // `model` carries a harness-specific token and is no longer canonical, so it is
   // rejected as an unknown field (clean break), aborting the run before apply.
   writeCustomAgent(
@@ -2520,7 +2508,7 @@ test('LIVE: a readonly agent materializes safely for Claude and Cursor', () => {
   // shared agent definition must materialize for both without a reader conflict.
   setFakeHomeMarkers(workspaceRoot, ['.config/opencode', '.cursor'])
   writeWorkspaceCustomAgentsConfig(workspaceRoot, {
-    claudeCode: 'enabled',
+    'claude-code': 'enabled',
     cursor: 'enabled',
   })
   writeCustomAgent(
@@ -2549,7 +2537,7 @@ test('LIVE: a clean agent generates per-harness files and the second run is a no
   const workspaceRoot = makeTempWorkspace()
 
   writeWorkspaceCustomAgentsConfig(workspaceRoot, {
-    claudeCode: 'enabled',
+    'claude-code': 'enabled',
     gemini: 'enabled',
   })
   writeCustomAgent(workspaceRoot, 'scout', 'name: scout\ndescription: recon')
@@ -2575,7 +2563,7 @@ test('LIVE: a clean agent generates per-harness files and the second run is a no
  * an instruction source (-> AGENTS.md + the CLAUDE.md instruction bridge), a
  * skills source (-> the `.claude/skills` skills bridge), an MCP server (-> the
  * `.mcp.json` artifact), and a custom-agents source (-> `.claude/agents/*.md`).
- * claudeCode is the one harness owning all four surface kinds, so a single gate
+ * claude-code is the one harness owning all four surface kinds, so a single gate
  * lights every one.
  */
 function writeWorkspaceAllSurfacesConfig(workspaceRoot: string): void {
@@ -2593,7 +2581,7 @@ function writeWorkspaceAllSurfacesConfig(workspaceRoot: string): void {
           skills: { global: ['.agents/skills'], scoped: [] },
           customAgents: ['.agents/agents'],
         },
-        targets: { opencode: 'disabled', claudeCode: 'enabled' },
+        harnesses: { opencode: 'disabled', 'claude-code': 'enabled' },
         skills: { '*': 'enabled' },
         mcp: {
           docs: { command: 'node', args: ['scripts/mcp/docs.js'] },
@@ -2669,7 +2657,7 @@ test('LIVE: a secret in a custom agent never leaks into lock, list, or doctor', 
   const secret = 'agentplan-custom-agent-frontmatter-secret'
   const workspaceRoot = makeTempWorkspace()
 
-  writeWorkspaceCustomAgentsConfig(workspaceRoot, { claudeCode: 'enabled' })
+  writeWorkspaceCustomAgentsConfig(workspaceRoot, { 'claude-code': 'enabled' })
   // The secret lives in the agent body (a legitimate part of the rendered file).
   const full = realPath.join(workspaceRoot, '.agents/agents', 'scout.md')
 
@@ -2773,12 +2761,14 @@ test('doctor --json emits one machine-readable object with the expected keys', (
     'sources',
     'verdict',
   ])
-  expect(report.schemaVersion).toBe(1)
+  expect(report.schemaVersion).toBe(2)
   expect(Array.isArray(report.sources)).toBe(true)
   expect(Array.isArray(report.artifacts)).toBe(true)
   expect(Array.isArray(report.diagnostics)).toBe(true)
-  // opencode is the marker harness; the lock's resolved harness map flows through.
-  expect(typeof report.harnesses).toBe('object')
+  // opencode is the marker harness: the live inventory reports it detected.
+  expect(
+    report.harnesses.find((entry: { id: string }) => entry.id === 'opencode'),
+  ).toMatchObject({ detected: true, enabled: true, reason: 'detected' })
   // A healthy workspace has no errors; the verdict tracks the exit code.
   expect(report.verdict.ok).toBe(true)
   expect(report.verdict.errors).toBe(0)
@@ -2813,10 +2803,56 @@ test('doctor --json exit code reflects health and the verdict tracks it', () => 
   expect(report.verdict.errors).toBeGreaterThan(0)
 })
 
+test('doctor --json reports a 1.x config with an unknown key as one finding instead of crashing', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, 'agentplan.jsonc'),
+    `${JSON.stringify({ sources: { instructions: [] }, namespaces: {} })}\n`,
+  )
+
+  const result = runAgentplan(workspaceRoot, ['doctor', '--json'])
+
+  expect(result.status).toBe(1)
+  expect(result.stderr).toBe('')
+
+  const report = JSON.parse(result.stdout)
+  const unknownKeys = report.diagnostics.filter(
+    (diagnostic: { code: string }) => diagnostic.code === 'config-unknown-key',
+  )
+
+  expect(unknownKeys).toHaveLength(1)
+  expect(report.verdict.ok).toBe(false)
+})
+
+test('doctor --json reports malformed config JSON as one finding instead of crashing', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  realFs.writeFileSync(
+    realPath.join(workspaceRoot, 'agentplan.jsonc'),
+    '{"sources": ',
+  )
+
+  const result = runAgentplan(workspaceRoot, ['doctor', '--json'])
+
+  expect(result.status).toBe(1)
+  expect(result.stderr).toBe('')
+  expect(
+    JSON.parse(result.stdout).diagnostics.map(
+      (diagnostic: { code: string }) => diagnostic.code,
+    ),
+  ).toContain('config-malformed-jsonc')
+})
+
 test('doctor --json still emits one JSON object when the config went invalid after a valid lock', () => {
   const workspaceRoot = makeTempWorkspace()
 
-  // A valid generate first, so a lock exists on disk.
+  // A valid generate first, so a lock exists on disk and records the Claude
+  // Code bridge.
+  writeWorkspaceMcpConfig(workspaceRoot, {
+    harnesses: { 'claude-code': 'enabled' },
+    docs: { command: 'node', args: ['docs-server.js'] },
+  })
   expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
 
   // Now invalidate the config: an explicit `type` on an MCP server is rejected
@@ -2851,10 +2887,25 @@ test('doctor --json still emits one JSON object when the config went invalid aft
   // data instead of an exception with empty stdout.
   expect(typeof report.reportError).toBe('string')
   expect(report.reportError).toContain('invalid MCP config')
-  // Facts derivable from the parsed lock still populate the report.
-  expect(report.schemaVersion).toBe(1)
+  // Facts derivable from the parsed lock still populate the report: every
+  // harness, with the bridges the `artifacts` ledger records as written. The
+  // gate verdict needs the config, so it is absent.
+  expect(report.schemaVersion).toBe(2)
   expect(Array.isArray(report.sources)).toBe(true)
-  expect(typeof report.harnesses).toBe('object')
+  expect(report.harnesses).toHaveLength(8)
+  expect(
+    report.harnesses.find(
+      (entry: { id: string }) => entry.id === 'claude-code',
+    ),
+  ).toEqual({
+    id: 'claude-code',
+    label: 'Claude Code',
+    detected: false,
+    bridge: 'written',
+  })
+  expect(
+    report.harnesses.find((entry: { id: string }) => entry.id === 'gemini'),
+  ).toMatchObject({ bridge: 'not-written' })
   // The verdict tracks the exit code even though the dry-run threw.
   expect(report.verdict.ok).toBe(false)
   expect(report.verdict.errors).toBeGreaterThan(0)

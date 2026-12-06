@@ -1,7 +1,8 @@
 <script lang="ts">
-  // One namespace group: a CollapseGroup whose header carries a tri-state master
-  // over `<ns>:*` and a quiet exceptions note for members held by a more-specific
-  // rule. The body is the group's selectable skill rows. Writing the wildcard is
+  // One source root group: a CollapseGroup whose header carries a tri-state
+  // master over the root's path glob key (eg. `skills/**`) and a quiet exceptions
+  // note for members held by a more-specific rule. Skills outside every declared
+  // root form a group with no master. The body is the group's selectable skill rows. Writing the wildcard is
   // minimal: toggling the master back to the ambient default unsets the rule, so
   // the master doubles as the reset (no separate reset control). The group master
   // and the collapse/expand are unchanged; only the body rows are now selectable.
@@ -10,29 +11,37 @@
   import Checkbox from './lib/Checkbox.svelte'
   import SkillRow from './SkillRow.svelte'
   import { skillKey, exceptionsNote } from './skills'
+  import { skillGroupCollapseKey } from './store-selectors'
   import type { Skill } from './types'
 
-  let { namespace, skills }: { namespace: string; skills: Skill[] } = $props()
+  let {
+    sourceRoot,
+    ruleKey,
+    skills,
+  }: { sourceRoot: string | null; ruleKey: string | null; skills: Skill[] } = $props()
 
-  const nsKey = $derived(namespace + ':*')
-  const exceptions = $derived(store.groupExceptions(nsKey, skills))
+  const title = $derived(sourceRoot ?? 'Other skills')
+  const collapseKey = $derived(skillGroupCollapseKey(sourceRoot))
+  const exceptions = $derived(ruleKey ? store.groupExceptions(ruleKey, skills) : 0)
   const childOns = $derived(skills.map((skill) => store.skillOn(skill)))
-  const masterState = $derived(store.groupRule(nsKey, childOns))
+  const masterState = $derived(ruleKey ? store.groupRule(ruleKey, childOns) : 'off')
   const selectedKey = $derived(store.selectedId('skills'))
 </script>
 
 <CollapseGroup
-  title={namespace}
+  {title}
   count={skills.length}
-  collapsed={store.isGroupCollapsed('ns:' + namespace)}
-  onToggle={() => store.toggleGroup('ns:' + namespace)}
+  collapsed={store.isGroupCollapsed(collapseKey)}
+  onToggle={() => store.toggleGroup(collapseKey)}
 >
   {#snippet lead()}
-    <Checkbox
-      state={masterState}
-      label={`Toggle namespace ${namespace}`}
-      onToggle={() => store.toggleGroupRule(nsKey, masterState)}
-    />
+    {#if ruleKey}
+      <Checkbox
+        state={masterState}
+        label={`Toggle source ${title}`}
+        onToggle={() => store.toggleGroupRule(ruleKey, masterState)}
+      />
+    {/if}
   {/snippet}
   {#snippet trailing()}
     {#if exceptions > 0}

@@ -1,4 +1,4 @@
-// Planner for the nativeFiles surface: expansion and mapping, order of
+// Planner for the harnessFiles surface: expansion and mapping, order of
 // operations, and harness attribution. It turns the effective (fold-
 // resolved) source→destination list into a validated, apply-ready plan: the
 // whole-file writes to materialize, the desired ledger records proving them, the
@@ -8,7 +8,7 @@
 // This is the CONFIG→PLAN step only. It reads source files from disk (to hash
 // them and read their exec bit) but writes nothing, touches no lock, and does not
 // wire into apply.ts/generate.ts — that integration is .5b, which consumes the
-// shape this module returns. The prior lock's native-file records arrive as a
+// shape this module returns. The prior lock's harness-file records arrive as a
 // parameter (`priorRecords`) so the planner stays pure and testable.
 //
 // Fatal-config-error signal: a user config error becomes an ERROR-severity
@@ -23,14 +23,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
-import type { AgentId } from './agents/contract.ts'
+import type { HarnessId } from './agents/contract.ts'
 import { defaultConfigFileNames } from './cli/context.ts'
 import { isContainedRelativePath } from './artifacts/ledger.ts'
 import type { ArtifactRemoval, ArtifactWrite } from './artifacts/materialize.ts'
-import type { NativeFileArtifact } from './artifacts/native-file-ledger.ts'
+import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
 import { error as diagError, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import type { ResolvedNativeFile } from './native-files-resolve.ts'
+import type { ResolvedHarnessFile } from './harness-files-resolve.ts'
 import { readNativeSource, resolveNativeSourceFiles } from './native-source.ts'
 import { attributeNativeTarget } from './native-target.ts'
 import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
@@ -44,16 +44,16 @@ import {
 import { hashText } from './validation.ts'
 
 /**
- * The native-file plan: everything .5b needs to apply the surface and rebuild its
+ * The harness-file plan: everything .5b needs to apply the surface and rebuild its
  * ledger section. `writes` and `desired` are 1:1 by path (each surviving expanded
  * pair contributes one of each); `removals` covers every prior record the new
  * desired set no longer holds. `diagnostics` carries all errors and warnings; a
  * caller MUST treat an error-severity diagnostic as fatal (abort before applying),
  * per the surface's fail-loud culture.
  */
-type NativeFilePlan = {
+type HarnessFilePlan = {
   writes: ArtifactWrite[]
-  desired: NativeFileArtifact[]
+  desired: HarnessFileArtifact[]
   removals: ArtifactRemoval[]
   diagnostics: Diagnostic[]
 }
@@ -86,34 +86,34 @@ const RESERVED_OUTPUT_FILES = new Set<string>([
 const RESERVED_OUTPUT_ROOT = '.agents/skills'
 
 /**
- * Plans the nativeFiles surface from the fold-resolved entry list.
+ * Plans the harnessFiles surface from the fold-resolved entry list.
  *
  * @param rootDir absolute workspace/config root; `from` patterns and matched
  *   files resolve against it.
- * @param effective the source→destination pairs `resolveNativeFiles`
+ * @param effective the source→destination pairs `resolveHarnessFiles`
  *   produced; every `to` here is the EXACT declared string (a file or a `dir/`),
  *   unexpanded.
- * @param priorRecords the prior lock's `native-file` records. The caller (.5b)
+ * @param priorRecords the prior lock's `harness-file` records. The caller (.5b)
  *   supplies them so the planner stays pure. Used to wire `previousContentHash`
  *   onto writes and to derive removals for paths the new set drops.
- * @param enabledTargets the resolved harness gate (the same set every other
+ * @param enabledHarnesses the resolved harness gate (the same set every other
  *   surface gates on). A `to` whose attributed owner is NOT in this set is
  *   not-desired: it never enters `writes`/`desired`, and any prior record for it
  *   falls through to Phase E's orphan removal — exactly as every other
  *   whole-file surface a disabled harness skips. When every owner is enabled (the normal case)
  *   the gate excludes nothing and the plan is byte-identical to an ungated run.
  */
-function planNativeFiles({
+function planHarnessFiles({
   rootDir,
   effective,
   priorRecords,
-  enabledTargets,
+  enabledHarnesses,
 }: {
   rootDir: string
-  effective: ResolvedNativeFile[]
-  priorRecords: NativeFileArtifact[]
-  enabledTargets: Set<AgentId>
-}): NativeFilePlan {
+  effective: ResolvedHarnessFile[]
+  priorRecords: HarnessFileArtifact[]
+  enabledHarnesses: Set<HarnessId>
+}): HarnessFilePlan {
   const diagnostics: Diagnostic[] = []
 
   // Phase A — classify each `from` and expand it to concrete source→dest pairs.
@@ -122,7 +122,7 @@ function planNativeFiles({
   // Phase B — validate AND gate each expanded `to`. `validateTarget` rejects an
   // illegal target (uncontained / reserved / unattributed) with an error
   // diagnostic and returns null; a legal target resolves to its owning harness.
-  // A legal target whose owner is DISABLED in `targets` is then SILENTLY
+  // A legal target whose owner is DISABLED in `harnesses` is then SILENTLY
   // excluded — not-desired, not an error — so it never reaches collision
   // detection, the source read, or the desired/writes set. Attribution is
   // computed once here and the enabled check reuses it. Only enabled survivors
@@ -131,7 +131,7 @@ function planNativeFiles({
   for (const pair of expandedPairs) {
     const attribution = validateTarget(pair, diagnostics)
     if (attribution == null) continue
-    if (!enabledTargets.has(attribution.owner)) continue
+    if (!enabledHarnesses.has(attribution.owner)) continue
     desiredPairs.push(pair)
   }
 
@@ -153,7 +153,7 @@ function planNativeFiles({
   // source and read its exec bit. A binary source is rejected here (per matched
   // file), naming the entry, without crashing the run.
   const writes: ArtifactWrite[] = []
-  const desired: NativeFileArtifact[] = []
+  const desired: HarnessFileArtifact[] = []
   const priorHashByPath = new Map(
     priorRecords.map((record) => [record.path, record.contentHash]),
   )
@@ -167,8 +167,8 @@ function planNativeFiles({
     } catch (readError) {
       diagnostics.push(
         diagError(
-          'native-file-source-binary',
-          `sources.files source "${pair.from}" is not valid UTF-8 and cannot be materialized`,
+          'harness-file-source-binary',
+          `sources.harnessFiles source "${pair.from}" is not valid UTF-8 and cannot be materialized`,
           {
             source: pair.from,
             detail: `${describeError(readError)} A native source must be UTF-8 text; binary sources (images, fonts, compiled blobs) are unsupported in v1.`,
@@ -188,9 +188,9 @@ function planNativeFiles({
       previousContentHash: priorHashByPath.get(pair.to),
     })
     desired.push({
-      id: `native-file:${pair.to}`,
+      id: `harness-file:${pair.to}`,
       path: pair.to,
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash,
       executable,
     })
@@ -198,41 +198,15 @@ function planNativeFiles({
 
   // Phase E — a prior record whose path is not in the surviving desired set is
   // orphaned: plan its removal. Shared harness dirs are never pruned (`prune:
-  // false`), so removing the last native file never deletes the harness home.
-  //
-  // Owned-entry guard: a prior record whose PATH is an owned-entry
-  // surface (opencode.json / .gemini/settings.json / .codex/config.toml /
-  // .claude/settings.json / .vscode/settings.json) is NEVER scheduled for removal,
-  // whatever its id. agentplan never legitimately writes a native-file record at
-  // such a path (native-target rejects it as `owned-entry`), so this only ever
-  // fires on a forged/corrupt/migrated lock — the same never-whole-file-delete
-  // invariant clean and the MCP orphan-cleanup enforce against the same shared
-  // path set. Excluded from `removals`, the record is then RETAINED by
-  // deriveNativeFileLedger (a prior path with no desired write and no removal
-  // outcome), so the stale claim keeps guarding the user's co-authored file until
-  // a real migration removes it. Each preserved claim raises a warning, mirroring
-  // the MCP path's `mcp-owned-entry-stale-claim`.
+  // false`), so removing the last harness file never deletes the harness home.
+  // A record at a file agentplan owns per entry or per key (opencode.json,
+  // .claude/settings.json, ...) is never removed, whatever the lock says.
   const desiredPaths = new Set(desired.map((record) => record.path))
   const removals: ArtifactRemoval[] = []
 
   for (const record of priorRecords) {
     if (desiredPaths.has(record.path)) continue
-
-    if (isOwnedEntrySurfacePath(record.path)) {
-      diagnostics.push(
-        diagWarning(
-          'native-file-owned-entry-stale-claim',
-          `Ignoring stale whole-file lock claim over ${record.path}`,
-          {
-            source: record.path,
-            detail:
-              `The lock carried a native-file record (id "${record.id}") for a file agentplan owns per entry or per key, never as a whole file. ` +
-              'The file is preserved untouched; the claim is retained so it keeps guarding the file until a migration removes it.',
-          },
-        ),
-      )
-      continue
-    }
+    if (isOwnedEntrySurfacePath(record.path)) continue
 
     removals.push({
       rootRelativePath: record.path,
@@ -251,7 +225,7 @@ function planNativeFiles({
  */
 function expandEntries(
   rootDir: string,
-  effective: ResolvedNativeFile[],
+  effective: ResolvedHarnessFile[],
   diagnostics: Diagnostic[],
 ): ExpandedPair[] {
   const pairs: ExpandedPair[] = []
@@ -275,8 +249,8 @@ function expandEntries(
     if (!toIsDir) {
       diagnostics.push(
         diagError(
-          'native-file-dir-to-file',
-          `sources.files maps a multi-file source "${from}" to a single file "${to}"`,
+          'harness-file-dir-to-file',
+          `sources.harnessFiles maps a multi-file source "${from}" to a single file "${to}"`,
           {
             source: from,
             detail:
@@ -293,8 +267,8 @@ function expandEntries(
     } catch (walkError) {
       diagnostics.push(
         diagError(
-          'native-file-source-unreadable',
-          `sources.files source "${from}" could not be resolved`,
+          'harness-file-source-unreadable',
+          `sources.harnessFiles source "${from}" could not be resolved`,
           { source: from, detail: describeError(walkError) },
         ),
       )
@@ -307,8 +281,8 @@ function expandEntries(
     if (matches.length === 0) {
       diagnostics.push(
         diagWarning(
-          'native-file-source-empty-match',
-          `sources.files source "${from}" matched no files`,
+          'harness-file-source-empty-match',
+          `sources.harnessFiles source "${from}" matched no files`,
           {
             source: from,
             detail:
@@ -360,8 +334,8 @@ function expandLiteral(input: {
   } catch {
     return {
       diagnostic: diagError(
-        'native-file-source-missing',
-        `sources.files source "${from}" does not exist`,
+        'harness-file-source-missing',
+        `sources.harnessFiles source "${from}" does not exist`,
         {
           source: from,
           detail:
@@ -374,8 +348,8 @@ function expandLiteral(input: {
   if (stats.isDirectory()) {
     return {
       diagnostic: diagError(
-        'native-file-source-is-dir',
-        `sources.files source "${from}" is a directory, but is written as a literal file`,
+        'harness-file-source-is-dir',
+        `sources.harnessFiles source "${from}" is a directory, but is written as a literal file`,
         {
           source: from,
           detail: `A directory source must be spelled explicitly. Add a trailing slash ("${from}/") to copy it recursively, or use a glob.`,
@@ -403,18 +377,18 @@ function expandLiteral(input: {
 function validateTarget(
   pair: ExpandedPair,
   diagnostics: Diagnostic[],
-): { owner: AgentId; readers: AgentId[] } | null {
+): { owner: HarnessId; readers: HarnessId[] } | null {
   const { to, from } = pair
 
   if (!isContainedRelativePath(to)) {
     diagnostics.push(
       diagError(
-        'native-file-target-uncontained',
-        `sources.files destination "${to}" escapes the repository root`,
+        'harness-file-target-uncontained',
+        `sources.harnessFiles destination "${to}" escapes the repository root`,
         {
           source: from,
           detail:
-            'A destination must be a root-relative path that stays inside the workspace. Absolute paths and ".." escapes are rejected.',
+            'A destination must be a root-relative path that stays inside the project. Absolute paths and ".." escapes are rejected.',
         },
       ),
     )
@@ -424,12 +398,12 @@ function validateTarget(
   if (isReservedOutput(to)) {
     diagnostics.push(
       diagError(
-        'native-file-target-reserved',
-        `sources.files destination "${to}" is a reserved agentplan output`,
+        'harness-file-target-reserved',
+        `sources.harnessFiles destination "${to}" is a reserved agentplan output`,
         {
           source: from,
           detail:
-            'AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, and anything under .agents/skills are reserved and cannot be targeted by a native file.',
+            'AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, and anything under .agents/skills are reserved and cannot be targeted by a harness file.',
         },
       ),
     )
@@ -440,8 +414,8 @@ function validateTarget(
   if ('rejected' in attribution) {
     diagnostics.push(
       diagError(
-        'native-file-target-rejected',
-        `sources.files destination "${to}" is not an allowed harness target (${attribution.rejected})`,
+        'harness-file-target-rejected',
+        `sources.harnessFiles destination "${to}" is not inside an allowed harness directory (${attribution.rejected})`,
         { source: from, detail: describeRejection(attribution.rejected) },
       ),
     )
@@ -495,8 +469,8 @@ function detectCollisions(
         : `destination "${targets[0]}" is produced by more than one entry`
     diagnostics.push(
       diagError(
-        'native-file-expanded-collision',
-        `sources.files ${targetLabel}`,
+        'harness-file-expanded-collision',
+        `sources.harnessFiles ${targetLabel}`,
         {
           source: targets[0],
           detail: `Sources ${sources} all expand to the same destination. Declared-destination overrides are resolved before expansion, so an expansion collision is a genuine conflict — repoint or drop one of the sources. To shadow a single file inside an inherited directory mapping, drop the whole directory declaration and redeclare the subset you want.`,
@@ -567,7 +541,7 @@ function relativeToPrefix(prefix: string, matchPosix: string): string {
     return matchPosix.slice(prefix.length + 1)
   }
   throw new Error(
-    `native-files-plan: matched source "${matchPosix}" is not under its pattern prefix "${prefix}"`,
+    `harness-files-plan: matched source "${matchPosix}" is not under its pattern prefix "${prefix}"`,
   )
 }
 
@@ -602,7 +576,7 @@ function describeRejection(reason: string): string {
     case 'cross-read-agent-dir':
       return 'This path is inside a custom-agent directory that other harnesses also auto-read (.claude/agents, .codex/agents). A verbatim native copy cannot be proven valid for those readers, so it is excluded in v1.'
     default:
-      return 'sources.files targets known harness directories only. This path is under no registered harness home.'
+      return 'sources.harnessFiles writes only inside known harness directories. This path is under no registered harness home.'
   }
 }
 
@@ -611,5 +585,5 @@ function describeError(value: unknown): string {
   return value instanceof Error ? value.message : String(value)
 }
 
-export { planNativeFiles }
-export type { NativeFilePlan }
+export { planHarnessFiles }
+export type { HarnessFilePlan }

@@ -50,20 +50,23 @@ test('rejects an invalid readonly value instead of silently dropping the restric
   }
 })
 
-test('parses surface: delegate and surface: primary as the typed surfacing intent', () => {
-  for (const value of ['delegate', 'primary'] as const) {
+test('parses launchable: true and launchable: false as booleans', () => {
+  for (const value of [true, false]) {
     const result = parseCanonicalAgent(
-      agentFile(`name: rev\ndescription: Reviewer\nsurface: ${value}`, 'Body.'),
+      agentFile(
+        `name: rev\ndescription: Reviewer\nlaunchable: ${value}`,
+        'Body.',
+      ),
       'rev.md',
     )
 
-    expect(result.ok, `surface: ${value}`).toBe(true)
+    expect(result.ok, `launchable: ${value}`).toBe(true)
     if (!result.ok) continue
-    expect(result.agent.surface).toBe(value)
+    expect(result.agent.launchable).toBe(value)
   }
 })
 
-test('omitting surface leaves it undefined (treated as delegate downstream)', () => {
+test('omitting launchable leaves it undefined (treated as false downstream)', () => {
   const result = parseCanonicalAgent(
     agentFile('name: rev\ndescription: Reviewer', 'Body.'),
     'rev.md',
@@ -71,30 +74,25 @@ test('omitting surface leaves it undefined (treated as delegate downstream)', ()
 
   expect(result.ok).toBe(true)
   if (!result.ok) return
-  expect(result.agent.surface).toBeUndefined()
+  expect(result.agent.launchable).toBeUndefined()
 })
 
-test('rejects an invalid surface value instead of silently defaulting the surfacing', () => {
-  // surface selects where a harness exposes the agent. A non-exact value (a typo,
-  // an unsupported token) must be a hard error: ignoring it would silently fall
-  // back to the default surfacing the author did not declare.
-  for (const bad of [
-    'both',
-    'Primary',
-    'all',
-    'subagent',
-    'yes',
-    'delegate!',
-  ]) {
+test('rejects an invalid launchable value instead of silently turning it off', () => {
+  // A non-exact value (a typo, a 1.x surface value) must be a hard error:
+  // ignoring it would quietly drop the launch request.
+  for (const bad of ['primary', 'delegate', 'True', 'yes', 'all', '1']) {
     const result = parseCanonicalAgent(
-      agentFile(`name: rev\ndescription: Reviewer\nsurface: ${bad}`, 'Body.'),
+      agentFile(
+        `name: rev\ndescription: Reviewer\nlaunchable: ${bad}`,
+        'Body.',
+      ),
       'rev.md',
     )
 
-    expect(result.ok, `surface: ${bad}`).toBe(false)
+    expect(result.ok, `launchable: ${bad}`).toBe(false)
     if (result.ok) continue
     expect(result.diagnostics.map((d) => d.code)).toContain(
-      'custom-agent-invalid-surface',
+      'custom-agent-invalid-launchable',
     )
   }
 })
@@ -116,12 +114,12 @@ test('rejects a list-valued readonly instead of silently treating it as unset', 
   )
 })
 
-test('rejects a list-valued surface instead of silently downgrading the surfacing', () => {
-  // A list-shaped `surface` lands in `raw.lists`, so it would be read as undefined
-  // and silently downgrade a declared `primary` intent to the `delegate` default.
+test('rejects a list-valued launchable instead of silently turning it off', () => {
+  // A list-shaped `launchable` lands in `raw.lists`, so it would be read as
+  // undefined and quietly drop a declared launch request.
   const result = parseCanonicalAgent(
     agentFile(
-      'name: rev\ndescription: Reviewer\nsurface:\n  - primary',
+      'name: rev\ndescription: Reviewer\nlaunchable:\n  - true',
       'Body.',
     ),
     'rev.md',
@@ -132,6 +130,24 @@ test('rejects a list-valued surface instead of silently downgrading the surfacin
   expect(result.diagnostics.map((d) => d.code)).toContain(
     'custom-agent-invalid-field-shape',
   )
+})
+
+test('rejects the 1.x surface field and names launchable as its replacement', () => {
+  const result = parseCanonicalAgent(
+    agentFile('name: rev\ndescription: Reviewer\nsurface: primary', 'Body.'),
+    'rev.md',
+  )
+
+  expect(result.ok).toBe(false)
+  if (result.ok) return
+  expect(result.diagnostics).toEqual([
+    expect.objectContaining({
+      severity: 'error',
+      code: 'custom-agent-unknown-field',
+      summary:
+        'Custom agent rev.md declares an unsupported field "surface". agentplan 2.0 replaced it with "launchable": write "launchable: true" for surface: primary, and delete surface: delegate. To upgrade the whole project, run agentplan docs migrating-to-2.0 and follow its steps. Commit first: the first generate overwrites hand edits to generated files',
+    }),
+  ])
 })
 
 test('rejects a file with no frontmatter', () => {

@@ -23,7 +23,7 @@
   const inherited = $derived(skill.provenance === 'inherited')
   const overridden = $derived(store.isSkillOverridden(skill))
   const resetKey = $derived(store.skillResetKey(skill))
-  const chip = $derived(ruleChip(skill.reason ?? undefined))
+  const chip = $derived(ruleChip(skill.reason ?? undefined, store.groupKeyOf(skill)))
 </script>
 
 <div
@@ -59,7 +59,7 @@
         <button
           type="button"
           class="btn quiet"
-          title="Remove your rule; falls back to the namespace, source, or base default"
+          title="Remove your rule; falls back to a name, skillset, source, or base default"
           onclick={() => store.unsetSkill(resetKey)}
         >
           Reset to default
@@ -99,7 +99,7 @@
         {skill.materialization
           ? `Materialized (${skill.materialization}).`
           : on
-            ? 'Enabled but not yet materialized. Run make generate to apply.'
+            ? 'Enabled but not yet materialized. Run agentplan generate to apply.'
             : 'Not materialized.'}
       </dd>
     </dl>

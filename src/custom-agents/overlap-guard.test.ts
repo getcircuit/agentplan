@@ -11,7 +11,7 @@ import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 
 import { customAgentsSurfaces } from '../agents/index.ts'
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { materializeArtifacts } from '../artifacts/materialize.ts'
 import { hashText } from '../validation.ts'
@@ -200,7 +200,7 @@ test('a guarded generate writes nothing and removes nothing even with a prior lo
 
   const staleLock: OwnedArtifact[] = [
     {
-      id: 'custom-agent:claudeCode:ghost',
+      id: 'custom-agent:claude-code:ghost',
       path: '.claude/agents/ghost.md',
       kind: 'file',
       contentHash: hashText('whatever'),
@@ -210,7 +210,7 @@ test('a guarded generate writes nothing and removes nothing even with a prior lo
   const result = generateCustomAgents({
     rootDir: root,
     sources: ['.claude/agents'],
-    enabledTargets: new Set<AgentId>(['claudeCode', 'gemini']),
+    enabledHarnesses: new Set<HarnessId>(['claude-code', 'gemini']),
     previousArtifacts: staleLock,
   })
 

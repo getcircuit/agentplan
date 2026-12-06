@@ -115,7 +115,7 @@ test('targeting the generated AGENTS.md as an instruction is still rejected', ()
   expect(
     hasOverlap(
       guard({
-        instructions: [{ include: 'AGENTS.md', targets: ['claudeCode'] }],
+        instructions: [{ include: 'AGENTS.md', harnesses: ['claude-code'] }],
       }),
     ),
   ).toBe(true)
@@ -125,17 +125,17 @@ test('targeting a dedicated instruction bridge as its own source is rejected', (
   expect(
     hasOverlap(
       guard({
-        instructions: [{ include: 'CLAUDE.md', targets: ['claudeCode'] }],
+        instructions: [{ include: 'CLAUDE.md', harnesses: ['claude-code'] }],
       }),
     ),
   ).toBe(true)
 })
 
-test('a targeted instruction glob that would read managed bridges is rejected before they exist', () => {
+test('a bridge-only instruction glob that would read managed bridges is rejected before they exist', () => {
   expect(
     hasOverlap(
       guard({
-        instructions: [{ include: '*.md', targets: ['claudeCode'] }],
+        instructions: [{ include: '*.md', harnesses: ['claude-code'] }],
       }),
     ),
   ).toBe(true)
@@ -171,7 +171,7 @@ test('a targeted instruction glob that reads an existing managed bridge remains 
   expect(
     hasOverlap(
       guard({
-        instructions: [{ include: '*.md', targets: ['claudeCode'] }],
+        instructions: [{ include: '*.md', harnesses: ['claude-code'] }],
       }),
     ),
   ).toBe(true)
@@ -182,28 +182,51 @@ test('an absolute targeted instruction glob that would read managed bridges is r
     hasOverlap(
       guard({
         instructions: [
-          { include: path.join(root, '*.md'), targets: ['claudeCode'] },
+          { include: path.join(root, '*.md'), harnesses: ['claude-code'] },
         ],
       }),
     ),
   ).toBe(true)
 })
 
-test('a targeted instruction glob that would read a native-file output is rejected before it exists', () => {
+test('a bridge-only instruction glob that would read a harness-file output is rejected before it exists', () => {
   const diagnostics = guardMaterializableSources(root, {
     sources: {
-      instructions: [{ include: '.claude/*.md', targets: ['claudeCode'] }],
-      files: [
-        {
-          from: 'source.md',
-          to: '.claude/generated.md',
-          targets: ['claudeCode'],
-        },
-      ],
+      instructions: [{ include: '.claude/*.md', harnesses: ['claude-code'] }],
+      harnessFiles: [{ from: 'source.md', to: '.claude/generated.md' }],
     },
   })
 
   expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
+})
+
+test('a harness-file glob that would read the generated AGENTS.md is rejected', () => {
+  const diagnostics = guardMaterializableSources(root, {
+    sources: {
+      instructions: ['AGENTS.base.md'],
+      harnessFiles: [{ from: '*.md', to: '.claude/docs/' }],
+    },
+  })
+
+  expect(
+    diagnostics.some(
+      (d) =>
+        d.code === 'source-output-overlap' &&
+        d.summary.includes('sources.harnessFiles: *.md') &&
+        d.summary.includes('AGENTS.md'),
+    ),
+  ).toBe(true)
+})
+
+test('a harness-file glob outside every output is not a false positive', () => {
+  expect(
+    guardMaterializableSources(root, {
+      sources: {
+        instructions: ['AGENTS.base.md'],
+        harnessFiles: [{ from: 'base/styles/**/*.md', to: '.claude/docs/' }],
+      },
+    }),
+  ).toEqual([])
 })
 
 test('a root-level instruction file glob (AGENTS.*.md) is not a false positive', () => {

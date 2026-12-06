@@ -5,7 +5,7 @@
 // serializers emit the resolved fields.
 
 import type {
-  AgentSurfaceRow,
+  HarnessSurfaceRow,
   CustomAgentsSurface,
   ResolvedField,
   ResolvedFrontmatter,
@@ -46,12 +46,12 @@ type Trait = {
   escapeCanonical: boolean
   affordDiagnostic?: (
     agent: CanonicalAgent,
-    target: AgentSurfaceRow<CustomAgentsSurface>,
+    row: HarnessSurfaceRow<CustomAgentsSurface>,
     command: string,
   ) => Diagnostic
   dropDiagnostic?: (
     agent: CanonicalAgent,
-    target: AgentSurfaceRow<CustomAgentsSurface>,
+    row: HarnessSurfaceRow<CustomAgentsSurface>,
   ) => Diagnostic
 }
 
@@ -144,7 +144,7 @@ function translateBinding(
 /**
  * Canonical trait order is also field order. It preserves the shipped byte
  * layout without a second slot system: identity and description first,
- * surfacing metadata next, capability restrictions last.
+ * launch metadata next, capability restrictions last.
  */
 const TRAITS: Trait[] = [
   {
@@ -162,34 +162,34 @@ const TRAITS: Trait[] = [
     escapeCanonical: true,
   },
   {
-    field: 'surface',
+    field: 'launchable',
     whenUnexpressible: 'drop',
-    read: (agent) => agent.surface ?? 'delegate',
-    isActive: (value) => value === 'primary',
+    read: (agent) => agent.launchable ?? false,
+    isActive: (value) => value === true,
     escapeCanonical: false,
-    affordDiagnostic: (agent, target, commandTemplate) => {
+    affordDiagnostic: (agent, row, commandTemplate) => {
       const command = primaryInvocationCommand(commandTemplate, agent.name)
-      const targetId = target.agent.id
+      const harnessId = row.harness.id
       return diagNotice(
-        'custom-agent-surface-afford',
-        `Agent "${agent.name}" requests surface: primary; ${targetId} runs it as the session primary via "${command}", not a frontmatter field`,
+        'custom-agent-launchable-afford',
+        `Agent "${agent.name}" is launchable; ${harnessId} starts a session with it via "${command}", not a frontmatter field`,
         {
           source: agent.sourcePath,
           detail:
-            `${targetId} has no in-file primary field, so no frontmatter is written. ` +
-            `Launch the agent as the whole session with "${command}".`,
+            `${harnessId} has no frontmatter field for this, so none is written. ` +
+            `Start a session with the agent as its main agent with "${command}".`,
         },
       )
     },
-    dropDiagnostic: (agent, target) => {
-      const targetId = target.agent.id
+    dropDiagnostic: (agent, row) => {
+      const harnessId = row.harness.id
       return diagNotice(
-        'custom-agent-surface-dropped',
-        `Agent "${agent.name}" requests surface: primary, but ${targetId} has no primary concept for custom agents; emitted as a delegate`,
+        'custom-agent-launchable-dropped',
+        `Agent "${agent.name}" is launchable, but ${harnessId} cannot start a session with a custom agent; written for delegation only`,
         {
           source: agent.sourcePath,
           detail:
-            `${targetId} custom agents are always delegates, so surface: primary cannot be honored. ` +
+            `${harnessId} only delegates to custom agents, so launchable: true has no effect there. ` +
             'The agent is still emitted as a delegate subagent.',
         },
       )
@@ -217,11 +217,11 @@ type ResolveOutcome = ResolvedFrontmatter | { kind: 'skip'; reason: string }
 
 function unexpressibleSkipReason(
   agent: CanonicalAgent,
-  target: AgentSurfaceRow<CustomAgentsSurface>,
+  row: HarnessSurfaceRow<CustomAgentsSurface>,
   field: CustomAgentField,
 ): string {
   return (
-    `${target.agent.id} cannot express the capability-restricting field "${field}" ` +
+    `${row.harness.id} cannot express the capability-restricting field "${field}" ` +
     `that agent "${agent.name}" sets; skipped to avoid emitting a more-capable agent`
   )
 }
@@ -233,9 +233,9 @@ function unexpressibleSkipReason(
  */
 function resolveFrontmatter(
   agent: CanonicalAgent,
-  target: AgentSurfaceRow<CustomAgentsSurface>,
+  row: HarnessSurfaceRow<CustomAgentsSurface>,
 ): ResolveOutcome {
-  const { surface } = target
+  const { surface } = row
   const fields: ResolvedField[] = []
   const fieldKeys = new Set<string>()
   const diagnostics: Diagnostic[] = []
@@ -270,9 +270,7 @@ function resolveFrontmatter(
           `trait "${trait.field}" cannot use an invocation binding`,
         )
       }
-      diagnostics.push(
-        trait.affordDiagnostic(agent, target, translation.command),
-      )
+      diagnostics.push(trait.affordDiagnostic(agent, row, translation.command))
       continue
     }
 
@@ -281,12 +279,12 @@ function resolveFrontmatter(
     if (trait.whenUnexpressible === 'skip') {
       return {
         kind: 'skip',
-        reason: unexpressibleSkipReason(agent, target, trait.field),
+        reason: unexpressibleSkipReason(agent, row, trait.field),
       }
     }
 
     if (trait.dropDiagnostic) {
-      diagnostics.push(trait.dropDiagnostic(agent, target))
+      diagnostics.push(trait.dropDiagnostic(agent, row))
     }
   }
 

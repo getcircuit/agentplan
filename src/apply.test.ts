@@ -10,7 +10,7 @@ import {
   collisionCheckSurfaces,
   ownedSkillLedger,
 } from './apply.ts'
-import type { NativeFilesOutputs } from './apply.ts'
+import type { HarnessFilesOutputs } from './apply.ts'
 import {
   emptyOperations,
   materializeArtifacts,
@@ -40,33 +40,32 @@ function minimalGenerateResult(
     diagnostics: [],
     instructionOwnership: { prior: [], desired: [] },
     lock: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       instructions: { sources: [] },
-      harnesses: {},
       artifacts: [],
     },
     schema: null,
     harnesses: {},
     surfacePlans: [],
     mcp: { servers: {} },
-    orphanedMcpArtifacts: [],
     configCreated: false,
     defaultConfigContent: null,
-    detectedTargets: new Set(),
-    disabledTargets: new Set(),
-    enabledTargets: new Set(),
+    detectedHarnesses: new Set(),
+    disabledHarnesses: new Set(),
+    enabledHarnesses: new Set(),
+    previousArtifacts: [],
     ...overrides,
   }
 }
 
-/** Reads back the native-file records apply wrote into the lock at configPath. */
-function readNativeFileLock(configPath: string): OwnedArtifact[] {
+/** Reads back the harness-file records apply wrote into the lock at configPath. */
+function readHarnessFileLock(configPath: string): OwnedArtifact[] {
   const lockPath = siblingGeneratedPath(configPath, 'lock.json')
   const lock: unknown = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
 
   return parseOwnedArtifacts(
     (lock as { artifacts?: unknown }).artifacts,
-  ).filter((entry) => entry.kind === 'native-file')
+  ).filter((entry) => entry.kind === 'harness-file')
 }
 
 let rootDir = ''
@@ -237,7 +236,6 @@ test('a skills-runtime path colliding with a surface is rejected', () => {
         ],
       },
       ledger: [],
-      legacyRemovals: [],
       packageWrites: [],
       packageRemovals: [],
     },
@@ -503,10 +501,10 @@ test('ownedSkillLedger keeps applied and unchanged entries', () => {
   ])
 })
 
-// The disjointness preflight runs before every write: a native-file
+// The disjointness preflight runs before every write: a harness-file
 // `to` colliding with a custom-agent output must abort with nothing on disk,
 // including the AGENTS.md write that the harness surface plans first.
-test('a native-file collision aborts before AGENTS.md is written', () => {
+test('a harness-file collision aborts before AGENTS.md is written', () => {
   const configPath = path.join(rootDir, 'agentplan.jsonc')
   const collidingPath = '.cursor/shared.txt'
 
@@ -533,7 +531,7 @@ test('a native-file collision aborts before AGENTS.md is written', () => {
     ],
   })
 
-  const nativeFilesOutputs: NativeFilesOutputs = {
+  const harnessFilesOutputs: HarnessFilesOutputs = {
     operations: {
       ...emptyOperations(),
       writes: [
@@ -546,9 +544,9 @@ test('a native-file collision aborts before AGENTS.md is written', () => {
     },
     desired: [
       {
-        id: `native-file:${collidingPath}`,
+        id: `harness-file:${collidingPath}`,
         path: collidingPath,
-        kind: 'native-file',
+        kind: 'harness-file',
         contentHash: hashText('native\n'),
         executable: false,
       },
@@ -561,7 +559,7 @@ test('a native-file collision aborts before AGENTS.md is written', () => {
       configPath,
       result,
       skillOutputs: null,
-      nativeFilesOutputs,
+      harnessFilesOutputs,
     }),
   ).toThrow(/Surface path collision.*\.cursor\/shared\.txt/)
 
@@ -569,11 +567,11 @@ test('a native-file collision aborts before AGENTS.md is written', () => {
   expect(fs.existsSync(path.join(rootDir, 'AGENTS.md'))).toBe(false)
 })
 
-// The native-file ledger is OUTCOME-based, not plan-based: a user squatter that
+// The harness-file ledger is OUTCOME-based, not plan-based: a user squatter that
 // declines the write must NOT be recorded (it stays the user's), while a fresh
-// applied write IS recorded. This proves the splitNativeFileOutcomes +
-// deriveNativeFileLedger wiring through apply, not just the pure function.
-test('a declined native-file squatter records no lock entry; an applied write does', () => {
+// applied write IS recorded. This proves the splitHarnessFileOutcomes +
+// deriveHarnessFileLedger wiring through apply, not just the pure function.
+test('a declined harness-file squatter records no lock entry; an applied write does', () => {
   const configPath = path.join(rootDir, 'agentplan.jsonc')
 
   // A pre-existing user file with different bytes and no prior record: the write
@@ -585,16 +583,16 @@ test('a declined native-file squatter records no lock entry; an applied write do
   const freshPath = '.claude/fresh.sh'
   const desired: OwnedArtifact[] = [
     {
-      id: `native-file:${squatterPath}`,
+      id: `harness-file:${squatterPath}`,
       path: squatterPath,
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: hashText('managed squatter\n'),
       executable: false,
     },
     {
-      id: `native-file:${freshPath}`,
+      id: `harness-file:${freshPath}`,
       path: freshPath,
-      kind: 'native-file',
+      kind: 'harness-file',
       contentHash: hashText('fresh\n'),
       executable: false,
     },
@@ -604,7 +602,7 @@ test('a declined native-file squatter records no lock entry; an applied write do
     configPath,
     result: minimalGenerateResult(),
     skillOutputs: null,
-    nativeFilesOutputs: {
+    harnessFilesOutputs: {
       operations: {
         ...emptyOperations(),
         writes: [
@@ -621,8 +619,8 @@ test('a declined native-file squatter records no lock entry; an applied write do
         ],
       },
       desired: desired.filter(
-        (r): r is Extract<OwnedArtifact, { kind: 'native-file' }> =>
-          r.kind === 'native-file',
+        (r): r is Extract<OwnedArtifact, { kind: 'harness-file' }> =>
+          r.kind === 'harness-file',
       ),
       prior: [],
     },
@@ -634,7 +632,7 @@ test('a declined native-file squatter records no lock entry; an applied write do
   )
 
   // Only the applied fresh write is recorded; the declined squatter is not.
-  const recorded = readNativeFileLock(configPath)
+  const recorded = readHarnessFileLock(configPath)
 
   expect(recorded.map((r) => r.path)).toEqual([freshPath])
 })
@@ -647,7 +645,7 @@ test('a declined native-file squatter records no lock entry; an applied write do
 test('surfaces whose paths differ only by case collide only when the filesystem is case-insensitive', () => {
   const surfaces = [
     writeSurface('customAgents', '.cursor/agents/scout.md'),
-    writeSurface('native-files', '.cursor/agents/Scout.md'),
+    writeSurface('harness-files', '.cursor/agents/Scout.md'),
   ]
 
   expect(() => assertSurfacesDisjoint(surfaces, true)).toThrow(
@@ -662,7 +660,7 @@ test('a case-variant removal aliasing another surface write collides only when c
   // so the preflight must catch it before either operation runs.
   const writer = writeSurface('customAgents', '.cursor/agents/scout.md')
   const remover: SurfacePlan = {
-    surfaceId: 'native-files',
+    surfaceId: 'harness-files',
     operations: {
       ...emptyOperations(),
       removals: [
@@ -717,7 +715,7 @@ test('applyGenerateOutputs aborts before any write on a case-variant native/cust
     ],
   })
 
-  const nativeFilesOutputs: NativeFilesOutputs = {
+  const harnessFilesOutputs: HarnessFilesOutputs = {
     operations: {
       ...emptyOperations(),
       writes: [
@@ -730,9 +728,9 @@ test('applyGenerateOutputs aborts before any write on a case-variant native/cust
     },
     desired: [
       {
-        id: 'native-file:.cursor/agents/Scout.md',
+        id: 'harness-file:.cursor/agents/Scout.md',
         path: '.cursor/agents/Scout.md',
-        kind: 'native-file',
+        kind: 'harness-file',
         contentHash: hashText('native\n'),
         executable: false,
       },
@@ -745,7 +743,7 @@ test('applyGenerateOutputs aborts before any write on a case-variant native/cust
       configPath,
       result,
       skillOutputs: null,
-      nativeFilesOutputs,
+      harnessFilesOutputs,
     }),
   ).toThrow(/Surface path collision/)
 

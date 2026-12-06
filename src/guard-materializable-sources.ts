@@ -1,9 +1,9 @@
 // Wires the generic source↔output overlap engine (source-output-guard.ts) to
 // agentplan's actual config surface: every source family a user can declare
 // (`sources.skills.global`, `sources.skills.scoped`, `sources.customAgents`,
-// `sources.instructions`, `sources.files`, `sources.settings`) checked against
+// `sources.instructions`, `sources.harnessFiles`, `sources.settings`) checked against
 // every materialized output path (materialized-outputs.ts) plus the dynamic
-// native-file and settings destinations declared per-config. This is the ONE
+// harness-file and settings destinations declared per-config. This is the ONE
 // place that decides what counts as a "declared source" for the safety check;
 // every other caller that needs the check (the full generate pipeline, doctor)
 // calls this single function so the two can never diverge on coverage.
@@ -31,7 +31,7 @@ import { runtimeSkillsRoot } from './skills/index.ts'
 import { resolveSourcePath } from './skills/skill-helpers.ts'
 import { candidateDir, detectOverlaps } from './source-output-guard.ts'
 import type { LabeledCandidate } from './source-output-guard.ts'
-import { resolveEffectiveNativeFiles } from './native-files-outputs.ts'
+import { resolveEffectiveHarnessFiles } from './harness-files-outputs.ts'
 
 /**
  * True when `candidate` is the universal skills root `.agents/skills` or a path
@@ -89,32 +89,29 @@ function directorySourceCandidates(
 }
 
 /**
- * Keeps safe file globs precise while also guarding every managed output they
- * could read, including outputs that do not exist yet. Without those future
- * candidates, one generation can create a bridge that feeds itself on the next.
+ * Labeled candidates for one file-shaped source (an instruction or a harness
+ * file). A literal source is its own path. A glob also adds every managed
+ * output it would match, including outputs that do not exist yet, so a pattern
+ * like `*.md` cannot read a generated `AGENTS.md`. Without those future
+ * candidates, one generation can create an output that feeds itself on the
+ * next.
  */
-function instructionSourceCandidates(
+function fileSourceCandidates(
   rootDir: string,
-  pattern: string,
+  label: string,
+  sourcePath: string,
   outputRelativePaths: string[],
 ): LabeledCandidate[] {
-  const sourcePath = resolveInstructionPath(rootDir, pattern)
-  const candidates = [
-    { label: `instructions: ${pattern}`, dir: candidateDir(sourcePath) },
-  ]
+  const candidates = [{ label, dir: candidateDir(sourcePath) }]
 
-  if (!isGlobPattern(pattern)) return candidates
+  if (!isGlobPattern(sourcePath)) return candidates
 
   const matchesOutput = compilePathMatcher(sourcePath)
 
   for (const outputPath of outputRelativePaths) {
-    if (!matchesOutput(resolveUserPath(rootDir, outputPath))) {
-      continue
-    }
-    candidates.push({
-      label: `instructions: ${pattern}`,
-      dir: candidateDir(resolveUserPath(rootDir, outputPath)),
-    })
+    const outputAbsolute = resolveUserPath(rootDir, outputPath)
+    if (!matchesOutput(outputAbsolute)) continue
+    candidates.push({ label, dir: candidateDir(outputAbsolute) })
   }
 
   return candidates
@@ -170,16 +167,22 @@ function declaredSourceCandidates(
       })),
     ),
     ...merged.instructions.flatMap((source) =>
-      instructionSourceCandidates(rootDir, source.pattern, outputRelativePaths),
+      fileSourceCandidates(
+        rootDir,
+        `instructions: ${source.pattern}`,
+        resolveInstructionPath(rootDir, source.pattern),
+        outputRelativePaths,
+      ),
     ),
   ]
 }
 
 /**
- * The nativeFiles surface's contribution to the overlap check: each
- * fold-resolved `from` is a SOURCE candidate
- * (agentplan reads it) and each declared `to` is a dynamic OUTPUT candidate
- * (agentplan writes it). Routing both through the shared engine rejects a
+ * The harnessFiles surface's contribution to the overlap check: each
+ * fold-resolved `from` is a SOURCE (agentplan reads it) and each declared `to`
+ * is a dynamic OUTPUT candidate (agentplan writes it). Sources are returned as
+ * resolved paths; the caller expands them into candidates once every output is
+ * known, so a glob `from` is matched against all of them. Routing both through the shared engine rejects a
  * `from`==`to`, a `from` that reads an agentplan-generated file, and any other
  * source overlapping a native destination — before any native source is read.
  *
@@ -189,19 +192,22 @@ function declaredSourceCandidates(
  * diagnostics (entry-shape, duplicate-`to`) are discarded here; the surface
  * builder surfaces them once, so the guard reads only the resolved pairs.
  */
-function nativeFileGuardCandidates(
+function harnessFileGuardCandidates(
   rootDir: string,
   userConfig: unknown,
-): { sources: LabeledCandidate[]; outputs: LabeledCandidate[] } {
-  const { effective } = resolveEffectiveNativeFiles(rootDir, userConfig)
+): {
+  sources: Array<{ label: string; sourcePath: string }>
+  outputs: LabeledCandidate[]
+} {
+  const { effective } = resolveEffectiveHarnessFiles(rootDir, userConfig)
 
   return {
     sources: effective.map((entry) => ({
-      label: `sources.files: ${entry.from}`,
-      dir: candidateDir(resolveUserPath(rootDir, entry.from)),
+      label: `sources.harnessFiles: ${entry.from}`,
+      sourcePath: resolveUserPath(rootDir, entry.from),
     })),
     outputs: effective.map((entry) => ({
-      label: `sources.files output: ${entry.to}`,
+      label: `sources.harnessFiles output: ${entry.to}`,
       dir: candidateDir(resolveUserPath(rootDir, entry.to)),
     })),
   }
@@ -258,7 +264,7 @@ function settingsGuardCandidates(
 
 /**
  * Runs the source↔output overlap guard for one workspace root: every declared
- * source (skills, custom agents, instructions, native files, settings fragments
+ * source (skills, custom agents, instructions, harness files, settings fragments
  * — base and user, one-level `extends` resolved) against every materialized
  * output path in the registry plus every declared native and settings
  * destination.
@@ -283,7 +289,7 @@ function guardMaterializableSources(
   // collide with every bridge output on the second run. The exemption is lexical
   // (see isWithinUniversalSkillsRoot), so a bridge source like `.claude/skills`
   // is still rejected.
-  const native = nativeFileGuardCandidates(resolvedRoot, userConfig)
+  const native = harnessFileGuardCandidates(resolvedRoot, userConfig)
   const settings = settingsGuardCandidates(resolvedRoot, userConfig)
   const outputs = [
     ...materializedOutputs(resolvedRoot),
@@ -296,7 +302,14 @@ function guardMaterializableSources(
 
   const sources = [
     ...declaredSourceCandidates(resolvedRoot, userConfig, outputRelativePaths),
-    ...native.sources,
+    ...native.sources.flatMap((source) =>
+      fileSourceCandidates(
+        resolvedRoot,
+        source.label,
+        source.sourcePath,
+        outputRelativePaths,
+      ),
+    ),
     ...settings.sources,
   ].filter(
     (source) =>

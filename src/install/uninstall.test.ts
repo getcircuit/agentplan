@@ -84,12 +84,12 @@ test('uninstall leaves a workspace config and generated artifacts untouched', ()
   const config = path.join(ws, 'agentplan.jsonc')
   const agents = path.join(ws, 'AGENTS.md')
 
-  fs.writeFileSync(config, '{ "targets": {} }\n')
+  fs.writeFileSync(config, '{ "harnesses": {} }\n')
   fs.writeFileSync(agents, '# generated\n')
 
   uninstall({ installRoot })
 
-  expect(fs.readFileSync(config, 'utf8')).toBe('{ "targets": {} }\n')
+  expect(fs.readFileSync(config, 'utf8')).toBe('{ "harnesses": {} }\n')
   expect(fs.readFileSync(agents, 'utf8')).toBe('# generated\n')
 })
 

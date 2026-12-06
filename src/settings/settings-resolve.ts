@@ -1,11 +1,11 @@
-// Extends-resolution for the settings surface: the native-files fold, at
-// key granularity. This is the DIRECT analogue of `native-files-resolve.ts`,
+// Extends-resolution for the settings surface: the harness-files fold, at
+// key granularity. This is the DIRECT analogue of `harness-files-resolve.ts`,
 // but the ownership identity is widened from a single declared `to` to the PAIR `(to, key)`: a settings entry owns
 // individual top-level keys inside a co-authored config file, so two entries can
 // contribute disjoint keys to one file, a downstream layer can override a single
 // inherited key, and a per-key tombstone can drop one key while its siblings
 // stay. That distinction needs layer identity on every entry plus an order-aware
-// fold, exactly like nativeFiles.
+// fold, exactly like harnessFiles.
 //
 // This module also owns the SEMANTIC rules.
 // `keys` and `drop` reach here RAW (`unknown`): a typo must be rejected LOUD, not
@@ -32,6 +32,8 @@
 
 import fs from 'node:fs'
 
+import * as v from '../vendor/valibot.mjs'
+
 import type { SettingsEntry } from '../declared-config.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
@@ -42,12 +44,80 @@ import {
   resolveUserPath,
 } from '../paths.ts'
 import { parse as parseToml } from '../vendor/smol-toml.mjs'
+import { closedObject, selectedUnion } from '../json-shapes.ts'
 import { isRecord, parseJsonc } from '../validation.ts'
 import {
   attributeSettingsTarget,
   SETTINGS_TARGETS,
 } from './settings-targets.ts'
 import type { SettingsFormat } from './settings-targets.ts'
+
+/** A `sources.settings` entry that materializes from a source. */
+const settingsSourceEntrySchema = closedObject({
+  from: v.pipe(
+    v.string(),
+    v.description(
+      'Source fragment path, resolved against the config root. Holds the keys to own; content is read at generate.',
+    ),
+  ),
+  to: v.pipe(
+    v.string(),
+    v.description(
+      'Root-relative destination config file (e.g. `.claude/settings.json`, `.codex/config.toml`). Its harness, format, reserved keys, and gate come from the registry.',
+    ),
+  ),
+  // `resolveSettings` rejects an empty list with `settings-keys-required`;
+  // `minLength(1)` states the same rule to the editor.
+  keys: v.optional(
+    v.pipe(
+      v.array(v.string()),
+      v.minLength(1),
+      v.description(
+        'Optional. The top-level keys of the source to own in the target. Omit to own every top-level key present in the fragment; list a non-empty array to own exactly that subset.',
+      ),
+    ),
+  ),
+})
+
+/** A `sources.settings` tombstone that drops an inherited entry. */
+const settingsDropEntrySchema = closedObject({
+  to: v.pipe(
+    v.string(),
+    v.description(
+      'The exact declared destination of the inherited entry whose keys to suppress.',
+    ),
+  ),
+  drop: v.pipe(
+    v.array(v.string()),
+    v.minLength(1),
+    v.description(
+      'The inherited top-level keys of `to` to stop inheriting, keeping the sibling keys.',
+    ),
+  ),
+})
+
+/**
+ * The `sources.settings` entries an author can write: a materializing
+ * `{ from, to }` (optionally narrowed by `keys`) or a `{ to, drop: [...] }`
+ * per-key tombstone. This is the editor-facing shape. The config boundary only
+ * checks that each entry is an object with a string `to`; `resolveSettings`
+ * judges the rest while it folds the `extends` layers, because a duplicate or a
+ * drop is only meaningful in layer order.
+ */
+const settingsEntriesSchema = v.pipe(
+  v.array(
+    selectedUnion(
+      [settingsSourceEntrySchema, settingsDropEntrySchema],
+      (input) =>
+        isRecord(input) && 'drop' in input
+          ? settingsDropEntrySchema
+          : settingsSourceEntrySchema,
+    ),
+  ),
+  v.description(
+    'Co-authored settings keys to own inside a harness’s own config file, sourced from a fragment. Each entry writes keys of `from` into the user-owned `to`, owning only those keys (per-key hash, drift-preserve, removal). `keys` is optional: omitted, the entry owns every top-level key in the fragment; an array narrows to a subset. Under `extends`, a downstream entry overrides an inherited `(to, key)` (own it again) or drops it (`{ to, drop: [...] }`).',
+  ),
+)
 
 /**
  * One owned `(to, key)` binding that survived the fold: the declared target
@@ -156,7 +226,7 @@ function readFragment(
 
 /**
  * Folds the layer-ordered `settings` entries (base…self) into the effective,
- * validated set of owned `(to, key)` bindings, mirroring `resolveNativeFiles`
+ * validated set of owned `(to, key)` bindings, mirroring `resolveHarnessFiles`
  * but keyed on the PAIR `(to, key)` instead of `to` alone. The ownership
  * identity is still `(to, key)`; the key SET for a materializing entry is
  * DISCOVERED from the fragment when `keys` is omitted, and DECLARED when `keys`
@@ -448,6 +518,7 @@ function resolveSettings(
       )
       continue
     } else if (rawKeys.length === 0) {
+      // The editor schema states this rule as `minItems: 1` on `keys`.
       diagnostics.push(
         diagError(
           'settings-keys-required',
@@ -603,5 +674,5 @@ function duplicateKeyDiagnostic(entry: SettingsEntry, key: string): Diagnostic {
   )
 }
 
-export { resolveSettings }
+export { resolveSettings, settingsEntriesSchema }
 export type { ResolvedSetting }

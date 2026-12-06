@@ -14,7 +14,7 @@ One rule underlies the rest: agentplan changes a path only when its lock proves 
 - [Generate pipeline](#generate-pipeline)
 - [Ownership](#ownership)
 - [Owned entries](#owned-entries)
-- [Native files](#native-files)
+- [Harness files](#harness-files)
 - [Array merge](#array-merge)
 - [Adapters](#adapters)
 - [Clean](#clean)
@@ -29,12 +29,12 @@ src/
   cli/, format/         command registry, argument parsing, report formatting
   agents/               one adapter per harness, plus contract.ts and index.ts
   artifacts/            surface-neutral engine: ledger, executor, entry strategies
-  mcp/                  MCP validation, merge, per-entry planning, lock migration
+  mcp/                  MCP validation, merge, per-entry planning
   settings/             sources.settings planning and array merge
   skills/               skill discovery, preferences, the .agents/skills runtime
   custom-agents/        custom-agent parsing, trait translation, rendering
   install/, update/     self-install, update and uninstall
-  vendor/               committed bundles of jsonc-parser and smol-toml
+  vendor/               committed bundles of jsonc-parser, smol-toml, valibot
   generate.ts           loads config and builds the plan
   generate-workspace.ts assembles every surface and applies it
   apply.ts              the write transaction and the lock write
@@ -59,17 +59,17 @@ flowchart LR
 ```
 
 1. Load `agentplan.jsonc` and every config it `extends`.
-2. Merge layers. Base sources come first; `targets` and `mcp` merge per key, with user values winning. A user entry of `{ "enabled": true }` re-enables an inherited server.
+2. Merge layers. Base sources come first; `harnesses` and `mcp` merge per key, with user values winning. A user entry of `{ "enabled": true }` re-enables an inherited server.
 3. Validate into the canonical model. Errors name the path, for example `mcp["my-server"].command`.
-4. Read the prior lock and migrate old whole-file MCP claims.
-5. Plan each surface: instructions, skills, MCP, settings, custom agents and native files. Planning reads the disk and writes nothing. `--dry-run`, `list` and `doctor` stop here.
-6. Apply. `apply.ts` checks that no two surfaces claim one path, then writes in fixed order: the user config (only when this run created it), MCP and settings entries (one write per file), instructions and bridge links, custom agents, native files, the skills runtime, the lock, and `agentplan.schema.json`.
+4. Read the prior lock. A lock with another `schemaVersion` grants no ownership, except that `generate` takes over the records of a 1.x lock.
+5. Plan each surface: instructions, skills, MCP, settings, custom agents and harness files. Planning reads the disk and writes nothing. `--dry-run`, `list` and `doctor` stop here.
+6. Apply. `apply.ts` checks that no two surfaces claim one path, then writes in fixed order: the user config (only when this run created it), MCP and settings entries (one write per file), instructions and bridge links, custom agents, harness files, the skills runtime, the lock, and `agentplan.schema.json`.
 
 The lock is written after every file it describes. A crash can leave a new file without a claim, but never a claim for a file that was not written.
 
 ## Ownership
 
-`agentplan.lock.json` holds one `artifacts[]` ledger for every surface. Each record names a path, a kind, and the proof that agentplan wrote it. The kinds are defined in `src/artifacts/ledger.ts`:
+`agentplan.lock.json` (`schemaVersion` 2) holds one `artifacts[]` ledger for every surface and no harness state: detection and the gate are recomputed on every read. Every command reads the lock through one reader (`readLock` in `src/lock.ts`), and only a lock with this `schemaVersion` carries ownership. A lock from an older version grants nothing to doctor, list and clean: they ignore its records, and clean removes nothing. Generate takes over a 1.x lock (see below) and rebuilds ownership from scratch for any other older lock. A lock that is unreadable or from a newer version stops every command that would rewrite it (see below). Each record names a path, a kind, and the proof that agentplan wrote it. The kinds are defined in `src/artifacts/ledger.ts`:
 
 | Kind                  | Proof                                 | Used by                                                           | Drift means                             |
 | --------------------- | ------------------------------------- | ----------------------------------------------------------------- | --------------------------------------- |
@@ -77,7 +77,7 @@ The lock is written after every file it describes. A crash can leave a new file 
 | `symlink`             | `linkTarget`                          | skill links in harness directories                                | the link points elsewhere               |
 | `package`             | `packageSha256` of the package tree   | copied skills in `.agents/skills`                                 | a file in the package changed           |
 | `owned-entries`       | a canonical hash per entry name       | MCP servers (`mcp-entries:`), settings keys (`settings-entries:`) | that entry's value changed              |
-| `native-file`         | `contentHash` plus the executable bit | `sources.files` (`native-file:<to>`)                              | the bytes or the executable bit changed |
+| `harness-file`        | `contentHash` plus the executable bit | `sources.harnessFiles` (`harness-file:<to>`)                      | the bytes or the executable bit changed |
 | `owned-array-entries` | element hashes per array path         | arrays in settings keys (`settings-array:`)                       | an owned element is gone or edited      |
 
 For a whole path, the decision looks like this:
@@ -89,16 +89,18 @@ flowchart TD
   H -- no --> K[keep the file and the old claim, warn]
   S -- no --> E{Path empty?}
   E -- yes --> Wr[write and claim]
-  E -- no --> A{Bytes match output, or AGENTS.md header?}
+  E -- no --> A{Bytes match output, or generated header with no lock?}
   A -- yes --> Ad[adopt]
   A -- no --> Us[user's file: leave alone]
 ```
 
-Only instruction files are adopted without a claim: when their bytes equal the output, or when they start with the generated header and the lock is absent or readable. An unprovable bridge such as a hand-written `CLAUDE.md` is left alone silently; an unprovable `AGENTS.md` is reported. Native files and owned entries never adopt an unclaimed value, even an identical one, because agentplan cannot tell its own pre-lock write from the user's file. A crash before the lock write can therefore orphan a new native file or entry.
+Three kinds of output are adopted without a claim. Instruction files are adopted when their bytes equal the output, or when they start with the generated header and there is no lock file at all. Once a lock exists, only its records prove ownership, so a header-marked file it does not record stays the user's. Skills bridge links are adopted when they point at the desired target. Skill packages are adopted when their `.agentplan-owned` marker matches the package. An unprovable bridge is left alone: a hand-written `CLAUDE.md` silently, and one that starts with the generated header with a `bridge-preserve-drifted` warning. An unprovable `AGENTS.md` is reported. Custom-agent files, harness files and owned entries never adopt an unclaimed value, even an identical one, because agentplan cannot tell its own pre-lock write from the user's file. A crash before the lock write can therefore orphan a new custom-agent file, harness file or entry.
 
 The executor re-checks each proof just before it writes or deletes (`canModifyArtifact`), so an edit made after planning survives. The new lock is built from outcomes: an applied or unchanged write records the new proof, and a declined one keeps the old claim. The lock stores proofs only; `list` and `doctor` recompute status every time.
 
-A record without its proof field, or of an unknown kind, is dropped on read, so its path counts as the user's. A lock with an unknown `schemaVersion` is ignored with a warning. `agentplan skills generate` updates only skill records, so it stops on such a lock and asks for a full `generate`. Locks from versions that owned MCP files whole are migrated before planning (`mcp/owned-entry-migration.ts`): an unchanged file adopts every entry, a drifted file adopts only entries equal to what agentplan would write now, and an unparseable file keeps its old claim until a later run.
+A record without its proof field, or of an unknown kind, is dropped on read, so its path counts as the user's. `parseLockDocument` in `src/lock.ts` classifies the lock for every command, and only a lock with this version's `schemaVersion` grants ownership. An older lock grants none: `generate` warns with `lock-schema-version` and rebuilds ownership from scratch, while `agentplan skills generate`, which updates only skill records, stops and asks for a full `generate`.
+
+A 1.x lock is the one exception, and only for `generate`. `takeOverLock1x` in `src/upgrade-from-1x/lock-1x.ts` translates each 1.x record to its 2.0 id and kind (`claudeCode` becomes `claude-code`, `native-file` becomes `harness-file`), drops records with no 2.0 equivalent, and replaces each proof with what is on disk now. `generate` plans every surface against those records, so its first run overwrites everything the 1.x lock recorded, edits included, and deletes recorded files it no longer generates. Two proofs it cannot take over: a skill package proves itself by its on-disk marker, so an edited package stays preserved, and an array element proves itself by its own hash, so an element the user edited stays theirs. No other command reads a 1.x lock's records, so nothing but an explicit `generate` overwrites an edit on the strength of one. A lock a newer agentplan wrote is never rewritten as an older version: `generate`, `skills generate` and `clean` stop and ask for an upgrade, and `doctor` reports an error. An unreadable lock stops the same commands, because writing a fresh lock would silently drop every record it held; restore it from version control, or delete it so `generate` rebuilds ownership from scratch.
 
 ## Owned entries
 
@@ -133,13 +135,13 @@ The secret-bearing fields `env` and `headers` reach the generated file only. The
 
 `doctor` also errors on secret-looking literals in managed entries of git-tracked files.
 
-Known limits: comments inside a managed entry are lost on its next update, settings own top-level keys only, and an adapter's MCP container must be one top-level key.
+Known limits: comments inside a managed entry are lost on its next update, settings own top-level keys only, and an adapter's MCP container is one fixed key path, such as `mcpServers` or OpenCode's `mcp.servers`.
 
-## Native files
+## Harness files
 
-`sources.files` copies harness-native files verbatim, one `native-file:<to>` record per copied file. The harness directories are shared, so agentplan creates them but never claims or prunes them.
+`sources.harnessFiles` copies harness files verbatim, one `harness-file:<to>` record per copied file. The harness directories are shared, so agentplan creates them but never claims or prunes them.
 
-- A destination must sit under a root an adapter declares in `nativeFiles`. Widening this to paths like `.devcontainer` or `.vscode/settings.json` was rejected: those run commands or reconfigure tools, and other writers share them.
+- A destination must sit under a root an adapter declares in `harnessFiles`. Widening this to paths like `.devcontainer` or `.vscode/settings.json` was rejected: those run commands or reconfigure tools, and other writers share them.
 - `.claude/agents` and `.codex/agents` are rejected because several harnesses read them and agentplan cannot check an opaque file for every reader.
 - Layers fold by the exact declared `to` before expansion. Two declarations that expand to one file are an error, never an override, so dropping one file from an inherited directory means dropping the mapping and declaring the subset.
 - The executable bit comes from the source mode (`mode & 0o111`). It is set on the temp file before the rename, and reconciled even when the bytes are unchanged.
@@ -161,11 +163,11 @@ Known limits, each declining the write: multi-line TOML arrays, TOML arrays of t
 
 ## Adapters
 
-No harness fact lives outside its adapter in `src/agents/`: paths, formats, container keys, mappers, env-reference syntax, reserved keys, agent directories and trait bindings. `HARNESSES`, `OWNED_ENTRY_MCP_TARGETS` and `SETTINGS_TARGETS` are projections of the adapters, sorted by surface id. A harness that uses existing surface kinds touches only its adapter and the registry list; [harnesses.md](harnesses.md) has the contract.
+No harness fact lives outside its adapter in `src/agents/`: paths, formats, container keys, mappers, env-reference syntax, reserved keys, agent directories and trait bindings. `HARNESS_BRIDGES`, `OWNED_ENTRY_MCP_TARGETS` and `SETTINGS_TARGETS` are projections of the adapters, sorted by surface id. A harness that uses existing surface kinds touches only its adapter and the registry list; [harnesses.md](harnesses.md) has the contract.
 
 MCP and settings are separate surface kinds over one engine. MCP maps canonical server objects and checks secrets; settings copies keys from a fragment. One merged kind was rejected because it would turn those differences into optional fields the type checker cannot validate.
 
-One gate covers every surface of a harness (`gate.ts`): an explicit `targets.<id>` wins, otherwise detection decides. MCP also needs at least one declared server.
+One gate covers every surface of a harness (`gate.ts`): an explicit `harnesses.<id>` wins, otherwise detection decides. MCP also needs at least one declared server.
 
 ## Clean
 
@@ -185,9 +187,9 @@ sequenceDiagram
   end
 ```
 
-A removed or missing item drops its claim; a drifted item keeps it. Clean stops unchanged when a record cannot be parsed, two records claim the same thing, or a path goes through a symlinked parent. A crash after the lock write leaves agentplan files without a claim, never a claim a later clean could use on a file the user re-created. `--dry-run` reports the prediction.
+A removed or missing item drops its claim; a drifted item keeps it. Clean stops unchanged when the lock is unreadable or from another version, a record cannot be parsed, two records claim the same thing, or a path goes through a symlinked parent. A crash after the lock write leaves agentplan files without a claim, never a claim a later clean could use on a file the user re-created. `--dry-run` reports the prediction.
 
-Owned-entry files lose only their managed entries. `AGENTS.md` goes by its recorded hash or, without a claim, only when it equals what generate would write now. Without a config, clean migrates only old whole-file MCP claims whose files still match.
+Owned-entry files lose only their managed entries. `AGENTS.md` goes only when the lock records it and its bytes still match the recorded hash.
 
 ## Failure model
 
@@ -195,7 +197,8 @@ Owned-entry files lose only their managed entries. `AGENTS.md` goes by its recor
 - A path collision between surfaces aborts before any write.
 - Mappers throw on impossible states, so a mapper that drifts from the validator fails loudly.
 - Each write goes through a sibling temp file and `renameSync` (`writeAtomic`): readers see the old bytes or the new ones. This is not a power-loss guarantee.
-- A disk or permission error can stop a run partway. Because the lock is written last, rerun `agentplan generate`: instruction files whose bytes match are adopted again, but an unclaimed native file or MCP or settings entry counts as the user's and is kept with a warning. Delete it by hand to let agentplan write it again.
+- A disk or permission error can stop a run partway. Because the lock is written last, rerun `agentplan generate`: instruction files, skills bridge links and marker-owned skill packages that match are adopted again, but an unclaimed custom-agent file, harness file or MCP or settings entry counts as the user's and is kept with a warning. Delete it by hand to let agentplan write it again.
+- A regular file or a dangling symlink where an output's folder belongs, at any depth, is the user's: each output under it is preserved, and the run continues.
 - A preserved file is a warning. When an error remains, or agentplan cannot update an instruction file or skill it owns, `generate` prints "Generate incomplete." and exits 1.
 
 ## Testing

@@ -1,4 +1,4 @@
-// Source-reading plumbing for the nativeFiles surface. These are the
+// Source-reading plumbing for the harnessFiles surface. These are the
 // reusable engine pieces only: resolving which files a native source matches and
 // reading one as text. No config key, planner, or surface is wired here yet.
 
@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import { resolveGlobFiles } from './source-glob.ts'
 
 /**
- * Resolves a native-file source to the concrete files it matches, on disk.
+ * Resolves a harness-file source to the concrete files it matches, on disk.
  *
  * A `source` is either a glob (any `*`) or a plain folder written with a trailing
  * `/`, which recurses over the whole subtree. Matching reuses the shared
@@ -24,7 +24,7 @@ import { resolveGlobFiles } from './source-glob.ts'
  * it throws, naming the offending path, the moment it would descend into one.
  * That closes the `loop -> .` infinite recursion (a DoS) and the tree escape an
  * external directory symlink would open, for the folder form AND explicit globs
- * alike. Symlinked files (not directories) are still matched as sources.
+ * alike, including a symlinked folder the source names directly (`linked/`). Symlinked files (not directories) are still matched as sources.
  */
 function resolveNativeSourceFiles(rootDir: string, source: string): string[] {
   const pattern = source.endsWith('/') ? `${source}**/*` : source

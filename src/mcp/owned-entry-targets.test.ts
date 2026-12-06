@@ -22,7 +22,7 @@ function envReference(surfaceId: string): RegExp {
 }
 
 test('Claude Code recognizes ${VAR} and ${VAR:-default}, rejects $VAR and {env:VAR}', () => {
-  const p = envReference('claudeCode')
+  const p = envReference('claude-code')
   expect(p.test('Bearer ${API_KEY}')).toBe(true)
   expect(p.test('${API_KEY:-fallback}')).toBe(true)
   // Not Claude Code's syntax: bare $VAR and opencode's {env:VAR} are literals.
@@ -65,7 +65,7 @@ test('every JSONC owned-entry surface declares its secret-reference pattern and 
   for (const surfaceId of [
     'opencode',
     'gemini',
-    'claudeCode',
+    'claude-code',
     'cursor',
     'junie',
     'copilot',
@@ -95,10 +95,10 @@ test('derived owned-entry targets preserve their adapter surface contract', () =
 
   expect(OWNED_ENTRY_MCP_TARGETS).toHaveLength(declared.size)
 
-  // The deterministic law: the derivation is sorted by surfaceId, NOT AGENTS
+  // The deterministic law: the derivation is sorted by surfaceId, NOT HARNESSES
   // order and NOT the old hand-written order.
   expect(OWNED_ENTRY_MCP_TARGETS.map((surface) => surface.surfaceId)).toEqual([
-    'claudeCode',
+    'claude-code',
     'codex',
     'copilot',
     'cursor',
@@ -111,9 +111,9 @@ test('derived owned-entry targets preserve their adapter surface contract', () =
     const row = declared.get(target.surfaceId)
     expect(row, `surface ${target.surfaceId} is registered`).toBeDefined()
     if (!row) continue
-    const { agent, surface } = row
+    const { harness, surface } = row
 
-    expect(target.targetId).toBe(agent.id)
+    expect(target.targetId).toBe(harness.id)
     expect(target.artifactPath).toBe(surface.artifactPath)
     expect(target.mcpContainerKey).toBe(surface.entryLocation.containerPath[0])
     expect(target.createStrategy().containerPath).toEqual(
@@ -137,7 +137,7 @@ test('every MCP surface derives its strategy and reserved key from one entry loc
   // Sanity: the seven surfaces are present.
   expect(rows.map(({ surface }) => surface.surfaceId).sort()).toEqual(
     [
-      'claudeCode',
+      'claude-code',
       'codex',
       'copilot',
       'cursor',
@@ -150,12 +150,11 @@ test('every MCP surface derives its strategy and reserved key from one entry loc
   for (const { surface } of rows) {
     const loc = surface.entryLocation
 
-    // Every MCP container is a single top-level key today; the derivation of the
-    // reserved container key depends on it.
-    expect(
-      loc.containerPath.length,
-      `${surface.surfaceId} containerPath is single-segment`,
-    ).toBe(1)
+    if (surface.surfaceId === 'opencode') {
+      expect(loc.containerPath).toEqual(['mcp', 'servers'])
+    } else {
+      expect(loc.containerPath).toHaveLength(1)
+    }
 
     // The strategy is constructible from the entry location alone, and it splices
     // the SAME container the location names — so what the planner writes and what

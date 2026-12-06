@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { customAgentsSurfaces } from '../agents/index.ts'
-import type { AgentId, CustomAgentsSurface } from '../agents/contract.ts'
+import type { HarnessId, CustomAgentsSurface } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { emptyOperations } from '../artifacts/materialize.ts'
 import type { ArtifactOperations } from '../artifacts/materialize.ts'
@@ -33,11 +33,11 @@ function ownedArtifactId(surfaceId: string, agentName: string): string {
 
 function readerConflictDetail(conflict: ReaderConflict): string {
   return (
-    `${conflict.dir} is also read by the enabled "${conflict.readerAgentId}" harness ` +
+    `${conflict.dir} is also read by the enabled "${conflict.readerHarnessId}" harness ` +
     `through its "${conflict.readerSurfaceId}" custom-agent surface, ` +
     `which cannot express the capability-restricting field "${conflict.field}". ` +
-    `Writing the agent there would let ${conflict.readerAgentId} run it without that restriction. ` +
-    `Disable the ${conflict.readerAgentId} target (targets.${conflict.readerAgentId} = "disabled") ` +
+    `Writing the agent there would let ${conflict.readerHarnessId} run it without that restriction. ` +
+    `Disable the ${conflict.readerHarnessId} harness (harnesses.${conflict.readerHarnessId} = "disabled") ` +
     `or remove "${conflict.field}" from the agent.`
   )
 }
@@ -52,7 +52,7 @@ function readerConflictDetail(conflict: ReaderConflict): string {
  * - `reader-conflict`     writing into the owner dir would expose the agent to a
  *                         cross-reading harness that cannot express a restriction
  *                         it sets, so the pair was not written
- * - `disabled`            the surface's target harness is not enabled (explicitly
+ * - `disabled`            the surface's harness is not enabled (explicitly
  *                         disabled, or undetected with no explicit enable)
  * - `not-detected`        the harness is enabled but its subagent extension was
  *                         not detected on the host (Pi)
@@ -64,11 +64,11 @@ type CustomAgentTargetStatus =
   | 'disabled'
   | 'not-detected'
 
-/** One projected (agent, surface) cell with the harness target id and its fate. */
+/** One projected (agent, surface) cell with the harness id and its fate. */
 type CustomAgentTargetReport = {
   agentName: string
   surfaceId: string
-  targetId: AgentId
+  targetId: HarnessId
   status: CustomAgentTargetStatus
 }
 
@@ -111,9 +111,9 @@ function extensionSignalPresent(surface: CustomAgentsSurface): boolean {
 
 /**
  * Whether a customAgents surface is enabled this run. The coarse gate is the
- * shared resolved set (resolveAgentGate, where an explicit `targets.<id> =
+ * shared resolved set (resolveHarnessGate, where an explicit `harnesses.<id> =
  * "enabled"` wins over detection and an explicit "disabled" loses), passed in as
- * `enabledTargets` so detection AND explicit gates agree across every surface
+ * `enabledHarnesses` so detection AND explicit gates agree across every surface
  * (fix #1). A surface is only meaningful when at least one canonical agent
  * resolved, which the caller checks. Pi additionally needs its extension signal;
  * absent, the surface is skipped with a reason, not an error.
@@ -121,13 +121,13 @@ function extensionSignalPresent(surface: CustomAgentsSurface): boolean {
 function surfaceEnabled({
   targetId,
   surface,
-  enabledTargets,
+  enabledHarnesses,
 }: {
-  targetId: AgentId
+  targetId: HarnessId
   surface: CustomAgentsSurface
-  enabledTargets: Set<AgentId>
+  enabledHarnesses: Set<HarnessId>
 }): { enabled: true } | { enabled: false; reason: string } {
-  if (!enabledTargets.has(targetId)) {
+  if (!enabledHarnesses.has(targetId)) {
     return { enabled: false, reason: `${targetId} not enabled` }
   }
 
@@ -151,17 +151,17 @@ function surfaceEnabled({
  */
 function planCustomAgentArtifacts({
   agents,
-  enabledTargets,
+  enabledHarnesses,
   previousArtifacts,
 }: {
   agents: CanonicalAgent[]
   /**
-   * The resolved enabled-harness set (resolveAgentGate output: explicit-enabled
+   * The resolved enabled-harness set (resolveHarnessGate output: explicit-enabled
    * included, explicit-disabled excluded). Both the surface gate and the reader
    * set for conflict detection derive from THIS, so an explicitly enabled but
    * undetected harness still materializes and still counts as a cross-reader.
    */
-  enabledTargets: Set<AgentId>
+  enabledHarnesses: Set<HarnessId>
   previousArtifacts: OwnedArtifact[]
 }): CustomAgentsPlan {
   const operations = emptyOperations()
@@ -181,25 +181,29 @@ function planCustomAgentArtifacts({
   const enabledSurfaceIds = new Set<string>()
   const disabledStatusBySurface = new Map<string, 'disabled' | 'not-detected'>()
 
-  for (const { agent: owner, surface } of customAgentsSurfaces()) {
-    const gate = surfaceEnabled({ targetId: owner.id, surface, enabledTargets })
+  for (const { harness: owner, surface } of customAgentsSurfaces()) {
+    const gate = surfaceEnabled({
+      targetId: owner.id,
+      surface,
+      enabledHarnesses,
+    })
 
     if (gate.enabled) {
       enabledSurfaceIds.add(surface.surfaceId)
     } else {
-      // Two skip reasons distinguish the status: a target not in the enabled set
-      // is `disabled`; an enabled target whose subagent extension is absent on
-      // the host is `not-detected` (Pi). surfaceEnabled checks the target gate
-      // first, so an absent target reads as disabled regardless of the signal.
+      // Two skip reasons distinguish the status: a harness not in the enabled set
+      // is `disabled`; an enabled harness whose subagent extension is absent on
+      // the host is `not-detected` (Pi). surfaceEnabled checks the harness gate
+      // first, so an absent harness reads as disabled regardless of the signal.
       disabledStatusBySurface.set(
         surface.surfaceId,
-        enabledTargets.has(owner.id) ? 'not-detected' : 'disabled',
+        enabledHarnesses.has(owner.id) ? 'not-detected' : 'disabled',
       )
     }
   }
 
-  for (const target of customAgentsSurfaces()) {
-    const { agent: owner, surface } = target
+  for (const row of customAgentsSurfaces()) {
+    const { harness: owner, surface } = row
 
     if (!enabledSurfaceIds.has(surface.surfaceId)) {
       const status =
@@ -218,7 +222,7 @@ function planCustomAgentArtifacts({
     }
 
     for (const agent of agents) {
-      const outcome = renderAgent(agent, target)
+      const outcome = renderAgent(agent, row)
 
       if (outcome.kind === 'skip') {
         targetStatuses.push({
@@ -320,35 +324,10 @@ function planCustomAgentArtifacts({
     if (desiredIds.has(previous.id)) continue
     if (previous.kind !== 'file') continue
 
-    // Owned-entry guard: a prior record whose PATH is an
-    // owned-entry surface (opencode.json / .gemini/settings.json /
-    // .codex/config.toml / .claude/settings.json / .vscode/settings.json) is NEVER
-    // scheduled for a whole-file removal, whatever its id. agentplan never
-    // legitimately writes a custom-agent file at such a path (custom agents render
-    // into `.../agents/` dirs, and attribution rejects owned-entry paths), so this
-    // only ever fires on a forged/corrupt/migrated lock — the same
-    // never-whole-file-delete invariant clean, native-files, and the MCP
-    // orphan-cleanup enforce against the same shared path set. The record is left
-    // off `removals` and retained in the ledger (custom-agent records are
-    // plan-derived, so retention is explicit here, unlike the outcome-derived
-    // native-file ledger), so the stale claim keeps guarding the user's
-    // co-authored file until a real migration removes it.
-    if (isOwnedEntrySurfacePath(previous.path)) {
-      ledger.push(previous)
-      diagnostics.push(
-        diagWarning(
-          'custom-agent-owned-entry-stale-claim',
-          `Ignoring stale whole-file lock claim over ${previous.path}`,
-          {
-            source: previous.path,
-            detail:
-              `The lock carried a custom-agent record (id "${previous.id}") for a file agentplan owns per entry or per key, never as a whole file. ` +
-              'The file is preserved untouched; the claim is retained so it keeps guarding the file until a migration removes it.',
-          },
-        ),
-      )
-      continue
-    }
+    // agentplan owns these files per entry or per key, never as a whole file,
+    // so a custom-agent record at one is never removed, whatever the lock says.
+    // The record is not carried forward.
+    if (isOwnedEntrySurfacePath(previous.path)) continue
 
     operations.removals.push({
       rootRelativePath: previous.path,
@@ -368,7 +347,7 @@ function planCustomAgentArtifacts({
   for (const problem of conformance) {
     diagnostics.push(
       diagError(
-        'custom-agent-target-skipped',
+        'custom-agent-several-definitions',
         `Single-definition conformance failure for ${problem.surfaceId}`,
         { detail: problem.reason, source: problem.agentName },
       ),

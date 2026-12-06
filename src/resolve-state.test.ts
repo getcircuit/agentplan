@@ -4,9 +4,12 @@ import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 
 import { applyGenerateOutputs } from './apply.ts'
+import { configEditLockRefusal } from './config-pipeline.ts'
 import { generate } from './generate.ts'
-import { groupAmbients, resolveState } from './resolve-state.ts'
-import type { AgentId } from './agents/contract.ts'
+import { generateWorkspace } from './generate-workspace.ts'
+import { resolveState } from './resolve-state.ts'
+import { HARNESS_IDS } from './agents/index.ts'
+import type { HarnessId } from './agents/contract.ts'
 
 function tempConfig(contents: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
@@ -24,7 +27,6 @@ test('degrades to empty sections when nothing is generated', () => {
 
   expect(state.config.path).toBe(path.resolve(configPath))
   expect(state.config.skills).toEqual([])
-  expect(state.config.targets).toEqual([])
   expect(state.config.skillsets).toEqual([])
   expect(state.config.mcp).toEqual([])
   expect(state.config.sources).toEqual({ skills: [], instructions: [] })
@@ -42,7 +44,6 @@ test('degrades to empty sections when nothing is generated', () => {
   })
   expect(state.disk.mcp).toBeNull()
   expect(state.issues).toEqual([])
-  expect(state.environment.agents).toEqual([])
   // The implicit built-in root always leads the sources, even with no config: it
   // is tool-owned and read regardless of declaration. With nothing on disk it
   // resolves to no dirs but still shows so the UI knows where agents may be read.
@@ -63,7 +64,7 @@ test('degrades to empty sections when nothing is generated', () => {
 
 test('surfaces custom-agent sources and resolved agents with per-harness status', () => {
   const configPath = tempConfig(
-    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
+    '{\n  "harnesses": { "claude-code": "enabled", "gemini": "disabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
   )
 
   const root = path.dirname(configPath)
@@ -108,16 +109,17 @@ test('surfaces custom-agent sources and resolved agents with per-harness status'
 
   // Claude Code is explicitly enabled, so its harness row is `written` with a
   // materialized file path; the row carries the human harness label.
-  const claude = agent.harnesses.find((row) => row.surfaceId === 'claudeCode')
+  const claude = agent.harnesses.find((row) => row.surfaceId === 'claude-code')
 
   expect(claude).toBeDefined()
   expect(claude?.status).toBe('written')
   expect(claude?.label).toBe('Claude Code')
   expect(claude?.artifactPath).toBe('.claude/agents/reviewer.md')
 
-  // An undetected, unenabled harness reports `disabled`, never a written file.
-  const disabled = agent.harnesses.find((row) => row.status === 'disabled')
+  // A disabled harness reports `disabled`, never a written file.
+  const disabled = agent.harnesses.find((row) => row.surfaceId === 'gemini')
 
+  expect(disabled?.status).toBe('disabled')
   expect(disabled?.artifactPath).toBeNull()
 })
 
@@ -126,7 +128,7 @@ test('resolves the artifact path for an agent whose name contains a colon', () =
   // one. The ledger id is custom-agent:<surfaceId>:<agentName>; naive splitting
   // on every colon would truncate the name and drop its artifact path.
   const configPath = tempConfig(
-    '{\n  "targets": { "claudeCode": "enabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
+    '{\n  "harnesses": { "claude-code": "enabled" },\n  "sources": {\n    "customAgents": ["agents"]\n  }\n}\n',
   )
 
   const root = path.dirname(configPath)
@@ -144,7 +146,7 @@ test('resolves the artifact path for an agent whose name contains a colon', () =
   const agent = customAgents.agents.find((row) => row.name === 'scope:build')
 
   expect(agent).toBeDefined()
-  const claude = agent?.harnesses.find((row) => row.surfaceId === 'claudeCode')
+  const claude = agent?.harnesses.find((row) => row.surfaceId === 'claude-code')
 
   expect(claude?.status).toBe('written')
   expect(claude?.artifactPath).toBe('.claude/agents/scope:build.md')
@@ -184,6 +186,7 @@ test('surfaces user skill sources with exposure, provenance, and existence', () 
       exposure: 'global',
       isGlob: false,
       matched: ['my-skills'],
+      ruleKey: 'my-skills/**',
     },
     {
       path: 'repo/.agents/skills',
@@ -191,6 +194,7 @@ test('surfaces user skill sources with exposure, provenance, and existence', () 
       exposure: 'scoped',
       isGlob: false,
       matched: [],
+      ruleKey: 'repo/.agents/skills/**',
     },
   ])
 })
@@ -222,6 +226,7 @@ test('a glob skill root is found when any directory matches it', () => {
       exposure: 'scoped',
       isGlob: true,
       matched: ['domain/.agents/skills', 'frontend/.agents/skills'],
+      ruleKey: '*/.agents/skills/**',
     },
   ])
 })
@@ -241,6 +246,7 @@ test('a glob skill root matches nothing when no directory matches it', () => {
       exposure: 'scoped',
       isGlob: true,
       matched: [],
+      ruleKey: '*/.agents/skills/**',
     },
   ])
 })
@@ -287,17 +293,17 @@ test('lists targeted instruction audience and keeps same-path sources distinct',
     "sources": {
       "instructions": [
         "shared.md",
-        { "include": "shared.md", "targets": ["claudeCode"] }
+        { "include": "shared.md", "harnesses": ["claude-code"] }
       ]
     },
-    "targets": { "claudeCode": "enabled" }
+    "harnesses": { "claude-code": "enabled" }
   }`)
   const root = path.dirname(configPath)
   fs.writeFileSync(path.join(root, 'shared.md'), '# Shared')
 
   applyGenerateOutputs({
     configPath,
-    result: generate({ configPath, detectedTargets: new Set<AgentId>() }),
+    result: generate({ configPath, detectedHarnesses: new Set<HarnessId>() }),
     skillOutputs: null,
   })
 
@@ -308,10 +314,10 @@ test('lists targeted instruction audience and keeps same-path sources distinct',
     path: 'shared.md',
     provenance: 'user',
   })
-  expect(instructions[0]?.targets).toBeUndefined()
+  expect(instructions[0]?.harnesses).toBeUndefined()
   expect(instructions[1]).toMatchObject({
     path: 'shared.md',
-    targets: ['claudeCode'],
+    harnesses: ['claude-code'],
     provenance: 'user',
     match: {
       files: [],
@@ -358,11 +364,11 @@ test('reports a file skipped by an exclusion as excluded', () => {
     "sources": {
       "instructions": [
         "shared.md",
-        { "include": ["startup.md", "other.md"], "targets": ["claudeCode"] },
-        { "exclude": ["start*.md"], "targets": ["claudeCode"] }
+        { "include": ["startup.md", "other.md"], "harnesses": ["claude-code"] },
+        { "exclude": ["start*.md"], "harnesses": ["claude-code"] }
       ]
     },
-    "targets": { "claudeCode": "enabled" }
+    "harnesses": { "claude-code": "enabled" }
   }`)
   const root = path.dirname(configPath)
   fs.writeFileSync(path.join(root, 'shared.md'), '# Shared')
@@ -370,7 +376,7 @@ test('reports a file skipped by an exclusion as excluded', () => {
 
   applyGenerateOutputs({
     configPath,
-    result: generate({ configPath, detectedTargets: new Set<AgentId>() }),
+    result: generate({ configPath, detectedHarnesses: new Set<HarnessId>() }),
     skillOutputs: null,
   })
 
@@ -416,7 +422,7 @@ test('the merged skill preferences surface with provenance', () => {
 
   fs.writeFileSync(
     configPath,
-    '{\n  "extends": "base.json",\n  "skills": {\n    "frontend:*": "disabled"\n  }\n}\n',
+    '{\n  "extends": "base.json",\n  "skills": {\n    "frontend/**": "disabled"\n  }\n}\n',
   )
 
   const { preferences } = resolveState({ configPath }).config
@@ -424,10 +430,10 @@ test('the merged skill preferences surface with provenance', () => {
   expect(preferences).toEqual([
     { key: '*', state: 'enabled', provenance: 'inherited', kind: 'default' },
     {
-      key: 'frontend:*',
+      key: 'frontend/**',
       state: 'disabled',
       provenance: 'user',
-      kind: 'group',
+      kind: 'path-glob',
     },
   ])
 })
@@ -453,28 +459,28 @@ test('projects each skill reason with the rule kind and label classified in core
     configPath,
     `${JSON.stringify({
       sources: { skills: { scoped: ['frontend/.agents/skills'] } },
-      // `frontend:*` is a group default; `*:pr` is a more-specific cross-cutting
-      // rule, so `pr` resolves disabled and `matchedBy: manifest:*:pr`.
-      skills: { 'frontend:*': 'enabled', '*:pr': 'disabled' },
+      // `frontend/**` is a path glob; `frontend-pr` is a more-specific name
+      // rule, so `pr` resolves disabled and `matchedBy: frontend-pr`.
+      skills: { 'frontend/**': 'enabled', 'frontend-pr': 'disabled' },
     })}\n`,
   )
 
   const { skills } = resolveState({ configPath }).config
   const byName = new Map(skills.map((skill) => [skill.name, skill]))
 
-  // A `<ns>:*` group default and a `*:<name>` cross-cutting rule, classified and
-  // labeled once in core so the UI only renders them.
+  // A path glob and a name rule, classified and labeled once in core so the
+  // UI only renders them.
   expect(byName.get('frontend-coding')?.reason).toMatchObject({
-    kind: 'group',
-    label: 'frontend',
+    kind: 'path-glob',
+    label: 'frontend/**',
   })
   expect(byName.get('frontend-pr')?.reason).toMatchObject({
-    kind: 'cross-cutting',
-    label: 'pr',
+    kind: 'name',
+    label: 'frontend-pr',
   })
 })
 
-test('tags each skill with its source root and surfaces its namespace', () => {
+test('tags each skill with its source root', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
 
   // A declared scoped root claims the skill discovered under it. A second skill
@@ -511,9 +517,8 @@ test('tags each skill with its source root and surfaces its namespace', () => {
   const byName = new Map(skills.map((skill) => [skill.name, skill]))
 
   // The skill under the declared root is tagged with that root's path; the one
-  // pinned outside every declared root is null. Namespace is carried through.
+  // pinned outside every declared root is null.
   expect(byName.get('repo-pr')?.sourceRoot).toBe('repo/.agents/skills')
-  expect(byName.get('repo-pr')?.namespace).toBe('repo')
   expect(byName.get('loose')?.sourceRoot).toBeNull()
 })
 
@@ -543,6 +548,7 @@ test('surfaces inherited skill sources and MCP servers from extends', () => {
       exposure: 'global',
       isGlob: false,
       matched: [],
+      ruleKey: 'base-skills/**',
     },
     {
       path: 'my-skills',
@@ -550,6 +556,7 @@ test('surfaces inherited skill sources and MCP servers from extends', () => {
       exposure: 'global',
       isGlob: false,
       matched: [],
+      ruleKey: 'my-skills/**',
     },
   ])
   expect(mcp).toEqual([
@@ -558,7 +565,7 @@ test('surfaces inherited skill sources and MCP servers from extends', () => {
       type: 'remote',
       enabled: true,
       provenance: 'inherited',
-      materializedTargets: [],
+      materializedHarnesses: [],
       url: 'https://docs.example.com',
     },
   ])
@@ -593,46 +600,80 @@ test('surfaces an MCP server non-secret fields while hiding secret values', () =
   )
 })
 
-test('group ambient lets a source rule win over the global default for its namespace', () => {
-  // The cascade the old UI model missed: a `source:<root>` rule sits between the
-  // global `*` default and a `<ns>:*` group. With `* enabled` but the owning
-  // source disabled, the namespace group's ambient must be the source state.
-  const preferences = [
-    { key: '*', state: 'enabled' as const, kind: 'default' as const },
-    {
-      key: 'source:../shared/skills',
-      state: 'disabled' as const,
-      kind: 'source' as const,
-    },
-  ]
+/** Writes a config extending `base.json` and returns the resolved group ambients. */
+function ambientsWithBase(
+  base: Record<string, unknown>,
+  user: Record<string, unknown>,
+): Record<string, 'enabled' | 'disabled'> {
+  const configPath = tempConfig(
+    JSON.stringify({ extends: './base.json', ...user }),
+  )
 
-  // A skill in namespace `ns` discovered under that source root, so the root owns
-  // the namespace.
-  const skills = [{ namespace: 'ns', sourceRoot: '../shared/skills' }]
-  const sources = { skills: [{ path: '../shared/skills' }] }
+  fs.writeFileSync(
+    path.join(path.dirname(configPath), 'base.json'),
+    JSON.stringify(base),
+  )
 
-  const ambients = groupAmbients(preferences, skills, sources)
+  return resolveState({ configPath }).config.groupAmbients
+}
 
-  // The namespace group falls back to the source rule (tier 1 beats tier 0), not
-  // the enabling global default.
-  expect(ambients['ns:*']).toBe('disabled')
-  // The source-root group has only the global default below it, so it falls back
-  // to `* enabled`.
-  expect(ambients['source:../shared/skills']).toBe('enabled')
+test('a source root group falls back to the global default', () => {
+  expect(
+    ambientsWithBase(
+      { skills: { '*': 'enabled', pr: 'disabled' } },
+      { sources: { skills: { global: ['skills', '../shared/skills'] } } },
+    ),
+  ).toEqual({ '../shared/skills/**': 'enabled', 'skills/**': 'enabled' })
 })
 
-test('group ambient falls back to the global default for a namespace with no owning source rule', () => {
-  const preferences = [
-    { key: '*', state: 'enabled' as const, kind: 'default' as const },
-  ]
+test('a source root group is disabled when no global default is set', () => {
+  expect(
+    ambientsWithBase({}, { sources: { skills: { global: ['skills'] } } }),
+  ).toEqual({ 'skills/**': 'disabled' })
+})
 
-  const skills = [{ namespace: 'ns', sourceRoot: '../shared/skills' }]
-  const sources = { skills: [{ path: '../shared/skills' }] }
+test("a group the base disables falls back to the base's rule, so the dashboard can re-enable it", () => {
+  for (const baseKey of ['base/**', './base/**']) {
+    for (const userSkills of [
+      {},
+      { 'base/**': 'disabled' },
+      { './base/**': 'enabled' },
+    ]) {
+      expect(
+        ambientsWithBase(
+          {
+            sources: { skills: { global: ['base'] } },
+            skills: { '*': 'enabled', [baseKey]: 'disabled' },
+          },
+          { skills: userSkills },
+        ),
+      ).toEqual({ 'base/**': 'disabled' })
+    }
+  }
+})
 
-  const ambients = groupAmbients(preferences, skills, sources)
+test('a user * hides the base group rule from the group ambient, as generate does', () => {
+  expect(
+    ambientsWithBase(
+      {
+        sources: { skills: { global: ['base'] } },
+        skills: { 'base/**': 'disabled' },
+      },
+      { skills: { '*': 'enabled' } },
+    ),
+  ).toEqual({ 'base/**': 'enabled' })
+})
 
-  // No `source:` rule, so the namespace group falls back to the global default.
-  expect(ambients['ns:*']).toBe('enabled')
+test('a source root outside the project root gets a ../ group key', () => {
+  const configPath = tempConfig(
+    JSON.stringify({ sources: { skills: { global: ['../shared/skills'] } } }),
+  )
+
+  expect(
+    resolveState({ configPath }).config.sources.skills.map(
+      (source) => source.ruleKey,
+    ),
+  ).toEqual(['../shared/skills/**'])
 })
 
 test('projects the skills-plan staleness as a demoted regenerate issue on /state', () => {
@@ -643,7 +684,7 @@ test('projects the skills-plan staleness as a demoted regenerate issue on /state
   // skills plan reports the external-staleness ("changed after") problem.
   fs.writeFileSync(
     path.join(dir, 'agentplan.lock.json'),
-    `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,
+    `${JSON.stringify({ schemaVersion: 2, instructions: { sources: [] }, artifacts: [] })}\n`,
   )
   const past = new Date(Date.now() - 60_000)
 
@@ -675,6 +716,75 @@ test('projects the skills-plan staleness as a demoted regenerate issue on /state
   ).toBe(false)
 })
 
+test('a skill reads as materialized only when its runtime entry is on disk', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+
+  for (const name of ['kept', 'dropped', 'later']) {
+    fs.mkdirSync(path.join(dir, 'skills-src', name), { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'skills-src', name, 'SKILL.md'),
+      `---\nname: ${name}\ndescription: ${name}.\n---\n\nBody.\n`,
+    )
+  }
+  fs.writeFileSync(
+    configPath,
+    `${JSON.stringify({
+      sources: { instructions: [], skills: { global: ['skills-src'] } },
+      skills: { kept: 'enabled', dropped: 'disabled' },
+    })}\n`,
+  )
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+
+  // Enabled after the last generate: the plan wants it, but nothing is on disk yet.
+  fs.writeFileSync(
+    configPath,
+    `${JSON.stringify({
+      sources: { instructions: [], skills: { global: ['skills-src'] } },
+      skills: { kept: 'enabled', dropped: 'disabled', later: 'enabled' },
+    })}\n`,
+  )
+
+  const byName = new Map(
+    resolveState({ configPath }).config.skills.map((skill) => [
+      skill.name,
+      skill.materialization,
+    ]),
+  )
+
+  expect(byName.get('kept')).toBe('copied')
+  expect(byName.get('dropped')).toBeUndefined()
+  expect(byName.get('later')).toBeUndefined()
+})
+
+test('a 1.x lock shows its refusal as an issue instead of a regenerate shortcut', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  const lockPath = path.join(dir, 'agentplan.lock.json')
+
+  // A 1.x lock older than the config would otherwise read as external staleness.
+  fs.writeFileSync(
+    lockPath,
+    `${JSON.stringify({ schemaVersion: 1, instructions: { sources: [] }, artifacts: [] })}\n`,
+  )
+  const past = new Date(Date.now() - 60_000)
+
+  fs.utimesSync(lockPath, past, past)
+  fs.writeFileSync(configPath, '{ "skills": {} }\n')
+
+  const { issues } = resolveState({ configPath })
+
+  expect(issues.some((issue) => issue.action === 'regenerate')).toBe(false)
+  expect(issues).toContainEqual({
+    id: 'lock-refusal',
+    section: 'instructions',
+    severity: 'error',
+    entity: 'agentplan.lock.json',
+    message: configEditLockRefusal(configPath),
+    anchorKey: null,
+  })
+})
+
 test('surfaces per-entry MCP drift on disk.mcp: an edited managed entry flags its server, intact siblings stay clear', () => {
   // Full production loop, no injected strategy: generate + apply write real
   // owned-entry files and per-entry lock proofs, then a user edit to ONE managed
@@ -688,7 +798,7 @@ test('surfaces per-entry MCP drift on disk.mcp: an edited managed entry flags it
     `${JSON.stringify(
       {
         sources: { instructions: [] },
-        targets: { opencode: 'enabled' },
+        harnesses: { opencode: 'enabled' },
         mcp: {
           docs: { command: 'node', args: ['docs.js'] },
           linear: { url: 'https://linear.example' },
@@ -701,7 +811,7 @@ test('surfaces per-entry MCP drift on disk.mcp: an edited managed entry flags it
 
   const result = generate({
     configPath,
-    detectedTargets: new Set<AgentId>(['opencode']),
+    detectedHarnesses: new Set<HarnessId>(['opencode']),
   })
   if (result.dryRun) throw new Error('expected a non-dry-run result')
   applyGenerateOutputs({ configPath, result, skillOutputs: null })
@@ -716,8 +826,8 @@ test('surfaces per-entry MCP drift on disk.mcp: an edited managed entry flags it
   for (const internal of [
     'outputFamily',
     'preferenceSource',
-    'omittedTargets',
-    'desiredTargets',
+    'omittedHarnesses',
+    'desiredHarnesses',
     'staleManagedArtifacts',
     'divergedManagedArtifacts',
   ]) {
@@ -730,10 +840,10 @@ test('surfaces per-entry MCP drift on disk.mcp: an edited managed entry flags it
   // the untouched `linear` entry stays clear.
   const opencodePath = path.join(dir, 'opencode.json')
   const doc = JSON.parse(fs.readFileSync(opencodePath, 'utf8')) as {
-    mcp: Record<string, { command?: string[] }>
+    mcp: { servers: Record<string, { command?: string[] }> }
   }
 
-  doc.mcp.docs.command = ['node', 'edited-by-hand.js']
+  doc.mcp.servers.docs.command = ['node', 'edited-by-hand.js']
   fs.writeFileSync(opencodePath, `${JSON.stringify(doc, null, 2)}\n`)
 
   expect(resolveState({ configPath }).disk.mcp).toEqual({
@@ -741,18 +851,85 @@ test('surfaces per-entry MCP drift on disk.mcp: an edited managed entry flags it
   })
 })
 
-test('each target carries the engine-resolved effectiveEnabled gate verdict', () => {
-  // codex is a universal agent (no bridge), so it always appears in the target
+test('a hand-edited settings key is not reported as MCP drift', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-state-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+
+  fs.mkdirSync(path.join(dir, 'base'))
+  fs.writeFileSync(
+    path.join(dir, 'base/opencode.keys.json'),
+    `${JSON.stringify({ theme: 'dark' })}\n`,
+  )
+  fs.writeFileSync(
+    configPath,
+    `${JSON.stringify({
+      sources: {
+        instructions: [],
+        settings: [
+          {
+            from: 'base/opencode.keys.json',
+            to: 'opencode.json',
+            keys: ['theme'],
+          },
+        ],
+      },
+      harnesses: { opencode: 'enabled' },
+      mcp: { docs: { command: 'node', args: ['docs.js'] } },
+    })}\n`,
+  )
+
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+
+  const opencodePath = path.join(dir, 'opencode.json')
+  const doc = JSON.parse(fs.readFileSync(opencodePath, 'utf8')) as Record<
+    string,
+    unknown
+  >
+
+  expect(doc.theme).toBe('dark')
+  doc.theme = 'light'
+  fs.writeFileSync(opencodePath, `${JSON.stringify(doc, null, 2)}\n`)
+
+  expect(resolveState({ configPath }).disk.mcp).toEqual({
+    driftedServers: [],
+  })
+})
+
+test.each([
+  ['no lock', null],
+  [
+    'a 1.x lock',
+    { schemaVersion: 1, instructions: { sources: [] }, artifacts: [] },
+  ],
+])('lists every registered harness with %s', (_label, lock) => {
+  const configPath = tempConfig('{}')
+
+  if (lock) {
+    fs.writeFileSync(
+      path.join(path.dirname(configPath), 'agentplan.lock.json'),
+      JSON.stringify(lock),
+    )
+  }
+  const state = resolveState({ configPath })
+
+  expect(state.config.harnesses.map((row) => row.harnessId)).toEqual(
+    HARNESS_IDS,
+  )
+  expect(state.environment.harnesses.map((row) => row.id)).toEqual(HARNESS_IDS)
+})
+
+test('each harness carries the engine-resolved effectiveEnabled gate verdict', () => {
+  // codex reads AGENTS.md natively (no bridge), and every harness appears in the
   // list even with an empty lock; explicitly enabling it exercises the gate.
-  const configPath = tempConfig('{ "targets": { "codex": "enabled" } }')
+  const configPath = tempConfig('{ "harnesses": { "codex": "enabled" } }')
 
   fs.writeFileSync(
     path.join(path.dirname(configPath), 'agentplan.lock.json'),
-    `${JSON.stringify({ schemaVersion: 1, skills: [] })}\n`,
+    `${JSON.stringify({ schemaVersion: 2, instructions: { sources: [] }, artifacts: [] })}\n`,
   )
 
-  const codex = resolveState({ configPath }).config.targets.find(
-    (target) => target.agentId === 'codex',
+  const codex = resolveState({ configPath }).config.harnesses.find(
+    (harness) => harness.harnessId === 'codex',
   )
 
   // Explicitly enabled, so the gate resolves to enabled regardless of detection,
@@ -771,5 +948,41 @@ test('derives skillsets from config preference keys', () => {
   expect(skillsets).toEqual([
     { name: 'mobile', state: 'disabled' },
     { name: 'product-web', state: 'enabled' },
+  ])
+})
+
+test('a user * drops the base skill preferences from the dashboard, as generate does', () => {
+  const configPath = tempConfig(
+    JSON.stringify({ extends: './base.json', skills: { '*': 'enabled' } }),
+  )
+
+  fs.writeFileSync(
+    path.join(path.dirname(configPath), 'base.json'),
+    JSON.stringify({ skills: { 'web/**': 'disabled' } }),
+  )
+
+  expect(resolveState({ configPath }).config.preferences).toEqual([
+    { key: '*', state: 'enabled', provenance: 'user', kind: 'default' },
+  ])
+})
+
+test('without a user * the dashboard shows base skill preferences as inherited', () => {
+  const configPath = tempConfig(
+    JSON.stringify({ extends: './base.json', skills: { pr: 'enabled' } }),
+  )
+
+  fs.writeFileSync(
+    path.join(path.dirname(configPath), 'base.json'),
+    JSON.stringify({ skills: { 'web/**': 'disabled' } }),
+  )
+
+  expect(resolveState({ configPath }).config.preferences).toEqual([
+    { key: 'pr', state: 'enabled', provenance: 'user', kind: 'name' },
+    {
+      key: 'web/**',
+      state: 'disabled',
+      provenance: 'inherited',
+      kind: 'path-glob',
+    },
   ])
 })

@@ -3,13 +3,13 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { parseJsonc } from '../validation.ts'
+import { readLock } from '../lock.ts'
 import {
   normalizedRelativePath,
   resolveUserPath,
   siblingGeneratedPath,
 } from '../paths.ts'
 import {
-  legacyLinkedPackageHash,
   MANAGED_MARKER,
   managedPackageHash,
   markerOwnedPackageHash,
@@ -20,9 +20,9 @@ import {
   generatedProxySkillFile,
 } from './runtime-skill-state.ts'
 import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
+import type { ShadowedSkill } from './generate-skills.ts'
 import {
   missingLedgerRuntimeSkillNames,
-  readLockForDrift,
   staleLedgerRuntimeSkillNames,
 } from './runtime-drift.ts'
 
@@ -33,7 +33,7 @@ type ListSkillsOptions = {
 
 /**
  * The per-skill inventory shape the list surface renders. It is the recomputed
- * `SkillLockEntry` (name, namespace, source, materialization, enabled,
+ * `SkillLockEntry` (name, sourcePath, materialization, scope, enabled,
  * matchedBy, skillsets) derived from config + on-disk sources. The lock persists
  * no skills snapshot to read. Fields are optional because the shape must still
  * describe partially-resolvable runtime entries the health checks inspect.
@@ -43,9 +43,8 @@ type LockSkill = {
   matchedBy?: string
   materialization?: string
   name?: string
-  /** The authoritative sourceOwner-derived namespace, the same `source` is minted from. */
-  namespace?: string
-  source?: string
+  /** The folder a proxied skill applies to, which prefixes its name. */
+  scope?: string
   sourcePath?: string
 }
 
@@ -76,13 +75,31 @@ type ListSkillsResult = {
   globalSkills: string[]
   problems: SkillProblem[]
   skills: LockSkill[]
+  /** Copies skipped because another copy has the same public name. */
+  shadowed: ShadowedSkill[]
   status: 'out-of-sync' | 'synced'
   total: number
   unmanagedRuntimeSkills: string[]
 }
 
+/**
+ * Whether a runtime entry is a real directory, the only shape agentplan
+ * writes under `.agents/skills`. A symlink there is always the user's, even
+ * when it points at a managed package or a generated proxy.
+ */
+function isRuntimeDirectory(entryPath: string): boolean {
+  try {
+    return fs.lstatSync(entryPath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 function isManagedRuntimeEntry(entryPath: string): boolean {
-  return fs.existsSync(path.join(entryPath, MANAGED_MARKER))
+  return (
+    isRuntimeDirectory(entryPath) &&
+    fs.existsSync(path.join(entryPath, MANAGED_MARKER))
+  )
 }
 
 function expectedGeneratedProxySkillFile({
@@ -95,7 +112,7 @@ function expectedGeneratedProxySkillFile({
   if (
     skill.materialization !== 'proxied' ||
     typeof skill.name !== 'string' ||
-    typeof skill.source !== 'string' ||
+    typeof skill.scope !== 'string' ||
     typeof skill.sourcePath !== 'string'
   ) {
     return null
@@ -116,7 +133,7 @@ function expectedGeneratedProxySkillFile({
   return generatedProxySkillFile({
     description: parsed.description,
     name: skill.name,
-    namespace: skill.source.split(':')[0] || '',
+    scope: skill.scope,
     sourcePath: normalizedRelativePath(skill.sourcePath),
   })
 }
@@ -132,7 +149,7 @@ function exactGeneratedProxyExists({
 }): boolean {
   const skillPath = path.join(entryPath, 'SKILL.md')
 
-  if (!fs.existsSync(skillPath)) {
+  if (!isRuntimeDirectory(entryPath) || !fs.existsSync(skillPath)) {
     return false
   }
 
@@ -153,46 +170,30 @@ function generatedProxyShapeMatchesAny({
 }): boolean {
   const skillPath = path.join(entryPath, 'SKILL.md')
 
-  if (!fs.existsSync(skillPath)) {
+  if (!isRuntimeDirectory(entryPath) || !fs.existsSync(skillPath)) {
     return false
   }
 
   const content = fs.readFileSync(skillPath, 'utf8')
 
   return skills.some((skill) => {
-    if (typeof skill.name !== 'string' || typeof skill.source !== 'string') {
+    if (typeof skill.name !== 'string' || typeof skill.scope !== 'string') {
       return false
     }
 
     return generatedProxyShapeMatches({
       content,
       expectedName: skill.name,
-      expectedNamespace: skill.source.split(':')[0] || '',
+      expectedScope: skill.scope,
     })
   })
 }
 
-function symlinkPointsTo(entryPath: string, expectedTarget: string): boolean {
-  try {
-    if (!fs.lstatSync(entryPath).isSymbolicLink()) {
-      return false
-    }
-
-    return (
-      path.resolve(path.dirname(entryPath), fs.readlinkSync(entryPath)) ===
-      expectedTarget
-    )
-  } catch {
-    return false
-  }
-}
-
-function legacyMarkerIsHealthy(
-  entryPath: string,
-  packagePath: string,
-): boolean {
-  // TODO(agentplan): remove after old `.agentplan-owned` runtime packages have
-  // aged out; list/status accepts them only to keep rollout seamless.
+/**
+ * Whether a runtime entry's `.agentplan-owned` marker proves it holds an
+ * unchanged copy of `packagePath`.
+ */
+function markerIsHealthy(entryPath: string, packagePath: string): boolean {
   if (!isManagedRuntimeEntry(entryPath) || !fs.existsSync(packagePath)) {
     return false
   }
@@ -207,7 +208,11 @@ function legacyMarkerIsHealthy(
   }
 }
 
-/** Returns true when an enabled runtime entry has the expected shape. */
+/**
+ * Returns true when an enabled runtime entry has the expected shape: an
+ * unchanged copy of the source for a copied skill, or the exact generated
+ * proxy for a proxied one.
+ */
 function runtimeEntryIsHealthy({
   entryPath,
   repoRoot,
@@ -227,19 +232,10 @@ function runtimeEntryIsHealthy({
       return fs.existsSync(path.join(entryPath, 'SKILL.md'))
     }
 
-    return (
-      legacyMarkerIsHealthy(entryPath, sourcePath) ||
-      legacyLinkedPackageHash(entryPath, sourcePath) !== null ||
-      // Pre-copy runtime links are accepted only until the next generate can
-      // migrate them; a repointed link still fails this proof.
-      symlinkPointsTo(entryPath, sourcePath)
-    )
+    return markerIsHealthy(entryPath, sourcePath)
   }
 
-  return (
-    exactGeneratedProxyExists({ entryPath, repoRoot, skill }) ||
-    legacyMarkerIsHealthy(entryPath, entryPath)
-  )
+  return exactGeneratedProxyExists({ entryPath, repoRoot, skill })
 }
 
 function readJsoncFile<T>(filePath: string): T | null {
@@ -299,18 +295,18 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
   // lingers). The ledger-drift block below must not re-report these: it covers
   // only names the recompute no longer knows about (source gone).
   const disabledRuntimeNames = new Set<string>()
-  const lockSourceTargets = new Set<string>()
   const repoRoot = path.dirname(path.resolve(configPath))
   const lockFile = siblingGeneratedPath(configPath, 'lock.json')
   const runtimeDir = path.join(repoRoot, '.agents/skills')
+  // Only a lock this version wrote is a baseline: its mtime marks the last
+  // generate and its ledger lists the runtime entries agentplan owns. A
+  // missing, unreadable, older or newer lock is reported by doctor, so the
+  // staleness and ledger checks below skip it.
+  const lock = readLock(lockFile)
+  const lockArtifacts = lock.status === 'current' ? lock.artifacts : null
 
-  // Compare the config + extends chain against the generated lock's mtime. The
-  // lock is still written by `generate`; its timestamp is the "last materialized"
-  // marker. When the lock is absent (a fresh clone, nothing generated yet) there
-  // is no baseline to compare against, so the staleness check is skipped: the
-  // "nothing generated" state is already conveyed by an empty inventory and by
-  // any runtime checks below, not by a synthetic staleness error.
-  if (fs.existsSync(lockFile)) {
+  // Compare the config + extends chain against the generated lock's mtime.
+  if (lockArtifacts) {
     const lockMtime = fs.statSync(lockFile).mtimeMs
 
     for (const dependencyPath of configDependencyPaths(configPath)) {
@@ -334,10 +330,6 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
     const runtimeLink = `.agents/skills/${runtime}`
     const runtimeLinkPath = path.join(runtimeDir, runtime)
 
-    if (typeof skill.sourcePath === 'string') {
-      lockSourceTargets.add(path.join(repoRoot, skill.sourcePath))
-    }
-
     if (skill.enabled) {
       if (
         !runtimeEntryIsHealthy({ entryPath: runtimeLinkPath, repoRoot, skill })
@@ -355,12 +347,7 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
           entryPath: runtimeLinkPath,
           repoRoot,
           skill,
-        }) ||
-        (typeof skill.sourcePath === 'string' &&
-          symlinkPointsTo(
-            runtimeLinkPath,
-            path.join(repoRoot, skill.sourcePath),
-          )))
+        }))
     ) {
       disabledRuntimeNames.add(runtime)
       problems.push({
@@ -373,39 +360,42 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
   // Ledger-first stale detection: a skill materialized then made undesired
   // (its source deleted/renamed or dropped from config) WITHOUT a regenerate
   // leaves a `skill:` ledger entry and an intact runtime artifact that recompute
-  // no longer wants. This covers the linked case (a dangling managed symlink)
-  // that the source-target/marker sweep below cannot, since recompute yields no
-  // `sourcePath` to rebuild `lockSourceTargets` from and a bare symlink carries
-  // no marker. These names suppress the readdir sweep so a proxied stale
-  // artifact is never double-reported.
+  // no longer wants. These names suppress the readdir sweep so a stale artifact
+  // is never double-reported.
   const staleLedgerNames = new Set(
-    staleLedgerRuntimeSkillNames({
-      expectedRuntimeNames,
-      lock: fs.existsSync(lockFile) ? readLockForDrift(lockFile) : {},
-      rootDir: repoRoot,
-    }),
+    lockArtifacts
+      ? staleLedgerRuntimeSkillNames({
+          expectedRuntimeNames,
+          artifacts: lockArtifacts,
+          rootDir: repoRoot,
+        })
+      : [],
   )
 
   // A disabled-but-materialized skill is still in the recomputed inventory, so
   // it is NOT in `expectedRuntimeNames` (only enabled names are) and its ledger
   // entry reads as stale here. The per-skill loop already reported it with the
   // more specific `disabled skill still has managed runtime entry` message, so
-  // emit the ledger-drift `stale managed runtime skill` only for names the
+  // emit the ledger-drift `orphaned managed runtime skill` only for names the
   // recompute no longer knows about (its source is gone). Each runtime path
   // yields exactly one problem, and `list` agrees with `doctor`.
   for (const runtimeName of [...staleLedgerNames].sort()) {
     if (disabledRuntimeNames.has(runtimeName)) continue
     problems.push({
       code: 'error',
-      message: `stale managed runtime skill: .agents/skills/${runtimeName}`,
+      message: `orphaned managed runtime skill: .agents/skills/${runtimeName}`,
     })
   }
 
-  for (const runtimeName of missingLedgerRuntimeSkillNames({
-    expectedRuntimeNames,
-    lock: fs.existsSync(lockFile) ? readLockForDrift(lockFile) : {},
-    rootDir: repoRoot,
-  })) {
+  const missingLedgerNames = lockArtifacts
+    ? missingLedgerRuntimeSkillNames({
+        expectedRuntimeNames,
+        artifacts: lockArtifacts,
+        rootDir: repoRoot,
+      })
+    : []
+
+  for (const runtimeName of missingLedgerNames) {
     problems.push({
       code: 'error',
       message: `managed runtime skill is missing its ledger entry: .agents/skills/${runtimeName}`,
@@ -417,27 +407,17 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
       if (staleLedgerNames.has(entryName)) continue
 
       const entryPath = path.join(runtimeDir, entryName)
-      const symlinkTarget = (() => {
-        try {
-          if (!fs.lstatSync(entryPath).isSymbolicLink()) return null
-          return path.resolve(
-            path.dirname(entryPath),
-            fs.readlinkSync(entryPath),
-          )
-        } catch {
-          return null
-        }
-      })()
 
+      // A symlink here is always the user's: agentplan materializes skills as
+      // copied packages or generated proxies, never as links.
       if (
         (isManagedRuntimeEntry(entryPath) ||
-          generatedProxyShapeMatchesAny({ entryPath, skills }) ||
-          (symlinkTarget && lockSourceTargets.has(symlinkTarget))) &&
+          generatedProxyShapeMatchesAny({ entryPath, skills })) &&
         !expectedRuntimeNames.has(entryName)
       ) {
         problems.push({
           code: 'error',
-          message: `stale managed runtime skill: .agents/skills/${entryName}`,
+          message: `orphaned managed runtime skill: .agents/skills/${entryName}`,
         })
       }
     }
@@ -472,16 +452,6 @@ function readUnmanagedRuntimeSkills(
       .map((skill) => runtimeDirectoryName(String(skill.name))),
   )
 
-  const lockSourceTargets = new Set(
-    skills
-      .map((skill) =>
-        typeof skill.sourcePath === 'string'
-          ? path.join(repoRoot, skill.sourcePath)
-          : null,
-      )
-      .filter((sourcePath): sourcePath is string => Boolean(sourcePath)),
-  )
-
   if (!fs.existsSync(runtimeDir)) {
     return []
   }
@@ -494,24 +464,10 @@ function readUnmanagedRuntimeSkills(
 
       const entryPath = path.join(runtimeDir, entry.name)
 
-      if (
+      return !(
         isManagedRuntimeEntry(entryPath) ||
         generatedProxyShapeMatchesAny({ entryPath, skills })
-      ) {
-        return false
-      }
-
-      try {
-        if (!fs.lstatSync(entryPath).isSymbolicLink()) return true
-        const target = path.resolve(
-          path.dirname(entryPath),
-          fs.readlinkSync(entryPath),
-        )
-
-        return !lockSourceTargets.has(target)
-      } catch {
-        return true
-      }
+      )
     })
     .map((entry) => entry.name)
     .sort()
@@ -581,6 +537,8 @@ function listSkills({
     globalSkills: readGlobalSkills(),
     problems,
     skills,
+    // A shadowed copy is neither enabled nor disabled, so a filter hides it.
+    shadowed: filter ? [] : computed.shadowed,
     status: problems.length === 0 ? 'synced' : 'out-of-sync',
     total: skills.length,
     unmanagedRuntimeSkills: readUnmanagedRuntimeSkills(configPath, allSkills),

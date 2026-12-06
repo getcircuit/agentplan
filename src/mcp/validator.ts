@@ -1,57 +1,34 @@
+import * as v from '../vendor/valibot.mjs'
+
+import {
+  closedObject,
+  isUnknownKeyIssue,
+  issueKeys,
+  jsonRecord,
+  openObject,
+  selectedUnion,
+  unknownKeysFirst,
+} from '../json-shapes.ts'
 import {
   fail,
   formatObjectKey,
   isRecord,
   ok,
   omitUndefined,
-  rejectFields,
-  rejectUnknownKeys,
-  validateOptionalPositiveNumber,
-  validateOptionalString,
-  validateOptionalStringArray,
-  validateOptionalStringRecord,
 } from '../validation.ts'
 import type { ValidationIssue, ValidationResult } from '../validation.ts'
 
-// `true`/`false` toggles OAuth; an object carries the only connection details a
-// target maps (Codex). Parsed and key-checked at this boundary so consumers
-// receive a typed value instead of an arbitrary record.
-type McpOAuthConfig = boolean | { resource?: string; scopes?: string[] }
+// In v2 `mcp` is a bare server map: every own key is a server name and every
+// value a server definition. A server's type is inferred from its connection
+// field (`command` is local, `url` is remote) and an explicit `type` is
+// rejected. This module owns the shape, the issue wording, and the order in
+// which issues are reported.
 
-type BaseMcpServer = {
-  enabled: boolean
-  timeoutMs?: number
-}
+const NOT_OBJECT = 'must be an object'
+const NOT_NON_EMPTY_STRING = 'must be a non-empty string'
 
-type DisabledMcpServer = BaseMcpServer & {
-  enabled: false
-  type?: undefined
-}
-
-type LocalMcpServer = BaseMcpServer & {
-  type: 'local'
-  command?: string
-  args: string[]
-  env?: Record<string, string>
-  cwd?: string
-}
-
-type RemoteMcpServer = BaseMcpServer & {
-  type: 'remote'
-  url?: string
-  headers?: Record<string, string>
-  oauth?: McpOAuthConfig
-}
-
-type McpServer = DisabledMcpServer | LocalMcpServer | RemoteMcpServer
-
-type McpConfig = {
-  servers: Record<string, McpServer>
-}
-
-// `type` is intentionally absent: v2 infers the discriminant from the
-// connection fields and rejects an explicit `type` (see validateServer).
-const serverAllowedKeys = new Set([
+/** Every key a server may carry. Keys outside this set are unsupported. */
+const serverKeys = [
   'args',
   'command',
   'cwd',
@@ -61,309 +38,489 @@ const serverAllowedKeys = new Set([
   'oauth',
   'timeoutMs',
   'url',
-])
+] as const
+
+/** `expected` of the issue a required connection field raises when it is unusable. */
+const REQUIRED_FIELD = 'a usable connection field'
+
+/** `expected` of the issue a server raises when its connection fields contradict. */
+const CONNECTION_RULE = 'exactly one connection field'
+
+/** `expected` of the issue raised for a v1 `mcp.servers` or `mcp.targets` key. */
+const REMOVED_KEY = 'a server name'
 
 const serverNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-// In v2 `mcp` is a bare server map: every own key is a server name and every
-// value a server definition. Both `servers` and `targets` left this object (the
-// former flattened away, the latter moved to the root), so a config that still
-// nests under them is a stale v1 shape and gets a guiding error.
-function validateMcpConfig(value: unknown): ValidationResult<McpConfig> {
-  const errors: ValidationIssue[] = []
+function isNonBlankString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+}
 
+/** A string that is not blank. Editors see the closest JSON Schema rule. */
+const nonBlankStringSchema = v.pipe(
+  v.string(NOT_NON_EMPTY_STRING),
+  v.check((value: string) => value.trim() !== '', NOT_NON_EMPTY_STRING),
+  v.metadata({ minLength: 1 }),
+)
+
+const stringListSchema = v.array(
+  v.string('must be a string'),
+  'must be an array of strings',
+)
+
+/** A map of string values, such as `env` and `headers`. */
+const stringMapSchema = jsonRecord(
+  v.string(),
+  v.string('must be a string'),
+  'must be an object with string values',
+)
+
+const enabledSchema = v.boolean('must be a boolean')
+
+const timeoutMsSchema = v.pipe(
+  v.number('must be a positive number'),
+  v.check(
+    (value) => Number.isFinite(value) && value > 0,
+    'must be a positive number',
+  ),
+  v.metadata({ exclusiveMinimum: 0 }),
+)
+
+/** Why a remote `url` is unusable, or null when it is a usable http(s) URL. */
+function urlProblem(url: string): string | null {
+  if (url.trim() === '') return NOT_NON_EMPTY_STRING
+
+  let protocol: string
+
+  try {
+    protocol = new URL(url).protocol
+  } catch {
+    return 'must be a valid URL'
+  }
+
+  return protocol === 'http:' || protocol === 'https:'
+    ? null
+    : 'must use http or https'
+}
+
+const urlSchema = v.pipe(
+  v.string(NOT_NON_EMPTY_STRING),
+  v.check(
+    (url) => urlProblem(url) === null,
+    (issue) =>
+      typeof issue.input === 'string'
+        ? (urlProblem(issue.input) ?? NOT_NON_EMPTY_STRING)
+        : NOT_NON_EMPTY_STRING,
+  ),
+  v.metadata({ format: 'uri' }),
+)
+
+const oauthObjectSchema = closedObject(
+  {
+    resource: v.optional(nonBlankStringSchema),
+    scopes: v.optional(stringListSchema),
+  },
+  'must be a boolean or object',
+)
+
+/**
+ * `true`/`false` toggles OAuth; an object carries the only connection details a
+ * harness maps (Codex).
+ */
+const oauthToggleSchema = v.boolean()
+
+const oauthSchema = selectedUnion(
+  [oauthToggleSchema, oauthObjectSchema],
+  (input) =>
+    typeof input === 'boolean' ? oauthToggleSchema : oauthObjectSchema,
+)
+
+/**
+ * The fields of a server value with no connection: a disabled server, or an
+ * `enabled` override of a server an `extends` base defines. The editor schema
+ * accepts both; at runtime the base is merged in first, so only a disabled
+ * server reaches this shape.
+ */
+const disabledServerEntries = {
+  enabled: v.boolean(),
+  timeoutMs: v.optional(timeoutMsSchema),
+}
+
+const localServerEntries = {
+  enabled: v.optional(enabledSchema, true),
+  timeoutMs: v.optional(timeoutMsSchema),
+  // Present whenever a server is checked as local; optional here so a local
+  // server value built in code may leave it unset, as an enabled: false one can.
+  command: v.optional(nonBlankStringSchema),
+  args: v.optional(stringListSchema, () => []),
+  env: v.optional(stringMapSchema),
+  cwd: v.optional(nonBlankStringSchema),
+}
+
+const remoteServerEntries = {
+  enabled: v.optional(enabledSchema, true),
+  timeoutMs: v.optional(timeoutMsSchema),
+  // Present whenever a server is checked as remote; see `command` above.
+  url: v.optional(urlSchema),
+  headers: v.optional(stringMapSchema),
+  oauth: v.optional(oauthSchema),
+}
+
+type McpOAuthConfig = v.InferOutput<typeof oauthSchema>
+
+/** The suppression stub: a disabled server with no connection field. */
+type DisabledMcpServer = {
+  type?: undefined
+  enabled: false
+  timeoutMs?: number
+}
+
+type LocalMcpServer = { type: 'local' } & v.InferOutput<
+  v.ObjectSchema<typeof localServerEntries, undefined>
+>
+
+type RemoteMcpServer = { type: 'remote' } & v.InferOutput<
+  v.ObjectSchema<typeof remoteServerEntries, undefined>
+>
+
+type McpServer = DisabledMcpServer | LocalMcpServer | RemoteMcpServer
+
+type McpConfig = {
+  servers: Record<string, McpServer>
+}
+
+/**
+ * Reports the connection field an enabled server needs when its value is
+ * unusable, after the field's own issue.
+ */
+function requireConnectionField<TServer extends Record<string, unknown>>(
+  field: 'command' | 'url',
+  message: string,
+) {
+  return v.rawCheck<TServer>(({ dataset, addIssue }) => {
+    const server: unknown = dataset.value
+
+    if (!isRecord(server) || server.enabled !== true) return
+
+    const value = server[field]
+    const usable =
+      field === 'url'
+        ? isNonBlankString(value) && urlProblem(value) === null
+        : isNonBlankString(value)
+
+    if (usable) return
+
+    addIssue({
+      message,
+      expected: REQUIRED_FIELD,
+      path: [
+        { type: 'object', origin: 'value', input: server, key: field, value },
+      ],
+    })
+  })
+}
+
+const disabledServerSchema = v.pipe(
+  closedObject(disabledServerEntries, NOT_OBJECT),
+  v.transform(
+    (server): DisabledMcpServer =>
+      server.timeoutMs === undefined
+        ? { enabled: false }
+        : { enabled: false, timeoutMs: server.timeoutMs },
+  ),
+)
+
+const localServerObject = closedObject(localServerEntries, NOT_OBJECT)
+
+const localServerSchema = v.pipe(
+  localServerObject,
+  v.metadata({ required: ['command'] }),
+  requireConnectionField<v.InferOutput<typeof localServerObject>>(
+    'command',
+    'is required for enabled local MCP servers',
+  ),
+  v.transform(
+    (server): LocalMcpServer =>
+      omitUndefined({
+        type: 'local' as const,
+        enabled: server.enabled,
+        command: server.command,
+        args: server.args,
+        env: server.env,
+        cwd: server.cwd,
+        timeoutMs: server.timeoutMs,
+      }),
+  ),
+)
+
+const remoteServerObject = closedObject(remoteServerEntries, NOT_OBJECT)
+
+const remoteServerSchema = v.pipe(
+  remoteServerObject,
+  v.metadata({ required: ['url'] }),
+  requireConnectionField<v.InferOutput<typeof remoteServerObject>>(
+    'url',
+    'is required for enabled remote MCP servers',
+  ),
+  v.transform(
+    (server): RemoteMcpServer =>
+      omitUndefined({
+        type: 'remote' as const,
+        enabled: server.enabled,
+        url: server.url,
+        headers: server.headers,
+        oauth: server.oauth,
+        timeoutMs: server.timeoutMs,
+      }),
+  ),
+)
+
+/**
+ * A server whose connection fields cannot be typed: it reports `message` after
+ * its unsupported keys, `enabled`, and `timeoutMs`, and never succeeds.
+ */
+function untypableServerSchema(message: string) {
+  return v.pipe(
+    closedObject(
+      {
+        enabled: v.optional(enabledSchema),
+        timeoutMs: v.optional(timeoutMsSchema),
+        args: v.optional(v.unknown()),
+        command: v.optional(v.unknown()),
+        cwd: v.optional(v.unknown()),
+        env: v.optional(v.unknown()),
+        headers: v.optional(v.unknown()),
+        oauth: v.optional(v.unknown()),
+        url: v.optional(v.unknown()),
+      },
+      NOT_OBJECT,
+    ),
+    v.rawCheck(({ addIssue }) => {
+      addIssue({ message, expected: CONNECTION_RULE })
+    }),
+    v.never(),
+  )
+}
+
+const ambiguousServerSchema = untypableServerSchema(
+  'a server cannot set both command and url: command is local, url is remote',
+)
+
+const unconnectedServerSchema = untypableServerSchema(
+  'an enabled server needs either command (local) or url (remote)',
+)
+
+/** A server that declares `type`, which is inferred and must be removed. */
+const explicitTypeServerSchema = v.pipe(
+  openObject({
+    type: v.never('type is inferred from command/url and must be removed'),
+  }),
+  v.never(),
+)
+
+/**
+ * One server definition. The JSON Schema offers the three valid forms; at
+ * runtime the server is checked as the form its fields imply.
+ */
+const mcpServerSchema = selectedUnion(
+  [disabledServerSchema, localServerSchema, remoteServerSchema],
+  (input) => {
+    if (!isRecord(input)) return disabledServerSchema
+    if (input.type !== undefined) return explicitTypeServerSchema
+
+    const hasCommand = input.command !== undefined
+    const hasUrl = input.url !== undefined
+
+    if (hasCommand && hasUrl) return ambiguousServerSchema
+    if (hasCommand) return localServerSchema
+    if (hasUrl) return remoteServerSchema
+
+    return input.enabled === false
+      ? disabledServerSchema
+      : unconnectedServerSchema
+  },
+)
+
+/** The `mcp` server map. */
+const mcpConfigSchema = v.pipe(
+  jsonRecord(
+    v.pipe(
+      v.string(),
+      v.regex(
+        serverNamePattern,
+        'server name must start with a letter or number and contain only letters, numbers, dot, underscore, or dash',
+      ),
+    ),
+    mcpServerSchema,
+    NOT_OBJECT,
+  ),
+  v.rawCheck(({ dataset, addIssue }) => {
+    const servers: unknown = dataset.value
+
+    if (!isRecord(servers)) return
+
+    const removedKeys = [
+      [
+        'servers',
+        'mcp.servers is removed in v2: mcp is now a bare server map (move servers up one level)',
+      ],
+      ['targets', 'mcp.targets is removed in v2: use the root "harnesses" key'],
+    ] as const
+
+    for (const [key, message] of removedKeys) {
+      if (!(key in servers)) continue
+
+      addIssue({
+        message,
+        expected: REMOVED_KEY,
+        path: [
+          {
+            type: 'object',
+            origin: 'key',
+            input: servers,
+            key,
+            value: servers[key],
+          },
+        ],
+      })
+    }
+  }),
+  v.description(
+    'Bare MCP server map. Every key is a server name, every value a server definition. User entries override base entries by name. The server type is inferred from command (local) or url (remote); an explicit type is rejected.',
+  ),
+)
+
+/**
+ * The position of a server issue in the order this validator reports them:
+ * unsupported keys, `enabled`, `timeoutMs`, the fields the server's form
+ * forbids (in {@link serverKeys} order), the form's own fields, then the rule
+ * the whole server breaks.
+ */
+function serverIssueRank(
+  issue: v.BaseIssue<unknown>,
+  fieldKeys: Array<string | number>,
+): number {
+  const [field] = fieldKeys
+
+  if (issue.expected === REQUIRED_FIELD || issue.expected === CONNECTION_RULE) {
+    return 5
+  }
+
+  if (isUnknownKeyIssue(issue) && fieldKeys.length === 1) {
+    return isServerKey(field)
+      ? 3 + serverKeys.indexOf(field) / serverKeys.length
+      : 0
+  }
+
+  if (fieldKeys.length === 1 && field === 'enabled') return 1
+  if (fieldKeys.length === 1 && field === 'timeoutMs') return 2
+
+  return 4
+}
+
+function isServerKey(value: unknown): value is (typeof serverKeys)[number] {
+  return serverKeys.some((key) => key === value)
+}
+
+/** Formats an issue path below the server, eg. `.args[0]` or `["X-Key"]`. */
+function formatFieldPath(keys: Array<string | number>): string {
+  return keys
+    .map((key) => (typeof key === 'number' ? `[${key}]` : formatObjectKey(key)))
+    .join('')
+}
+
+/** Maps one server's issues to validation issues in report order. */
+function serverValidationIssues(
+  serverPath: string,
+  issues: v.BaseIssue<unknown>[],
+): ValidationIssue[] {
+  const ranked = unknownKeysFirst(issues).map((issue) => {
+    const fieldKeys = issueKeys(issue).slice(1)
+
+    return { issue, fieldKeys, rank: serverIssueRank(issue, fieldKeys) }
+  })
+
+  // Array.prototype.sort is stable, so issues of equal rank keep their order.
+  ranked.sort((left, right) => left.rank - right.rank)
+
+  return ranked.map(({ issue, fieldKeys }) => {
+    const path = `${serverPath}${formatFieldPath(fieldKeys)}`
+
+    if (!isUnknownKeyIssue(issue)) return { path, message: issue.message }
+
+    return {
+      path,
+      message:
+        fieldKeys.length === 1 && isServerKey(fieldKeys[0])
+          ? 'is not valid for this MCP server type'
+          : 'is not supported',
+    }
+  })
+}
+
+/**
+ * Validates the `mcp` server map into a typed config. A config that still
+ * nests servers under the v1 `servers` or `targets` keys gets only the
+ * guiding errors for those keys.
+ */
+function validateMcpConfig(value: unknown): ValidationResult<McpConfig> {
   if (value === undefined) {
     return ok({ servers: {} })
   }
 
-  if (!isRecord(value)) {
-    return fail([{ path: 'mcp', message: 'must be an object' }])
+  const result = v.safeParse(mcpConfigSchema, value)
+
+  if (result.success) {
+    return ok({ servers: result.output })
   }
 
-  if ('servers' in value) {
-    errors.push({
-      path: 'mcp.servers',
-      message:
-        'mcp.servers is removed in v2: mcp is now a bare server map (move servers up one level)',
-    })
+  const removedKeyIssues = result.issues.filter(
+    (issue) => issue.expected === REMOVED_KEY,
+  )
+
+  if (removedKeyIssues.length > 0) {
+    return fail(
+      removedKeyIssues.map((issue) => ({
+        path: `mcp.${String(issueKeys(issue)[0])}`,
+        message: issue.message,
+      })),
+    )
   }
 
-  if ('targets' in value) {
-    errors.push({
-      path: 'mcp.targets',
-      message: 'mcp.targets is removed in v2: use the root "targets" key',
-    })
-  }
+  const issuesByServer = new Map<string, v.BaseIssue<unknown>[]>()
+  const errors: ValidationIssue[] = []
 
-  if (errors.length > 0) {
-    return fail(errors)
-  }
+  for (const issue of result.issues) {
+    const [serverName] = issueKeys(issue)
 
-  const servers: Record<string, McpServer> = {}
-
-  for (const [serverName, serverValue] of Object.entries(value)) {
-    const serverPath = `mcp${formatObjectKey(serverName)}`
-
-    if (!serverNamePattern.test(serverName)) {
-      errors.push({
-        path: serverPath,
-        message:
-          'server name must start with a letter or number and contain only letters, numbers, dot, underscore, or dash',
-      })
+    if (serverName === undefined) {
+      errors.push({ path: 'mcp', message: issue.message })
       continue
     }
 
-    const server = validateServer(serverValue, serverPath, errors)
+    const name = String(serverName)
+    const serverIssues = issuesByServer.get(name) ?? []
 
-    if (server) {
-      servers[serverName] = server
-    }
+    serverIssues.push(issue)
+    issuesByServer.set(name, serverIssues)
   }
 
-  if (errors.length > 0) {
-    return fail(errors)
-  }
+  for (const [name, serverIssues] of issuesByServer) {
+    const serverPath = `mcp${formatObjectKey(name)}`
+    const nameIssue = serverIssues.find(
+      (issue) => issue.path?.[0]?.origin === 'key',
+    )
 
-  return ok({ servers })
-}
-
-function validateServer(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): McpServer | null {
-  if (!isRecord(value)) {
-    errors.push({ path, message: 'must be an object' })
-
-    return null
-  }
-
-  // `type` is inferred from the connection fields in v2. Reject an explicit one
-  // with a dedicated message before rejectUnknownKeys would flag it generically.
-  if (value.type !== undefined) {
-    errors.push({
-      path: `${path}.type`,
-      message: 'type is inferred from command/url and must be removed',
-    })
-
-    return null
-  }
-
-  rejectUnknownKeys(value, serverAllowedKeys, path, errors)
-
-  const enabled = validateEnabled(value.enabled, `${path}.enabled`, errors)
-  const timeoutMs = validateOptionalPositiveNumber(
-    value.timeoutMs,
-    `${path}.timeoutMs`,
-    errors,
-  )
-
-  const hasCommand = value.command !== undefined
-  const hasUrl = value.url !== undefined
-
-  if (hasCommand && hasUrl) {
-    errors.push({
-      path,
-      message:
-        'a server cannot set both command and url: command is local, url is remote',
-    })
-
-    return null
-  }
-
-  // Neither connection field: a disabled server is the suppression stub; an
-  // enabled one cannot be typed and is an error.
-  if (!hasCommand && !hasUrl) {
-    if (enabled === false) {
-      validateNoConnectionFieldsOnDisabledStub(value, path, errors)
-
-      return timeoutMs === undefined
-        ? { enabled: false }
-        : { enabled: false, timeoutMs }
+    // A server with an invalid name is reported once, without judging its body.
+    if (nameIssue) {
+      errors.push({ path: serverPath, message: nameIssue.message })
+      continue
     }
 
-    errors.push({
-      path,
-      message: 'an enabled server needs either command (local) or url (remote)',
-    })
-
-    return null
+    errors.push(...serverValidationIssues(serverPath, serverIssues))
   }
 
-  if (hasCommand) {
-    return validateLocalServer(value, path, enabled, timeoutMs, errors)
-  }
-
-  return validateRemoteServer(value, path, enabled, timeoutMs, errors)
+  return fail(errors)
 }
 
-function validateLocalServer(
-  value: Record<string, unknown>,
-  path: string,
-  enabled: boolean | null,
-  timeoutMs: number | undefined,
-  errors: ValidationIssue[],
-): LocalMcpServer {
-  rejectFields(value, ['headers', 'oauth', 'url'], path, errors)
-
-  const command = validateOptionalString(
-    value.command,
-    `${path}.command`,
-    errors,
-  )
-
-  const args =
-    validateOptionalStringArray(value.args, `${path}.args`, errors) || []
-
-  const env = validateOptionalStringRecord(value.env, `${path}.env`, errors)
-  const cwd = validateOptionalString(value.cwd, `${path}.cwd`, errors)
-
-  if (enabled === true && !command) {
-    errors.push({
-      path: `${path}.command`,
-      message: 'is required for enabled local MCP servers',
-    })
-  }
-
-  return omitUndefined({
-    type: 'local',
-    enabled: enabled ?? true,
-    command,
-    args,
-    env,
-    cwd,
-    timeoutMs,
-  })
-}
-
-function validateRemoteServer(
-  value: Record<string, unknown>,
-  path: string,
-  enabled: boolean | null,
-  timeoutMs: number | undefined,
-  errors: ValidationIssue[],
-): RemoteMcpServer {
-  rejectFields(value, ['args', 'command', 'cwd', 'env'], path, errors)
-
-  const url = validateOptionalUrl(value.url, `${path}.url`, errors)
-  const headers = validateOptionalStringRecord(
-    value.headers,
-    `${path}.headers`,
-    errors,
-  )
-
-  const oauth = validateOptionalOAuth(value.oauth, `${path}.oauth`, errors)
-
-  if (enabled === true && !url) {
-    errors.push({
-      path: `${path}.url`,
-      message: 'is required for enabled remote MCP servers',
-    })
-  }
-
-  return omitUndefined({
-    type: 'remote',
-    enabled: enabled ?? true,
-    url,
-    headers,
-    oauth,
-    timeoutMs,
-  })
-}
-
-function validateEnabled(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): boolean | null {
-  if (value === undefined) {
-    return true
-  }
-
-  if (typeof value !== 'boolean') {
-    errors.push({ path, message: 'must be a boolean' })
-
-    return null
-  }
-
-  return value
-}
-
-function validateOptionalUrl(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): string | undefined {
-  const url = validateOptionalString(value, path, errors)
-
-  if (!url) {
-    return undefined
-  }
-
-  try {
-    const parsed = new URL(url)
-
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      errors.push({ path, message: 'must use http or https' })
-
-      return undefined
-    }
-  } catch {
-    errors.push({ path, message: 'must be a valid URL' })
-
-    return undefined
-  }
-
-  return url
-}
-
-function validateOptionalOAuth(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): McpOAuthConfig | undefined {
-  if (value === undefined) {
-    return undefined
-  }
-
-  if (typeof value === 'boolean') {
-    return value
-  }
-
-  if (!isRecord(value)) {
-    errors.push({ path, message: 'must be a boolean or object' })
-
-    return undefined
-  }
-
-  rejectUnknownKeys(value, ['resource', 'scopes'], path, errors)
-  const resource = validateOptionalString(
-    value.resource,
-    `${path}.resource`,
-    errors,
-  )
-
-  const scopes = validateOptionalStringArray(
-    value.scopes,
-    `${path}.scopes`,
-    errors,
-  )
-
-  return omitUndefined({ resource, scopes })
-}
-
-function validateNoConnectionFieldsOnDisabledStub(
-  value: Record<string, unknown>,
-  path: string,
-  errors: ValidationIssue[],
-): void {
-  rejectFields(
-    value,
-    ['args', 'command', 'cwd', 'env', 'headers', 'oauth', 'url'],
-    path,
-    errors,
-  )
-}
-
-export { validateMcpConfig }
+export { mcpConfigSchema, validateMcpConfig }
 export type { McpConfig, McpOAuthConfig, McpServer }

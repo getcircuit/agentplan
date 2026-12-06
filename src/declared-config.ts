@@ -7,34 +7,43 @@ import {
   warning as diagWarning,
 } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import type { AgentId } from './agents/contract.ts'
-import { AGENT_IDS, isAgentId } from './agents/index.ts'
-import type { NativeFileEntry } from './native-files-resolve.ts'
+import type { HarnessId } from './agents/contract.ts'
+import { HARNESS_IDS, isHarnessId } from './agents/index.ts'
+import type { HarnessFileEntry } from './harness-files-resolve.ts'
 import { resolveUserPath } from './paths.ts'
 import { isRecord, parseJsonc } from './validation.ts'
-import { validateUserConfigShape } from './config-shape.ts'
+import { parseUserConfig } from './config-shape.ts'
+import { mergeRawServers } from './mcp/config.ts'
+import { validateMcpConfig } from './mcp/validator.ts'
+import { overlaySkillPreferences } from './skills/skill-helpers.ts'
+import {
+  checkSkillPreferences,
+  skillPreferenceProblemMessage,
+} from './skills/skill-preferences.ts'
+import type { SkillPreferenceProblem } from './skills/skill-preferences.ts'
 
 // The single reader of what an agentplan config declares. Generation (strict,
 // throws on invalid) and the UI read-state (tolerant, adds provenance) both
 // build on this instead of each re-reading and re-merging the `extends` chain.
-// It only parses and shapes declarations; validation stays with the callers.
+// It shapes declarations and, when asked for diagnostics, checks each base on
+// its own; validation of the merged result stays with the callers.
 
 /**
  * The normalized shape of one source family's declared roots. Skills use both
- * buckets (global links directly, scoped namespaces per repo); custom agents are
+ * buckets (global links directly, scoped prefixes each name with its folder); custom agents are
  * global-only with no scoped concept, so they are a flat `string[]`, not a
  * bucket.
  */
 type SourceBucket = { global: string[]; scoped: string[] }
 
 /**
- * One normalized instruction declaration. Strings and targeted objects enter
+ * One normalized instruction declaration. Strings and bridge-only objects enter
  * this shape at the config boundary so the rest of the pipeline has one source
- * model. `targets: null` means the source is universal.
+ * model. `harnesses: null` means the source is universal.
  */
 type InstructionSource = {
   pattern: string
-  targets: AgentId[] | null
+  harnesses: HarnessId[] | null
   /** Config layer that declared the source (`self` or an extends path). */
   layer: string
 }
@@ -42,14 +51,14 @@ type InstructionSource = {
 /** An instruction pattern to exclude in the selected outputs. Null selects every output. */
 type InstructionExclusion = {
   pattern: string
-  targets: AgentId[] | null
+  harnesses: HarnessId[] | null
 }
 
-/** Canonicalizes an instruction target set into registry order. */
-function normalizeInstructionTargets(targets: AgentId[]): AgentId[] {
-  const selected = new Set(targets)
+/** Canonicalizes an instruction bridge set into registry order. */
+function normalizeInstructionBridges(bridges: HarnessId[]): HarnessId[] {
+  const selected = new Set(bridges)
 
-  return AGENT_IDS.filter((agentId) => selected.has(agentId))
+  return HARNESS_IDS.filter((harnessId) => selected.has(harnessId))
 }
 
 /** The declared sections of one config layer, normalized to plain shapes. */
@@ -62,20 +71,20 @@ type ConfigLayer = {
   skills: Record<string, unknown>
   /** Raw server map; validation/merge is the caller's (resolveMcpConfig). */
   mcp: Record<string, unknown>
-  /** Raw gate map; validation/merge is the caller's (resolveRootTargets). */
-  targets: Record<string, unknown>
+  /** Raw gate map; validation/merge is the caller's (resolveRootHarnesses). */
+  harnesses: Record<string, unknown>
   /**
-   * Declared native-file entries, each tagged with this layer's id. Unlike the
+   * Declared harness-file entries, each tagged with this layer's id. Unlike the
    * other sections these do NOT resolve by the blind array concat: they carry
-   * layer identity so the extends-resolution fold (`resolveNativeFiles`) can
+   * layer identity so the extends-resolution fold (`resolveHarnessFiles`) can
    * tell a same-layer duplicate (a mistake) from a cross-layer override (legal)
    * and honor repoint/drop. `mergeLayers` still concatenates them, preserving
    * base…self order and the per-entry `layer` tag the fold keys on.
    */
-  nativeFiles: NativeFileEntry[]
+  harnessFiles: HarnessFileEntry[]
   /**
    * Declared `sources.settings` entries, each tagged with this layer's id. Like
-   * `nativeFiles` these carry layer identity for the settings extends-fold
+   * `harnessFiles` these carry layer identity for the settings extends-fold
    * to distinguish a same-layer duplicate from a cross-layer
    * override at `(to, key)` granularity. `mergeLayers` concatenates them,
    * preserving base…self order and the per-entry `layer` tag.
@@ -130,27 +139,27 @@ function instructionEntries(
   for (const entry of entries) {
     if (typeof entry === 'string') {
       if (entry.length > 0) {
-        instructions.push({ pattern: entry, targets: null, layer })
+        instructions.push({ pattern: entry, harnesses: null, layer })
       }
       continue
     }
 
     if (!isRecord(entry)) continue
 
-    const targets =
-      Array.isArray(entry.targets) && entry.targets.every(isAgentId)
-        ? normalizeInstructionTargets(entry.targets)
+    const bridges =
+      Array.isArray(entry.harnesses) && entry.harnesses.every(isHarnessId)
+        ? normalizeInstructionBridges(entry.harnesses)
         : null
 
-    if (entry.targets !== undefined && targets === null) continue
+    if (entry.harnesses !== undefined && bridges === null) continue
 
     if ('exclude' in entry) {
       for (const pattern of instructionPatterns(entry.exclude) ?? []) {
-        instructionExclusions.push({ pattern, targets })
+        instructionExclusions.push({ pattern, harnesses: bridges })
       }
     } else {
       for (const pattern of instructionPatterns(entry.include) ?? []) {
-        instructions.push({ pattern, targets, layer })
+        instructions.push({ pattern, harnesses: bridges, layer })
       }
     }
   }
@@ -166,26 +175,24 @@ function recordAt(value: unknown, key: string): Record<string, unknown> {
 }
 
 /**
- * Extracts the declared `sources.files` entries from one parsed config, tagging
- * each with `layer` so the extends fold can attribute it. The user-facing key is
- * `sources.files` (external content pulled from disk, beside instructions/skills/
- * customAgents); the internal concept name stays `native-file`. Tolerant like the
- * other section extractors: a non-array `sources.files` yields `[]`, and an entry
+ * Extracts the declared `sources.harnessFiles` entries from one parsed config, tagging
+ * each with `layer` so the extends fold can attribute it. Tolerant like the other
+ * section extractors: a non-array `sources.harnessFiles` yields `[]`, and an entry
  * that is not an object or has no string `to` is skipped (it cannot be keyed in
  * the fold). Structural validation of `from`-xor-`drop` is deliberately left to
- * `resolveNativeFiles`, so both fields pass through as declared.
+ * `resolveHarnessFiles`, so both fields pass through as declared.
  */
-function nativeFileEntries(raw: unknown, layer: string): NativeFileEntry[] {
-  const files = recordAt(raw, 'sources').files
+function harnessFileEntries(raw: unknown, layer: string): HarnessFileEntry[] {
+  const files = recordAt(raw, 'sources').harnessFiles
 
   if (!Array.isArray(files)) return []
 
-  const entries: NativeFileEntry[] = []
+  const entries: HarnessFileEntry[] = []
 
   for (const item of files) {
     if (!isRecord(item) || typeof item.to !== 'string') continue
 
-    const entry: NativeFileEntry = { to: item.to, layer }
+    const entry: HarnessFileEntry = { to: item.to, layer }
 
     if (typeof item.from === 'string') entry.from = item.from
     if (item.drop === true) entry.drop = true
@@ -199,7 +206,7 @@ function nativeFileEntries(raw: unknown, layer: string): NativeFileEntry[] {
 /**
  * Extracts the declared `sources.settings` entries from one parsed config,
  * tagging each with `layer` so the extends fold can attribute it. Tolerant like
- * `nativeFileEntries`: a non-array `sources.settings` yields `[]`, and an entry
+ * `harnessFileEntries`: a non-array `sources.settings` yields `[]`, and an entry
  * that is not an object or has no string `to` is skipped (it cannot be keyed).
  * `from` is captured only when a string; `keys` and `drop` pass through RAW (ANY
  * type) whenever present, so a non-array `keys`/`drop` (a bare `true`, a number,
@@ -239,15 +246,15 @@ function emptyLayer(): ConfigLayer {
     customAgentSources: [],
     skills: {},
     mcp: {},
-    targets: {},
-    nativeFiles: [],
+    harnesses: {},
+    harnessFiles: [],
     settings: [],
   }
 }
 
 /**
  * Extracts the declared sections from one parsed agentplan config object.
- * `layer` is the id stamped on every `nativeFiles` entry so the extends fold
+ * `layer` is the id stamped on every `harnessFiles` entry so the extends fold
  * can attribute it — a base's declared path, or the default `"self"` for the
  * top-level config.
  */
@@ -264,8 +271,8 @@ function configLayer(raw: unknown, layer = 'self'): ConfigLayer {
     customAgentSources: stringArray(sources.customAgents),
     skills: recordAt(raw, 'skills'),
     mcp: recordAt(raw, 'mcp'),
-    targets: recordAt(raw, 'targets'),
-    nativeFiles: nativeFileEntries(raw, layer),
+    harnesses: recordAt(raw, 'harnesses'),
+    harnessFiles: harnessFileEntries(raw, layer),
     settings: settingsEntries(raw, layer),
   }
 }
@@ -286,14 +293,14 @@ function mergeLayers(base: ConfigLayer, next: ConfigLayer): ConfigLayer {
       ...base.customAgentSources,
       ...next.customAgentSources,
     ],
-    skills: { ...base.skills, ...next.skills },
-    mcp: { ...base.mcp, ...next.mcp },
-    targets: { ...base.targets, ...next.targets },
+    skills: overlaySkillPreferences(base.skills, next.skills),
+    mcp: mergeRawServers(base.mcp, next.mcp),
+    harnesses: { ...base.harnesses, ...next.harnesses },
     // Concatenation preserves base…self order and the per-entry `layer` tag, so
-    // the fold sees native-file entries in resolution order without the blind
+    // the fold sees harness-file entries in resolution order without the blind
     // concat erasing which layer each came from.
-    nativeFiles: [...base.nativeFiles, ...next.nativeFiles],
-    // Same as nativeFiles: concatenation preserves base…self order and the
+    harnessFiles: [...base.harnessFiles, ...next.harnessFiles],
+    // Same as harnessFiles: concatenation preserves base…self order and the
     // per-entry `layer` tag the settings fold keys on.
     settings: [...base.settings, ...next.settings],
   }
@@ -343,8 +350,7 @@ function readConfigFile(
     const parsed = parseJsonc(fs.readFileSync(absolute, 'utf8'))
 
     if (diagnostics) {
-      const shapeDiagnostics: Diagnostic[] = []
-      validateUserConfigShape(parsed, shapeDiagnostics)
+      const shapeDiagnostics = parseUserConfig(parsed).diagnostics
 
       for (const diagnostic of shapeDiagnostics) {
         diagnostics.push({ ...diagnostic, source: displayPath })
@@ -408,16 +414,88 @@ function loadInheritedConfig(
 
   for (const relative of normalizeExtends(extendsValue)) {
     const absolute = resolveUserPath(rootDir, relative)
+    const raw = readConfigFile(absolute, relative, diagnostics)
+
+    if (diagnostics) {
+      const valueDiagnostics = baseValueDiagnostics(raw, merged.mcp, relative)
+
+      diagnostics.push(...valueDiagnostics)
+      if (hasErrors(valueDiagnostics)) continue
+    }
 
     merged = mergeLayers(
       merged,
-      // The base's declared path is its stable layer id for the native-file
+      // The base's declared path is its stable layer id for the harness-file
       // fold, distinguishing a same-layer duplicate from a cross-layer override.
-      configLayer(readConfigFile(absolute, relative, diagnostics), relative),
+      configLayer(raw, relative),
     )
   }
 
   return merged
+}
+
+/** The diagnostic code for each problem a skill preference can have. */
+const skillProblemCode: Record<SkillPreferenceProblem, Diagnostic['code']> = {
+  'unknown-prefix': 'skill-preference-unknown-prefix',
+  key: 'skills-policy-preference-key',
+  value: 'config-shape-skills',
+  'file-path-empty': 'config-shape-skills',
+  'file-path-url': 'config-shape-skills',
+  'file-pin-selector': 'config-shape-skills',
+}
+
+/**
+ * Errors for the `skills` and `mcp` values one base declares, each naming the
+ * base. A base is checked on its own before it merges, because a later layer
+ * that redefines a key or sets `"*"` would hide the base's mistake. Its
+ * servers are checked as they resolve over `inheritedServers` (the earlier
+ * bases), so a base may turn off a server an earlier base defines.
+ */
+function baseValueDiagnostics(
+  raw: unknown,
+  inheritedServers: Record<string, unknown>,
+  displayPath: string,
+): Diagnostic[] {
+  if (!isRecord(raw)) return []
+
+  const diagnostics: Diagnostic[] = []
+
+  for (const finding of checkSkillPreferences(raw.skills).findings) {
+    diagnostics.push(
+      diagError(
+        skillProblemCode[finding.problem],
+        skillPreferenceProblemMessage(finding),
+        { source: displayPath },
+      ),
+    )
+  }
+
+  const declaredServers = raw.mcp
+  const resolvedServers = isRecord(declaredServers)
+    ? mergeRawServers(inheritedServers, declaredServers)
+    : {}
+  const mcpResult = validateMcpConfig(
+    isRecord(declaredServers)
+      ? Object.fromEntries(
+          Object.keys(declaredServers).map((name) => [
+            name,
+            resolvedServers[name],
+          ]),
+        )
+      : declaredServers,
+  )
+
+  if (!mcpResult.ok) {
+    for (const issue of mcpResult.errors) {
+      diagnostics.push(
+        diagError('mcp-config-invalid', `${issue.path}: ${issue.message}`, {
+          source: displayPath,
+        }),
+      )
+    }
+  }
+
+  return diagnostics
 }
 
 export {
@@ -431,6 +509,6 @@ export {
   loadInheritedConfig,
   mergeLayers,
   normalizeExtends,
-  normalizeInstructionTargets,
+  normalizeInstructionBridges,
   readConfigFile,
 }

@@ -1,0 +1,373 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "extends": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ],
+      "description": "Path to a base config to extend, or an array of base config paths merged in order. Sources, skills, harnesses, and mcp servers from the base(s) are merged with this config. Omit to use this config as the full truth."
+    },
+    "sources": {
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "include": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      }
+                    ]
+                  },
+                  "exclude": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "minItems": 1
+                      }
+                    ]
+                  },
+                  "harnesses": {
+                    "type": "array",
+                    "items": {
+                      "enum": ["claude-code", "junie", "gemini"]
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                },
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": ["include"]
+                  },
+                  {
+                    "required": ["exclude"]
+                  }
+                ]
+              }
+            ]
+          },
+          "description": "A bare path or glob is shorthand for include. Each object uses exactly one of include or exclude with a path, a glob, or a non-empty array of paths and globs. Omit harnesses to apply the entry to every instruction file, or list harness ids to apply it to the instruction files of those harnesses only."
+        },
+        "skills": {
+          "type": "object",
+          "properties": {
+            "global": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Project-wide skill source roots. Skills discovered here keep their own name."
+            },
+            "scoped": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Repo-scoped skill source roots. Supports glob patterns. Skills discovered here are emitted as `<folder>-<name>`, prefixed with the first folder of their source path."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Directories to discover skill packages from."
+        },
+        "customAgents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Custom-agent (subagent) source roots. Each directory holds markdown+frontmatter agent files. Global-only: scanned with no repo-scoped namespacing. Supports glob patterns for multi-repo projects."
+        },
+        "harnessFiles": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Source path, resolved against the config root: a literal file, a glob (any `*`), or a folder (trailing `/`, copied recursively). Content is copied verbatim."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Root-relative destination. Trailing `/` = a directory target; otherwise a file target. Must land inside a known harness directory."
+                  }
+                },
+                "required": ["from", "to"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "The exact declared destination of an inherited entry to suppress."
+                  },
+                  "drop": {
+                    "const": true,
+                    "description": "Suppress the inherited entry whose declared `to` exactly matches this one."
+                  }
+                },
+                "required": ["to", "drop"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "Harness-native whole files to materialize verbatim, declared as source → destination pairs (the cp/rsync direction). `from` is a file, a glob, or a folder (trailing `/`); `to` is a file or a folder (trailing `/`). Targets are restricted to known harness directories. Under `extends`, a downstream entry repoints an inherited `to` (same `to`, own `from`) or drops it (`{ to, drop: true }`)."
+        },
+        "settings": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Source fragment path, resolved against the config root. Holds the keys to own; content is read at generate."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Root-relative destination config file (e.g. `.claude/settings.json`, `.codex/config.toml`). Its harness, format, reserved keys, and gate come from the registry."
+                  },
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "Optional. The top-level keys of the source to own in the target. Omit to own every top-level key present in the fragment; list a non-empty array to own exactly that subset."
+                  }
+                },
+                "required": ["from", "to"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "description": "The exact declared destination of the inherited entry whose keys to suppress."
+                  },
+                  "drop": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "The inherited top-level keys of `to` to stop inheriting, keeping the sibling keys."
+                  }
+                },
+                "required": ["to", "drop"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "description": "Co-authored settings keys to own inside a harness’s own config file, sourced from a fragment. Each entry writes keys of `from` into the user-owned `to`, owning only those keys (per-key hash, drift-preserve, removal). `keys` is optional: omitted, the entry owns every top-level key in the fragment; an array narrows to a subset. Under `extends`, a downstream entry overrides an inherited `(to, key)` (own it again) or drops it (`{ to, drop: [...] }`)."
+        }
+      },
+      "additionalProperties": false,
+      "description": "External content pulled from disk: instructions, skills, custom agents, whole harness files, and co-authored settings keys."
+    },
+    "skills": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(\\*|skillset:[a-z0-9-]+|[^\\s:]*\\/[^\\s:]*|[a-z0-9*][a-z0-9*-]*)$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "enum": ["disabled", "enabled"]
+          },
+          {
+            "type": "string",
+            "pattern": "^file:",
+            "description": "Exact file: path to one skill package directory containing SKILL.md. Implies enabled and auto-discovers the skill."
+          }
+        ]
+      },
+      "description": "Skill enablement overrides. Keys are selector patterns, values are \"enabled\" or \"disabled\"."
+    },
+    "harnesses": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-harness gate. One entry gates a harness across every surface it owns (instruction bridge, skills bridge, MCP artifact). Values are \"enabled\" or \"disabled\". Omit a harness to follow host detection.",
+      "properties": {
+        "opencode": {
+          "enum": ["enabled", "disabled"]
+        },
+        "claude-code": {
+          "enum": ["enabled", "disabled"]
+        },
+        "codex": {
+          "enum": ["enabled", "disabled"]
+        },
+        "cursor": {
+          "enum": ["enabled", "disabled"]
+        },
+        "junie": {
+          "enum": ["enabled", "disabled"]
+        },
+        "gemini": {
+          "enum": ["enabled", "disabled"]
+        },
+        "copilot": {
+          "enum": ["enabled", "disabled"]
+        },
+        "pi": {
+          "enum": ["enabled", "disabled"]
+        }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "timeoutMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": ["enabled"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "timeoutMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["command"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "timeoutMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "oauth": {
+                "oneOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "resource": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "scopes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": ["url"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "Bare MCP server map. Every key is a server name, every value a server definition. User entries override base entries by name. The server type is inferred from command (local) or url (remote); an explicit type is rejected."
+    }
+  },
+  "additionalProperties": false,
+  "title": "Agentplan Configuration"
+}

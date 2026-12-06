@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest'
 
+import { parseOwnedArtifacts } from '../artifacts/ledger.ts'
 import { buildOwnedEntryMcpPlan } from './owned-entry-planner.ts'
 import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
 import { validateMcpConfig } from './validator.ts'
 import { createJsoncOwnedEntryStrategy } from '../artifacts/jsonc-strategy.ts'
 import { hashCanonicalValue } from '../artifacts/canonical-value.ts'
-import type { AgentId } from '../agents/contract.ts'
+import type { HarnessId } from '../agents/contract.ts'
 import type { McpConfig } from './validator.ts'
 
 function config(mcp: Record<string, unknown>): McpConfig {
@@ -18,14 +19,17 @@ const bothEnabled: Record<string, 'enabled' | 'disabled'> = {
   opencode: 'enabled',
   gemini: 'enabled',
 }
-const detected = new Set<AgentId>(['opencode', 'gemini'])
+const detected = new Set<HarnessId>(['opencode', 'gemini'])
 
-function opencodeOp(mcp: McpConfig, lock: unknown = null) {
+function opencodeOp(
+  mcp: McpConfig,
+  lock: { artifacts: unknown[] } | null = null,
+) {
   const plan = buildOwnedEntryMcpPlan({
     mcp,
-    targets: bothEnabled,
-    detectedTargets: detected,
-    lock,
+    harnesses: bothEnabled,
+    detectedHarnesses: detected,
+    previousArtifacts: parseOwnedArtifacts(lock?.artifacts),
   })
   return {
     plan,
@@ -43,7 +47,7 @@ test('enabled surface with servers upserts each desired server', () => {
 
 test('a server dropped from config becomes an explicit removal of the previously-claimed entry', () => {
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     artifacts: [
       {
         id: 'mcp-entries:opencode',
@@ -61,7 +65,7 @@ test('a server dropped from config becomes an explicit removal of the previously
 
 test('zero desired servers with a prior record emits removals only (no upserts), file stays', () => {
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     artifacts: [
       {
         id: 'mcp-entries:opencode',
@@ -82,7 +86,7 @@ test('zero desired servers and no prior record emits no operation at all', () =>
 
 test('a disabled surface removes its previously-claimed entries and upserts none', () => {
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     artifacts: [
       {
         id: 'mcp-entries:opencode',
@@ -94,21 +98,20 @@ test('a disabled surface removes its previously-claimed entries and upserts none
   }
   const plan = buildOwnedEntryMcpPlan({
     mcp: config({ linear: { url: 'https://x' } }),
-    targets: { opencode: 'disabled', gemini: 'enabled' },
-    detectedTargets: detected,
-    lock,
+    harnesses: { opencode: 'disabled', gemini: 'enabled' },
+    detectedHarnesses: detected,
+    previousArtifacts: parseOwnedArtifacts(lock?.artifacts),
   })
   const op = plan.operations.find((o) => o.rootRelativePath === 'opencode.json')
   expect(op?.desiredEntries).toEqual([{ name: 'linear', removed: true }])
 })
 
-test('a raw whole-file mcp:opencode record no longer blocks the surface (migration runs pre-plan)', () => {
-  // The planner reads an ALREADY-MIGRATED lock. A raw whole-file `mcp:opencode`
-  // record carries no per-entry claim the planner recognizes, so the surface
-  // plans normally against empty previousHashes rather than being suppressed by a
-  // guard. Converting the whole-file record is the pre-plan migration's job.
+test('a forged whole-file mcp:opencode record does not block the surface', () => {
+  // A whole-file `mcp:opencode` record carries no per-entry claim the planner
+  // recognizes, so the surface plans normally against empty previousHashes
+  // rather than being suppressed by a guard.
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     artifacts: [
       {
         id: 'mcp:opencode',
@@ -141,9 +144,9 @@ test('Gemini omits a disabled server while opencode persists it as an entry', ()
   })
   const plan = buildOwnedEntryMcpPlan({
     mcp,
-    targets: bothEnabled,
-    detectedTargets: detected,
-    lock: null,
+    harnesses: bothEnabled,
+    detectedHarnesses: detected,
+    previousArtifacts: [],
   })
   const gemini = plan.operations.find(
     (o) => o.rootRelativePath === '.gemini/settings.json',
@@ -161,9 +164,9 @@ test('Gemini omits a disabled server while opencode persists it as an entry', ()
 })
 
 // The planner gates each surface on its `targetId` (the
-// `targets.<agentId>` key), NEVER on its `surfaceId` (which keys the lock
+// `harnesses.<harnessId>` key), NEVER on its `surfaceId` (which keys the lock
 // record). Every real MCP surface has `surfaceId === targetId`, so a
-// `surfaceId as AgentId` gate would behave identically yet be latent-wrong: a
+// `surfaceId as HarnessId` gate would behave identically yet be latent-wrong: a
 // surface whose identity differs from its gate would be controlled by the
 // wrong key. This synthetic surface has `surfaceId !== targetId` to lock the
 // decoupling in.
@@ -171,7 +174,7 @@ const decoupledSurface: OwnedEntryMcpTarget = {
   surfaceId: 'lockRecordId',
   // Gate on opencode; the surface's identity ('lockRecordId') is deliberately
   // NOT an agent id.
-  targetId: 'opencode' as AgentId,
+  targetId: 'opencode' as HarnessId,
   artifactPath: 'decoupled.json',
   mcpContainerKey: 'mcp',
   createStrategy: () =>
@@ -184,9 +187,9 @@ test('gate keys on targetId: targets[targetId] enables a surface whose surfaceId
   // ENABLED, so the desired server is upserted; the surfaceId key is ignored.
   const plan = buildOwnedEntryMcpPlan({
     mcp: config({ linear: { url: 'https://x' } }),
-    targets: { opencode: 'enabled', lockRecordId: 'disabled' },
-    detectedTargets: new Set<AgentId>(),
-    lock: null,
+    harnesses: { opencode: 'enabled', lockRecordId: 'disabled' },
+    detectedHarnesses: new Set<HarnessId>(),
+    previousArtifacts: [],
     surfaces: [decoupledSurface],
   })
   const op = plan.operations.find(
@@ -204,7 +207,7 @@ test('gate ignores surfaceId: targets[surfaceId] does NOT control the surface', 
   // means DISABLED, so the previously-claimed entry is removed and nothing is
   // upserted. A gate wrongly keyed on surfaceId would have upserted instead.
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     artifacts: [
       {
         id: 'mcp-entries:lockRecordId',
@@ -216,9 +219,9 @@ test('gate ignores surfaceId: targets[surfaceId] does NOT control the surface', 
   }
   const plan = buildOwnedEntryMcpPlan({
     mcp: config({ linear: { url: 'https://x' } }),
-    targets: { opencode: 'disabled', lockRecordId: 'enabled' },
-    detectedTargets: new Set<AgentId>(),
-    lock,
+    harnesses: { opencode: 'disabled', lockRecordId: 'enabled' },
+    detectedHarnesses: new Set<HarnessId>(),
+    previousArtifacts: parseOwnedArtifacts(lock?.artifacts),
     surfaces: [decoupledSurface],
   })
   const op = plan.operations.find(
@@ -230,7 +233,7 @@ test('gate ignores surfaceId: targets[surfaceId] does NOT control the surface', 
 test('previousHashes carries the prior lock hashes for touch-time proofs', () => {
   const priorHash = hashCanonicalValue({ type: 'remote', url: 'https://x' })
   const lock = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     artifacts: [
       {
         id: 'mcp-entries:opencode',

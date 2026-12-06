@@ -17,7 +17,7 @@ type ArtifactWrite = {
    * Desired executable state for the written file. Only the exec bits matter:
    * `true` lands mode `0o755`, `false` lands `0o644`. When absent, an existing
    * file keeps its mode, owner and group, and a new file gets the process
-   * default (umask-masked). Present only for native-file writes, whose exec bit is a property
+   * default (umask-masked). Present only for harness-file writes, whose exec bit is a property
    * of the source file on disk. When the content is unchanged
    * but the on-disk exec bits disagree with this state, the mode is reconciled
    * and the outcome reported as `applied` rather than `unchanged`.
@@ -49,9 +49,9 @@ type ArtifactRemoval = {
 
 /**
  * One managed symlink to ensure. `acceptedTargets` are link targets that
- * prove the existing symlink is Agentplan's to replace: the ledger-recorded
- * target plus any legacy spellings earlier versions created. A symlink
- * already pointing at `target` is adopted as-is.
+ * prove the existing symlink is Agentplan's to replace, such as the
+ * ledger-recorded target. A symlink already pointing at `target` is adopted
+ * as-is.
  */
 type ArtifactLinkWrite = {
   rootRelativePath: string
@@ -177,6 +177,35 @@ function parentRealpathWithinRoot(
   }
 }
 
+/**
+ * Whether `absoluteDir` is a directory or can become one through
+ * `mkdirSync(..., { recursive: true })`. Walks up to the deepest path that
+ * exists: a directory, or a symlink to one, can hold the missing rest. A
+ * regular file or a dangling symlink in that position is the user's and leaves
+ * the directory no home, so callers decline instead of letting mkdir throw
+ * ENOTDIR, ENOENT, or EEXIST partway through a run.
+ */
+function directoryCanExist(absoluteDir: string): boolean {
+  let candidate = path.resolve(absoluteDir)
+  while (true) {
+    try {
+      fs.lstatSync(candidate)
+    } catch {
+      // Missing, or under a non-directory that the walk reaches next.
+      const parent = path.dirname(candidate)
+      if (parent === candidate) return true
+      candidate = parent
+      continue
+    }
+    try {
+      return fs.statSync(candidate).isDirectory()
+    } catch {
+      // The path exists but cannot be followed: a dangling symlink.
+      return false
+    }
+  }
+}
+
 /** Whether a root-relative path is the given ancestor or nested inside it. */
 function isAtOrUnder(relativePath: string, ancestor: string): boolean {
   return relativePath === ancestor || relativePath.startsWith(`${ancestor}/`)
@@ -217,6 +246,8 @@ function materializeArtifacts({
     // ensureDirs(['.agents/skills']) create `/outside/skills`). Refuse it. The
     // lexical guard above is necessary but not sufficient on its own.
     if (!parentRealpathWithinRoot(rootDir, absoluteDir)) continue
+    // A blocked directory gets no mkdir; each write under it declines itself.
+    if (!directoryCanExist(absoluteDir)) continue
     fs.mkdirSync(absoluteDir, { recursive: true })
   }
   for (const removal of operations.removals) {
@@ -342,13 +373,13 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
     return outcome('declined')
   }
 
-  // A non-directory squatting on the parent path (e.g. a file where the
-  // artifact's home directory should be) means the artifact's home cannot
-  // exist; the squatter is the user's. A symlinked parent that escapes the root
-  // was already declined by parentRealpathWithinRoot above; one that stays
-  // within the root resolves to a real directory and is fine to write into.
+  // A non-directory on any ancestor path (e.g. a file where the artifact's home
+  // directory should be) means the artifact's home cannot exist; the squatter
+  // is the user's. A symlinked ancestor that escapes the root was already
+  // declined by parentRealpathWithinRoot above; one that stays within the root
+  // resolves to a real directory and is fine to write into.
   const parentDir = path.dirname(absolutePath)
-  if (fs.existsSync(parentDir) && !fs.statSync(parentDir).isDirectory()) {
+  if (!directoryCanExist(parentDir)) {
     return outcome('declined')
   }
 
@@ -361,7 +392,7 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
     fs.statSync(absolutePath).isFile() &&
     fs.readFileSync(absolutePath, 'utf8') === write.content
   ) {
-    // Content matches, but a native file also carries an exec bit that can drift
+    // Content matches, but a harness file also carries an exec bit that can drift
     // on disk or flip in the source without any content change. The short-circuit
     // above would no-op that, so reconcile the mode here: chmod only when the
     // exec bits disagree with the desired state, and report `applied` because the
@@ -377,7 +408,7 @@ function executeWrite(write: ArtifactWrite, rootDir: string): ArtifactOutcome {
   }
 
   fs.mkdirSync(parentDir, { recursive: true })
-  // Base mode is 0o644; only the exec bits ride along with a native file, so the
+  // Base mode is 0o644; only the exec bits ride along with a harness file, so the
   // source's read/write bits are never copied or leaked. Absent an
   // exec state, no mode is passed and the process default applies as before.
   writeAtomic(
@@ -417,7 +448,7 @@ function executeLinkWrite(
     if (currentTarget === write.target) {
       return outcome('unchanged')
     }
-    // A managed spelling from the ledger or a legacy version: ours to retarget.
+    // A target the plan proved managed, such as the recorded one: ours to retarget.
     if (write.acceptedTargets.includes(currentTarget)) {
       fs.unlinkSync(absolutePath)
       fs.symlinkSync(write.target, absolutePath)
@@ -433,7 +464,7 @@ function executeLinkWrite(
   }
 
   const parentDir = path.dirname(absolutePath)
-  if (fs.existsSync(parentDir) && !fs.statSync(parentDir).isDirectory()) {
+  if (!directoryCanExist(parentDir)) {
     return outcome('declined')
   }
 
@@ -580,6 +611,7 @@ function canModifyArtifact(
 }
 
 export {
+  directoryCanExist,
   emptyOperations,
   materializeArtifacts,
   parentRealpathWithinRoot,

@@ -86,7 +86,7 @@ A user preference that overrides an inherited default is still user-owned and ed
 
 ## Engine Verdicts
 
-The UI renders engine verdicts and never re-derives them. The `/state` response already carries the decisions: diagnostics in `ResolvedState.issues`, the on/off decision in `Target.effectiveEnabled`, and MCP drift in `DiskMcp.driftedServers`. Read and render those fields; do not compute them again from lower-level facts. [types.ts](src/types.ts) defines the shapes.
+The UI renders engine verdicts and never re-derives them. The `/state` response already carries the decisions: diagnostics in `ResolvedState.issues`, the on/off decision in `Harness.effectiveEnabled`, and MCP drift in `DiskMcp.driftedServers`. Read and render those fields; do not compute them again from lower-level facts. [types.ts](src/types.ts) defines the shapes.
 
 ## Layout
 

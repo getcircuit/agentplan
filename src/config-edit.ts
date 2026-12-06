@@ -1,13 +1,18 @@
 import { modify, applyEdits, parse } from './vendor/jsonc-parser.mjs'
 import type { JSONPath } from './vendor/jsonc-parser.mjs'
-import { skillPreferenceKeyPatternSource } from './user-config-contract.ts'
-import { AGENTS, isAgentId } from './agents/index.ts'
+import {
+  hasUnknownPrefix,
+  unknownPrefixKeyMessage,
+  skillPreferenceKeyPattern,
+} from './skills/skill-preferences.ts'
+import { HARNESSES, isHarnessId } from './agents/index.ts'
 import {
   instructionPatterns,
-  instructionTargets,
+  instructionBridgeHarnesses,
 } from './instruction-config.ts'
-import type { AgentId } from './agents/contract.ts'
-import { normalizeInstructionTargets } from './declared-config.ts'
+import type { HarnessId } from './agents/contract.ts'
+import { normalizeInstructionBridges } from './declared-config.ts'
+import { preferenceKeyIdentity } from './skills/skill-helpers.ts'
 import { isRecord } from './validation.ts'
 
 /**
@@ -33,19 +38,24 @@ type ConfigOp =
   | { kind: 'skill.set'; key: string; state: 'disabled' | 'enabled' }
   | { kind: 'skill.unset'; key: string }
   | { kind: 'skillset.set'; name: string; state: 'disabled' | 'enabled' }
-  | { kind: 'target.set'; agentId: string; state: 'disabled' | 'enabled' }
-  | { kind: 'target.unset'; agentId: string }
+  | { kind: 'harness.set'; harnessId: string; state: 'disabled' | 'enabled' }
+  | { kind: 'harness.unset'; harnessId: string }
   | { kind: 'source.skill.add'; exposure: Exposure; path: string }
   | { kind: 'source.skill.remove'; exposure: Exposure; path: string }
-  | { kind: 'source.instruction.add'; pattern: string; targets?: AgentId[] }
-  | { kind: 'source.instruction.remove'; pattern: string; targets?: AgentId[] }
+  | { kind: 'source.instruction.add'; pattern: string; harnesses?: HarnessId[] }
+  | {
+      kind: 'source.instruction.remove'
+      pattern: string
+      harnesses?: HarnessId[]
+    }
   | { kind: 'mcp.set'; name: string; server: Record<string, unknown> }
   | { kind: 'mcp.edit'; name: string; changes: McpServerEdit }
   | { kind: 'mcp.remove'; name: string }
   | { kind: 'mcp.enable'; name: string; enabled: boolean }
-  // Removes every user override (skills, targets, mcp, sources), reverting the
-  // workspace to whatever its `extends` base resolves to. `extends` and
-  // `$schema` are kept; this is the global counterpart to per-row reset.
+  // Removes every override the dashboard shows (skills, harnesses, mcp, skill
+  // and instruction sources), reverting those surfaces to the `extends` base.
+  // `extends`, `$schema` and the other `sources` keys are kept; this is the
+  // global counterpart to per-row reset.
   | { kind: 'config.reset' }
 
 /**
@@ -73,12 +83,17 @@ type SingleEdit = { path: JSONPath; value: unknown; isArrayInsertion?: boolean }
 
 type EditPlan = { edits: SingleEdit[] } | { error: string }
 
-const skillKeyPattern = new RegExp(skillPreferenceKeyPatternSource)
 const skillsetNamePattern = /^[a-z0-9-]+$/
 const mcpNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 /** The top-level config keys that hold user overrides, cleared by config.reset. */
-const OVERRIDE_SECTIONS = ['skills', 'targets', 'mcp', 'sources'] as const
-const AGENT_IDS = new Set<string>(AGENTS.map((agent) => agent.id))
+const OVERRIDE_SECTIONS = ['skills', 'harnesses', 'mcp'] as const
+/**
+ * The `sources` keys the dashboard edits and counts as overrides, cleared by
+ * config.reset. Other `sources` keys (harness files, settings, custom agents)
+ * have no dashboard control, so reset keeps them.
+ */
+const OVERRIDE_SOURCES = ['skills', 'instructions'] as const
+const HARNESS_IDS = new Set<string>(HARNESSES.map((harness) => harness.id))
 /** Reads the array currently at a config path, or an empty array if it is missing. */
 function arrayAt(configText: string, path: readonly string[]): unknown[] {
   let node: unknown = parse(configText)
@@ -91,16 +106,34 @@ function arrayAt(configText: string, path: readonly string[]): unknown[] {
   return Array.isArray(node) ? node : []
 }
 
+/**
+ * The `skills` keys already in the config that name the same rule as `key`,
+ * in file order. `./x` and `x` are one path key, so editing either spelling
+ * updates the key the file already has.
+ */
+function sameSkillKeys(configText: string, key: string): string[] {
+  const config: unknown = parse(configText)
+  const skills = isRecord(config) ? config.skills : undefined
+
+  if (!isRecord(skills)) return []
+
+  const identity = preferenceKeyIdentity(key)
+
+  return Object.keys(skills).filter(
+    (existing) => preferenceKeyIdentity(existing) === identity,
+  )
+}
+
 /** A plan made of one edit, the common case. */
 function one(edit: SingleEdit): EditPlan {
   return { edits: [edit] }
 }
 
-function validInstructionTargets(targets: AgentId[]): boolean {
+function validInstructionBridges(bridges: HarnessId[]): boolean {
   return (
-    targets.length > 0 &&
-    new Set(targets).size === targets.length &&
-    targets.every((target) => instructionTargets.includes(target))
+    bridges.length > 0 &&
+    new Set(bridges).size === bridges.length &&
+    bridges.every((bridge) => instructionBridgeHarnesses.includes(bridge))
   )
 }
 
@@ -132,26 +165,26 @@ function planArrayRemove(
   return one({ path: [...arrayPath, index], value: undefined })
 }
 
-function sameTargetSet(value: unknown, targets: AgentId[]): boolean {
-  if (!Array.isArray(value) || !value.every(isAgentId)) return false
+function sameBridgeSet(value: unknown, bridges: HarnessId[]): boolean {
+  if (!Array.isArray(value) || !value.every(isHarnessId)) return false
 
   return (
-    normalizeInstructionTargets(value).join('\0') ===
-    normalizeInstructionTargets(targets).join('\0')
+    normalizeInstructionBridges(value).join('\0') ===
+    normalizeInstructionBridges(bridges).join('\0')
   )
 }
 
 function instructionEntryMatches(
   value: unknown,
   pattern: string,
-  targets: AgentId[] | undefined,
+  bridges: HarnessId[] | undefined,
 ): boolean {
-  if (typeof value === 'string') return !targets && value === pattern
+  if (typeof value === 'string') return !bridges && value === pattern
   if (!isRecord(value) || 'exclude' in value) return false
 
-  const sameAudience = targets
-    ? sameTargetSet(value.targets, targets)
-    : value.targets === undefined
+  const sameAudience = bridges
+    ? sameBridgeSet(value.harnesses, bridges)
+    : value.harnesses === undefined
   return (
     sameAudience &&
     instructionPatterns(value.include)?.includes(pattern) === true
@@ -161,17 +194,17 @@ function instructionEntryMatches(
 function planInstructionAdd(
   configText: string,
   pattern: string,
-  targets: AgentId[] | undefined,
+  bridges: HarnessId[] | undefined,
 ): EditPlan {
   const arrayPath = ['sources', 'instructions']
   const items = arrayAt(configText, arrayPath)
-  const normalizedTargets = targets
-    ? normalizeInstructionTargets(targets)
+  const normalizedBridges = bridges
+    ? normalizeInstructionBridges(bridges)
     : undefined
 
   if (
     items.some((item) =>
-      instructionEntryMatches(item, pattern, normalizedTargets),
+      instructionEntryMatches(item, pattern, normalizedBridges),
     )
   ) {
     return { edits: [] }
@@ -179,8 +212,8 @@ function planInstructionAdd(
 
   return one({
     path: [...arrayPath, items.length],
-    value: normalizedTargets
-      ? { include: pattern, targets: normalizedTargets }
+    value: normalizedBridges
+      ? { include: pattern, harnesses: normalizedBridges }
       : pattern,
     isArrayInsertion: true,
   })
@@ -189,14 +222,14 @@ function planInstructionAdd(
 function planInstructionRemove(
   configText: string,
   pattern: string,
-  targets: AgentId[] | undefined,
+  bridges: HarnessId[] | undefined,
 ): EditPlan {
   const arrayPath = ['sources', 'instructions']
   const entries = arrayAt(configText, arrayPath)
   const edits: SingleEdit[] = []
 
   for (const [index, entry] of entries.entries()) {
-    if (!instructionEntryMatches(entry, pattern, targets)) continue
+    if (!instructionEntryMatches(entry, pattern, bridges)) continue
 
     const entryPath = [...arrayPath, index]
     const include = isRecord(entry) ? entry.include : undefined
@@ -254,38 +287,57 @@ function planMcpEdit(name: string, changes: McpServerEdit): EditPlan {
 function planEdit(op: ConfigOp, configText: string): EditPlan {
   // eslint-disable-next-line default-case -- The return type requires every configuration operation to be handled.
   switch (op.kind) {
-    case 'skill.set':
-      if (!skillKeyPattern.test(op.key)) {
+    case 'skill.set': {
+      if (hasUnknownPrefix(op.key)) {
+        return { error: unknownPrefixKeyMessage(op.key) }
+      }
+
+      if (!skillPreferenceKeyPattern.test(op.key)) {
         return { error: `Invalid skill key: ${op.key}` }
       }
 
-      return one({ path: ['skills', op.key], value: op.state })
-    case 'skill.unset':
-      if (!skillKeyPattern.test(op.key)) {
+      const [existingKey = op.key] = sameSkillKeys(configText, op.key)
+
+      return one({ path: ['skills', existingKey], value: op.state })
+    }
+    case 'skill.unset': {
+      // A namespace key can still be removed, since generate rejects it.
+      if (
+        !skillPreferenceKeyPattern.test(op.key) &&
+        !hasUnknownPrefix(op.key)
+      ) {
         return { error: `Invalid skill key: ${op.key}` }
       }
+
+      const keys = sameSkillKeys(configText, op.key)
 
       // jsonc-parser removes a property when the value is undefined.
-      return one({ path: ['skills', op.key], value: undefined })
+      return {
+        edits: (keys.length > 0 ? keys : [op.key]).map((key) => ({
+          path: ['skills', key],
+          value: undefined,
+        })),
+      }
+    }
     case 'skillset.set':
       if (!skillsetNamePattern.test(op.name)) {
         return { error: `Invalid skillset name: ${op.name}` }
       }
 
       return one({ path: ['skills', `skillset:${op.name}`], value: op.state })
-    case 'target.set':
-      if (!AGENT_IDS.has(op.agentId)) {
-        return { error: `Unknown agent: ${op.agentId}` }
+    case 'harness.set':
+      if (!HARNESS_IDS.has(op.harnessId)) {
+        return { error: `Unknown harness: ${op.harnessId}` }
       }
 
-      return one({ path: ['targets', op.agentId], value: op.state })
-    case 'target.unset':
-      if (!AGENT_IDS.has(op.agentId)) {
-        return { error: `Unknown agent: ${op.agentId}` }
+      return one({ path: ['harnesses', op.harnessId], value: op.state })
+    case 'harness.unset':
+      if (!HARNESS_IDS.has(op.harnessId)) {
+        return { error: `Unknown harness: ${op.harnessId}` }
       }
 
       // Removing the key reverts the gate to inherit (default detection).
-      return one({ path: ['targets', op.agentId], value: undefined })
+      return one({ path: ['harnesses', op.harnessId], value: undefined })
     case 'source.skill.add':
       if (!op.path) return { error: 'Source path is required' }
       return planArrayAdd(
@@ -301,14 +353,15 @@ function planEdit(op: ConfigOp, configText: string): EditPlan {
       )
     case 'source.instruction.add':
       if (!op.pattern) return { error: 'Pattern is required' }
-      if (op.targets && !validInstructionTargets(op.targets)) {
+      if (op.harnesses && !validInstructionBridges(op.harnesses)) {
         return {
-          error: 'Targets must be unique dedicated instruction-bridge agents',
+          error:
+            'Bridges must be unique harnesses with a dedicated instruction bridge',
         }
       }
-      return planInstructionAdd(configText, op.pattern, op.targets)
+      return planInstructionAdd(configText, op.pattern, op.harnesses)
     case 'source.instruction.remove':
-      return planInstructionRemove(configText, op.pattern, op.targets)
+      return planInstructionRemove(configText, op.pattern, op.harnesses)
     case 'mcp.set':
       if (!mcpNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
@@ -334,14 +387,39 @@ function planEdit(op: ConfigOp, configText: string): EditPlan {
 
       return one({ path: ['mcp', op.name, 'enabled'], value: op.enabled })
     case 'config.reset':
-      // Drop each override section; `extends`, `$schema`, and comments survive.
-      return {
-        edits: OVERRIDE_SECTIONS.map((section) => ({
-          path: [section],
-          value: undefined,
-        })),
-      }
+      return planReset(configText)
   }
+}
+
+/**
+ * Plans config.reset: drops each override section and the managed `sources`
+ * keys. When `sources` holds nothing else, the whole key goes so no empty
+ * object is left behind. `extends`, `$schema` and comments survive.
+ */
+function planReset(configText: string): EditPlan {
+  const edits: SingleEdit[] = OVERRIDE_SECTIONS.map((section) => ({
+    path: [section],
+    value: undefined,
+  }))
+  const parsed: unknown = parse(configText)
+  const sources = isRecord(parsed) ? parsed.sources : undefined
+
+  if (!isRecord(sources)) return { edits }
+
+  const managed = new Set<string>(OVERRIDE_SOURCES)
+  const keepsOtherSources = Object.keys(sources).some(
+    (key) => !managed.has(key),
+  )
+
+  if (!keepsOtherSources) {
+    return { edits: [...edits, { path: ['sources'], value: undefined }] }
+  }
+
+  for (const key of OVERRIDE_SOURCES) {
+    if (key in sources) edits.push({ path: ['sources', key], value: undefined })
+  }
+
+  return { edits }
 }
 
 /** Detects formatting so inserts match the file: real newline style, two-space indent. */

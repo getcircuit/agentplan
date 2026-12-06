@@ -30,7 +30,7 @@
 
 import { customAgentsSurfaces } from '../agents/index.ts'
 import type {
-  AgentSurfaceRow,
+  HarnessSurfaceRow,
   CustomAgentsSurface,
 } from '../agents/contract.ts'
 import { traitsCanExpressField } from './trait-bindings.ts'
@@ -114,8 +114,8 @@ function scanGraph(): HarnessScan[] {
 function enabledReadersOfDir(
   dir: string,
   enabledSurfaceIds: Set<string>,
-): Array<AgentSurfaceRow<CustomAgentsSurface>> {
-  const readers: Array<AgentSurfaceRow<CustomAgentsSurface>> = []
+): Array<HarnessSurfaceRow<CustomAgentsSurface>> {
+  const readers: Array<HarnessSurfaceRow<CustomAgentsSurface>> = []
 
   for (const row of customAgentsSurfaces()) {
     const { surface } = row
@@ -140,7 +140,7 @@ type ReaderConflict = {
   field: CustomAgentField
   ownerSurfaceId: string
   readerSurfaceId: string
-  readerAgentId: string
+  readerHarnessId: string
 }
 
 /**
@@ -166,7 +166,7 @@ function readerCapabilityConflicts({
 
   const conflicts: ReaderConflict[] = []
 
-  for (const { agent: readerAgent, surface: reader } of enabledReadersOfDir(
+  for (const { harness: readerHarness, surface: reader } of enabledReadersOfDir(
     surface.dir,
     enabledSurfaceIds,
   )) {
@@ -183,7 +183,7 @@ function readerCapabilityConflicts({
           field,
           ownerSurfaceId: surface.surfaceId,
           readerSurfaceId: reader.surfaceId,
-          readerAgentId: readerAgent.id,
+          readerHarnessId: readerHarness.id,
         })
       }
     }

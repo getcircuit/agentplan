@@ -2,7 +2,7 @@
   // The Harnesses working column, now master-detail: a scannable list of
   // selectable harness rows on the left, and a detail panel on the right that
   // opens for the selected harness (its detection, gate, and what it receives).
-  // Each row is one selectable item per target; the row toggles the gate through
+  // Each row is one selectable item per harness; the row toggles the gate through
   // the Switch on its right rail, and the detail owns the per-harness reset that
   // reverts a user gate to the inherited default. Selection lives in the store.
   import { store } from './store.svelte'
@@ -11,9 +11,9 @@
   import HarnessRow from './HarnessRow.svelte'
   import HarnessDetail from './HarnessDetail.svelte'
 
-  const targets = $derived(store.config?.targets ?? [])
+  const harnesses = $derived(store.config?.harnesses ?? [])
   const selectedId = $derived(store.selectedId('harnesses'))
-  const selectedTarget = $derived(targets.find((target) => target.agentId === selectedId) ?? null)
+  const selectedHarness = $derived(harnesses.find((harness) => harness.harnessId === selectedId) ?? null)
 </script>
 
 <section>
@@ -22,24 +22,24 @@
     description="Enabled harnesses receive all active skills and MCP servers."
   />
 
-  <MasterDetail selected={selectedTarget != null} onBack={() => store.clearSelection('harnesses')}>
+  <MasterDetail selected={selectedHarness != null} onBack={() => store.clearSelection('harnesses')}>
     {#snippet list()}
-      {#if targets.length === 0}
+      {#if harnesses.length === 0}
         <div class="placeholder">
           <p>No harnesses detected yet.</p>
         </div>
       {:else}
         <div class="rows">
-          {#each targets as target (target.agentId)}
-            {@const on = store.targetOn(target)}
+          {#each harnesses as harness (harness.harnessId)}
+            {@const on = store.harnessOn(harness)}
             <HarnessRow
-              {target}
+              {harness}
               {on}
-              inherited={target.provenance === 'inherited'}
-              overridden={store.isTargetOverridden(target)}
-              selected={target.agentId === selectedId}
-              onSelect={() => store.selectItem('harnesses', target.agentId)}
-              onToggle={() => store.setTarget(target.agentId, on ? 'disabled' : 'enabled')}
+              inherited={harness.provenance === 'inherited'}
+              overridden={store.isHarnessOverridden(harness)}
+              selected={harness.harnessId === selectedId}
+              onSelect={() => store.selectItem('harnesses', harness.harnessId)}
+              onToggle={() => store.setHarness(harness.harnessId, on ? 'disabled' : 'enabled')}
             />
           {/each}
         </div>
@@ -47,8 +47,8 @@
     {/snippet}
 
     {#snippet detail()}
-      {#if selectedTarget}
-        <HarnessDetail target={selectedTarget} />
+      {#if selectedHarness}
+        <HarnessDetail harness={selectedHarness} />
       {/if}
     {/snippet}
 

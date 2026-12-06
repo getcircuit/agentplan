@@ -26,7 +26,7 @@ test('readonly: false resolves and emits no active restriction field on Claude',
   // readonly trait simply contributes no field.
   const resolved = resolveFrontmatter(
     { ...baseAgent, readonly: false },
-    surface('claudeCode'),
+    surface('claude-code'),
   )
 
   expect(resolved.kind).toBe('resolved')
@@ -82,7 +82,7 @@ test('readonly: true expressed via active fields becomes an opencode permission 
       { key: 'question', value: 'allow' },
     ],
   })
-  // Canonical trait order puts the restriction after surfacing metadata.
+  // Canonical trait order puts the restriction after launch metadata.
   const keys = resolved.fields.map((f) => f.key)
 
   expect(keys.indexOf('permission')).toBeGreaterThan(keys.indexOf('mode'))
@@ -90,7 +90,7 @@ test('readonly: true expressed via active fields becomes an opencode permission 
 
 test('readonly: true emits each harness-specific scalar restriction', () => {
   for (const [surfaceId, key, value] of [
-    ['claudeCode', 'tools', 'Read, Grep, Glob'],
+    ['claude-code', 'tools', 'Read, Grep, Glob'],
     ['copilot', 'tools', 'read, search'],
   ] as const) {
     const resolved = resolveFrontmatter(
@@ -147,18 +147,18 @@ test('a mapped field missing the canonical value fails as a registry error', () 
       ...opencode.surface,
       traits: {
         ...opencode.surface.traits,
-        surface: {
+        launchable: {
           kind: 'mappedField' as const,
           key: 'mode',
-          values: { delegate: 'subagent' },
+          values: { false: 'subagent' },
         },
       },
     },
   }
 
   expect(() =>
-    resolveFrontmatter({ ...baseAgent, surface: 'primary' }, incompleteSurface),
-  ).toThrow(/mapped field "mode" has no value for "primary"/)
+    resolveFrontmatter({ ...baseAgent, launchable: true }, incompleteSurface),
+  ).toThrow(/mapped field "mode" has no value for "true"/)
 })
 
 function defaultScalar(surfaceId: string, agent: CanonicalAgent) {
@@ -169,16 +169,16 @@ function defaultScalar(surfaceId: string, agent: CanonicalAgent) {
   return resolved.fields.find((f) => f.key === 'mode')
 }
 
-test('surface: primary emits the opencode surfacing primary value (mode: all)', () => {
-  // opencode maps delegate/primary to its native mode values. An agent surfaced
-  // as `primary` emits the mapped primary value.
-  expect(
-    defaultScalar('opencode', { ...baseAgent, surface: 'primary' }),
-  ).toEqual({ kind: 'scalar', key: 'mode', value: 'all', escape: false })
+test('launchable: true emits the opencode launchable value (mode: all)', () => {
+  // opencode maps launchable to its native mode values. A launchable agent
+  // emits the mapped value for true.
+  expect(defaultScalar('opencode', { ...baseAgent, launchable: true })).toEqual(
+    { kind: 'scalar', key: 'mode', value: 'all', escape: false },
+  )
 })
 
-test('surface: delegate and omitted both emit the opencode delegate value (mode: subagent)', () => {
-  // `delegate` and an omitted `surface` both resolve to the descriptor's delegate
+test('launchable: false and omitted both emit the opencode delegate value (mode: subagent)', () => {
+  // `false` and an omitted `launchable` both resolve to the descriptor's delegate
   // value, so opencode stays byte-identical to the former `mode: subagent`
   // default frontmatter regardless of which form the author used.
   const expected = {
@@ -189,26 +189,26 @@ test('surface: delegate and omitted both emit the opencode delegate value (mode:
   }
 
   expect(
-    defaultScalar('opencode', { ...baseAgent, surface: 'delegate' }),
+    defaultScalar('opencode', { ...baseAgent, launchable: false }),
   ).toEqual(expected)
   expect(defaultScalar('opencode', baseAgent)).toEqual(expected)
 })
 
 test('an invocation harness writes no surface or mode field', () => {
-  // Claude binds primary surfacing to an invocation, so the surface trait drops
-  // (never skips, since surfacing is not capability-restricting) and emits no key
-  // for either surfacing intent.
-  for (const intent of ['primary', 'delegate', undefined] as const) {
+  // Claude binds launchable to an invocation, so the launchable trait drops
+  // (never skips, since the role is not capability-restricting) and emits no key
+  // for either launchable value.
+  for (const intent of [true, false, undefined] as const) {
     const resolved = resolveFrontmatter(
-      { ...baseAgent, surface: intent },
-      surface('claudeCode'),
+      { ...baseAgent, launchable: intent },
+      surface('claude-code'),
     )
 
-    expect(resolved.kind, `surface: ${intent}`).toBe('resolved')
+    expect(resolved.kind, `launchable: ${intent}`).toBe('resolved')
     if (resolved.kind !== 'resolved') continue
     const keys = resolved.fields.map((f) => f.key)
 
-    expect(keys).not.toContain('surface')
+    expect(keys).not.toContain('launchable')
     expect(keys).not.toContain('mode')
   }
 })
@@ -216,7 +216,7 @@ test('an invocation harness writes no surface or mode field', () => {
 // The primary-support outcomes (Afford / Drop) the invocation matrix established.
 // opencode is the in-file Express case, covered by the mode: all test above.
 const INVOCATION_HARNESSES = [
-  { surfaceId: 'claudeCode', command: 'claude --agent route-reviewer' },
+  { surfaceId: 'claude-code', command: 'claude --agent route-reviewer' },
   { surfaceId: 'copilot', command: 'copilot --agent=route-reviewer' },
 ] as const
 
@@ -228,25 +228,25 @@ const DELEGATE_ONLY_SURFACE_IDS = [
   'junie',
 ] as const
 
-test('surface: primary on an invocation harness emits no field but attaches the afford notice with the concrete command', () => {
+test('launchable: true on an invocation harness emits no field but attaches the afford notice with the concrete command', () => {
   for (const { surfaceId, command } of INVOCATION_HARNESSES) {
     const resolved = resolveFrontmatter(
-      { ...baseAgent, surface: 'primary' },
+      { ...baseAgent, launchable: true },
       surface(surfaceId),
     )
 
     expect(resolved.kind, surfaceId).toBe('resolved')
     if (resolved.kind !== 'resolved') continue
 
-    // No frontmatter field is written for the surfacing intent.
+    // No frontmatter field is written for launchable.
     const keys = resolved.fields.map((f) => f.key)
 
-    expect(keys, surfaceId).not.toContain('surface')
+    expect(keys, surfaceId).not.toContain('launchable')
     expect(keys, surfaceId).not.toContain('mode')
 
     // Exactly one afford notice, naming the agent and the substituted command.
     const notices = resolved.diagnostics.filter(
-      (d) => d.code === 'custom-agent-surface-afford',
+      (d) => d.code === 'custom-agent-launchable-afford',
     )
 
     expect(notices, surfaceId).toHaveLength(1)
@@ -256,7 +256,7 @@ test('surface: primary on an invocation harness emits no field but attaches the 
     // No drop notice on an invocation harness.
     expect(
       resolved.diagnostics.some(
-        (d) => d.code === 'custom-agent-surface-dropped',
+        (d) => d.code === 'custom-agent-launchable-dropped',
       ),
     ).toBe(false)
   }
@@ -270,30 +270,30 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
   const cases = [
     {
       name: 'route reviewer',
-      claudeCode: "claude --agent 'route reviewer'",
+      claude: "claude --agent 'route reviewer'",
       copilot: "copilot --agent='route reviewer'",
     },
     {
       name: "a'b",
-      claudeCode: "claude --agent 'a'\\''b'",
+      claude: "claude --agent 'a'\\''b'",
       copilot: "copilot --agent='a'\\''b'",
     },
   ]
 
-  for (const { name, claudeCode, copilot } of cases) {
+  for (const { name, claude, copilot } of cases) {
     for (const { surfaceId, command } of [
-      { surfaceId: 'claudeCode', command: claudeCode },
+      { surfaceId: 'claude-code', command: claude },
       { surfaceId: 'copilot', command: copilot },
     ] as const) {
       const resolved = resolveFrontmatter(
-        { ...baseAgent, name, surface: 'primary' },
+        { ...baseAgent, name, launchable: true },
         surface(surfaceId),
       )
 
       expect(resolved.kind, `${surfaceId} ${name}`).toBe('resolved')
       if (resolved.kind !== 'resolved') continue
       const notices = resolved.diagnostics.filter(
-        (d) => d.code === 'custom-agent-surface-afford',
+        (d) => d.code === 'custom-agent-launchable-afford',
       )
 
       expect(notices, `${surfaceId} ${name}`).toHaveLength(1)
@@ -304,14 +304,14 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
   // The common slug case is unchanged: the name is emitted bare, with no quotes.
   for (const { surfaceId, command } of INVOCATION_HARNESSES) {
     const resolved = resolveFrontmatter(
-      { ...baseAgent, name: 'code-reviewer', surface: 'primary' },
+      { ...baseAgent, name: 'code-reviewer', launchable: true },
       surface(surfaceId),
     )
 
     expect(resolved.kind, surfaceId).toBe('resolved')
     if (resolved.kind !== 'resolved') continue
     const notices = resolved.diagnostics.filter(
-      (d) => d.code === 'custom-agent-surface-afford',
+      (d) => d.code === 'custom-agent-launchable-afford',
     )
 
     expect(notices, surfaceId).toHaveLength(1)
@@ -322,10 +322,10 @@ test('an unsafe agent name is POSIX shell-quoted in the afford command, while a 
   }
 })
 
-test('surface: primary on each delegate-only harness emits no field but attaches the drop notice', () => {
+test('launchable: true on each delegate-only harness emits no field but attaches the drop notice', () => {
   for (const surfaceId of DELEGATE_ONLY_SURFACE_IDS) {
     const resolved = resolveFrontmatter(
-      { ...baseAgent, surface: 'primary' },
+      { ...baseAgent, launchable: true },
       surface(surfaceId),
     )
 
@@ -334,11 +334,11 @@ test('surface: primary on each delegate-only harness emits no field but attaches
 
     const keys = resolved.fields.map((f) => f.key)
 
-    expect(keys, surfaceId).not.toContain('surface')
+    expect(keys, surfaceId).not.toContain('launchable')
     expect(keys, surfaceId).not.toContain('mode')
 
     const notices = resolved.diagnostics.filter(
-      (d) => d.code === 'custom-agent-surface-dropped',
+      (d) => d.code === 'custom-agent-launchable-dropped',
     )
 
     expect(notices, surfaceId).toHaveLength(1)
@@ -348,15 +348,15 @@ test('surface: primary on each delegate-only harness emits no field but attaches
     // No afford notice on a delegate-only harness.
     expect(
       resolved.diagnostics.some(
-        (d) => d.code === 'custom-agent-surface-afford',
+        (d) => d.code === 'custom-agent-launchable-afford',
       ),
     ).toBe(false)
   }
 })
 
-test('surface: delegate or omitted attaches no surface notice on any harness', () => {
-  // The Afford/Drop notices fire ONLY for surface: primary. Every harness, for
-  // both the explicit delegate value and an omitted surface, must resolve with
+test('launchable: false or omitted attaches no launch notice on any harness', () => {
+  // The Afford/Drop notices fire ONLY for launchable: true. Every harness, for
+  // both the explicit false value and an omitted launchable, must resolve with
   // no surface-trait diagnostic at all.
   const allSurfaceIds = [
     'opencode',
@@ -365,30 +365,32 @@ test('surface: delegate or omitted attaches no surface notice on any harness', (
   ]
 
   for (const surfaceId of allSurfaceIds) {
-    for (const intent of ['delegate', undefined] as const) {
+    for (const intent of [false, undefined] as const) {
       const resolved = resolveFrontmatter(
-        { ...baseAgent, surface: intent },
+        { ...baseAgent, launchable: intent },
         surface(surfaceId),
       )
 
-      expect(resolved.kind, `${surfaceId} surface: ${intent}`).toBe('resolved')
+      expect(resolved.kind, `${surfaceId} launchable: ${intent}`).toBe(
+        'resolved',
+      )
       if (resolved.kind !== 'resolved') continue
       const surfaceNotices = resolved.diagnostics.filter(
         (d) =>
-          d.code === 'custom-agent-surface-afford' ||
-          d.code === 'custom-agent-surface-dropped',
+          d.code === 'custom-agent-launchable-afford' ||
+          d.code === 'custom-agent-launchable-dropped',
       )
 
-      expect(surfaceNotices, `${surfaceId} surface: ${intent}`).toEqual([])
+      expect(surfaceNotices, `${surfaceId} launchable: ${intent}`).toEqual([])
     }
   }
 })
 
-test('opencode (in-file primary) attaches no surface notice even for surface: primary', () => {
+test('opencode (in-file mode field) attaches no launch notice even for launchable: true', () => {
   // opencode expresses primacy as the mode: all frontmatter field, so the
   // Afford/Drop notice machinery must stay silent: the file already shows it.
   const resolved = resolveFrontmatter(
-    { ...baseAgent, surface: 'primary' },
+    { ...baseAgent, launchable: true },
     surface('opencode'),
   )
 
@@ -397,11 +399,11 @@ test('opencode (in-file primary) attaches no surface notice even for surface: pr
   expect(
     resolved.diagnostics.filter(
       (d) =>
-        d.code === 'custom-agent-surface-afford' ||
-        d.code === 'custom-agent-surface-dropped',
+        d.code === 'custom-agent-launchable-afford' ||
+        d.code === 'custom-agent-launchable-dropped',
     ),
   ).toEqual([])
-  // And it still emits the in-file primary value.
+  // And it still emits the in-file mode field value.
   expect(resolved.fields).toContainEqual({
     kind: 'scalar',
     key: 'mode',

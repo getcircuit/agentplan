@@ -1,15 +1,20 @@
 import { expect, test } from 'vitest'
 
+import { parseOwnedArtifacts } from '../../artifacts/ledger.ts'
 import { buildOwnedEntryMcpPlan } from '../../mcp/owned-entry-planner.ts'
 import type { McpConfig } from '../../mcp/validator.ts'
-import type { AgentId } from '../contract.ts'
+import type { HarnessId } from '../contract.ts'
 
-function planCodex(mcp: McpConfig, lock: unknown, enabled: boolean) {
+function planCodex(
+  mcp: McpConfig,
+  lock: { artifacts?: unknown[] },
+  enabled: boolean,
+) {
   const plan = buildOwnedEntryMcpPlan({
     mcp,
-    lock,
-    targets: { codex: enabled ? 'enabled' : 'disabled' },
-    detectedTargets: new Set<AgentId>(['codex']),
+    previousArtifacts: parseOwnedArtifacts(lock?.artifacts),
+    harnesses: { codex: enabled ? 'enabled' : 'disabled' },
+    detectedHarnesses: new Set<HarnessId>(['codex']),
   })
 
   return plan.operations.find(

@@ -30,7 +30,7 @@ type SkillLockEntry = {
   enabled: boolean
   matchedBy?: string
   name: string
-  source: string
+  sourcePath: string
 }
 
 /**
@@ -45,7 +45,7 @@ function generateWithInventory(options: SkillGeneratorOptions) {
 
 test('user wildcard opt-out keeps concrete entries out and disables materialization', () => {
   const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*:*': 'enabled', 'frontend:*': 'disabled' },
+    userSkills: { '*': 'enabled', 'frontend/**': 'disabled' },
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
@@ -62,8 +62,8 @@ test('user wildcard opt-out keeps concrete entries out and disables materializat
   executePlans(result)
 
   expect(options.skills).toEqual({
-    '*:*': 'enabled',
-    'frontend:*': 'disabled',
+    '*': 'enabled',
+    'frontend/**': 'disabled',
   })
 
   expect(
@@ -73,7 +73,7 @@ test('user wildcard opt-out keeps concrete entries out and disables materializat
     ),
   ).toMatchObject({
     name: 'frontend-vercel-react-best-practices',
-    source: 'frontend:.agents/skills/vercel-react-best-practices',
+    sourcePath: 'frontend/.agents/skills/vercel-react-best-practices',
     enabled: false,
     materialization: 'proxied',
   })
@@ -84,12 +84,12 @@ test('user wildcard opt-out keeps concrete entries out and disables materializat
   ).toBe(false)
 })
 
-test('exact user preference beats matching wildcard preference', () => {
+test('an exact path key beats a path glob over the same folder', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
-      '*:*': 'enabled',
-      'frontend:*': 'disabled',
-      'frontend:primary': 'enabled',
+      '*': 'enabled',
+      'frontend/**': 'disabled',
+      'frontend/.agents/skills/primary': 'enabled',
     },
   })
 
@@ -118,10 +118,10 @@ test('exact user preference beats matching wildcard preference', () => {
   ])
 })
 
-test('exact repo-scoped user preference can disable a default-enabled generated proxy', () => {
+test('an exact path key can disable a default-enabled generated proxy', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
-      'frontend:vercel-react-best-practices': 'disabled',
+      'frontend/.agents/skills/vercel-react-best-practices': 'disabled',
     },
   })
 
@@ -140,9 +140,9 @@ test('exact repo-scoped user preference can disable a default-enabled generated 
   expect(result.lock).toEqual([
     expect.objectContaining({
       enabled: false,
-      matchedBy: 'manifest:frontend:vercel-react-best-practices',
+      matchedBy: 'frontend/.agents/skills/vercel-react-best-practices',
       name: 'frontend-vercel-react-best-practices',
-      source: 'frontend:.agents/skills/vercel-react-best-practices',
+      sourcePath: 'frontend/.agents/skills/vercel-react-best-practices',
     }),
   ])
   expect(
@@ -152,7 +152,7 @@ test('exact repo-scoped user preference can disable a default-enabled generated 
   ).toBe(false)
 })
 
-test('namespaceless user preference matches a public skill name', () => {
+test('a name key matches a public skill name', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
       '*': 'disabled',
@@ -181,17 +181,17 @@ test('namespaceless user preference matches a public skill name', () => {
       skill.matchedBy,
     ]),
   ).toEqual([
-    ['project-coding', false, 'manifest:*'],
-    ['project-linear', true, 'manifest:project-linear'],
+    ['project-coding', false, '*'],
+    ['project-linear', true, 'project-linear'],
   ])
 })
 
-test('longer user wildcard beats broader wildcard preference', () => {
+test('a longer path glob beats a broader one', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
-      '*:*': 'disabled',
-      'frontend:*': 'enabled',
-      'frontend:internal-*': 'disabled',
+      '*': 'disabled',
+      'frontend/**': 'enabled',
+      'frontend/.agents/skills/internal-*': 'disabled',
     },
   })
 
@@ -260,7 +260,7 @@ test('workspace skills apply when no user preference matches', () => {
 
 test('covered skills are not added as concrete user preferences', () => {
   const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { '*:*': 'enabled', 'frontend:*': 'disabled' },
+    userSkills: { '*': 'enabled', 'frontend/**': 'disabled' },
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), {
@@ -275,12 +275,12 @@ test('covered skills are not added as concrete user preferences', () => {
   executePlans(generateSkills(options))
 
   expect(options.skills).toEqual({
-    '*:*': 'enabled',
-    'frontend:*': 'disabled',
+    '*': 'enabled',
+    'frontend/**': 'disabled',
   })
 })
 
-test('user preference wildcards can match either repo or skill name', () => {
+test('a name glob selects across folders and an exact path overrides one copy', () => {
   const { options, repoRoot } = createSkillWorkspace({
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
@@ -288,10 +288,10 @@ test('user preference wildcards can match either repo or skill name', () => {
       { name: 'client-libraries', github: 'example-org/client-libraries' },
     ],
     userSkills: {
-      '*:*': 'enabled',
-      '*:shared': 'disabled',
-      'client*:shared': 'enabled',
-      'client-libraries:*-potato': 'disabled',
+      '*': 'enabled',
+      '*-shared': 'disabled',
+      'client-frontend/.agents/skills/shared': 'enabled',
+      '*-potato': 'disabled',
     },
   })
 
@@ -324,12 +324,12 @@ test('user preference wildcards can match either repo or skill name', () => {
     result.lock.map((skill: SkillLockEntry) => [skill.name, skill.enabled]),
   ).toEqual([
     ['client-frontend-shared', true],
-    ['client-libraries-shared', true],
+    ['client-libraries-shared', false],
     ['client-libraries-sweet-potato', false],
   ])
 })
 
-test('user preferences can match source paths with or without leading dot slash', () => {
+test('path keys match with or without a leading ./', () => {
   const { options, repoRoot } = createSkillWorkspace({
     repos: [
       { name: 'workspace', github: 'example-org/workspace' },
@@ -337,9 +337,9 @@ test('user preferences can match source paths with or without leading dot slash'
       { name: 'libraries', github: 'example-org/libraries' },
     ],
     userSkills: {
-      '*:*': 'enabled',
-      'frontend:./.agents/skills/internal-*': 'disabled',
-      'libraries:.agents/skills/internal-*': 'disabled',
+      '*': 'enabled',
+      './frontend/.agents/skills/internal-*': 'disabled',
+      'libraries/.agents/skills/internal-*': 'disabled',
     },
   })
 
@@ -414,7 +414,7 @@ test('extends resolves policy from pointed base file', () => {
   fs.writeFileSync(
     path.posix.join(repoRoot, 'custom/base.json'),
     JSON.stringify({
-      sources: { global: ['skills'] },
+      sources: { skills: { global: ['skills'] } },
       skills: { '*': 'enabled' },
     }),
   )
@@ -434,6 +434,26 @@ test('extends resolves policy from pointed base file', () => {
   ])
 })
 
+test('a base that lists skill roots directly under sources is rejected', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    policy: { sources: { global: [], scoped: [] }, skills: {} },
+  })
+
+  fs.mkdirSync(path.posix.join(repoRoot, 'custom'), { recursive: true })
+  fs.writeFileSync(
+    path.posix.join(repoRoot, 'custom/base.json'),
+    JSON.stringify({
+      sources: { global: ['skills'] },
+      skills: { '*': 'enabled' },
+    }),
+  )
+  options.extends = 'custom/base.json'
+
+  expect(() => generateWithInventory(options)).toThrow(
+    /unknown key: sources\.global/,
+  )
+})
+
 test('extends array merges multiple base configs left-to-right', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: { sources: { global: [], scoped: [] }, skills: {} },
@@ -444,7 +464,7 @@ test('extends array merges multiple base configs left-to-right', () => {
   fs.writeFileSync(
     path.posix.join(repoRoot, 'bases/common.json'),
     JSON.stringify({
-      sources: { global: ['skills'] },
+      sources: { skills: { global: ['skills'] } },
       skills: { '*': 'enabled' },
     }),
   )
@@ -500,11 +520,11 @@ test('user skillset preference overrides base skills', () => {
   ).toEqual([['project-coding', false]])
 })
 
-test('exact skill key beats skillset key in user preferences', () => {
+test('an exact path key beats a skillset key', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: {
       'skillset:product-web': 'disabled',
-      'skills:project-coding': 'enabled',
+      'skills/project-coding': 'enabled',
     },
   })
 
@@ -532,9 +552,9 @@ test('exact skill key beats skillset key in user preferences', () => {
   ])
 })
 
-test('skillset key beats repo:* wildcard in user preferences', () => {
+test('a skillset key beats a path glob', () => {
   const { options, repoRoot } = createSkillWorkspace({
-    userSkills: { 'skills:*': 'disabled', 'skillset:product-web': 'enabled' },
+    userSkills: { 'skills/**': 'disabled', 'skillset:product-web': 'enabled' },
   })
 
   writeSkill({
@@ -592,13 +612,13 @@ test('skillset key in skills enables matching skills', () => {
   ])
 })
 
-test('source preference can disable scoped sources while keeping global sources enabled', () => {
+test('path globs can disable scoped sources while keeping global sources enabled', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
       sources: { global: ['skills', '*/skills'], scoped: ['*/.agents/skills'] },
       skills: {
-        '*:skills': 'enabled',
-        '*:.agents/skills/**': 'disabled',
+        '*/skills/**': 'enabled',
+        '*/.agents/skills/**': 'disabled',
       },
     },
   })
@@ -626,18 +646,18 @@ test('source preference can disable scoped sources while keeping global sources 
       skill.matchedBy,
     ]),
   ).toEqual([
-    ['frontend-web-helper', false, 'manifest:*:.agents/skills/**'],
-    ['project-coding', true, 'manifest:*:skills'],
+    ['frontend-web-helper', false, '*/.agents/skills/**'],
+    ['project-coding', true, '*/skills/**'],
   ])
 })
 
-test('namespace path preference can target one folder source', () => {
+test('a path glob can target one folder source', () => {
   const { options, repoRoot } = createSkillWorkspace({
     policy: {
       sources: { scoped: ['*/.agents/skills'] },
       skills: {
-        '*:.agents/skills/**': 'enabled',
-        'frontend:.agents/skills/**': 'disabled',
+        '*/.agents/skills/**': 'enabled',
+        'frontend/.agents/skills/**': 'disabled',
       },
     },
   })
@@ -665,19 +685,14 @@ test('namespace path preference can target one folder source', () => {
       skill.matchedBy,
     ]),
   ).toEqual([
-    ['frontend-web-helper', false, 'manifest:frontend:.agents/skills/**'],
-    ['libraries-package-helper', true, 'manifest:*:.agents/skills/**'],
+    ['frontend-web-helper', false, 'frontend/.agents/skills/**'],
+    ['libraries-package-helper', true, '*/.agents/skills/**'],
   ])
 })
 
-test('source prefix remains a compatibility alias for source preferences', () => {
+test('a key with a namespace fails generate and names its replacement', () => {
   const { options, repoRoot } = createSkillWorkspace({
-    policy: {
-      sources: { scoped: ['*/.agents/skills'] },
-      skills: {
-        'source:*/.agents/skills/**': 'disabled',
-      },
-    },
+    userSkills: { 'frontend:*': 'disabled' },
   })
 
   fs.mkdirSync(path.posix.join(repoRoot, 'frontend'), { recursive: true })
@@ -687,15 +702,34 @@ test('source prefix remains a compatibility alias for source preferences', () =>
     root: repoRoot,
   })
 
+  expect(() => generateWithInventory(options)).toThrow(
+    'Skill key "frontend:*" has the unknown prefix "frontend:"; a skill key is a name, a path from the project root, or skillset:<name>. agentplan 2.0 removed skill namespaces; use "frontend/**"',
+  )
+})
+
+test('a skill from a source outside the project root is matched by its ../ path', () => {
+  const { options } = createSkillWorkspace({
+    policy: {
+      sources: { global: ['../shared/skills'] },
+      skills: { '*': 'enabled' },
+    },
+    userSkills: { '../shared/skills/outside-helper': 'disabled' },
+  })
+
+  writeSkill({
+    name: 'outside-helper',
+    relativePath: 'shared/skills/outside-helper',
+    root: '/',
+  })
+
   const result = generateWithInventory(options)
 
-  expect(
-    result.lock.map((skill: SkillLockEntry) => [
-      skill.name,
-      skill.enabled,
-      skill.matchedBy,
-    ]),
-  ).toEqual([
-    ['frontend-web-helper', false, 'manifest:source:*/.agents/skills/**'],
+  expect(result.lock).toEqual([
+    expect.objectContaining({
+      name: 'outside-helper',
+      sourcePath: '../shared/skills/outside-helper',
+      enabled: false,
+      matchedBy: '../shared/skills/outside-helper',
+    }),
   ])
 })

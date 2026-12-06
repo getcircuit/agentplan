@@ -12,18 +12,18 @@ function generatedProxyPointer(sourcePath: string): string {
 function generatedProxySkillFile({
   description,
   name,
-  namespace,
+  scope,
   sourcePath,
 }: {
   description: string
   name: string
-  namespace: string
+  scope: string
   sourcePath: string
 }): string {
   return [
     '---',
     `name: ${yamlString(name)}`,
-    `description: ${yamlString(`Applicable when working in \`${namespace}\`. ${description}`)}`,
+    `description: ${yamlString(`Applicable when working in \`${scope}\`. ${description}`)}`,
     '---',
     '',
     `Scoped skill. Read \`${generatedProxyPointer(sourcePath)}\` and continue from there.`,
@@ -33,12 +33,12 @@ function generatedProxySkillFile({
 function generatedProxyShapeMatches({
   content,
   expectedName,
-  expectedNamespace,
+  expectedScope,
   expectedSourcePath,
 }: {
   content: string
   expectedName: string
-  expectedNamespace: string
+  expectedScope: string
   expectedSourcePath?: string
 }): boolean {
   const parsed = parseSkillFile(content)
@@ -49,7 +49,7 @@ function generatedProxyShapeMatches({
 
   if (
     !parsed.description.startsWith(
-      `Applicable when working in \`${expectedNamespace}\`.`,
+      `Applicable when working in \`${expectedScope}\`.`,
     )
   ) {
     return false
@@ -70,24 +70,8 @@ function generatedProxyShapeMatches({
   )
 }
 
-function generatedProxySourcePathMatches({
-  content,
-  expectedSourcePath,
-}: {
-  content: string
-  expectedSourcePath: string
-}): boolean {
-  const parsed = parseSkillFile(content)
-  const expectedBodyPattern = new RegExp(
-    `^Scoped skill\\. Read \`${escapeRegExp(generatedProxyPointer(expectedSourcePath))}\` and continue from there\\.$`,
-  )
-
-  return expectedBodyPattern.test(parsed.body.trimStart())
-}
-
 export {
   generatedProxyPointer,
   generatedProxyShapeMatches,
   generatedProxySkillFile,
-  generatedProxySourcePathMatches,
 }

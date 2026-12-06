@@ -4,9 +4,11 @@ import {
   anchorId,
   collectIssues,
   sectionHasIssue,
-  targetReallyOn,
+  harnessReallyOn,
+  skillGroups,
 } from './store-selectors'
-import type { ProjectedIssue, ResolvedState, Target } from './types'
+import { seedSkill, seedState, skillRoots } from './test-fixtures'
+import type { ProjectedIssue, ResolvedState, Harness } from './types'
 
 // A minimal ResolvedState carrying only the projected issue list, so the thin UI
 // projection (anchorKey to DOM anchor) is the only thing under test. The engine
@@ -16,7 +18,7 @@ function stateWithIssues(issues: ProjectedIssue[]): ResolvedState {
     config: {
       path: '/x/agentplan.jsonc',
       skills: [],
-      targets: [],
+      harnesses: [],
       skillsets: [],
       mcp: [],
       sources: { skills: [], instructions: [] },
@@ -25,7 +27,7 @@ function stateWithIssues(issues: ProjectedIssue[]): ResolvedState {
     },
     plan: { skills: null },
     disk: { mcp: null },
-    environment: { agents: [] },
+    environment: { harnesses: [] },
     customAgents: { sources: [], agents: [] },
     issues,
   }
@@ -80,26 +82,65 @@ test('sectionHasIssue lights every section that has a projected issue', () => {
   expect(lit.skills).toBe(false)
 })
 
-// targetReallyOn reads the engine's projected effectiveEnabled verbatim; the gate
+// harnessReallyOn reads the engine's projected effectiveEnabled verbatim; the gate
 // derivation itself lives in the engine, not here.
-function target(overrides: Partial<Target> = {}): Target {
+function harness(overrides: Partial<Harness> = {}): Harness {
   return {
-    agentId: 'claudeCode',
+    harnessId: 'claude-code',
     label: 'Claude Code',
     state: 'inherit',
-    active: false,
+    detected: false,
     provenance: 'inherited',
     effectiveEnabled: false,
     ...overrides,
   }
 }
 
-test('targetReallyOn returns the engine-projected effectiveEnabled, not a re-derivation', () => {
-  expect(targetReallyOn(target({ effectiveEnabled: true }))).toBe(true)
-  expect(targetReallyOn(target({ effectiveEnabled: false }))).toBe(false)
-  // It must not re-derive from state/active: an enabled-state target whose engine
+test('harnessReallyOn returns the engine-projected effectiveEnabled, not a re-derivation', () => {
+  expect(harnessReallyOn(harness({ effectiveEnabled: true }))).toBe(true)
+  expect(harnessReallyOn(harness({ effectiveEnabled: false }))).toBe(false)
+  // It must not re-derive from state/detected: an enabled-state harness whose engine
   // verdict is off (e.g. a surface intrinsic precondition failed) reads off.
-  expect(targetReallyOn(target({ state: 'enabled', active: true, effectiveEnabled: false }))).toBe(
+  expect(harnessReallyOn(harness({ state: 'enabled', detected: true, effectiveEnabled: false }))).toBe(
     false,
   )
+})
+
+test('skills group by source root in declared order, each with its path glob key', () => {
+  const state = seedState()
+
+  state.config.sources.skills = skillRoots([
+    seedSkill({ sourceRoot: 'skills/skills' }),
+    seedSkill({ sourceRoot: '.workspace/skills' }),
+  ])
+  state.config.skills = [
+    seedSkill({ name: 'loose', sourcePath: 'elsewhere/loose', sourceRoot: null }),
+    seedSkill({ name: 'meta', sourcePath: '.workspace/skills/meta', sourceRoot: '.workspace/skills' }),
+    seedSkill({ name: 'ask', sourcePath: 'skills/skills/ask', sourceRoot: 'skills/skills' }),
+  ]
+
+  const groups = skillGroups(state, '', { on: false, off: false, mine: false, unmaterialized: false }, new Map())
+
+  expect(
+    groups.map((group) => [group.sourceRoot, group.ruleKey, group.skills.map((skill) => skill.name)]),
+  ).toEqual([
+    ['skills/skills', 'skills/skills/**', ['ask']],
+    ['.workspace/skills', '.workspace/skills/**', ['meta']],
+    [null, null, ['loose']],
+  ])
+})
+
+test('the Unmaterialized facet keeps only skills with no runtime entry on disk', () => {
+  const state = seedState()
+
+  state.config.sources.skills = skillRoots([seedSkill()])
+  state.config.skills = [
+    seedSkill({ name: 'built', sourcePath: 'skills/built', materialization: 'copied' }),
+    seedSkill({ name: 'pending', sourcePath: 'skills/pending' }),
+    seedSkill({ name: 'off', sourcePath: 'skills/off', enabled: false }),
+  ]
+
+  const groups = skillGroups(state, '', { on: false, off: false, mine: false, unmaterialized: true }, new Map())
+
+  expect(groups.flatMap((group) => group.skills.map((skill) => skill.name)).sort()).toEqual(['off', 'pending'])
 })
