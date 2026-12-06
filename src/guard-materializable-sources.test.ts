@@ -64,6 +64,19 @@ test('a path nested under the universal .agents/skills root is exempt', () => {
   expect(guard({ skills: { global: ['.agents/skills/mine'] } })).toEqual([])
 })
 
+test.each(['outside', '..outside'])(
+  'a source under .agents/skills/%s that links back to the workspace root is rejected',
+  (name) => {
+    writeFileSync(path.join(root, 'AGENTS.md'), '# generated\n')
+    mkdirSync(path.join(root, '.agents/skills'), { recursive: true })
+    symlinkSync(root, path.join(root, '.agents/skills', name))
+
+    expect(
+      hasOverlap(guard({ instructions: [`.agents/skills/${name}/AGENTS.md`] })),
+    ).toBe(true)
+  },
+)
+
 test('a custom-agent output dir (.claude/agents) as a custom-agent source is rejected', () => {
   expect(hasOverlap(guard({ customAgents: ['.claude/agents'] }))).toBe(true)
 })

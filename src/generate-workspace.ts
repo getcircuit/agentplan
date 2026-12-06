@@ -16,7 +16,6 @@ import {
   readUserConfigForSurfaces,
 } from './surface-inputs.ts'
 import type { SurfaceInputs } from './surface-inputs.ts'
-import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { ApplyResult } from './apply.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
 import { buildHarnessFilesOutputs } from './harness-files-outputs.ts'
@@ -112,23 +111,6 @@ function validateGenerationInputs(
   )
 
   return diagnostics
-}
-
-/**
- * Builds the skill surface result from surface inputs, or null when there is no
- * config. The full generate path passes inputs it already built (one shared
- * read); the skills-only fast path passes a configPath and lets this read.
- * Shared by both so they resolve skills identically.
- */
-function buildSkillOutputs(
-  source: string | SurfaceInputs,
-  overrides?: { dryRun?: boolean; previousArtifacts?: OwnedArtifact[] },
-): SkillGenerateResult | null {
-  const inputs =
-    typeof source === 'string' ? buildSurfaceInputs(source, overrides) : source
-
-  if (!inputs) return null
-  return generateSkills(inputs.skillOptions)
 }
 
 /**
@@ -412,10 +394,7 @@ function planGenerate(
           previousArtifacts: result.previousArtifacts,
         })
       : null
-  const skills = buildSkillOutputs(inputs ?? configPath, {
-    dryRun,
-    previousArtifacts: result.previousArtifacts,
-  })
+  const skills = inputs ? generateSkills(inputs.skillOptions) : null
   const customAgents = inputs ? buildCustomAgentsResult(inputs, result) : null
   const harnessFiles = inputs
     ? buildHarnessFilesOutputs({
@@ -567,7 +546,7 @@ function generateSkillsWorkspace({
     }
 
     const inputs = buildSurfaceInputs(resolved, { config, inherited, dryRun })
-    const skillOutputs = inputs ? buildSkillOutputs(inputs) : null
+    const skillOutputs = inputs ? generateSkills(inputs.skillOptions) : null
 
     diagnostics.push(...(skillOutputs?.diagnostics ?? []))
     if (skillOutputs) applySkillOutputs(resolved, skillOutputs)

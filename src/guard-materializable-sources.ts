@@ -30,21 +30,28 @@ import {
 } from './source-glob.ts'
 import { runtimeSkillsRoot } from './skills/generate-skills.ts'
 import { candidateDir, detectOverlaps } from './source-output-guard.ts'
-import type { LabeledCandidate } from './source-output-guard.ts'
+import type { CandidateDir, LabeledCandidate } from './source-output-guard.ts'
 import { resolveEffectiveHarnessFiles } from './harness-files-outputs.ts'
 
 /**
  * True when `candidate` is the universal skills root `.agents/skills` or a path
  * nested under it. That root is the one materializable path that is a legitimate
  * source (every per-harness bridge symlinks INTO it), so a source there is
- * exempt from the overlap guard. The check is deliberately LEXICAL: a real
- * bridge source like `.claude/skills` has a different lexical path and is NOT
- * exempted, even though it physically resolves into `.agents/skills` once
- * materialized — that is exactly the dangerous config the guard must still
- * reject. Comparing physically here would wrongly exempt the bridges too.
+ * exempt from the overlap guard. The candidate must be inside the root both by
+ * its written path and after resolving symlinks:
+ * - a bridge source like `.claude/skills` resolves into `.agents/skills` once
+ *   materialized, but its written path is elsewhere, so it is not exempt;
+ * - a source written under `.agents/skills` through a symlink that leads out of
+ *   it, eg. to the workspace root, is not exempt either.
  */
-function isWithinUniversalSkillsRoot(candidate: string, root: string): boolean {
-  return isPathInside(root, candidate)
+function isWithinUniversalSkillsRoot(
+  candidate: CandidateDir,
+  root: CandidateDir,
+): boolean {
+  return (
+    isPathInside(root.lexical, candidate.lexical) &&
+    isPathInside(root.physical, candidate.physical)
+  )
 }
 
 /** The four declared-source families, matched to the config keys they read. */
@@ -254,7 +261,7 @@ function guardMaterializableSources(
   // The bases' sources first, then the user's: the same merge every surface
   // generator reads.
   const merged = mergeLayers(inherited, configLayer(userConfig ?? {}))
-  const universalSkillsRoot = runtimeSkillsRoot(resolvedRoot)
+  const universalSkillsRoot = candidateDir(runtimeSkillsRoot(resolvedRoot))
 
   // Drop any source that IS the universal skills root `.agents/skills` (or nested
   // under it) before the overlap check — it is the one materializable path that
@@ -287,8 +294,7 @@ function guardMaterializableSources(
     ),
     ...settings.sources,
   ].filter(
-    (source) =>
-      !isWithinUniversalSkillsRoot(source.dir.lexical, universalSkillsRoot),
+    (source) => !isWithinUniversalSkillsRoot(source.dir, universalSkillsRoot),
   )
 
   return detectOverlaps({
