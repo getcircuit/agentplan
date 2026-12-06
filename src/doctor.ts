@@ -12,6 +12,7 @@ import {
   detectStaleHarnessConfigPaths,
 } from './harnesses.ts'
 import type { HarnessId } from './agents/contract.ts'
+import { harnessPreferencesForReading } from './gate-config.ts'
 import type { HarnessPreference } from './gate.ts'
 import type { OwnedArtifact, OwnedEntryArtifact } from './artifacts/ledger.ts'
 import {
@@ -831,29 +832,10 @@ function resolveHarnessesConfig(
   ctx: DoctorContext,
   config: Record<string, unknown>,
 ): Record<string, HarnessPreference> {
-  // Resolve and merge every base reached via `extends` (string or array),
-  // mirroring generation's single-level merge. Unreadable bases are skipped;
-  // validation of extends is not this function's responsibility.
-  const baseHarnesses = loadInheritedConfig(
-    ctx.rootDir,
-    config.extends,
-  ).harnesses
-
-  const userHarnesses = isRecord(config.harnesses)
-    ? config.harnesses
-    : undefined
-  const merged: Record<string, HarnessPreference> = {}
-
-  for (const [key, value] of Object.entries({
-    ...baseHarnesses,
-    ...userHarnesses,
-  })) {
-    if (value === 'enabled' || value === 'disabled') {
-      merged[key] = value
-    }
-  }
-
-  return merged
+  return harnessPreferencesForReading(
+    loadInheritedConfig(ctx.rootDir, config.extends).harnesses,
+    config.harnesses,
+  )
 }
 
 /** Verifies that active harness instruction bridges and skills bridge symlinks exist. */

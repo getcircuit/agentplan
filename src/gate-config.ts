@@ -1,7 +1,8 @@
 import * as v from './vendor/valibot.mjs'
 
+import type { HarnessId } from './agents/contract.ts'
 import { HARNESS_IDS } from './agents/index.ts'
-import { harnessPreferenceSchema } from './gate.ts'
+import { harnessPreferenceSchema, resolveHarnessGate } from './gate.ts'
 import type { HarnessPreference } from './gate.ts'
 import { issueKeys, jsonRecord } from './json-shapes.ts'
 import { withUpgradeHint } from './upgrade-from-1x/index.ts'
@@ -133,6 +134,50 @@ function resolveRootHarnesses(
   return { ok: true, value }
 }
 
+/**
+ * The harnesses whose gate is on. An explicit preference wins; a harness
+ * without one is on when the host has it installed. Every surface, the
+ * dashboard and doctor read the enabled set from here so they agree on it.
+ */
+function enabledHarnesses(
+  preferences: Record<string, HarnessPreference>,
+  detected: ReadonlySet<HarnessId>,
+): Set<HarnessId> {
+  return new Set(
+    HARNESS_IDS.filter(
+      (harnessId) =>
+        resolveHarnessGate(harnessId, preferences, detected.has(harnessId))
+          .value === 'enabled',
+    ),
+  )
+}
+
+/**
+ * Merges the base and user `harnesses` maps for a read-only view, such as
+ * doctor or the dashboard, that must still render when the config is invalid.
+ * User entries override base entries; any value other than "enabled" or
+ * "disabled" is dropped instead of failing, so the harness follows detection.
+ * Writing commands use {@link resolveRootHarnesses}, which rejects such a value.
+ */
+function harnessPreferencesForReading(
+  baseHarnesses: unknown,
+  userHarnesses: unknown,
+): Record<string, HarnessPreference> {
+  const merged = {
+    ...(isRecord(baseHarnesses) ? baseHarnesses : {}),
+    ...(isRecord(userHarnesses) ? userHarnesses : {}),
+  }
+  const preferences: Record<string, HarnessPreference> = {}
+
+  for (const [harnessId, value] of Object.entries(merged)) {
+    if (value === 'enabled' || value === 'disabled') {
+      preferences[harnessId] = value
+    }
+  }
+
+  return preferences
+}
+
 function mergeRawHarnesses(baseValue: unknown, userValue: unknown): unknown {
   if (userValue === undefined) {
     return baseValue
@@ -145,5 +190,11 @@ function mergeRawHarnesses(baseValue: unknown, userValue: unknown): unknown {
   return { ...baseValue, ...userValue }
 }
 
-export { resolveRootHarnesses, rootHarnessesSchema, validateRootHarnesses }
+export {
+  enabledHarnesses,
+  harnessPreferencesForReading,
+  resolveRootHarnesses,
+  rootHarnessesSchema,
+  validateRootHarnesses,
+}
 export type { RootHarnessesResolution }

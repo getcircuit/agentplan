@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { HARNESS_IDS, HARNESSES, harnessLabel } from './agents/index.ts'
+import { HARNESSES, harnessLabel } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import { readLockOwnedArtifacts } from './lock.ts'
 import { doctorOwnedEntriesOnDisk } from './artifacts/doctor.ts'
@@ -17,6 +17,10 @@ import {
   IMPLICIT_CUSTOM_AGENT_SOURCE,
   resolveCustomAgentSourcePaths,
 } from './custom-agents/sources.ts'
+import {
+  enabledHarnesses,
+  harnessPreferencesForReading,
+} from './gate-config.ts'
 import { resolveHarnessGate } from './gate.ts'
 import type { HarnessPreference } from './gate.ts'
 import {
@@ -841,39 +845,6 @@ function resolveHarnessDetection(
 }
 
 /**
- * The resolved enabled-harness set, derived exactly as generation derives it
- * (resolveHarnessGate per harness id: explicit-enabled wins over detection,
- * explicit-disabled loses, otherwise detection decides). Merged harnesses are
- * inherited-then-user and `detected` is the live probe, so the custom-agents
- * surface gate here agrees with what generate would compute.
- */
-function resolveEnabledHarnesses(
-  detected: Set<HarnessId>,
-  mergedHarnesses: Record<string, HarnessPreference>,
-): Set<HarnessId> {
-  return new Set<HarnessId>(
-    HARNESS_IDS.filter(
-      (harnessId) =>
-        resolveHarnessGate(harnessId, mergedHarnesses, detected.has(harnessId))
-          .value === 'enabled',
-    ),
-  )
-}
-
-/** Keeps only the `'enabled' | 'disabled'` harness preference values; ignores the rest. */
-function harnessPreferenceMap(
-  raw: Record<string, unknown>,
-): Record<string, HarnessPreference> {
-  const out: Record<string, HarnessPreference> = {}
-
-  for (const [key, value] of Object.entries(raw)) {
-    if (value === 'enabled' || value === 'disabled') out[key] = value
-  }
-
-  return out
-}
-
-/**
  * The custom-agent source roots the engine actually reads, so the UI's Sources
  * block matches where agents resolve from. Custom-agent sources are global-only
  * (no scoped exposure). The always-on built-in root (`.agentplan/agents`) leads
@@ -964,22 +935,19 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
     user.skills,
   )
 
-  // The custom-agents surface is gated by the same resolved enabled-harness set
-  // generation uses (merged harnesses through resolveHarnessGate), so a written /
-  // disabled / not-detected verdict here matches what generate would write. The
-  // engine projection (listCustomAgents) decides every (agent, surface) cell;
-  // this layer only reshapes it and joins the declared source roots.
-  const mergedHarnesses = harnessPreferenceMap({
-    ...inherited.harnesses,
-    ...user.harnesses,
-  })
+  // The custom-agents surface is gated by the same enabled-harness set
+  // generation uses, so a written / disabled / not-detected verdict here
+  // matches what generate would write. The engine projection
+  // (listCustomAgents) decides every (agent, surface) cell; this layer only
+  // reshapes it and joins the declared source roots.
+  const mergedHarnesses = harnessPreferencesForReading(
+    inherited.harnesses,
+    user.harnesses,
+  )
 
   const detectedHarnesses = detectInstalledHarnesses()
   const harnessDetection = resolveHarnessDetection(detectedHarnesses)
-  const enabledHarnesses = resolveEnabledHarnesses(
-    detectedHarnesses,
-    mergedHarnesses,
-  )
+  const enabled = enabledHarnesses(mergedHarnesses, detectedHarnesses)
   // One lock read feeds both the custom-agents projection and the MCP
   // per-entry drift derivation below.
   const lockArtifacts = readLockOwnedArtifacts(configPath)
@@ -987,7 +955,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
     rootDir: repoRoot,
     sources: user.customAgentSources,
     extends: normalizeExtends(userConfig.extends),
-    enabledHarnesses,
+    enabledHarnesses: enabled,
     previousArtifacts: lockArtifacts,
   })
 

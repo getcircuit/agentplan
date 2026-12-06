@@ -32,7 +32,7 @@ import type { Diagnostic } from './diagnostics.ts'
 import { resolveMcpConfig } from './mcp/config.ts'
 import { resolveHarnessGate } from './gate.ts'
 import type { HarnessPreference } from './gate.ts'
-import { resolveRootHarnesses } from './gate-config.ts'
+import { enabledHarnesses, resolveRootHarnesses } from './gate-config.ts'
 import {
   buildOwnedEntryMcpPlan,
   projectOwnedEntryMcpTargets,
@@ -707,22 +707,6 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
   ].join('\n')
 }
 
-function enabledHarnessIds(
-  harnesses: Record<string, HarnessPreference>,
-  detectedHarnesses: Set<HarnessId>,
-): Set<HarnessId> {
-  return new Set<HarnessId>(
-    HARNESS_IDS.filter(
-      (harnessId) =>
-        resolveHarnessGate(
-          harnessId,
-          harnesses,
-          detectedHarnesses.has(harnessId),
-        ).value === 'enabled',
-    ),
-  )
-}
-
 // Main
 
 /**
@@ -839,14 +823,8 @@ function generate(options: GeneratorOptions): GenerateResult {
       .map(([id]) => id),
   )
 
-  // The shared gate, resolved per harness id: explicit-enabled wins over
-  // detection, explicit-disabled loses, otherwise detection decides. The
-  // custom-agents surface gates on this exact set so detection and explicit
-  // gates agree across every surface (fix #1).
-  const enabledHarnesses = enabledHarnessIds(
-    resolved.harnesses,
-    detectedHarnesses,
-  )
+  // Every surface after this one gates on this exact set.
+  const enabled = enabledHarnesses(resolved.harnesses, detectedHarnesses)
 
   if (options.dryRun) {
     return {
@@ -862,7 +840,7 @@ function generate(options: GeneratorOptions): GenerateResult {
       defaultConfigContent: configCreated ? defaultConfigContent : null,
       detectedHarnesses: packagePlan.detectedHarnesses,
       disabledHarnesses,
-      enabledHarnesses,
+      enabledHarnesses: enabled,
       previousArtifacts: previous.artifacts,
     }
   }
@@ -880,7 +858,7 @@ function generate(options: GeneratorOptions): GenerateResult {
     defaultConfigContent: configCreated ? defaultConfigContent : null,
     detectedHarnesses: packagePlan.detectedHarnesses,
     disabledHarnesses,
-    enabledHarnesses,
+    enabledHarnesses: enabled,
     previousArtifacts: previous.artifacts,
   }
 }
@@ -944,7 +922,7 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
     harnesses: resolved.harnesses,
     ownedEntryTargets: projectOwnedEntryMcpTargets(
       resolved.mcp,
-      enabledHarnessIds(resolved.harnesses, detectedHarnesses),
+      enabledHarnesses(resolved.harnesses, detectedHarnesses),
     ),
     diagnostics,
   }
