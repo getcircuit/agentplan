@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { generate, resolvedConfigDiagnostics } from './generate.ts'
-import type { GenerateResult, UserConfigSnapshot } from './generate.ts'
+import type { GenerateResult } from './generate.ts'
 import type { UserConfig } from './user-config-contract.ts'
 import { parseUserConfig } from './config-shape.ts'
 import { readInheritedConfig } from './declared-config.ts'
@@ -23,28 +23,17 @@ import type { CustomAgentsResult } from './custom-agents/index.ts'
 import { applyGenerateOutputs, applySkillOutputs } from './apply.ts'
 import { readLockOwnedArtifacts } from './lock.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
-import type {
-  ApplyResult,
-  HarnessFilesOutputs,
-  SettingsOutputs,
-  SkillOutputs,
-} from './apply.ts'
+import type { ApplyResult } from './apply.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
 import { buildHarnessFilesOutputs } from './harness-files-outputs.ts'
+import type { HarnessFilesOutputs as HarnessFilesSurface } from './harness-files-outputs.ts'
 import { buildSettingsOutputs } from './settings/settings-outputs.ts'
+import type { SettingsOutputs as SettingsSurface } from './settings/settings-outputs.ts'
 import { parseJsonc } from './validation.ts'
-import {
-  hasErrors,
-  ownedEntryLocationConflictDiagnostic,
-  warning,
-} from './diagnostics.ts'
+import { hasErrors } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedEntryOperation } from './artifacts/owned-entry.ts'
-import {
-  settingsArrayMergeDatetimeDiagnostic,
-  settingsArrayMergeDeclinedDiagnostic,
-} from './settings/settings-merge.ts'
 import type { SettingsMergeOperation } from './settings/settings-merge.ts'
 
 /** One file Generate touched, for the UI's result summary. */
@@ -276,31 +265,16 @@ function buildCustomAgentsResult(
   })
 }
 
-/** Renders custom-agent error diagnostics into one UserFacingError message. */
-function formatCustomAgentErrors(diagnostics: Diagnostic[]): string {
+/**
+ * Renders a surface's error diagnostics into one message, headed by the
+ * surface name, eg. "settings generation failed".
+ */
+function formatSurfaceErrors(name: string, diagnostics: Diagnostic[]): string {
   const lines = diagnostics
     .filter((d) => d.severity === 'error')
     .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
 
-  return ['custom-agent generation failed', ...lines].join('\n')
-}
-
-/** Renders harness-file error diagnostics into one UserFacingError message. */
-function formatHarnessFileErrors(diagnostics: Diagnostic[]): string {
-  const lines = diagnostics
-    .filter((d) => d.severity === 'error')
-    .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
-
-  return ['harness-file generation failed', ...lines].join('\n')
-}
-
-/** Renders settings error diagnostics into one UserFacingError message. */
-function formatSettingsErrors(diagnostics: Diagnostic[]): string {
-  const lines = diagnostics
-    .filter((d) => d.severity === 'error')
-    .map((d) => (d.detail ? `${d.summary}\n  ${d.detail}` : d.summary))
-
-  return ['settings generation failed', ...lines].join('\n')
+  return [`${name} generation failed`, ...lines].join('\n')
 }
 
 /** Renders one non-error custom-agent diagnostic into a single warning line. */
@@ -413,17 +387,10 @@ function generateWorkspace({
   configPath,
   dryRun = false,
 }: GenerateWorkspaceOptions): GenerateWorkspaceResult {
-  const resolved = path.resolve(configPath)
-
-  // Read + validate agentplan.jsonc ONCE for the whole run, then thread that
-  // single snapshot through generate and every surface builder, so all surfaces
-  // are assembled from the same bytes (no read-then-edit-then-read TOCTOU).
-  // Every surface also plans against the prior ownership generate read from the
-  // lock, so they agree on what an older lock hands over.
-  let userConfig: UserConfig | null
+  let planned: PlannedGenerate | GenerateFailure
 
   try {
-    userConfig = readUserConfigForSurfaces(resolved)
+    planned = planGenerate(path.resolve(configPath), dryRun)
   } catch (error) {
     if (error instanceof UserFacingError) {
       return { ok: false, error: error.message, diagnostics: [] }
@@ -432,164 +399,12 @@ function generateWorkspace({
     throw error
   }
 
-  // Safety gate (runs before any scan, plan, or materialize step, for every
-  // surface): a configured SOURCE must never overlap a MATERIALIZED OUTPUT
-  // path, or agentplan would read AND write the same location. Reads the same
-  // merged config (user + one-level extends) the surface generators do, so it
-  // can reject a dangerous config before generate(), the skill generator, or
-  // the custom-agents generator ever scan a source or plan a write.
-  const inherited = userConfig
-    ? readInheritedConfig(path.dirname(resolved), userConfig.extends)
-    : null
+  if (!planned.ok) return planned
 
-  if (userConfig && inherited) {
-    const overlapDiagnostics = validateGenerationInputs(
-      resolved,
-      userConfig,
-      inherited,
-    )
-
-    if (hasErrors(overlapDiagnostics)) {
-      return {
-        ok: false,
-        error: overlapDiagnostics.map((d) => d.summary).join('\n'),
-        diagnostics: overlapDiagnostics,
-      }
-    }
-  }
-
-  const snapshot: UserConfigSnapshot =
-    userConfig && inherited
-      ? { exists: true, config: userConfig, inherited }
-      : { exists: false }
-
-  let result: GenerateResult
-
-  try {
-    result = generate({
-      configPath: resolved,
-      dryRun,
-      userConfigSnapshot: snapshot,
-    })
-  } catch (error) {
-    if (error instanceof UserFacingError) {
-      return { ok: false, error: error.message, diagnostics: [] }
-    }
-
-    throw error
-  }
-
-  const { previousArtifacts } = result
-  const surfaceInputs = userConfig
-    ? buildSurfaceInputs(resolved, {
-        dryRun,
-        config: userConfig,
-        inherited: inherited ?? undefined,
-        previousArtifacts,
-      })
-    : null
-  let skillResult: SkillGenerateResult | null
-
-  try {
-    skillResult = buildSkillOutputs(surfaceInputs ?? resolved, {
-      dryRun,
-      previousArtifacts,
-    })
-  } catch (error) {
-    // A skill UserFacingError aborts before any diagnostic is emitted and
-    // before any write, exactly as the CLI did when it caught this inline: the
-    // run finishes nonzero with only the error block, nothing on disk.
-    if (error instanceof UserFacingError) {
-      return { ok: false, error: error.message, diagnostics: [] }
-    }
-
-    throw error
-  }
-
-  const customAgentsResult = surfaceInputs
-    ? buildCustomAgentsResult(surfaceInputs, result)
-    : null
-
-  // The harness-files surface: the fold-resolved `extends` chain
-  // planned into whole-file writes/removals plus the prior lock's native records.
-  // Built here beside custom agents, using the same shared surface inputs, so its
-  // errors abort before any write exactly as a custom-agent error does. Gated on
-  // the SAME resolved harness set every other surface uses (result.enabledHarnesses):
-  // a `to` under a disabled harness's root is not materialized and any prior one
-  // is cleaned up, like every whole-file surface.
-  const harnessFilesSurface =
-    surfaceInputs && userConfig
-      ? buildHarnessFilesOutputs({
-          rootDir: surfaceInputs.rootDir,
-          userConfig,
-          inherited: surfaceInputs.inherited.layer,
-          previousArtifacts: surfaceInputs.previousArtifacts,
-          enabledHarnesses: result.enabledHarnesses,
-        })
-      : null
-
-  // The settings surface: the `(to, key)` fold planned into per-key
-  // owned-entry operations. Gated on the SAME resolved harness set generate
-  // computed (result.enabledHarnesses), and reading the same prior lock artifacts,
-  // so its errors abort before any write exactly as a harness-file error does.
-  const settingsSurface =
-    surfaceInputs && userConfig
-      ? buildSettingsOutputs({
-          rootDir: surfaceInputs.rootDir,
-          userConfig,
-          inherited: surfaceInputs.inherited.layer,
-          enabledHarnesses: result.enabledHarnesses,
-          previousArtifacts: surfaceInputs.previousArtifacts,
-        })
-      : null
-
-  const diagnostics = [
-    ...result.diagnostics,
-    ...(skillResult?.diagnostics ?? []),
-    ...(customAgentsResult?.diagnostics ?? []),
-    ...(harnessFilesSurface?.diagnostics ?? []),
-    ...(settingsSurface?.diagnostics ?? []),
-  ]
-
-  // A custom-agent error aborts after every diagnostic is gathered (so the
-  // caller emits the cause) but before any write, leaving nothing on disk.
-  if (customAgentsResult && hasErrors(customAgentsResult.diagnostics)) {
-    return {
-      ok: false,
-      error: formatCustomAgentErrors(customAgentsResult.diagnostics),
-      diagnostics,
-    }
-  }
-
-  // A harness-file config error (a reserved/unattributed `to`, a missing literal
-  // source, a binary source, an expansion collision, a bad entry shape) aborts
-  // before any write, mirroring the source↔output guard and the custom-agent
-  // abort: nothing lands on disk on a rejected native config.
-  if (harnessFilesSurface && hasErrors(harnessFilesSurface.diagnostics)) {
-    return {
-      ok: false,
-      error: formatHarnessFileErrors(harnessFilesSurface.diagnostics),
-      diagnostics,
-    }
-  }
-
-  // A settings config error (a reserved/unattributed `to`, a missing/unreadable
-  // fragment, a missing key, a non-scalar value, a same-layer duplicate, or a
-  // two-spelling target collision) aborts before any write, exactly like the
-  // harness-file abort: nothing lands on disk on a rejected settings config.
-  if (settingsSurface && hasErrors(settingsSurface.diagnostics)) {
-    return {
-      ok: false,
-      error: formatSettingsErrors(settingsSurface.diagnostics),
-      diagnostics,
-    }
-  }
-
-  const notices = customAgentsResult
-    ? customAgentsResult.diagnostics
-        .filter((d) => d.severity !== 'error')
-        .map(formatCustomAgentNotice)
-    : []
+  const { result, surfaces, diagnostics } = planned
+  const notices = (surfaces.customAgents?.diagnostics ?? [])
+    .filter((d) => d.severity !== 'error')
+    .map(formatCustomAgentNotice)
 
   if (result.dryRun) {
     const report: GenerateReportData = {
@@ -598,13 +413,13 @@ function generateWorkspace({
       applied: null,
       dryRunPlans: {
         skillOperations:
-          skillResult?.runtime.operations ?? emptyArtifactOperations,
+          surfaces.skills?.runtime.operations ?? emptyArtifactOperations,
         customAgentOperations:
-          customAgentsResult?.operations ?? emptyArtifactOperations,
+          surfaces.customAgents?.operations ?? emptyArtifactOperations,
         harnessFileOperations:
-          harnessFilesSurface?.operations ?? emptyArtifactOperations,
-        settingsOperations: settingsSurface?.operations ?? [],
-        settingsMergeOperations: settingsSurface?.mergeOperations ?? [],
+          surfaces.harnessFiles?.operations ?? emptyArtifactOperations,
+        settingsOperations: surfaces.settings?.operations ?? [],
+        settingsMergeOperations: surfaces.settings?.mergeOperations ?? [],
       },
       changes: [],
       notices,
@@ -614,81 +429,15 @@ function generateWorkspace({
     return { ok: true, report, changes: [], notices }
   }
 
-  const skillOutputs: SkillOutputs | null = skillResult
-  const harnessFilesOutputs: HarnessFilesOutputs | null = harnessFilesSurface
-    ? {
-        operations: harnessFilesSurface.operations,
-        desired: harnessFilesSurface.desired,
-        prior: harnessFilesSurface.prior,
-      }
-    : null
-  const settingsOutputs: SettingsOutputs | null = settingsSurface
-    ? {
-        operations: settingsSurface.operations,
-        mergeOperations: settingsSurface.mergeOperations,
-        datetimeRetentions: settingsSurface.datetimeRetentions,
-      }
-    : null
   const applied = applyGenerateOutputs({
-    configPath: resolved,
+    configPath: path.resolve(configPath),
     result,
-    skillOutputs,
-    customAgentsOutputs: customAgentsResult
-      ? {
-          operations: customAgentsResult.operations,
-          ledger: customAgentsResult.ledger,
-        }
-      : null,
-    harnessFilesOutputs,
-    settingsOutputs,
+    skillOutputs: surfaces.skills,
+    customAgentsOutputs: surfaces.customAgents,
+    harnessFilesOutputs: surfaces.harnessFiles,
+    settingsOutputs: surfaces.settings,
   })
-
-  // The settings owned-entry executor runs inside apply, so its diagnostics are
-  // known only afterward. Merge them into the same diagnostics list every other
-  // surface fed, so the CLI emits them through the one diagnostic channel.
-  const appliedDiagnostics = [
-    ...diagnostics,
-    ...applied.ownedEntryOutcomes
-      .filter(
-        (outcome) =>
-          outcome.surfaceId === 'mcp' && outcome.fileResult === 'declined',
-      )
-      .map(({ rootRelativePath }) =>
-        warning(
-          'mcp-owned-entry-write-declined',
-          `Could not safely update MCP entries in ${rootRelativePath}`,
-          {
-            source: rootRelativePath,
-            detail:
-              'agentplan kept the file and any existing ownership proofs. Check that the file is readable and its MCP server container is an object, then run generate again.',
-          },
-        ),
-      ),
-    ...applied.ownedEntryOutcomes.flatMap((outcome) =>
-      outcome.entries
-        .filter((entry) => entry.reason === 'location-conflict')
-        .map((entry) =>
-          ownedEntryLocationConflictDiagnostic(
-            outcome.rootRelativePath,
-            entry.name,
-          ),
-        ),
-    ),
-    ...applied.settingsDeclinedDiagnostics,
-    // One non-fatal warning per array element left to the user.
-    ...applied.settingsArrayMergeDeclined.map((declined) =>
-      settingsArrayMergeDeclinedDiagnostic(declined.rootRelativePath, declined),
-    ),
-    // One non-fatal warning per owned key left untouched because
-    // rewriting it would re-serialize a TOML datetime (fail-closed).
-    ...applied.settingsArrayMergeDatetimeDeclined.map((declined) =>
-      settingsArrayMergeDatetimeDiagnostic(
-        declined.rootRelativePath,
-        declined.key,
-      ),
-    ),
-  ]
-
+  const appliedDiagnostics = [...diagnostics, ...applied.diagnostics]
   const changes = collectChanges(applied)
   const report: GenerateReportData = {
     result,
@@ -701,6 +450,139 @@ function generateWorkspace({
   }
 
   return { ok: true, report, changes, notices }
+}
+
+/** A generate run that stopped before any write, with the diagnostics so far. */
+type GenerateFailure = { ok: false; error: string; diagnostics: Diagnostic[] }
+
+/**
+ * Every surface of one generate run, planned and checked, ready to apply. A
+ * surface is null when the run has no config for it.
+ */
+type PlannedGenerate = {
+  ok: true
+  result: GenerateResult
+  surfaces: {
+    skills: SkillGenerateResult | null
+    customAgents: CustomAgentsResult | null
+    harnessFiles: HarnessFilesSurface | null
+    settings: SettingsSurface | null
+  }
+  diagnostics: Diagnostic[]
+}
+
+/**
+ * Plans every surface of a generate run without writing. The config and its
+ * `extends` bases are read once, checked, and handed to every surface, so all
+ * of them plan from the same bytes and the same prior ownership. Fails before
+ * any surface is planned when the config is unsafe, and after planning when a
+ * surface reports an error, so nothing is written either way. Throws a
+ * UserFacingError for a config that cannot be read or generated.
+ */
+function planGenerate(
+  configPath: string,
+  dryRun: boolean,
+): PlannedGenerate | GenerateFailure {
+  const userConfig = readUserConfigForSurfaces(configPath)
+  const inherited = userConfig
+    ? readInheritedConfig(path.dirname(configPath), userConfig.extends)
+    : null
+
+  // A configured source must never overlap a materialized output, or agentplan
+  // would read and write the same location. Checked before any surface scans a
+  // source or plans a write.
+  if (userConfig && inherited) {
+    const inputDiagnostics = validateGenerationInputs(
+      configPath,
+      userConfig,
+      inherited,
+    )
+
+    if (hasErrors(inputDiagnostics)) {
+      return {
+        ok: false,
+        error: inputDiagnostics.map((d) => d.summary).join('\n'),
+        diagnostics: inputDiagnostics,
+      }
+    }
+  }
+
+  const result = generate({
+    configPath,
+    dryRun,
+    userConfigSnapshot:
+      userConfig && inherited
+        ? { exists: true, config: userConfig, inherited }
+        : { exists: false },
+  })
+  // Every surface plans against the prior ownership generate read from the
+  // lock and gates on the harness set generate resolved.
+  const inputs =
+    userConfig && inherited
+      ? buildSurfaceInputs(configPath, {
+          dryRun,
+          config: userConfig,
+          inherited,
+          previousArtifacts: result.previousArtifacts,
+        })
+      : null
+  const skills = buildSkillOutputs(inputs ?? configPath, {
+    dryRun,
+    previousArtifacts: result.previousArtifacts,
+  })
+  const customAgents = inputs ? buildCustomAgentsResult(inputs, result) : null
+  const harnessFiles = inputs
+    ? buildHarnessFilesOutputs({
+        rootDir: inputs.rootDir,
+        userConfig: inputs.config,
+        inherited: inputs.inherited.layer,
+        previousArtifacts: inputs.previousArtifacts,
+        enabledHarnesses: result.enabledHarnesses,
+      })
+    : null
+  const settings = inputs
+    ? buildSettingsOutputs({
+        rootDir: inputs.rootDir,
+        userConfig: inputs.config,
+        inherited: inputs.inherited.layer,
+        enabledHarnesses: result.enabledHarnesses,
+        previousArtifacts: inputs.previousArtifacts,
+      })
+    : null
+  const diagnostics = [
+    ...result.diagnostics,
+    ...(skills?.diagnostics ?? []),
+    ...(customAgents?.diagnostics ?? []),
+    ...(harnessFiles?.diagnostics ?? []),
+    ...(settings?.diagnostics ?? []),
+  ]
+
+  // A surface error stops the run after every diagnostic is gathered, so the
+  // caller can show the cause, and before any write. Checked in this order so
+  // the first failing surface names the error.
+  const failedSurface = [
+    { name: 'custom-agent', surface: customAgents },
+    { name: 'harness-file', surface: harnessFiles },
+    { name: 'settings', surface: settings },
+  ].find(({ surface }) => surface && hasErrors(surface.diagnostics))
+
+  if (failedSurface?.surface) {
+    return {
+      ok: false,
+      error: formatSurfaceErrors(
+        failedSurface.name,
+        failedSurface.surface.diagnostics,
+      ),
+      diagnostics,
+    }
+  }
+
+  return {
+    ok: true,
+    result,
+    surfaces: { skills, customAgents, harnessFiles, settings },
+    diagnostics,
+  }
 }
 
 /**

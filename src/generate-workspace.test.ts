@@ -494,9 +494,8 @@ test('the change summary reports a co-hosted file as written ONCE while both ent
       },
     ],
     agentsOutcome: null,
-    settingsDeclinedDiagnostics: [],
     settingsArrayMergeDeclined: [],
-    settingsArrayMergeDatetimeDeclined: [],
+    diagnostics: [],
   }
 
   const changes = collectChanges(applied)
