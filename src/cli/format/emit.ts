@@ -1,25 +1,25 @@
 import path from 'node:path'
 
-import { list } from '../list.ts'
-import { listSkills } from '../skills/list-skills.ts'
-import type { ListSkillsResult } from '../skills/list-skills.ts'
-import { siblingGeneratedPath } from '../paths.ts'
+import { list } from '../../list.ts'
+import { listSkills } from '../../skills/list-skills.ts'
+import type { ListSkillsResult } from '../../skills/list-skills.ts'
+import { siblingGeneratedPath } from '../../paths.ts'
 import {
   foreignLockVersionText,
   readLock,
   unreadableLockRefusal,
-} from '../lock.ts'
-import { formatInstructionListText } from '../format/instruction-list.ts'
-import { formatSkillsListText } from '../format/skills-list.ts'
+} from '../../lock.ts'
+import { formatInstructionListText } from './instruction-list.ts'
+import { formatSkillsListText } from './skills-list.ts'
 import {
   buildGenerateReport,
   formatGenerateReportText,
-} from '../format/generate-report.ts'
-import { formatCleanReportText } from '../format/clean-report.ts'
-import { emitDiagnostics } from '../format/diagnostics.ts'
-import { inheritedConfigWarnings } from '../generate.ts'
-import type { GenerateReportData } from '../generate-workspace.ts'
-import type { CleanResult } from '../clean.ts'
+} from './generate-report.ts'
+import { formatCleanReportText } from './clean-report.ts'
+import { emitDiagnostics } from './diagnostics.ts'
+import { inheritedConfigWarnings } from '../../generate.ts'
+import type { GenerateReportData } from '../../generate-workspace.ts'
+import type { CleanResult } from '../../clean.ts'
 
 /**
  * Resolves the effective output format: an explicit `--json`/`--text` wins,

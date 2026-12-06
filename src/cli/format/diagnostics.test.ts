@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 
-import { error, hasErrors, warning } from '../diagnostics.ts'
-import type { Diagnostic } from '../diagnostics.ts'
-import { makeStyler } from '../cli/tui/style.ts'
+import { error, hasErrors, warning } from '../../diagnostics.ts'
+import type { Diagnostic } from '../../diagnostics.ts'
+import { makeStyler } from '../tui/style.ts'
 import { formatDiagnostics, formatVerdict } from './diagnostics.ts'
 
 // A no-color styler resolves to identity, so the footer asserts as plain text;

@@ -1,5 +1,5 @@
 import { UserFacingError } from '../user-facing-error.ts'
-import { formatUserFacingError } from '../format/diagnostics.ts'
+import { formatUserFacingError } from './format/diagnostics.ts'
 
 /**
  * The process exit codes the CLI uses. A value object (const object plus union

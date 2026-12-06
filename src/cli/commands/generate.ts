@@ -5,9 +5,9 @@ import type { CliContext } from '../context.ts'
 import {
   emitDiagnostics,
   formatUserFacingError,
-} from '../../format/diagnostics.ts'
+} from '../format/diagnostics.ts'
 import { generateWorkspace } from '../../generate-workspace.ts'
-import { emitGenerateReport } from '../format.ts'
+import { emitGenerateReport } from '../format/emit.ts'
 
 /** Resolves config and materializes every managed surface. */
 function run(ctx: CliContext): number {

@@ -1,7 +1,7 @@
 import { configContractDiagnostics } from '../generate.ts'
 import { hasErrors } from '../diagnostics.ts'
-import { emitDiagnostics } from '../format/diagnostics.ts'
-import { buildSurfaceInputs } from '../generate-workspace.ts'
+import { emitDiagnostics } from './format/diagnostics.ts'
+import { buildSurfaceInputs } from '../surface-inputs.ts'
 import type { SkillGeneratorOptions } from '../skills/generate-skills.ts'
 
 /**

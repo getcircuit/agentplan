@@ -3,7 +3,7 @@ import type {
   CleanArtifactReport,
   CleanOwnedEntryReport,
   CleanResult,
-} from '../clean.ts'
+} from '../../clean.ts'
 import { stdoutColor } from './colors.ts'
 import type { StyleTextStyle } from './colors.ts'
 

@@ -1,27 +1,21 @@
 import { UserFacingError } from './user-facing-error.ts'
-import fs from 'node:fs'
 import path from 'node:path'
 
 import { generate, resolvedConfigDiagnostics } from './generate.ts'
 import type { GenerateResult } from './generate.ts'
 import type { UserConfig } from './user-config-contract.ts'
-import { parseUserConfig } from './config-shape.ts'
 import { readInheritedConfig } from './declared-config.ts'
 import type { InheritedConfig } from './declared-config.ts'
-import {
-  computeResolvedSkillsAndSchema,
-  generateSkills,
-} from './skills/generate-skills.ts'
-import type {
-  GenerateResult as SkillGenerateResult,
-  ShadowedSkill,
-  SkillGeneratorOptions,
-  SkillLockEntry,
-} from './skills/generate-skills.ts'
+import { generateSkills } from './skills/generate-skills.ts'
+import type { GenerateResult as SkillGenerateResult } from './skills/generate-skills.ts'
 import { generateCustomAgents } from './custom-agents/index.ts'
 import type { CustomAgentsResult } from './custom-agents/index.ts'
 import { applyGenerateOutputs, applySkillOutputs } from './apply.ts'
-import { readLockOwnedArtifacts } from './lock.ts'
+import {
+  buildSurfaceInputs,
+  readUserConfigForSurfaces,
+} from './surface-inputs.ts'
+import type { SurfaceInputs } from './surface-inputs.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { ApplyResult } from './apply.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
@@ -29,7 +23,6 @@ import { buildHarnessFilesOutputs } from './harness-files-outputs.ts'
 import type { HarnessFilesOutputs as HarnessFilesSurface } from './harness-files-outputs.ts'
 import { buildSettingsOutputs } from './settings/settings-outputs.ts'
 import type { SettingsOutputs as SettingsSurface } from './settings/settings-outputs.ts'
-import { parseJsonc } from './validation.ts'
 import { hasErrors } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
@@ -93,113 +86,6 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
   }
 
   return changes
-}
-
-/**
- * The single place that marshals a parsed agentplan config into the typed inputs
- * every surface generator consumes. Both the CLI and the dashboard route through
- * here, so there is exactly one reader of `sources.skills`,
- * `sources.customAgents`, `extends`, `skills`, and the prior lock state. Returns
- * null when there is no config; the generators never touch the filesystem for
- * config themselves.
- */
-type SurfaceInputs = {
-  rootDir: string
-  config: UserConfig
-  /** The `extends` bases, loaded once for every surface. */
-  inherited: InheritedConfig
-  skillOptions: SkillGeneratorOptions
-  customAgentsSources: string[] | undefined
-  previousArtifacts: OwnedArtifact[]
-}
-
-/**
- * Reads + validates the user config file. The fallback for direct callers
- * (the skills-only fast path) that do not thread a shared snapshot; the full
- * generate path reads once in `generateWorkspace` and passes the parsed config
- * in instead. Returns null when the file is absent and throws a
- * `UserFacingError` for an unreadable file, malformed JSONC or an invalid shape, so read-only
- * callers can degrade on one error type.
- */
-function readUserConfigForSurfaces(resolvedPath: string): UserConfig | null {
-  if (!fs.existsSync(resolvedPath)) return null
-  let text: string
-  let raw: unknown
-
-  try {
-    text = fs.readFileSync(resolvedPath, 'utf8')
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-
-    throw new UserFacingError(
-      `cannot read agentplan config ${resolvedPath}\n${reason}`,
-    )
-  }
-
-  try {
-    raw = parseJsonc<unknown>(text)
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
-    throw new UserFacingError(
-      `invalid agentplan config in ${resolvedPath}\n${error.message}`,
-    )
-  }
-
-  const { config, diagnostics } = parseUserConfig(raw)
-
-  if (config === null) {
-    const summary = diagnostics.map((d) => d.summary).join('\n')
-
-    throw new UserFacingError(
-      `invalid agentplan config in ${resolvedPath}\n${summary}`,
-    )
-  }
-
-  return config
-}
-
-/**
- * Marshals surface inputs from a config. When `config` is provided it is used
- * verbatim (the shared single-read snapshot from `generateWorkspace`); when
- * omitted, the file is read here. `previousArtifacts`, when provided, are the
- * prior ownership records `generate` already planned against; when omitted,
- * the records of a current sibling lock are read here.
- */
-function buildSurfaceInputs(
-  configPath: string,
-  overrides?: {
-    dryRun?: boolean
-    config?: UserConfig
-    inherited?: InheritedConfig
-    previousArtifacts?: OwnedArtifact[]
-  },
-): SurfaceInputs | null {
-  const resolved = path.resolve(configPath)
-  const config =
-    overrides?.config ?? readUserConfigForSurfaces(resolved) ?? undefined
-
-  if (!config) return null
-  const rootDir = path.dirname(resolved)
-  const inherited =
-    overrides?.inherited ?? readInheritedConfig(rootDir, config.extends)
-  const previousArtifacts =
-    overrides?.previousArtifacts ?? readLockOwnedArtifacts(resolved)
-
-  return {
-    rootDir,
-    config,
-    inherited,
-    skillOptions: {
-      rootDir,
-      sources: config.sources?.skills,
-      skills: config.skills ?? {},
-      inherited: inherited.layer,
-      previousArtifacts,
-      dryRun: overrides?.dryRun,
-    },
-    customAgentsSources: config.sources?.customAgents,
-    previousArtifacts,
-  }
 }
 
 /**
@@ -705,99 +591,9 @@ function generateSkillsWorkspace({
   }
 }
 
-/**
- * The read side of the shared skill compute: recomputes the resolved skill
- * inventory purely from config + on-disk sources, with NO filesystem writes and
- * NO runtime materialization. `list` and `doctor` read this. The lock persists
- * no skills snapshot, so this recompute is the only per-skill authority, and its
- * facts and counts always match what `generate` would decide.
- *
- * The three outcomes are distinct so callers never conflate them:
- * - `no-config`: the config file is absent (`list` returns null; nothing to show).
- * - `invalid-config`: the config is present but cannot be resolved — either its
- *   SHAPE is malformed (`buildSurfaceInputs` threw the workspace
- *   `UserFacingError`) or a valid-shape config fails resolution on a bad
- *   preference or an unresolvable `file:` pin (`computeResolvedSkillsAndSchema`
- *   threw the skills `UserFacingError`). Read-only callers (`list`, `doctor`)
- *   degrade gracefully instead of crashing; the underlying error itself is
- *   surfaced by the dedicated config validators.
- * - `computed`: the config is present; `skills` holds the resolved inventory
- *   (possibly empty when the config discovers no sources — a valid state, not an error).
- *   `skillsProperty` is the canonical `properties.skills` the schema doctor
- *   compares the on-disk `agentplan.schema.json` against — the exact object
- *   `generate` would write, so schema-autocomplete drift is judged against the
- *   generator's own output rather than a re-derived key set.
- */
-type ComputeResolvedSkillsResult =
-  | { kind: 'no-config' }
-  | {
-      kind: 'invalid-config'
-      message: string
-      // `config-shape`: a shape-invalid config, found while reading it.
-      // Doctor already reports these via validateUserSkills, so it skips them.
-      // `skills-config`: a resolvable-shape config with a bad skills preference
-      // such as an unresolvable `file:` pin, found while resolving skills. Only
-      // compute/generate surfaces it, so doctor must emit it or it stays silent.
-      reason: 'config-shape' | 'skills-config'
-    }
-  | {
-      kind: 'computed'
-      skills: SkillLockEntry[]
-      shadowed: ShadowedSkill[]
-      skillsProperty: Record<string, unknown>
-      runtimeDiagnostics: Diagnostic[]
-    }
-
-function computeResolvedSkillsWorkspace({
-  configPath,
-}: {
-  configPath: string
-}): ComputeResolvedSkillsResult {
-  // Read-only callers must not crash on user input, so a UserFacingError from
-  // either step becomes `invalid-config`, and the step that threw decides the
-  // reason. Anything else is a real bug and rethrows.
-  let inputs: SurfaceInputs | null
-
-  try {
-    inputs = buildSurfaceInputs(path.resolve(configPath))
-  } catch (error) {
-    if (!(error instanceof UserFacingError)) throw error
-
-    return {
-      kind: 'invalid-config',
-      message: error.message,
-      reason: 'config-shape',
-    }
-  }
-
-  if (!inputs) return { kind: 'no-config' }
-
-  try {
-    // ONE resolveSkills pass backs both the resolved inventory and the schema
-    // fragment, so the two facts a doctor/list recompute exposes cannot
-    // disagree if sources change mid-run. It throws for a skills preference
-    // that cannot be resolved, such as a `file:` pin to a missing folder.
-    return {
-      kind: 'computed',
-      ...computeResolvedSkillsAndSchema(inputs.skillOptions),
-    }
-  } catch (error) {
-    if (!(error instanceof UserFacingError)) throw error
-
-    return {
-      kind: 'invalid-config',
-      message: error.message,
-      reason: 'skills-config',
-    }
-  }
-}
-
 export {
   generateWorkspace,
   generateSkillsWorkspace,
-  computeResolvedSkillsWorkspace,
-  type ComputeResolvedSkillsResult,
-  buildSurfaceInputs,
   buildSkillOutputs,
   buildCustomAgentsResult,
   collectChanges,
@@ -805,5 +601,4 @@ export {
   type GenerateReportData,
   type GenerateDryRunPlans,
   type GenerateWorkspaceResult,
-  type SurfaceInputs,
 }

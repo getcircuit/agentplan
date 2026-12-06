@@ -34,7 +34,6 @@ import fs from 'node:fs'
 
 import * as v from '../vendor/valibot.mjs'
 
-import type { SettingsEntry } from '../declared-config.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { error as diagError, warning as diagWarning } from '../diagnostics.ts'
 import { readNativeSource } from '../native-source.ts'
@@ -288,6 +287,33 @@ function readFragment(
  * The returned `effective` list is in the deterministic order the surviving
  * `(to, key)` pairs were first bound during the fold.
  */
+/**
+ * One declared `sources.settings` entry, tagged with the id of the config layer
+ * it came from (a base's path, or `"self"` for the top-level config). Three
+ * forms, and `keys` and `drop` never coexist:
+ * - `{ from, to }` materializes and owns EVERY top-level key of the fragment;
+ * - `{ from, to, keys: [...] }` narrows owning to that subset;
+ * - `{ to, drop: [...] }` is a per-key tombstone: stop inheriting exactly the
+ *   keys named in `drop`.
+ * `keys` is materialize-only (valid only alongside `from`) and narrows what an
+ * entry OWNS; `drop` carries the keys a tombstone drops. `to` is the destination
+ * config file and is always required. Structural only: the reserved-key /
+ * non-scalar / keys-xor-drop rules live in the resolver, so `from`, `keys`, and
+ * `drop` pass through as declared. Both `keys` and `drop` are preserved RAW
+ * (`unknown`, ANY type): a malformed value (a non-array, an array with a
+ * non-string member, or the removed `"*"` wildcard) is NOT normalized away here,
+ * because it carries the ownership/drop identity, so it must reach the resolver
+ * to be rejected loud rather than silently vanish into a live own-all or a live
+ * tombstone.
+ */
+type SettingsEntry = {
+  to: string
+  from?: string
+  keys?: unknown
+  drop?: unknown
+  layer: string
+}
+
 function resolveSettings(
   entries: SettingsEntry[],
   rootDir: string,
@@ -675,4 +701,4 @@ function duplicateKeyDiagnostic(entry: SettingsEntry, key: string): Diagnostic {
 }
 
 export { resolveSettings, settingsEntriesSchema }
-export type { ResolvedSetting }
+export type { ResolvedSetting, SettingsEntry }

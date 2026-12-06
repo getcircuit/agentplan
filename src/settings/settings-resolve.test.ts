@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
-import type { SettingsEntry } from '../declared-config.ts'
+import type { SettingsEntry } from './settings-resolve.ts'
 import * as v from '../vendor/valibot.mjs'
 import { resolveSettings, settingsEntriesSchema } from './settings-resolve.ts'
 import { SETTINGS_TARGETS } from './settings-targets.ts'

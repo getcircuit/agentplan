@@ -3,7 +3,6 @@ import path from 'node:path'
 
 import * as v from '../vendor/valibot.mjs'
 
-import type { SourceBucket } from '../declared-config.ts'
 import { normalizedRelativePath } from '../paths.ts'
 import { compilePathMatcher } from '../source-glob.ts'
 
@@ -67,11 +66,14 @@ function skillFrontmatterProblems(
   })
 }
 
-/** The user-declared skill sources: both buckets, optional (the user may omit either). */
-type SkillSources = Partial<SourceBucket>
+/**
+ * The normalized skill sources: both buckets always present. Global roots link
+ * skills directly; scoped roots prefix each skill name with its folder.
+ */
+type ResolvedSources = { global: string[]; scoped: string[] }
 
-/** The normalized skill sources: both buckets always present. Same shape as the shared bucket. */
-type ResolvedSources = SourceBucket
+/** The user-declared skill sources: both buckets, optional (the user may omit either). */
+type SkillSources = Partial<ResolvedSources>
 
 /** Minimum context needed by shared helpers — both generator and validator provide this. */
 type SkillContext = {

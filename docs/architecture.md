@@ -26,7 +26,7 @@ One rule underlies the rest: agentplan changes a path only when its lock proves 
 ```text
 cli.ts                  CLI entry: parses argv, prints reports, sets exit codes
 src/
-  cli/, format/         command registry, argument parsing, report formatting
+  cli/                  command registry, argument parsing, report formatting
   agents/               one adapter per harness, plus contract.ts and index.ts
   artifacts/            surface-neutral engine: ledger, executor, entry strategies
   mcp/                  MCP validation, merge, per-entry planning
@@ -36,6 +36,7 @@ src/
   install/, update/     self-install, update and uninstall
   vendor/               committed bundles of jsonc-parser, smol-toml, valibot
   generate.ts           loads config and builds the plan
+  surface-inputs.ts     reads the config and its bases once for every surface
   generate-workspace.ts assembles every surface and applies it
   apply.ts              the write transaction and the lock write
   clean.ts, doctor.ts, list.ts

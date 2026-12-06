@@ -1,6 +1,6 @@
-import { detectCapabilities } from '../cli/tui/capabilities.ts'
-import { makeStyler } from '../cli/tui/style.ts'
-import type { Style } from '../cli/tui/style.ts'
+import { detectCapabilities } from '../tui/capabilities.ts'
+import { makeStyler } from '../tui/style.ts'
+import type { Style } from '../tui/style.ts'
 
 /** A styler argument: a single style or an array of styles. */
 export type StyleTextStyle = Style | Style[]

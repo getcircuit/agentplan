@@ -8,10 +8,10 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { applySkillOutputs } from './apply.ts'
 import { cleanWorkspace } from './clean.ts'
 import {
-  computeResolvedSkillsWorkspace,
   generateSkillsWorkspace,
   generateWorkspace,
 } from './generate-workspace.ts'
+import { computeResolvedSkillsWorkspace } from './skills/resolved-skills.ts'
 import * as sourceGuard from './guard-materializable-sources.ts'
 import * as customAgents from './custom-agents/generate.ts'
 import * as harnessFiles from './harness-files-outputs.ts'

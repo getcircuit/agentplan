@@ -14,8 +14,8 @@ import {
   emitDiagnostics,
   formatUserFacingError,
   formatVerdict,
-} from '../../format/diagnostics.ts'
-import { emitSkillsList } from '../format.ts'
+} from '../format/diagnostics.ts'
+import { emitSkillsList } from '../format/emit.ts'
 import { buildSkillGeneratorOptions, reportInvalidConfig } from '../inputs.ts'
 
 /** Regenerates skill schema, lock, and runtime surfaces, or plans the work on a dry run. */

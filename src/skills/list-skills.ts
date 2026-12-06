@@ -19,7 +19,7 @@ import {
   generatedProxyShapeMatches,
   generatedProxySkillFile,
 } from './runtime-skill-state.ts'
-import { computeResolvedSkillsWorkspace } from '../generate-workspace.ts'
+import { computeResolvedSkillsWorkspace } from './resolved-skills.ts'
 import type { ShadowedSkill } from './generate-skills.ts'
 import {
   missingLedgerRuntimeSkillNames,
