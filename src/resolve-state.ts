@@ -5,11 +5,7 @@ import { HARNESSES, harnessLabel } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import { readLockOwnedArtifacts } from './lock.ts'
 import { doctorOwnedEntriesOnDisk } from './artifacts/doctor.ts'
-import {
-  configLayer,
-  loadInheritedConfig,
-  normalizeExtends,
-} from './declared-config.ts'
+import { configLayer, loadInheritedConfig } from './declared-config.ts'
 import type { ConfigLayer } from './declared-config.ts'
 import { listCustomAgents } from './custom-agents/list-custom-agents.ts'
 import type { CustomAgentRow } from './custom-agents/list-custom-agents.ts'
@@ -954,7 +950,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   const customAgents = listCustomAgents({
     rootDir: repoRoot,
     sources: user.customAgentSources,
-    extends: normalizeExtends(userConfig.extends),
+    inherited,
     enabledHarnesses: enabled,
     previousArtifacts: lockArtifacts,
   })

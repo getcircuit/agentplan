@@ -39,6 +39,14 @@ export function repairSkill({
       'Run agentplan generate before repairing skills: the project ownership lock is missing or invalid. No files were moved.',
     )
   }
+  const baseErrors = inputs.inherited.diagnostics.filter(
+    (diagnostic) => diagnostic.severity === 'error',
+  )
+  if (baseErrors.length > 0) {
+    throw new UserFacingError(
+      `${baseErrors.map((diagnostic) => diagnostic.summary).join('\n')}\nNo files were moved.`,
+    )
+  }
   const options = inputs.skillOptions
   const skills = computeResolvedSkills(options)
   const skill = skills.find(

@@ -434,6 +434,31 @@ function loadInheritedConfig(
   return merged
 }
 
+/**
+ * A config's `extends` bases, loaded once per command: the merged layer and
+ * every problem found while loading them, each at its own severity. A command
+ * reads it once and hands the layer to every surface, so the bases are read
+ * once and their problems reported once.
+ */
+type InheritedConfig = {
+  layer: ConfigLayer
+  diagnostics: Diagnostic[]
+}
+
+/**
+ * Loads a config's `extends` bases. A base that is missing, malformed or
+ * rejected is reported in `diagnostics` and left out of the layer.
+ */
+function readInheritedConfig(
+  rootDir: string,
+  extendsValue: unknown,
+): InheritedConfig {
+  const diagnostics: Diagnostic[] = []
+  const layer = loadInheritedConfig(rootDir, extendsValue, diagnostics)
+
+  return { layer, diagnostics }
+}
+
 /** The diagnostic code for each problem a skill preference can have. */
 const skillProblemCode: Record<SkillPreferenceProblem, Diagnostic['code']> = {
   'unknown-prefix': 'skill-preference-unknown-prefix',
@@ -500,6 +525,7 @@ function baseValueDiagnostics(
 
 export {
   type ConfigLayer,
+  type InheritedConfig,
   type InstructionExclusion,
   type InstructionSource,
   type SettingsEntry,
@@ -511,4 +537,5 @@ export {
   normalizeExtends,
   normalizeInstructionBridges,
   readConfigFile,
+  readInheritedConfig,
 }

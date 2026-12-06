@@ -6,7 +6,8 @@ import { generate, resolvedConfigDiagnostics } from './generate.ts'
 import type { GenerateResult, UserConfigSnapshot } from './generate.ts'
 import type { UserConfig } from './user-config-contract.ts'
 import { parseUserConfig } from './config-shape.ts'
-import { loadInheritedConfig } from './declared-config.ts'
+import { readInheritedConfig } from './declared-config.ts'
+import type { InheritedConfig } from './declared-config.ts'
 import {
   computeResolvedSkillsAndSchema,
   generateSkills,
@@ -115,9 +116,11 @@ function collectChanges(applied: ApplyResult): GenerateChange[] {
  */
 type SurfaceInputs = {
   rootDir: string
+  config: UserConfig
+  /** The `extends` bases, loaded once for every surface. */
+  inherited: InheritedConfig
   skillOptions: SkillGeneratorOptions
   customAgentsSources: string[] | undefined
-  extends?: string | string[]
   previousArtifacts: OwnedArtifact[]
 }
 
@@ -178,6 +181,7 @@ function buildSurfaceInputs(
   overrides?: {
     dryRun?: boolean
     config?: UserConfig
+    inherited?: InheritedConfig
     previousArtifacts?: OwnedArtifact[]
   },
 ): SurfaceInputs | null {
@@ -187,21 +191,24 @@ function buildSurfaceInputs(
 
   if (!config) return null
   const rootDir = path.dirname(resolved)
+  const inherited =
+    overrides?.inherited ?? readInheritedConfig(rootDir, config.extends)
   const previousArtifacts =
     overrides?.previousArtifacts ?? readLockOwnedArtifacts(resolved)
 
   return {
     rootDir,
+    config,
+    inherited,
     skillOptions: {
       rootDir,
       sources: config.sources?.skills,
       skills: config.skills ?? {},
-      extends: config.extends,
+      inherited: inherited.layer,
       previousArtifacts,
       dryRun: overrides?.dryRun,
     },
     customAgentsSources: config.sources?.customAgents,
-    extends: config.extends,
     previousArtifacts,
   }
 }
@@ -213,17 +220,21 @@ function buildSurfaceInputs(
 function validateGenerationInputs(
   configPath: string,
   config: UserConfig,
+  inherited: InheritedConfig,
 ): Diagnostic[] {
   const rootDir = path.dirname(configPath)
-  const diagnostics: Diagnostic[] = []
+  const diagnostics: Diagnostic[] = [...inherited.diagnostics]
 
-  loadInheritedConfig(rootDir, config.extends, diagnostics)
   if (hasErrors(diagnostics)) return diagnostics
 
-  diagnostics.push(...resolvedConfigDiagnostics(configPath, config))
+  diagnostics.push(
+    ...resolvedConfigDiagnostics(configPath, config, inherited.layer),
+  )
   if (hasErrors(diagnostics)) return diagnostics
 
-  diagnostics.push(...guardMaterializableSources(rootDir, config))
+  diagnostics.push(
+    ...guardMaterializableSources(rootDir, config, inherited.layer),
+  )
 
   return diagnostics
 }
@@ -259,7 +270,7 @@ function buildCustomAgentsResult(
   return generateCustomAgents({
     rootDir: inputs.rootDir,
     sources: inputs.customAgentsSources,
-    extends: inputs.extends,
+    inherited: inputs.inherited.layer,
     enabledHarnesses: result.enabledHarnesses,
     previousArtifacts: inputs.previousArtifacts,
   })
@@ -427,8 +438,16 @@ function generateWorkspace({
   // merged config (user + one-level extends) the surface generators do, so it
   // can reject a dangerous config before generate(), the skill generator, or
   // the custom-agents generator ever scan a source or plan a write.
-  if (userConfig) {
-    const overlapDiagnostics = validateGenerationInputs(resolved, userConfig)
+  const inherited = userConfig
+    ? readInheritedConfig(path.dirname(resolved), userConfig.extends)
+    : null
+
+  if (userConfig && inherited) {
+    const overlapDiagnostics = validateGenerationInputs(
+      resolved,
+      userConfig,
+      inherited,
+    )
 
     if (hasErrors(overlapDiagnostics)) {
       return {
@@ -439,9 +458,10 @@ function generateWorkspace({
     }
   }
 
-  const snapshot: UserConfigSnapshot = userConfig
-    ? { exists: true, config: userConfig }
-    : { exists: false }
+  const snapshot: UserConfigSnapshot =
+    userConfig && inherited
+      ? { exists: true, config: userConfig, inherited }
+      : { exists: false }
 
   let result: GenerateResult
 
@@ -464,6 +484,7 @@ function generateWorkspace({
     ? buildSurfaceInputs(resolved, {
         dryRun,
         config: userConfig,
+        inherited: inherited ?? undefined,
         previousArtifacts,
       })
     : null
@@ -501,6 +522,7 @@ function generateWorkspace({
       ? buildHarnessFilesOutputs({
           rootDir: surfaceInputs.rootDir,
           userConfig,
+          inherited: surfaceInputs.inherited.layer,
           previousArtifacts: surfaceInputs.previousArtifacts,
           enabledHarnesses: result.enabledHarnesses,
         })
@@ -515,6 +537,7 @@ function generateWorkspace({
       ? buildSettingsOutputs({
           rootDir: surfaceInputs.rootDir,
           userConfig,
+          inherited: surfaceInputs.inherited.layer,
           enabledHarnesses: result.enabledHarnesses,
           previousArtifacts: surfaceInputs.previousArtifacts,
         })
@@ -760,7 +783,12 @@ function generateSkillsWorkspace({
       }
     }
 
-    diagnostics.push(...validateGenerationInputs(resolved, config))
+    const inherited = readInheritedConfig(
+      path.dirname(resolved),
+      config.extends,
+    )
+
+    diagnostics.push(...validateGenerationInputs(resolved, config, inherited))
 
     if (hasErrors(diagnostics)) {
       return {
@@ -770,7 +798,7 @@ function generateSkillsWorkspace({
       }
     }
 
-    const inputs = buildSurfaceInputs(resolved, { config, dryRun })
+    const inputs = buildSurfaceInputs(resolved, { config, inherited, dryRun })
     const skillOutputs = inputs ? buildSkillOutputs(inputs) : null
 
     diagnostics.push(...(skillOutputs?.diagnostics ?? []))

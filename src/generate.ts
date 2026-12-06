@@ -15,9 +15,14 @@ import {
   mcpSurfaces,
 } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
-import { configLayer, loadInheritedConfig } from './declared-config.ts'
+import {
+  configLayer,
+  loadInheritedConfig,
+  readInheritedConfig,
+} from './declared-config.ts'
 import type {
   ConfigLayer,
+  InheritedConfig,
   InstructionExclusion,
   InstructionSource,
 } from './declared-config.ts'
@@ -86,7 +91,7 @@ type GeneratorOptions = {
 
 /** A user config read once and validated, or the marker that the file is absent. */
 type UserConfigSnapshot =
-  | { exists: true; config: UserConfig }
+  | { exists: true; config: UserConfig; inherited: InheritedConfig }
   | { exists: false }
 
 type GeneratorContext = {
@@ -331,10 +336,7 @@ function inheritedConfigDiagnostics(configPath: string): Diagnostic[] {
     return []
   }
 
-  const diagnostics: Diagnostic[] = []
-  loadInheritedConfig(ctx.rootDir, userConfig.extends, diagnostics)
-
-  return diagnostics
+  return readInheritedConfig(ctx.rootDir, userConfig.extends).diagnostics
 }
 
 /**
@@ -347,12 +349,12 @@ function inheritedConfigDiagnostics(configPath: string): Diagnostic[] {
 function resolvedConfigDiagnostics(
   configPath: string,
   userConfig: UserConfig,
+  inherited: ConfigLayer,
 ): Diagnostic[] {
   const ctx: GeneratorContext = {
     rootDir: path.dirname(path.resolve(configPath)),
     userConfigPath: path.resolve(configPath),
   }
-  const inherited = loadInheritedConfig(ctx.rootDir, userConfig.extends, [])
   const diagnostics: Diagnostic[] = []
   const harnesses = resolveRootHarnesses(
     inherited.harnesses,
@@ -407,12 +409,14 @@ function configContractDiagnostics(configPath: string): Diagnostic[] {
     return []
   }
 
-  const diagnostics: Diagnostic[] = []
+  const inherited = readInheritedConfig(ctx.rootDir, userConfig.extends)
 
-  loadInheritedConfig(ctx.rootDir, userConfig.extends, diagnostics)
-  if (hasErrors(diagnostics)) return diagnostics
+  if (hasErrors(inherited.diagnostics)) return inherited.diagnostics
 
-  return [...diagnostics, ...resolvedConfigDiagnostics(configPath, userConfig)]
+  return [
+    ...inherited.diagnostics,
+    ...resolvedConfigDiagnostics(configPath, userConfig, inherited.layer),
+  ]
 }
 
 /**
@@ -427,16 +431,20 @@ function inheritedConfigWarnings(configPath: string): Diagnostic[] {
   }))
 }
 
-function loadValidatedInheritedConfig(
-  ctx: GeneratorContext,
-  extendsValue: unknown,
+/**
+ * Returns the bases' layer for a writing command, adding the problems found
+ * loading them to `diagnostics`. Throws a UserFacingError naming each base
+ * that is missing, malformed or rejected.
+ */
+function validatedInheritedLayer(
+  inherited: InheritedConfig,
   diagnostics: Diagnostic[],
 ): ConfigLayer {
-  const inherited = loadInheritedConfig(ctx.rootDir, extendsValue, diagnostics)
+  diagnostics.push(...inherited.diagnostics)
 
-  if (hasErrors(diagnostics)) {
+  if (hasErrors(inherited.diagnostics)) {
     throw new UserFacingError(
-      `invalid agentplan extends config\n${diagnostics
+      `invalid agentplan extends config\n${inherited.diagnostics
         .filter((diagnostic) => diagnostic.severity === 'error')
         .map(
           (diagnostic) =>
@@ -446,7 +454,7 @@ function loadValidatedInheritedConfig(
     )
   }
 
-  return inherited
+  return inherited.layer
 }
 
 /**
@@ -741,9 +749,10 @@ function generate(options: GeneratorOptions): GenerateResult {
     existingConfig ??
     userConfigFromText(defaultConfigContent, ctx.userConfigPath)
 
-  const inherited = loadValidatedInheritedConfig(
-    ctx,
-    userConfig.extends,
+  const inherited = validatedInheritedLayer(
+    options.userConfigSnapshot?.exists
+      ? options.userConfigSnapshot.inherited
+      : readInheritedConfig(ctx.rootDir, userConfig.extends),
     diagnostics,
   )
 
@@ -874,12 +883,11 @@ function expectedInstructionContents(configPath: string): InstructionContents {
     userConfigPath: path.resolve(configPath),
   }
 
-  const diagnostics: Diagnostic[] = []
   const userConfig = loadUserConfig(ctx)
-  const inherited = loadValidatedInheritedConfig(
-    ctx,
-    userConfig.extends,
-    diagnostics,
+  // Doctor's config check already reports base warnings; keep only the stop.
+  const inherited = validatedInheritedLayer(
+    readInheritedConfig(ctx.rootDir, userConfig.extends),
+    [],
   )
 
   const resolved = resolveConfig(ctx, userConfig, inherited)
@@ -888,9 +896,8 @@ function expectedInstructionContents(configPath: string): InstructionContents {
     resolved.instructionSources,
     resolved.instructionExclusions,
   )
-  const contents = renderInstructions(plan)
 
-  return { ...contents, diagnostics: [...diagnostics, ...contents.diagnostics] }
+  return renderInstructions(plan)
 }
 
 function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {

@@ -11,6 +11,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
+import { emptyLayer } from './declared-config.ts'
 
 // The guard reads a user config's declared sources and rejects any that overlap
 // a path agentplan materializes (a harness bridge dir, a custom-agent output
@@ -36,7 +37,7 @@ type Sources = {
 }
 
 function guard(sources: Sources) {
-  return guardMaterializableSources(root, { sources })
+  return guardMaterializableSources(root, { sources }, emptyLayer())
 }
 
 function hasOverlap(diagnostics: ReturnType<typeof guard>): boolean {
@@ -190,23 +191,31 @@ test('an absolute targeted instruction glob that would read managed bridges is r
 })
 
 test('a bridge-only instruction glob that would read a harness-file output is rejected before it exists', () => {
-  const diagnostics = guardMaterializableSources(root, {
-    sources: {
-      instructions: [{ include: '.claude/*.md', harnesses: ['claude-code'] }],
-      harnessFiles: [{ from: 'source.md', to: '.claude/generated.md' }],
+  const diagnostics = guardMaterializableSources(
+    root,
+    {
+      sources: {
+        instructions: [{ include: '.claude/*.md', harnesses: ['claude-code'] }],
+        harnessFiles: [{ from: 'source.md', to: '.claude/generated.md' }],
+      },
     },
-  })
+    emptyLayer(),
+  )
 
   expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
 })
 
 test('a harness-file glob that would read the generated AGENTS.md is rejected', () => {
-  const diagnostics = guardMaterializableSources(root, {
-    sources: {
-      instructions: ['AGENTS.base.md'],
-      harnessFiles: [{ from: '*.md', to: '.claude/docs/' }],
+  const diagnostics = guardMaterializableSources(
+    root,
+    {
+      sources: {
+        instructions: ['AGENTS.base.md'],
+        harnessFiles: [{ from: '*.md', to: '.claude/docs/' }],
+      },
     },
-  })
+    emptyLayer(),
+  )
 
   expect(
     diagnostics.some(
@@ -220,12 +229,16 @@ test('a harness-file glob that would read the generated AGENTS.md is rejected', 
 
 test('a harness-file glob outside every output is not a false positive', () => {
   expect(
-    guardMaterializableSources(root, {
-      sources: {
-        instructions: ['AGENTS.base.md'],
-        harnessFiles: [{ from: 'base/styles/**/*.md', to: '.claude/docs/' }],
+    guardMaterializableSources(
+      root,
+      {
+        sources: {
+          instructions: ['AGENTS.base.md'],
+          harnessFiles: [{ from: 'base/styles/**/*.md', to: '.claude/docs/' }],
+        },
       },
-    }),
+      emptyLayer(),
+    ),
   ).toEqual([])
 })
 
@@ -257,13 +270,17 @@ test('a fully disjoint config produces no overlap diagnostics', () => {
 // (`from == to`) is rejected pre-read. Otherwise the executor's semantic
 // self-heal would re-adopt a user's drifted owned key as an agentplan claim.
 test('a settings entry whose from equals its to is rejected as an overlap', () => {
-  const diagnostics = guardMaterializableSources(root, {
-    sources: {
-      settings: [
-        { from: 'opencode.json', to: 'opencode.json', keys: ['theme'] },
-      ],
+  const diagnostics = guardMaterializableSources(
+    root,
+    {
+      sources: {
+        settings: [
+          { from: 'opencode.json', to: 'opencode.json', keys: ['theme'] },
+        ],
+      },
     },
-  })
+    emptyLayer(),
+  )
 
   expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
 })
@@ -271,29 +288,37 @@ test('a settings entry whose from equals its to is rejected as an overlap', () =
 // The same from==to caught across a path-alias spelling, since both resolve to
 // one absolute path before comparison.
 test('a settings entry from==to is rejected even when the to is spelled differently', () => {
-  const diagnostics = guardMaterializableSources(root, {
-    sources: {
-      settings: [
-        { from: 'opencode.json', to: './opencode.json', keys: ['theme'] },
-      ],
+  const diagnostics = guardMaterializableSources(
+    root,
+    {
+      sources: {
+        settings: [
+          { from: 'opencode.json', to: './opencode.json', keys: ['theme'] },
+        ],
+      },
     },
-  })
+    emptyLayer(),
+  )
 
   expect(diagnostics.some((d) => d.code === 'source-output-overlap')).toBe(true)
 })
 
 test('a settings entry with a disjoint fragment and target is clean', () => {
-  const diagnostics = guardMaterializableSources(root, {
-    sources: {
-      settings: [
-        {
-          from: 'base/opencode.keys.json',
-          to: 'opencode.json',
-          keys: ['theme'],
-        },
-      ],
+  const diagnostics = guardMaterializableSources(
+    root,
+    {
+      sources: {
+        settings: [
+          {
+            from: 'base/opencode.keys.json',
+            to: 'opencode.json',
+            keys: ['theme'],
+          },
+        ],
+      },
     },
-  })
+    emptyLayer(),
+  )
 
   expect(diagnostics).toEqual([])
 })

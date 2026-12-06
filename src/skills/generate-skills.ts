@@ -5,7 +5,7 @@ import path from 'node:path'
 import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { hasErrors, warning as diagWarning } from '../diagnostics.ts'
-import { loadInheritedConfig } from '../declared-config.ts'
+import type { ConfigLayer } from '../declared-config.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import {
   emptySkillRuntimePlan,
@@ -66,8 +66,12 @@ type GeneratorOptions = {
    * object; each key and value is checked before use.
    */
   skills: unknown
-  /** Base config paths to resolve (extends chain). */
-  extends?: string | string[]
+  /**
+   * The config's `extends` bases, loaded once by the command. Their skill
+   * roots and preferences come first; problems loading them are the
+   * command's to report, so this pipeline never reports them again.
+   */
+  inherited: ConfigLayer
   /**
    * Previous ownership ledger entries from the lock's artifacts section. This
    * is the sole source of truth for discovering and reconciling stale runtime
@@ -871,18 +875,15 @@ function userSchemaWildcardProperties(
  * {@link mergeSkillPreferences}. Package paths named by `file:<path>`
  * preferences are added as global sources so the pointed-to skill is
  * discovered without a separate sources entry. Preferences are not validated
- * here. A missing or malformed base is reported into `diagnostics` when given.
+ * here.
  */
 function mergedSkillPolicy(
-  rootDir: string,
+  inherited: ConfigLayer,
   user: {
     sources?: unknown
     skills: Record<string, unknown>
-    extends?: unknown
   },
-  diagnostics?: Diagnostic[],
 ): { sources: ResolvedSources; skills: Record<string, unknown> } {
-  const inherited = loadInheritedConfig(rootDir, user.extends, diagnostics)
   const skills = mergeSkillPreferences(inherited.skills, user.skills)
   const sources = mergeSources(
     mergeSources(normalizeSources(inherited.skillSources), user.sources),
@@ -894,21 +895,16 @@ function mergedSkillPolicy(
 
 /**
  * Resolves the workspace policy from {@link mergedSkillPolicy} and validates
- * the merged preferences. A missing or malformed base is an error diagnostic:
- * generation stops on it, and read-only inventory callers show the skills that
- * remain.
+ * the merged preferences.
  */
 function resolvePolicy(
-  ctx: GeneratorContext,
   options: GeneratorOptions,
   userSkills: Record<string, unknown>,
-  diagnostics: Diagnostic[],
 ): ResolvedPolicy {
-  const merged = mergedSkillPolicy(
-    ctx.rootDir,
-    { sources: options.sources, skills: userSkills, extends: options.extends },
-    diagnostics,
-  )
+  const merged = mergedSkillPolicy(options.inherited, {
+    sources: options.sources,
+    skills: userSkills,
+  })
 
   return {
     sources: merged.sources,
@@ -918,16 +914,11 @@ function resolvePolicy(
 
 /** Returns the resolved source directory paths after merging base and user config. */
 function resolvedSourcesFromConfig(options: GeneratorOptions): string[] {
-  const ctx: GeneratorContext = {
-    rootDir: path.resolve(options.rootDir),
-    runtimeSkillsRoot: runtimeSkillsRoot(options.rootDir),
-  }
-
   // The config read guarantees an object, and the merged preferences are
   // checked inside resolvePolicy, which is the check this read needs.
   const userSkills = isRecord(options.skills) ? options.skills : {}
 
-  return allSourcePaths(resolvePolicy(ctx, options, userSkills, []).sources)
+  return allSourcePaths(resolvePolicy(options, userSkills).sources)
 }
 
 /** Maps one resolved entry to its lock/inventory shape. Pure. */
@@ -972,7 +963,7 @@ function resolveSkills(options: GeneratorOptions): ResolvedSkills {
 
   const userSkills = validateSkillPreferences(options.skills)
   appendFilePreferenceSelectorWarnings(userSkills, diagnostics)
-  const policy = resolvePolicy(ctx, options, userSkills, diagnostics)
+  const policy = resolvePolicy(options, userSkills)
 
   const discovered = discoverSkills({ ctx, policy })
   const sourceEntries = resolveSkillEntries({ ctx, discovered, diagnostics })

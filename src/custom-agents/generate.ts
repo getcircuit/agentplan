@@ -6,7 +6,7 @@
 import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { emptyOperations } from '../artifacts/materialize.ts'
-import { loadInheritedConfig } from '../declared-config.ts'
+import type { ConfigLayer } from '../declared-config.ts'
 import { hasErrors } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { detectSourceOutputOverlaps } from './overlap-guard.ts'
@@ -19,12 +19,11 @@ type CustomAgentsGeneratorOptions = {
   rootDir: string
   sources: CustomAgentSources | undefined
   /**
-   * The user config's `extends` chain. Custom-agent sources declared by an
-   * extended base (e.g. the neutral default's `.agents/agents`) must flow in
-   * exactly like instruction and skill sources do, so a user config that only
-   * `extends` a base still resolves the base's sources (fix #4).
+   * The `extends` bases the command loaded. Their custom-agent sources come
+   * before the user's, so a config that only `extends` a base still resolves
+   * the base's agents.
    */
-  extends?: string | string[]
+  inherited: ConfigLayer
   /**
    * The resolved enabled-harness set (resolveHarnessGate: explicit-enabled
    * included, explicit-disabled excluded). Both the surface gate and the reader
@@ -47,22 +46,12 @@ type CustomAgentsGeneratorOptions = {
  * deduped, so configuring it explicitly does not double it. Because it flows
  * through the merged source set, the overlap guard and the flat scanner cover it
  * automatically. The result is therefore always a non-empty list.
- * Generation supplies a diagnostics sink to reject unavailable bases; read-only
- * callers may omit it to inspect the sources that remain available.
  */
 function mergeCustomAgentSources(
-  rootDir: string,
-  extendsValue: string | string[] | undefined,
+  inherited: ConfigLayer,
   userSources: CustomAgentSources | undefined,
-  diagnostics?: Diagnostic[],
 ): CustomAgentSources {
-  const inherited = loadInheritedConfig(
-    rootDir,
-    extendsValue,
-    diagnostics,
-  ).customAgentSources
-
-  const configured = [...inherited, ...(userSources ?? [])]
+  const configured = [...inherited.customAgentSources, ...(userSources ?? [])]
 
   return [
     IMPLICIT_CUSTOM_AGENT_SOURCE,
@@ -87,10 +76,8 @@ function generateCustomAgents(
 ): CustomAgentsResult {
   const diagnostics: Diagnostic[] = []
   const mergedSources = mergeCustomAgentSources(
-    options.rootDir,
-    options.extends,
+    options.inherited,
     options.sources,
-    diagnostics,
   )
 
   // Safety gate (runs before any scan or plan): a configured SOURCE dir must

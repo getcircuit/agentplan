@@ -28,7 +28,7 @@ import { hashText, isRecord, parseJsonc } from './validation.ts'
 import { markerOwnedPackageHash } from './managed-packages.ts'
 import { buildHarnessBridges, list } from './list.ts'
 import type { HarnessBridgeEntry, HarnessListEntry } from './list.ts'
-import { loadInheritedConfig } from './declared-config.ts'
+import { loadInheritedConfig, readInheritedConfig } from './declared-config.ts'
 import { SETTINGS_OWNED_ENTRIES_LEDGER_PREFIX } from './settings/settings-owned-entry.ts'
 import {
   error as diagError,
@@ -1036,12 +1036,12 @@ function doctorConfig(
   diagnostics.push(...parsed.diagnostics)
   if (!parsed.config) return { userConfig, canPlan: false, diagnostics }
 
-  const contractDiagnostics: Diagnostic[] = []
+  const inherited = readInheritedConfig(rootDir, parsed.config.extends)
+  const contractDiagnostics: Diagnostic[] = [...inherited.diagnostics]
 
-  loadInheritedConfig(rootDir, parsed.config.extends, contractDiagnostics)
   if (!hasErrors(contractDiagnostics)) {
     contractDiagnostics.push(
-      ...resolvedConfigDiagnostics(configPath, parsed.config),
+      ...resolvedConfigDiagnostics(configPath, parsed.config, inherited.layer),
     )
   }
   diagnostics.push(...contractDiagnostics)
@@ -1053,7 +1053,11 @@ function doctorConfig(
   // A configured source must never overlap a materialized output path. Doctor
   // checks this before the lock, schema, AGENTS.md and bridge checks, which all
   // assume sources and outputs are disjoint.
-  const guardDiagnostics = guardMaterializableSources(rootDir, userConfig)
+  const guardDiagnostics = guardMaterializableSources(
+    rootDir,
+    userConfig,
+    inherited.layer,
+  )
 
   diagnostics.push(...guardDiagnostics)
 

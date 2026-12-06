@@ -16,11 +16,8 @@
 
 import path from 'node:path'
 
-import {
-  configLayer,
-  loadInheritedConfig,
-  mergeLayers,
-} from './declared-config.ts'
+import { configLayer, mergeLayers } from './declared-config.ts'
+import type { ConfigLayer } from './declared-config.ts'
 import { customAgentSourceGuardTargets } from './custom-agents/sources.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveInstructionPath } from './instructions.ts'
@@ -128,24 +125,9 @@ function fileSourceCandidates(
  */
 function declaredSourceCandidates(
   rootDir: string,
-  userConfig: unknown,
+  merged: ConfigLayer,
   outputRelativePaths: string[],
 ): LabeledCandidate[] {
-  // The declared sources are the user config's own `sources` merged with those
-  // it inherits via `extends` (one level, same as the surface generators). The
-  // earlier version read only `loadInheritedConfig(rootDir, undefined)` — the
-  // empty base layer — so a source declared directly in the user config (the
-  // normal case, e.g. `sources.skills.global`) was never checked and the guard
-  // silently passed. Read the same merged config the generate pipeline does.
-  const extendsValue =
-    typeof userConfig === 'object' && userConfig !== null
-      ? (userConfig as Record<string, unknown>).extends
-      : undefined
-  const merged = mergeLayers(
-    loadInheritedConfig(rootDir, extendsValue),
-    configLayer(userConfig ?? {}),
-  )
-
   return [
     ...merged.skillSources.global.flatMap((pattern) =>
       directorySourceCandidates(rootDir, 'skills.global', pattern),
@@ -197,12 +179,12 @@ function declaredSourceCandidates(
  */
 function harnessFileGuardCandidates(
   rootDir: string,
-  userConfig: unknown,
+  merged: ConfigLayer,
 ): {
   sources: Array<{ label: string; sourcePath: string }>
   outputs: LabeledCandidate[]
 } {
-  const { effective } = resolveEffectiveHarnessFiles(rootDir, userConfig)
+  const { effective } = resolveEffectiveHarnessFiles(merged)
 
   return {
     sources: effective.map((entry) => ({
@@ -234,17 +216,8 @@ function harnessFileGuardCandidates(
  */
 function settingsGuardCandidates(
   rootDir: string,
-  userConfig: unknown,
+  merged: ConfigLayer,
 ): { sources: LabeledCandidate[]; outputs: LabeledCandidate[] } {
-  const extendsValue =
-    typeof userConfig === 'object' && userConfig !== null
-      ? (userConfig as { extends?: unknown }).extends
-      : undefined
-  const merged = mergeLayers(
-    loadInheritedConfig(rootDir, extendsValue),
-    configLayer(userConfig ?? {}),
-  )
-
   const sources: LabeledCandidate[] = []
   const outputs: LabeledCandidate[] = []
 
@@ -280,8 +253,12 @@ function settingsGuardCandidates(
 function guardMaterializableSources(
   rootDir: string,
   userConfig: unknown,
+  inherited: ConfigLayer,
 ): Diagnostic[] {
   const resolvedRoot = path.resolve(rootDir)
+  // The bases' sources first, then the user's: the same merge every surface
+  // generator reads.
+  const merged = mergeLayers(inherited, configLayer(userConfig ?? {}))
   const universalSkillsRoot = runtimeSkillsRoot(resolvedRoot)
 
   // Drop any source that IS the universal skills root `.agents/skills` (or nested
@@ -292,8 +269,8 @@ function guardMaterializableSources(
   // collide with every bridge output on the second run. The exemption is lexical
   // (see isWithinUniversalSkillsRoot), so a bridge source like `.claude/skills`
   // is still rejected.
-  const native = harnessFileGuardCandidates(resolvedRoot, userConfig)
-  const settings = settingsGuardCandidates(resolvedRoot, userConfig)
+  const native = harnessFileGuardCandidates(resolvedRoot, merged)
+  const settings = settingsGuardCandidates(resolvedRoot, merged)
   const outputs = [
     ...materializedOutputs(resolvedRoot),
     ...native.outputs,
@@ -304,7 +281,7 @@ function guardMaterializableSources(
   )
 
   const sources = [
-    ...declaredSourceCandidates(resolvedRoot, userConfig, outputRelativePaths),
+    ...declaredSourceCandidates(resolvedRoot, merged, outputRelativePaths),
     ...native.sources.flatMap((source) =>
       fileSourceCandidates(
         resolvedRoot,

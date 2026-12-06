@@ -7,6 +7,7 @@ import type { HarnessId } from '../agents/contract.ts'
 import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { hasErrors } from '../diagnostics.ts'
 import { doctorCustomAgents } from './doctor-custom-agents.ts'
+import { emptyLayer } from '../declared-config.ts'
 
 const tempDirs: string[] = []
 
@@ -37,6 +38,7 @@ test('rejects a non-array sources.customAgents', () => {
   const root = tempRoot()
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: undefined,
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -55,6 +57,7 @@ test('rejects the removed object sources.customAgents shape', () => {
   const root = tempRoot()
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -72,6 +75,7 @@ test('flags a desired agent file not yet in the lock as needing generate', () =>
   writeAgent(root, 'scout')
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -94,6 +98,7 @@ test("an unclaimed file at an agent path is the user's: doctor warns and points 
 
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -123,6 +128,7 @@ test('flags an orphaned lock record whose source no longer resolves', () => {
 
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [stale],
@@ -144,6 +150,7 @@ test('reports the source-output overlap diagnostic', () => {
   const root = tempRoot()
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.claude/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [],
@@ -170,6 +177,7 @@ test('a synced surface (lock matches desired) reports no drift', () => {
 
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [locked],
@@ -207,6 +215,7 @@ test('an agent declaring launchable: true surfaces the afford notice and doctor 
 
   const result = doctorCustomAgents({
     rootDir: root,
+    inherited: emptyLayer(),
     sources: ['.agents/agents'],
     enabledHarnesses: enabled,
     previousArtifacts: [locked],

@@ -5,6 +5,10 @@ import type { SkillGeneratorOptions } from '../../src/skills/generate-skills.ts'
 import { materializeArtifacts } from '../../src/artifacts/materialize.ts'
 import { materializeManagedPackages } from '../../src/skills/runtime-artifacts.ts'
 import type { SkillRuntimePlan } from '../../src/skills/runtime-artifacts.ts'
+import { loadInheritedConfig } from '../../src/declared-config.ts'
+
+/** The base config every skill workspace fixture extends, relative to its root. */
+const skillBaseConfigPath = './agentplan.default.json'
 
 type GenerateResult = {
   runtime: SkillRuntimePlan
@@ -130,19 +134,18 @@ function createSkillWorkspace(options: CreateSkillWorkspaceOptions = {}) {
       skillSources === undefined
         ? basePolicy
         : { ...basePolicy, sources: { skills: skillSources } },
-    filePath: path.posix.join(repoRoot, './agentplan.default.json'),
+    filePath: path.posix.join(repoRoot, skillBaseConfigPath),
   })
 
-  // Build GeneratorOptions: user-level fields only.
-  // Sources from the base config are resolved via `extends` — no need
-  // to duplicate them here.
+  // Build GeneratorOptions: user-level fields plus the base layer the command
+  // would load from `extends`.
   const generatorOptions: SkillGeneratorOptions = {
     rootDir: repoRoot,
     sources: options.userSources,
     skills: {
       ...(options.userSkills as Record<string, SkillPreferenceValue>),
     },
-    extends: './agentplan.default.json',
+    inherited: loadInheritedConfig(repoRoot, skillBaseConfigPath),
   }
 
   return { options: generatorOptions, repoRoot }
@@ -158,4 +161,11 @@ function executePlans(result: GenerateResult, rootDir = '/workspace'): void {
   materializeArtifacts({ operations: result.runtime.operations, rootDir })
 }
 
-export { createSkillWorkspace, executePlans, writeJson, writeSkill, writeText }
+export {
+  createSkillWorkspace,
+  executePlans,
+  skillBaseConfigPath,
+  writeJson,
+  writeSkill,
+  writeText,
+}

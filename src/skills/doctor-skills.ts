@@ -12,6 +12,7 @@ import {
   staleLedgerRuntimeSkillNames,
 } from './runtime-drift.ts'
 import { mergedSkillPolicy } from './generate-skills.ts'
+import { loadInheritedConfig } from '../declared-config.ts'
 import {
   checkSkillPreferences,
   firstGenerationProblem,
@@ -154,10 +155,9 @@ function resolvePolicy(
   ctx: ValidatorContext,
   config: Record<string, unknown>,
 ): WorkspacePolicy {
-  return mergedSkillPolicy(ctx.rootDir, {
+  return mergedSkillPolicy(loadInheritedConfig(ctx.rootDir, config.extends), {
     sources: isPlainObject(config.sources) ? config.sources.skills : undefined,
     skills: isPlainObject(config.skills) ? config.skills : {},
-    extends: config.extends,
   })
 }
 

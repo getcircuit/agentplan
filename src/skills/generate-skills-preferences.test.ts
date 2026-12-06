@@ -25,6 +25,7 @@ import {
   executePlans,
   writeSkill,
 } from '#test/utils/skill-fixtures.ts'
+import { loadInheritedConfig, readInheritedConfig } from '../declared-config.ts'
 
 type SkillLockEntry = {
   enabled: boolean
@@ -419,7 +420,7 @@ test('extends resolves policy from pointed base file', () => {
     }),
   )
 
-  options.extends = 'custom/base.json'
+  options.inherited = loadInheritedConfig(repoRoot, 'custom/base.json')
 
   writeSkill({
     name: 'project-coding',
@@ -435,7 +436,7 @@ test('extends resolves policy from pointed base file', () => {
 })
 
 test('a base that lists skill roots directly under sources is rejected', () => {
-  const { options, repoRoot } = createSkillWorkspace({
+  const { repoRoot } = createSkillWorkspace({
     policy: { sources: { global: [], scoped: [] }, skills: {} },
   })
 
@@ -447,11 +448,11 @@ test('a base that lists skill roots directly under sources is rejected', () => {
       skills: { '*': 'enabled' },
     }),
   )
-  options.extends = 'custom/base.json'
+  const { diagnostics } = readInheritedConfig(repoRoot, 'custom/base.json')
 
-  expect(() => generateWithInventory(options)).toThrow(
-    /unknown key: sources\.global/,
-  )
+  expect(
+    diagnostics.map((diagnostic) => diagnostic.summary).join('\n'),
+  ).toMatch(/unknown key: sources\.global/)
 })
 
 test('extends array merges multiple base configs left-to-right', () => {
@@ -475,7 +476,10 @@ test('extends array merges multiple base configs left-to-right', () => {
     JSON.stringify({ skills: { 'project-debug': 'disabled' } }),
   )
 
-  options.extends = ['bases/common.json', 'bases/strict.json']
+  options.inherited = loadInheritedConfig(repoRoot, [
+    'bases/common.json',
+    'bases/strict.json',
+  ])
 
   writeSkill({
     name: 'project-coding',

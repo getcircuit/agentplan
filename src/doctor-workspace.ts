@@ -99,7 +99,15 @@ function doctorCustomAgentsForConfig(
   try {
     inputs = buildSurfaceInputs(configPath)
     if (!inputs) return { diagnostics: [] }
-    result = generate({ configPath, dryRun: true })
+    result = generate({
+      configPath,
+      dryRun: true,
+      userConfigSnapshot: {
+        exists: true,
+        config: inputs.config,
+        inherited: inputs.inherited,
+      },
+    })
   } catch {
     return { diagnostics: [] }
   }
@@ -107,7 +115,7 @@ function doctorCustomAgentsForConfig(
   return doctorCustomAgents({
     rootDir: inputs.rootDir,
     sources: inputs.customAgentsSources,
-    extends: inputs.extends,
+    inherited: inputs.inherited.layer,
     enabledHarnesses: result.enabledHarnesses,
     previousArtifacts: inputs.previousArtifacts,
     rawCustomAgentsSource: inputs.customAgentsSources,
