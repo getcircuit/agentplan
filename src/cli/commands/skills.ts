@@ -1,29 +1,22 @@
+import { UserFacingError } from '../../user-facing-error.ts'
 import { repairSkill } from '../../skills/repair-skill.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
 import { generateSkillsWorkspace } from '../../generate-workspace.ts'
-import {
-  UserFacingError as SkillUserFacingError,
-  resolvedSourcesFromConfig,
-  doctorSkills,
-} from '../../skills/index.ts'
+import { resolvedSourcesFromConfig } from '../../skills/generate-skills.ts'
 import { applyConfigEdit } from '../../config-pipeline.ts'
 import { hasErrors } from '../../diagnostics.ts'
-import { doctorConfig, doctorSkillsLock } from '../../doctor.ts'
+import { doctorSkillsWorkspace } from '../../doctor-workspace.ts'
 import {
   emitDiagnostics,
   formatUserFacingError,
   formatVerdict,
 } from '../../format/diagnostics.ts'
 import { emitSkillsList } from '../format.ts'
-import {
-  buildSkillGeneratorOptions,
-  readDoctorInputs,
-  reportInvalidConfig,
-} from '../inputs.ts'
+import { buildSkillGeneratorOptions, reportInvalidConfig } from '../inputs.ts'
 
 /** Regenerates skill schema, lock, and runtime surfaces, or plans the work on a dry run. */
 function runGenerate(ctx: CliContext): number {
@@ -61,15 +54,7 @@ function runGenerate(ctx: CliContext): number {
 
 /** Verifies skill config, lock, and runtime surfaces. */
 function runDoctor(ctx: CliContext): number {
-  const { configPath } = ctx
-
-  // The config is checked once, by doctor's config check, as in `doctor`.
-  const diagnostics = [
-    ...doctorConfig(configPath).diagnostics,
-    ...doctorSkillsLock(configPath).diagnostics,
-    ...doctorSkills({ configPath, ...readDoctorInputs(configPath) })
-      .diagnostics,
-  ]
+  const { diagnostics } = doctorSkillsWorkspace(ctx.configPath)
 
   emitDiagnostics(diagnostics)
   console.error(formatVerdict(diagnostics, ctx.tui.style))
@@ -209,7 +194,7 @@ Local edits and installed dependencies remain in the backup; they are not copied
 
     return 0
   } catch (error) {
-    if (!(error instanceof SkillUserFacingError)) throw error
+    if (!(error instanceof UserFacingError)) throw error
     console.error(formatUserFacingError(error.message))
 
     return 1

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { expandHome } from './paths.ts'
+import { expandHome, resolveUserPath } from './paths.ts'
 import { escapeRegExp } from './validation.ts'
 
 /** Whether a source pattern needs glob expansion at all. */
@@ -195,4 +195,84 @@ function resolveGlobFiles(
   return [...matches].map(toReturned).sort((a, b) => a.localeCompare(b))
 }
 
-export { compilePathMatcher, isGlobPattern, resolveGlobFiles }
+/**
+ * Resolves one source path, including a single glob segment, into existing
+ * directories. Missing sources are ignored so optional folders do not break sync.
+ */
+function resolveSourcePath(rootDir: string, sourcePath: string): string[] {
+  // A leading `~` is the home directory, so a personal skills folder can be
+  // declared as `~/Projects/skills` rather than a brittle `../../` chain.
+  const absolutePath = resolveUserPath(rootDir, sourcePath)
+
+  if (!sourcePath.includes('*')) {
+    if (
+      fs.existsSync(absolutePath) &&
+      fs.statSync(absolutePath).isDirectory() &&
+      !fs.lstatSync(absolutePath).isSymbolicLink()
+    ) {
+      return [absolutePath]
+    }
+
+    return []
+  }
+
+  const segments = sourcePath.split('/')
+  const globIndex = segments.findIndex((segment) => segment.includes('*'))
+
+  if (globIndex === -1) {
+    return []
+  }
+
+  const parentPath = resolveUserPath(
+    rootDir,
+    segments.slice(0, globIndex).join('/') || '.',
+  )
+
+  const globPattern = segments[globIndex]
+  const remainingSegments = segments.slice(globIndex + 1)
+
+  if (!fs.existsSync(parentPath) || !fs.statSync(parentPath).isDirectory()) {
+    return []
+  }
+
+  const globRegex = new RegExp(
+    `^${globPattern.split('*').map(escapeRegExp).join('.*')}$`,
+  )
+
+  const matches: string[] = []
+
+  const entries = fs.readdirSync(parentPath, { withFileTypes: true })
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) {
+      continue
+    }
+
+    if (!entry.isDirectory() || !globRegex.test(entry.name)) {
+      continue
+    }
+
+    const candidatePath = path.join(
+      parentPath,
+      entry.name,
+      ...remainingSegments,
+    )
+
+    if (
+      fs.existsSync(candidatePath) &&
+      fs.statSync(candidatePath).isDirectory() &&
+      !fs.lstatSync(candidatePath).isSymbolicLink()
+    ) {
+      matches.push(candidatePath)
+    }
+  }
+
+  return matches.sort()
+}
+
+export {
+  compilePathMatcher,
+  isGlobPattern,
+  resolveGlobFiles,
+  resolveSourcePath,
+}

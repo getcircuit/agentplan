@@ -3,6 +3,7 @@
 // end; the CLI's job ends at argv parsing and report formatting. Keeping the
 // sequencing here means a second frontend cannot get it wrong.
 
+import { UserFacingError } from './user-facing-error.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -35,7 +36,7 @@ import type {
 } from './settings/settings-merge.ts'
 import { retainDatetimeDeclinedEntryHashes } from './settings/settings-plan.ts'
 import type { SettingsEntriesRetention } from './settings/settings-plan.ts'
-import type { SurfacePlan } from './artifacts/surface-plan.ts'
+import type { SurfacePlan } from './surface-plan.ts'
 import { deriveInstructionLedger } from './artifacts/instruction-ledger.ts'
 import { materializeManagedPackages } from './skills/runtime-artifacts.ts'
 import type { SkillRuntimePlan } from './skills/runtime-artifacts.ts'
@@ -45,7 +46,7 @@ import {
   siblingGeneratedPath,
 } from './paths.ts'
 import type { GenerateResult } from './generate.ts'
-import { buildUserSchema, UserFacingError } from './generate.ts'
+import { buildUserSchema } from './generate.ts'
 import {
   foreignLockVersionText,
   LOCK_SCHEMA_VERSION,
@@ -847,9 +848,8 @@ function assertSurfacesDisjoint(
     }
   }
 
-  // Owned-entry operations, composed by (file, top-level key-space). Design-06
-  // widened "exactly ONE surface owns a file's managed entries" to "disjoint by
-  // (file, key-space)": the MCP surface owns the `mcpServers`/`mcp`/`mcp_servers`
+  // Owned-entry operations, composed by (file, top-level key-space). Surfaces
+  // that share a file must be disjoint by (file, key-space): the MCP surface owns the `mcpServers`/`mcp`/`mcp_servers`
   // block while a settings surface owns OTHER top-level keys of the same file, so
   // two owned-entry ops legitimately co-host one path — but only when their
   // top-level footprints do not overlap. Same-file overlap (two ops claiming one

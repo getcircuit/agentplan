@@ -15,7 +15,6 @@ import {
   pathGlobKeyUnder,
   preferenceKeyMatches,
   publicNameForFolderScopedSkill,
-  resolveSourcePath,
   ruleKeyLabel,
   scopeOfScopedSource,
 } from './skill-helpers.ts'
@@ -271,7 +270,7 @@ describe('preferenceKeyMatches', () => {
   test('a trailing /** selects the skill rooted at its base folder and the skills under it', () => {
     const atBase = { name: 'shared', sourcePath: 'shared', skillsets: [] }
     const below = { name: 'review', sourcePath: 'shared/review', skillsets: [] }
-    const sibling = { name: 'other', sourcePath: 'sharedette', skillsets: [] }
+    const sibling = { name: 'other', sourcePath: 'shared-extra', skillsets: [] }
 
     for (const key of ['shared/**', './shared/**']) {
       expect(preferenceKeyMatches(key, atBase)).toBe(true)
@@ -462,100 +461,6 @@ describe('scopeOfScopedSource', () => {
     expect(
       scopeOfScopedSource({ rootDir: root }, path.join(root, '.agents', 'x')),
     ).toBe('root')
-  })
-})
-
-// resolveSourcePath (FS-based)
-
-describe('resolveSourcePath', () => {
-  test('returns empty for non-existent path', () => {
-    const root = makeTempDir()
-    const result = resolveSourcePath({ rootDir: root }, 'nonexistent/path')
-
-    expect(result).toEqual([])
-  })
-
-  test('returns directory when it exists', () => {
-    const root = makeTempDir()
-    const skillsDir = path.join(root, 'skills')
-
-    fs.mkdirSync(skillsDir)
-    const result = resolveSourcePath({ rootDir: root }, 'skills')
-
-    expect(result).toEqual([skillsDir])
-  })
-
-  test('resolves single-segment glob', () => {
-    const root = makeTempDir()
-
-    fs.mkdirSync(path.join(root, 'frontend-client', 'skills'), {
-      recursive: true,
-    })
-    fs.mkdirSync(path.join(root, 'ios-client', 'skills'), { recursive: true })
-    fs.mkdirSync(path.join(root, 'docs'), { recursive: true })
-
-    const result = resolveSourcePath({ rootDir: root }, '*-client/skills')
-
-    expect(result).toEqual([
-      path.join(root, 'frontend-client', 'skills'),
-      path.join(root, 'ios-client', 'skills'),
-    ])
-  })
-
-  test('skips dot-prefixed directories in glob', () => {
-    const root = makeTempDir()
-
-    fs.mkdirSync(path.join(root, '.hidden-client', 'skills'), {
-      recursive: true,
-    })
-    fs.mkdirSync(path.join(root, 'frontend-client', 'skills'), {
-      recursive: true,
-    })
-
-    const result = resolveSourcePath({ rootDir: root }, '*-client/skills')
-
-    expect(result).toEqual([path.join(root, 'frontend-client', 'skills')])
-  })
-
-  test('skips symlinks', () => {
-    const root = makeTempDir()
-    const realDir = path.join(root, 'real-dir')
-
-    fs.mkdirSync(realDir)
-    fs.symlinkSync(realDir, path.join(root, 'linked-dir'))
-
-    const result = resolveSourcePath({ rootDir: root }, 'linked-dir')
-
-    expect(result).toEqual([])
-  })
-
-  test('includes dotted siblings and unrelated directories in sorted glob matches', () => {
-    const root = makeTempDir()
-
-    for (const name of ['app', 'app.docs', 'service', '.hidden']) {
-      fs.mkdirSync(path.join(root, name, 'skills'), { recursive: true })
-    }
-
-    const result = resolveSourcePath({ rootDir: root }, '*/skills')
-
-    expect(result).toEqual([
-      path.join(root, 'app.docs', 'skills'),
-      path.join(root, 'app', 'skills'),
-      path.join(root, 'service', 'skills'),
-    ])
-    expect(resolveSourcePath({ rootDir: root }, 'app.docs/skills')).toEqual([
-      path.join(root, 'app.docs', 'skills'),
-    ])
-  })
-
-  test('includes a dotted directory when it has no matching sibling', () => {
-    const root = makeTempDir()
-
-    fs.mkdirSync(path.join(root, 'some.lib', 'skills'), { recursive: true })
-
-    const result = resolveSourcePath({ rootDir: root }, '*/skills')
-
-    expect(result).toEqual([path.join(root, 'some.lib', 'skills')])
   })
 })
 

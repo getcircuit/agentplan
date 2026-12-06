@@ -6,6 +6,8 @@ import realPath from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import { HARNESS_IDS } from './agents/index.ts'
+
 // Resolve the CLI entry relative to this test file so the path survives a repo
 // move and does not assume any nesting depth.
 const cliPath = fileURLToPath(new URL('../cli.ts', import.meta.url))
@@ -2892,7 +2894,7 @@ test('doctor --json still emits one JSON object when the config went invalid aft
   // gate verdict needs the config, so it is absent.
   expect(report.schemaVersion).toBe(2)
   expect(Array.isArray(report.sources)).toBe(true)
-  expect(report.harnesses).toHaveLength(8)
+  expect(report.harnesses).toHaveLength(HARNESS_IDS.length)
   expect(
     report.harnesses.find(
       (entry: { id: string }) => entry.id === 'claude-code',

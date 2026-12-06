@@ -34,18 +34,18 @@ import {
 } from './generate.ts'
 import { list } from './list.ts'
 import type { ListResult } from './list.ts'
-import { listSkills } from './skills/index.ts'
-import type { ListSkillsResult } from './skills/index.ts'
+import { listSkills } from './skills/list-skills.ts'
+import type { ListSkillsResult } from './skills/list-skills.ts'
 import {
   classifyPreferenceKey,
   mergeSkillPreferences,
   parseSkillFile,
   pathGlobKeyUnder,
   preferenceKeyIdentity,
-  resolveSourcePath,
   ruleKeyLabel,
   runtimeDirectoryName,
 } from './skills/skill-helpers.ts'
+import { resolveSourcePath } from './source-glob.ts'
 import { isSafeRuntimeName } from './artifacts/ledger.ts'
 import type { OwnedEntryArtifact } from './artifacts/ledger.ts'
 import {
@@ -610,7 +610,7 @@ function resolveSourceBucket({
       provenance: userRootSet.has(root) ? 'user' : 'inherited',
       exposure,
       isGlob: root.includes('*'),
-      matched: resolveSourcePath({ rootDir: repoRoot }, root)
+      matched: resolveSourcePath(repoRoot, root)
         .map((dir) => path.relative(repoRoot, dir))
         .sort((left, right) => left.localeCompare(right)),
     })

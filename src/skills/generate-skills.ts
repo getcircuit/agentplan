@@ -1,5 +1,4 @@
-#!/usr/bin/env node
-
+import { UserFacingError } from '../user-facing-error.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -25,11 +24,11 @@ import {
   pathGlobKeyUnder,
   preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
-  resolveSourcePath,
   runtimeDirectoryName,
   scopeOfScopedSource,
   skillFrontmatterProblems,
 } from './skill-helpers.ts'
+import { resolveSourcePath } from '../source-glob.ts'
 import type {
   SkillFrontmatterProblem,
   ResolvedSources,
@@ -254,9 +253,6 @@ function appendFilePreferenceSelectorWarnings(
   }
 }
 
-/** Error type for invalid skill config, ambiguous file: pins, or preference conflicts. */
-class UserFacingError extends Error {}
-
 /** The facts preference keys match a skill entry by. */
 function entryIdentity(entry: SkillEntry): SkillIdentity {
   return {
@@ -302,7 +298,7 @@ function discoverSourceSkills({
 
   for (const { exposure, sourcePaths } of sourceGroups) {
     for (const sourceRootPath of sourcePaths) {
-      const resolvedDirs = resolveSourcePath(ctx, sourceRootPath)
+      const resolvedDirs = resolveSourcePath(ctx.rootDir, sourceRootPath)
 
       if (resolvedDirs.length === 0) {
         continue
@@ -1135,7 +1131,6 @@ export {
   type ShadowedSkill,
   type SkillLockEntry,
   type ResolvedSkillsAndSchema,
-  UserFacingError,
   computeResolvedSkills,
   computeResolvedSkillsAndSchema,
   generateSkills,

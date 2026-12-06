@@ -162,8 +162,7 @@ const INTEGER_LEXEME = /^-?\d+$/
  * semantics through the whole proof chain, so distinct out-of-range integer
  * literals (e.g. 9007199254740992 and 9007199254740993) collapse to one double
  * and would hash identically — two different configs proving identically, a
- * false ownership proof. Design-04 (amended) defines such a file as unparseable:
- * fail closed. Non-integer decimals and exponent forms keep double semantics;
+ * false ownership proof. Such a file counts as unparseable: fail closed. Non-integer decimals and exponent forms keep double semantics;
  * they already declare themselves approximate.
  */
 function hasUnsafeIntegerLiteral(node: Node, text: string): boolean {
@@ -472,7 +471,7 @@ function createJsoncOwnedEntryStrategy(
       output = removeValueAtPath(output, [...containerPath, name])
     }
 
-    // Design-04 (amended): removing the last managed server drops the emptied
+    // Removing the last managed server drops the emptied
     // container key only when nothing else remains inside it. A user comment
     // still sitting between the container's braces is user-authored content, and
     // never destroying that outranks removing the section — the container is
@@ -591,7 +590,7 @@ function createJsoncOwnedEntryStrategy(
   }
 
   /**
-   * Design-08 surgical splice primitives. Each is one position-aware `modify`
+   * Surgical splice primitives. Each is one position-aware `modify`
    * against the given text, so the user's untouched element nodes AND their
    * comments survive (unlike `applyEntries`, which re-serializes a whole owned
    * value). Paths are ABSOLUTE from the document root; a settings surface's

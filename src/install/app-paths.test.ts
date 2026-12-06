@@ -1,7 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
-import { UserFacingError } from '../generate.ts'
+import { UserFacingError } from '../user-facing-error.ts'
 import {
   resolveAgentplanDataRoot,
   resolveAgentplanInstallRoot,

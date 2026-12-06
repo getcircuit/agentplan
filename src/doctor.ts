@@ -1,3 +1,4 @@
+import { UserFacingError } from './user-facing-error.ts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -36,7 +37,6 @@ import {
 } from './diagnostics.ts'
 import type { Diagnostic, DiagnosticFix } from './diagnostics.ts'
 import {
-  UserFacingError,
   detectInstalledHarnesses,
   expectedInstructionContents,
   planMcpCapabilities,

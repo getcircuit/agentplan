@@ -1,11 +1,8 @@
+import { UserFacingError } from './user-facing-error.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import {
-  generate,
-  resolvedConfigDiagnostics,
-  UserFacingError,
-} from './generate.ts'
+import { generate, resolvedConfigDiagnostics } from './generate.ts'
 import type { GenerateResult, UserConfigSnapshot } from './generate.ts'
 import type { UserConfig } from './user-config-contract.ts'
 import { parseUserConfig } from './config-shape.ts'
@@ -13,14 +10,13 @@ import { loadInheritedConfig } from './declared-config.ts'
 import {
   computeResolvedSkillsAndSchema,
   generateSkills,
-  UserFacingError as SkillUserFacingError,
-} from './skills/index.ts'
+} from './skills/generate-skills.ts'
 import type {
   GenerateResult as SkillGenerateResult,
   ShadowedSkill,
   SkillGeneratorOptions,
   SkillLockEntry,
-} from './skills/index.ts'
+} from './skills/generate-skills.ts'
 import { generateCustomAgents } from './custom-agents/index.ts'
 import type { CustomAgentsResult } from './custom-agents/index.ts'
 import { applyGenerateOutputs, applySkillOutputs } from './apply.ts'
@@ -482,7 +478,7 @@ function generateWorkspace({
     // A skill UserFacingError aborts before any diagnostic is emitted and
     // before any write, exactly as the CLI did when it caught this inline: the
     // run finishes nonzero with only the error block, nothing on disk.
-    if (error instanceof SkillUserFacingError) {
+    if (error instanceof UserFacingError) {
       return { ok: false, error: error.message, diagnostics: [] }
     }
 
@@ -791,10 +787,7 @@ function generateSkillsWorkspace({
     // buildSurfaceInputs can throw the generic config UserFacingError, and
     // generateSkills throws the skills one; the fast path must report both as
     // a handled failure so config-edit returns runtimeStale instead of a 500.
-    if (
-      error instanceof UserFacingError ||
-      error instanceof SkillUserFacingError
-    ) {
+    if (error instanceof UserFacingError) {
       return { ok: false, error: error.message, diagnostics }
     }
 
@@ -830,10 +823,10 @@ type ComputeResolvedSkillsResult =
   | {
       kind: 'invalid-config'
       message: string
-      // `config-shape`: a shape-invalid config (the workspace UserFacingError).
+      // `config-shape`: a shape-invalid config, found while reading it.
       // Doctor already reports these via validateUserSkills, so it skips them.
       // `skills-config`: a resolvable-shape config with a bad skills preference
-      // such as an unresolvable `file:` pin (the skills UserFacingError). Only
+      // such as an unresolvable `file:` pin, found while resolving skills. Only
       // compute/generate surfaces it, so doctor must emit it or it stays silent.
       reason: 'config-shape' | 'skills-config'
     }
@@ -850,45 +843,42 @@ function computeResolvedSkillsWorkspace({
 }: {
   configPath: string
 }): ComputeResolvedSkillsResult {
+  // Read-only callers must not crash on user input, so a UserFacingError from
+  // either step becomes `invalid-config`, and the step that threw decides the
+  // reason. Anything else is a real bug and rethrows.
+  let inputs: SurfaceInputs | null
+
   try {
-    const inputs = buildSurfaceInputs(path.resolve(configPath))
+    inputs = buildSurfaceInputs(path.resolve(configPath))
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) throw error
 
-    if (!inputs) return { kind: 'no-config' }
+    return {
+      kind: 'invalid-config',
+      message: error.message,
+      reason: 'config-shape',
+    }
+  }
 
+  if (!inputs) return { kind: 'no-config' }
+
+  try {
     // ONE resolveSkills pass backs both the resolved inventory and the schema
-    // fragment, so the two facts a doctor/list recompute exposes cannot disagree
-    // if sources change mid-run.
+    // fragment, so the two facts a doctor/list recompute exposes cannot
+    // disagree if sources change mid-run. It throws for a skills preference
+    // that cannot be resolved, such as a `file:` pin to a missing folder.
     return {
       kind: 'computed',
       ...computeResolvedSkillsAndSchema(inputs.skillOptions),
     }
   } catch (error) {
-    // Read-only callers must not crash on user input. Two distinct user-facing
-    // errors reach here, both reported as `invalid-config` so `list` degrades
-    // and `doctor` skips uniformly:
-    //   - the WORKSPACE UserFacingError from `buildSurfaceInputs` — a
-    //     shape-invalid config; and
-    //   - the SKILLS UserFacingError from `computeResolvedSkillsAndSchema`
-    //     (deep in `resolveSkills` -> `validatePathPreferences`) — an
-    //     unresolvable `file:` pin.
-    // Anything else is a real bug and rethrows.
-    if (error instanceof UserFacingError) {
-      return {
-        kind: 'invalid-config',
-        message: error.message,
-        reason: 'config-shape',
-      }
-    }
+    if (!(error instanceof UserFacingError)) throw error
 
-    if (error instanceof SkillUserFacingError) {
-      return {
-        kind: 'invalid-config',
-        message: error.message,
-        reason: 'skills-config',
-      }
+    return {
+      kind: 'invalid-config',
+      message: error.message,
+      reason: 'skills-config',
     }
-
-    throw error
   }
 }
 

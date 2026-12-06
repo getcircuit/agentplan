@@ -22,16 +22,16 @@ flowchart LR
 ## Install
 
 You need Node 24 or newer on macOS or Linux; on Windows, use WSL2. agentplan
-ships as a GitHub release and installs with the GitHub CLI (`gh`):
+ships as a GitHub release and installs with `curl`, no GitHub account needed:
 
 ```sh
-gh release download -R getcircuit/agentplan -p install.sh -O - | sh
+curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh
 ```
 
 To pin a version, pass it to the script:
 
 ```sh
-gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --version 1.2.3
+curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version 2.0.0
 ```
 
 The script checks the download against the release's published hashes. When
@@ -125,6 +125,10 @@ One exception: an `AGENTS.md` or instruction bridge such as `CLAUDE.md` with no
 lock record is taken over when it already matches the output, or when it
 starts with agentplan's generated header and there is no lock file yet. From
 then on agentplan manages it like its own.
+
+Upgrading from agentplan 1.x is the other exception: the first 2.0 `generate`
+overwrites edits in every file the 1.x lock records. Read
+[docs/migrating-to-2.0.md](docs/migrating-to-2.0.md) before you run it.
 
 ## Supported harnesses
 

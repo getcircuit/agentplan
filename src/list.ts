@@ -17,8 +17,8 @@ import type { HarnessResolution } from './harnesses.ts'
 import { readLock } from './lock.ts'
 import type { ResolvedInstructionSource } from './lock.ts'
 import { siblingGeneratedPath } from './paths.ts'
-import { listSkills } from './skills/index.ts'
-import type { SkillProblem } from './skills/index.ts'
+import { listSkills } from './skills/list-skills.ts'
+import type { SkillProblem } from './skills/list-skills.ts'
 
 type ListOptions = {
   configPath: string

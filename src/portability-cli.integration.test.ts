@@ -125,9 +125,7 @@ test('standalone bootstrap: a portable config declaring MCP and a custom agent g
         extends: './agentplan.default.json',
         harnesses: { 'claude-code': 'enabled', copilot: 'enabled' },
         // doctor requires a top-level `skills` object on the user config (it does
-        // not inherit the requirement from `extends` the way generate does; see
-        // the doctor/generate asymmetry noted in the standalone-extraction
-        // hardening). A real portable config declares its own preferences map, so
+        // not inherit the requirement from `extends` the way generate does). A real portable config declares its own preferences map, so
         // an empty one keeps the headline proof passing doctor.
         skills: {},
         mcp: {

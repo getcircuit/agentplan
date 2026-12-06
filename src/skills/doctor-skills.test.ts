@@ -1166,10 +1166,9 @@ test('doctor does not crash on a shape-invalid config; the drift check is skippe
   const configPath = '/workspace/agentplan.jsonc'
 
   // `sources` must be an object; a string is a SHAPE error. The recompute the
-  // drift check runs makes buildSurfaceInputs throw the workspace
-  // UserFacingError, which used to escape validateRuntimeDrift (it only caught
-  // the SKILLS UserFacingError) and crash doctor. The invalid-config outcome
-  // now guards it: drift is skipped without a resolvable inventory.
+  // drift check runs makes buildSurfaceInputs throw a UserFacingError. The
+  // invalid-config outcome guards it: drift is skipped without a resolvable
+  // inventory, and doctor does not crash.
   writeText({
     filePath: configPath,
     text: '{ "sources": "not-an-object" }\n',
@@ -1199,7 +1198,7 @@ test('doctor surfaces an unresolvable file: pin instead of silently skipping', (
 
   // A valid-SHAPE config whose `file:` pin points at nothing. The value passes
   // the shape/preference checks (a `file:<path>` string is a valid value), so
-  // only resolution catches it: it throws the SKILLS UserFacingError deep in
+  // only resolution catches it: it throws a UserFacingError deep in
   // validatePathPreferences. computeResolvedSkillsWorkspace catches that and
   // returns invalid-config with reason 'skills-config'. Doctor must emit it, or
   // it stays silent while generate errors on the same config.

@@ -9,6 +9,7 @@ import type { HarnessId } from './agents/contract.ts'
 import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
 import type { ResolvedHarnessFile } from './harness-files-resolve.ts'
 import { planHarnessFiles } from './harness-files-plan.ts'
+import { crossReadAgentDirs } from './native-target.ts'
 import { isCaseInsensitiveFilesystem } from './paths.ts'
 
 // Every attributable harness enabled: the normal (ungated) case these unit tests
@@ -320,6 +321,9 @@ test('a cross-read agent-dir target is rejected', () => {
 
   expect(codes(result.diagnostics)).toEqual(['harness-file-target-rejected'])
   expect(result.diagnostics[0].summary).toContain('cross-read-agent-dir')
+  expect(result.diagnostics[0].detail).toContain(
+    `(${crossReadAgentDirs().join(', ')})`,
+  )
   expect(result.writes).toEqual([])
 })
 

@@ -97,6 +97,7 @@ function crossReadAgentDirsFrom(surfaces: CustomAgentsSurface[]): string[] {
   return [...dirs]
 }
 
+/** The registry's cross-read custom-agent directories; see {@link crossReadAgentDirsFrom}. */
 function crossReadAgentDirs(): string[] {
   return crossReadAgentDirsFrom(
     customAgentsSurfaces().map(({ surface }) => surface),
@@ -133,5 +134,5 @@ function attributeNativeTarget(to: string): NativeTargetAttribution {
   return { rejected: 'not-a-harness-dir' }
 }
 
-export { attributeNativeTarget, crossReadAgentDirsFrom }
+export { attributeNativeTarget, crossReadAgentDirs, crossReadAgentDirsFrom }
 export type { NativeTargetAttribution, NativeTargetRejection }

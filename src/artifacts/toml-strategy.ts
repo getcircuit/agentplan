@@ -137,13 +137,10 @@ function parseTomlDocument(text: string): TomlDocument | undefined {
 
 /**
  * Serializes one canonical entry value into its `[mcp_servers.<name>]` table
- * block, in the exact format the existing Codex TOML writer emits
- * (`src/agents/codex/toml.ts`: quoted server name, scalar/array fields on the
- * header table, nested maps as `.<sub>` sub-tables). Keeping the two in
- * lockstep means a spliced-in entry is byte-shaped like a freshly generated one,
- * so the artifact style stays consistent across the whole-file writer and this
- * splicer. Settings also use this strategy at the document root, where a key
- * may be a recursively nested table of TOML scalar/array leaves.
+ * block: quoted server name, scalar/array fields on the header table, nested
+ * maps as `.<sub>` sub-tables. Settings also use this strategy at the document
+ * root, where a key may be a recursively nested table of TOML scalar/array
+ * leaves.
  *
  * The canonical value is `unknown` (it comes from the planner or a re-parse), so
  * this handles scalars, arrays, and recursively nested plain tables. Any leaf
@@ -302,14 +299,13 @@ function renderTomlValue(value: unknown): string | undefined {
 }
 
 // A high surrogate without a following low surrogate, or a low surrogate without
-// a preceding high one. Copied from src/agents/codex/toml.ts so the two writers
-// escape identically; a lone surrogate has no valid TOML representation.
+// a preceding high one. A lone surrogate has no valid TOML representation.
 const loneSurrogatePattern =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 /**
- * Quotes a string as a TOML basic string, matching the Codex whole-file writer.
- * A lone surrogate has no TOML representation; rather than emit an escape Codex's
+ * Quotes a string as a TOML basic string. The owned-entry splicer and the Codex
+ * custom-agent writer both use it, so they escape identically. A lone surrogate has no TOML representation; rather than emit an escape Codex's
  * strict parser rejects, this returns `undefined`-signalling by producing text
  * that will fail the post-splice re-parse — but since the value may carry a
  * secret, it must never appear in an error. So it throws a value-free error,
@@ -1308,5 +1304,5 @@ function residueWithoutEntries(
   return rest
 }
 
-export { createTomlOwnedEntryStrategy }
+export { createTomlOwnedEntryStrategy, formatTomlKey, quoteTomlString }
 export type { TomlStrategyConfig }

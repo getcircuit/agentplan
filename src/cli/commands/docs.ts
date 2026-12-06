@@ -5,7 +5,7 @@ import { docsGuides } from '../../docs-guides.ts'
 import { packageRoot } from '../../paths.ts'
 import type { CliContext } from '../context.ts'
 import { ExitCode } from '../exit.ts'
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 
 const usage = 'agentplan docs [topic]'
 

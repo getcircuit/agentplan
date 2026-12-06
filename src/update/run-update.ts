@@ -98,7 +98,7 @@ async function runUpdate(options: UpdateCommandOptions): Promise<number> {
     const wrapped = new UpdateError(
       'update_failed',
       message,
-      'Rerun agentplan update; if it persists, check gh auth and available disk space.',
+      'Rerun agentplan update; if it persists, check your network connection and available disk space.',
     )
 
     printUpdateError(wrapped, options.json)

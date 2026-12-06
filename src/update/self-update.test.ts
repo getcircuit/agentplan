@@ -13,8 +13,8 @@ import type { ResolvedInstallLocation } from '../install/locate-install.ts'
 // gating (no-op / downgrade), location resolution, manifest verification, and
 // the download -> verify -> extract -> install flow. The checksum verify and tar
 // extract run for real against a fixture tarball; only the network download and
-// the install itself are stubbed. The live gh-release path is covered separately
-// once a real release exists.
+// the install itself are stubbed. The real download is covered in
+// github-release.test.ts.
 
 const tempRoots: string[] = []
 
@@ -47,6 +47,13 @@ function release(version: string): AgentplanRelease {
     tagName: `agentplan@${version}`,
     version,
     url: `https://example.test/${version}`,
+    assets: Object.fromEntries(
+      [
+        `agentplan-${version}.tgz`,
+        `agentplan-${version}.tgz.sha256`,
+        `agentplan-${version}.release.json`,
+      ].map((name) => [name, `https://example.test/assets/${name}`]),
+    ),
   }
 }
 
@@ -258,8 +265,8 @@ test('awaits an asynchronous readRelease before proceeding', async () => {
 
   const result = await runSelfUpdate({
     currentVersion: '1.2.0',
-    // Resolve on a later macrotask, mirroring the async default that spawns `gh`
-    // and settles on `close`. The flow must await this before comparing versions
+    // Resolve on a later macrotask, mirroring the async default that fetches
+    // from GitHub. The flow must await this before comparing versions
     // and downloading; if it did not, the release would be undefined here.
     readRelease: () =>
       new Promise((resolve) => {

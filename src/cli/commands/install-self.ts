@@ -1,4 +1,4 @@
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
 import { runInstallSelf } from '../../install/run-install-self.ts'
 

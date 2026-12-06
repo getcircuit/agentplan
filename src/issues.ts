@@ -1,6 +1,6 @@
 import type { CustomAgentRow } from './custom-agents/list-custom-agents.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import type { SkillProblem } from './skills/index.ts'
+import type { SkillProblem } from './skills/list-skills.ts'
 
 /**
  * The dashboard section an issue routes to. Mirrors the UI's `SectionId` minus

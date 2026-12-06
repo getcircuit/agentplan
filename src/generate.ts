@@ -1,3 +1,4 @@
+import { UserFacingError } from './user-facing-error.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -39,7 +40,7 @@ import {
 import type { OwnedEntryTargetProjection } from './mcp/owned-entry-planner.ts'
 import { emptyOperations } from './artifacts/materialize.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
-import type { SurfacePlan } from './artifacts/surface-plan.ts'
+import type { SurfacePlan } from './surface-plan.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import type { McpConfig } from './mcp/validator.ts'
 import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
@@ -172,9 +173,6 @@ type GenerateResult = {
 }
 
 // Utilities
-
-/** Error type for user-correctable config or generation problems. The message is safe for direct display. */
-class UserFacingError extends Error {}
 
 function resolveContextPath(ctx: GeneratorContext, filePath: string): string {
   return resolveUserPath(ctx.rootDir, filePath)
@@ -955,7 +953,6 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
 export {
   buildUserSchema,
   configContractDiagnostics,
-  UserFacingError,
   detectInstalledHarnesses,
   expectedInstructionContents,
   generate,

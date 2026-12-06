@@ -34,4 +34,4 @@ agentplan turns one `agentplan.jsonc` into AGENTS.md, harness bridges, skills an
 
 - Add JSDoc to exports and non-obvious invariants.
 - Unit tests sit beside the source as `*.test.ts`; integration tests live in `test/`. Name each after the scenario it covers.
-- In subprocess, readline and stream handlers, let each promise settle once behind a flag (eg. `src/update/gh-release.ts`), and test the real handler through a `spawn` or stream stub injected at the OS boundary.
+- In subprocess, readline and stream handlers, let each promise settle once behind a flag (eg. `runTar` in `src/update/self-update.ts`), and test the real handler through a `spawn` or stream stub injected at the OS boundary.

@@ -1,4 +1,4 @@
-import type { CommandGroup, CommandSpec, FlagSpec } from './registry.ts'
+import type { CommandGroup, CommandSpec, FlagSpec } from './command-spec.ts'
 import { GLOBAL_FLAGS } from './parse-args.ts'
 
 /** The section heading shown above each group's commands. */

@@ -58,13 +58,13 @@ In 1.x every global skill belonged to a namespace that agentplan derived from it
 
 2.0 has no namespaces. A key in `skills` is one of:
 
-| Key               | Matches                                                                                 | Example                               |
-| ----------------- | --------------------------------------------------------------------------------------- | ------------------------------------- |
-| `*`               | every skill                                                                             | `"*": "enabled"`                      |
-| a name            | the skill with that name; `*` matches any part of a name                                | `"team-ask"`, `"team-*"`            |
-| a path            | the skill folder at that path from the project root                                     | `"skills/skills/team-ask"`           |
+| Key               | Matches                                                                                 | Example                                |
+| ----------------- | --------------------------------------------------------------------------------------- | -------------------------------------- |
+| `*`               | every skill                                                                             | `"*": "enabled"`                       |
+| a name            | the skill with that name; `*` matches any part of a name                                | `"team-ask"`, `"team-*"`               |
+| a path            | the skill folder at that path from the project root                                     | `"skills/skills/team-ask"`             |
 | a path glob       | every skill folder the glob matches; `*` matches within one folder, `**` across folders | `"shared/**"`, `"*/.agents/skills/pr"` |
-| `skillset:<name>` | skills that declare that skillset (unchanged)                                           | `"skillset:frontend"`                 |
+| `skillset:<name>` | skills that declare that skillset (unchanged)                                           | `"skillset:frontend"`                  |
 
 A leading `./` in a path is optional: `./shared/**` and `shared/**` are the same key. A trailing `/**` also selects the skill at the folder it starts from, so `shared/**` selects a skill at `shared` too.
 

@@ -10,7 +10,7 @@ import { buildDoctorReport, doctor } from '../src/doctor.ts'
 import type { GenerateResult } from '../src/generate.ts'
 import { list } from '../src/list.ts'
 import type { Lock } from '../src/lock.ts'
-import type { SurfacePlan } from '../src/artifacts/surface-plan.ts'
+import type { SurfacePlan } from '../src/surface-plan.ts'
 import type {
   OwnedEntryFormatStrategy,
   OwnedEntryOperation,

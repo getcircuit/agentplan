@@ -1,5 +1,5 @@
 import { COMMANDS, lookup } from './registry.ts'
-import type { CommandSpec } from './registry.ts'
+import type { CommandSpec } from './command-spec.ts'
 import { firstUnknownOption, parseCommand, parseGlobals } from './parse-args.ts'
 import { buildContext } from './context.ts'
 import { renderHelp } from './render-help.ts'

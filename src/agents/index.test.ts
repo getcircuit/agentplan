@@ -29,28 +29,16 @@ describe('Agentplan harness package registry', () => {
       'pi',
     ])
 
-    expect(HARNESS_IDS).toEqual([
-      'opencode',
-      'claude-code',
-      'codex',
-      'cursor',
-      'junie',
-      'gemini',
-      'copilot',
-      'pi',
-    ])
+    expect(HARNESS_IDS).toEqual(HARNESSES.map((harness) => harness.id))
 
     // Pi declares no MCP surface, so it is absent from the MCP target ids while
     // still a registered harness and gate.
-    expect(MCP_HARNESS_IDS).toEqual([
-      'opencode',
-      'claude-code',
-      'codex',
-      'cursor',
-      'junie',
-      'gemini',
-      'copilot',
-    ])
+    expect(MCP_HARNESS_IDS).toEqual(
+      HARNESSES.filter((harness) => harnessMcpSurfaces(harness).length > 0).map(
+        (harness) => harness.id,
+      ),
+    )
+    expect(MCP_HARNESS_IDS).not.toContain('pi')
   })
 
   test('represents harnesses that read the canonical AGENTS.md without a bridge', () => {

@@ -869,7 +869,7 @@ test('root strategy: executor declines an upsert over a pre-existing user top-le
 
 /**
  * The splice capability of the settings (root-container) strategy. Present on every
- * real strategy after phase 2; asserted here so the tests fail loud rather than
+ * real strategy; asserted here so the tests fail loud rather than
  * silently skip if it is ever dropped.
  */
 function splice() {

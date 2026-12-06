@@ -220,8 +220,7 @@ function gateReason(source: GateSource): HarnessResolution['reason'] {
 /**
  * Resolves which harness bridges are active from the unified root `harnesses`
  * gate and the detected-harness set. A bridge has no intrinsic precondition, so
- * it is active exactly when its harness's gate is enabled (see ADR 0002,
- * Constraint A). An explicit `harnesses` entry reports reason "config"; a
+ * it is active exactly when its harness's gate is enabled. An explicit `harnesses` entry reports reason "config"; a
  * harness following detection reports "detected" or "undetected".
  */
 function resolveHarnesses(

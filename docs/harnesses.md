@@ -163,15 +163,28 @@ settings, or harness files; it simply gets no empty MCP artifact.
 
 ## Adding a harness
 
-1. Add its `HarnessId` to the shared contract.
+1. Add its id to the `HarnessId` union in `src/agents/contract.ts`.
 2. Create `src/agents/<harness>.ts` with a sole `harness` export built through
-   `defineHarness`.
+   `defineHarness` (`src/agents/define-agent.ts`).
 3. Declare every native capability on that object. Co-hosted MCP and settings
    belong to one config entry; provider-specific checks belong on that entry.
-4. Import and aggregate the declaration in `src/agents/index.ts`.
+4. Import the declaration and append it to `HARNESSES` in
+   `src/agents/index.ts`. Append only: the order sets harness ids and list
+   order.
 5. Add boundary tests proving every declared surface reaches its runtime
    projection and that sibling surface kinds remain valid.
-6. Run `yarn gen:support-table` to regenerate the README support tables, and
+6. Update the tests that pin the registry's data on purpose, so each change to
+   it is reviewed:
+   - `src/agents/index.test.ts`: the harness ids in registry order.
+   - `src/native-target.test.ts`: the `harnessFiles` roots and their owners.
+   - `src/generate.test.ts`: the harnesses with an instruction bridge, in the
+     generated schema.
+   - `src/settings/settings-targets.test.ts`: each settings surface and the
+     keys it reserves.
+   - `src/agent-registry-invariants.test.ts` and
+     `src/skills/reserved-files.test.ts`: the instruction file names harnesses
+     read on their own.
+7. Run `yarn gen:support-table` to regenerate the README support tables, and
    `yarn gen:config-schema` to regenerate the editor schema, which lists every
    harness id under `harnesses`.
 

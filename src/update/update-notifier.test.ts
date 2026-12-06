@@ -140,6 +140,7 @@ test('runUpdateCheck writes the cache from the injected release reader', async (
     tagName: 'agentplan@3.1.4',
     version: '3.1.4',
     url: null,
+    assets: {},
   }))
 
   const cache = JSON.parse(fs.readFileSync(cacheFile(), 'utf8')) as {

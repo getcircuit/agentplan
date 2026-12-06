@@ -1,35 +1,15 @@
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
-import { buildDoctorReport, doctor } from '../../doctor.ts'
-import { doctorSkills } from '../../skills/index.ts'
+import { buildDoctorReport } from '../../doctor.ts'
+import { doctorWorkspace } from '../../doctor-workspace.ts'
 import { hasErrors } from '../../diagnostics.ts'
 import { emitDiagnostics, formatVerdict } from '../../format/diagnostics.ts'
-import { doctorCustomAgentsForConfig, readDoctorInputs } from '../inputs.ts'
-import { readLock } from '../../lock.ts'
-import { siblingGeneratedPath } from '../../paths.ts'
-import {
-  findingsBeforeTakeover,
-  isLock1x,
-} from '../../upgrade-from-1x/lock-1x.ts'
 
 /** Verifies every generated or managed artifact against config and sources. */
 function run(ctx: CliContext): number {
-  // Each surface keeps its own diagnostics channel; doctor streams them in
-  // order, then reports one combined verdict over the union so the footer
-  // counts every finding, not just the last surface's.
-  const allDiagnostics = [
-    ...doctor({ configPath: ctx.configPath }).diagnostics,
-    ...doctorSkills({
-      configPath: ctx.configPath,
-      ...readDoctorInputs(ctx.configPath),
-    }).diagnostics,
-    ...doctorCustomAgentsForConfig(ctx.configPath).diagnostics,
-  ]
-  const lock = readLock(siblingGeneratedPath(ctx.configPath, 'lock.json'))
-  const diagnostics =
-    lock.status === 'older-version' && isLock1x(lock.document)
-      ? findingsBeforeTakeover(allDiagnostics)
-      : allDiagnostics
+  // One combined verdict over every surface's findings, so the footer counts
+  // every finding, not just the last surface's.
+  const { diagnostics } = doctorWorkspace(ctx.configPath)
 
   if (ctx.format === 'json') {
     // The debuggability surface for a no-telemetry, gh-distributed tool: one

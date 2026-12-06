@@ -1,4 +1,4 @@
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 import { readPackageVersion } from '../../version.ts'
 
 /** Prints the agentplan version. */

@@ -3,9 +3,22 @@ import { defineHarness } from '../define-agent.ts'
 import type { McpConfig, McpOAuthConfig } from '../../mcp/validator.ts'
 import { field, unsupported } from '../../custom-agents/trait-bindings.ts'
 import { omitUndefined } from '../../validation.ts'
-import type { CodexMcpEntry } from './toml.ts'
 import { codexCustomAgentRenderer } from './custom-agent.ts'
 import { checkCodexConfig } from './checks.ts'
+
+/** One `[mcp_servers.<name>]` table as Codex reads it from `.codex/config.toml`. */
+type CodexMcpEntry = {
+  command?: string
+  args?: string[]
+  url?: string
+  cwd?: string
+  enabled?: boolean
+  startup_timeout_ms?: number
+  scopes?: string[]
+  oauth_resource?: string
+  env?: Record<string, string>
+  http_headers?: Record<string, string>
+}
 
 const CODEX_MCP_CONTAINER_KEY = 'mcp_servers'
 const CODEX_MCP_FIELD_ORDER = [

@@ -414,8 +414,8 @@ test('degrades to null on a shape-invalid config instead of throwing', () => {
   const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
 
   // `sources` must be an object; a string is a SHAPE error that
-  // parseUserConfig rejects, making buildSurfaceInputs throw the
-  // workspace UserFacingError. `list` must not crash on user input: it degrades
+  // parseUserConfig rejects, making buildSurfaceInputs throw a
+  // UserFacingError. `list` must not crash on user input: it degrades
   // like the no-config path (null). The shape error itself is surfaced by
   // doctor, so list need not re-report it.
   realFs.writeFileSync(configPath, '{ "sources": "not-an-object" }\n')
@@ -432,10 +432,9 @@ test('degrades on an unresolvable file: pin instead of throwing', () => {
   tempRoots.push(workspaceRoot)
   const configPath = realPath.join(workspaceRoot, 'agentplan.jsonc')
 
-  // A valid-SHAPE config whose `file:` pin points nowhere. Resolution throws the
-  // SKILLS UserFacingError deep in validatePathPreferences; on main that error
-  // escaped computeResolvedSkillsWorkspace and crashed list. It must now degrade
-  // like the no-config / shape-invalid path (null), matching main's behavior.
+  // A valid-SHAPE config whose `file:` pin points nowhere. Resolution throws a
+  // UserFacingError deep in validatePathPreferences. list must degrade like the
+  // no-config / shape-invalid path (null) instead of crashing.
   realFs.writeFileSync(
     configPath,
     `${JSON.stringify(

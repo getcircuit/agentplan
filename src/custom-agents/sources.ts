@@ -17,8 +17,7 @@ import { reservedInstructionBasenames } from '../agents/index.ts'
 import { error as diagError } from '../diagnostics.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
-import { isGlobPattern } from '../source-glob.ts'
-import { resolveSourcePath } from '../skills/skill-helpers.ts'
+import { isGlobPattern, resolveSourcePath } from '../source-glob.ts'
 import { escapeRegExp } from '../validation.ts'
 import { parseCanonicalAgent } from './parse.ts'
 import type { CanonicalAgent } from './parse.ts'
@@ -121,7 +120,7 @@ function matchLeafFiles(rootDir: string, pattern: string): string[] {
   const leafRegex = leafRegExp(parts.leaf)
   const files: string[] = []
 
-  for (const dir of resolveSourcePath({ rootDir }, parts.prefix)) {
+  for (const dir of resolveSourcePath(rootDir, parts.prefix)) {
     let entries: fs.Dirent[]
 
     try {
@@ -175,7 +174,7 @@ function customAgentSourceWouldRead(
 
   const dirAbsolute = path.resolve(rootDir, path.dirname(relativePath))
 
-  return resolveSourcePath({ rootDir }, parts.prefix).some(
+  return resolveSourcePath(rootDir, parts.prefix).some(
     (dir) => path.resolve(dir) === dirAbsolute,
   )
 }
@@ -195,7 +194,7 @@ function resolveCustomAgentSourcePaths(
   const files: string[] = []
 
   for (const pattern of sources ?? []) {
-    for (const dir of resolveSourcePath({ rootDir }, pattern)) {
+    for (const dir of resolveSourcePath(rootDir, pattern)) {
       files.push(...listAgentFiles(dir))
     }
 
@@ -236,7 +235,7 @@ function customAgentSourceGuardTargets(
   const targets = new Set<string>()
 
   for (const pattern of sources ?? []) {
-    const dirs = resolveSourcePath({ rootDir }, pattern)
+    const dirs = resolveSourcePath(rootDir, pattern)
     const files = matchLeafFiles(rootDir, pattern)
 
     for (const dir of dirs) targets.add(dir)

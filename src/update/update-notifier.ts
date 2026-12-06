@@ -143,10 +143,10 @@ type ReadRelease = () => Promise<AgentplanRelease>
 
 /**
  * Body the hidden `__update-check` command runs: fetch the latest release and
- * write the cache. Every error (offline, no `gh`, unwritable data home) is
+ * write the cache. Every error (offline, rate-limited, unwritable data home) is
  * swallowed silently so the probe never produces output or a nonzero exit.
  *
- * @param readRelease - Release-reader seam; defaults to the real gh-based lookup.
+ * @param readRelease - Release-reader seam; defaults to the GitHub REST API lookup.
  */
 async function runUpdateCheck(
   readRelease: ReadRelease = () => readAgentplanRelease(),
@@ -156,7 +156,7 @@ async function runUpdateCheck(
 
     writeCache({ lastCheckAt: Date.now(), latestVersion: release.version })
   } catch {
-    // Offline, missing gh, or an unwritable cache must never surface.
+    // Offline, rate-limited, or an unwritable cache must never surface.
   }
 }
 

@@ -49,6 +49,7 @@ const CONNECTION_RULE = 'exactly one connection field'
 /** `expected` of the issue raised for a v1 `mcp.servers` or `mcp.targets` key. */
 const REMOVED_KEY = 'a server name'
 
+/** The names an `mcp` server may use: a letter or digit, then letters, digits, `.`, `_` or `-`. */
 const serverNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 function isNonBlankString(value: unknown): value is string {
@@ -522,5 +523,5 @@ function validateMcpConfig(value: unknown): ValidationResult<McpConfig> {
   return fail(errors)
 }
 
-export { mcpConfigSchema, validateMcpConfig }
+export { mcpConfigSchema, serverNamePattern, validateMcpConfig }
 export type { McpConfig, McpOAuthConfig, McpServer }

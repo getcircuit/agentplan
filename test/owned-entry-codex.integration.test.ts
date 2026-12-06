@@ -13,7 +13,7 @@ import { hashText } from '../src/validation.ts'
 import type { Lock } from '../src/lock.ts'
 
 /**
- * ADR-04 Codex (TOML) rows, driven through the REAL generate → apply pipeline
+ * Owned-entry scenarios for Codex (TOML), driven through the REAL generate → apply pipeline
  * (the codex surface switch), the production TOML strategy, and the production
  * owned-entry resolver, on real files. Codex manages `.codex/config.toml` as
  * per-server `[mcp_servers.*]` entries; the user owns the file.

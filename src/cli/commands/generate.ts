@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
 import {
   emitDiagnostics,
@@ -21,8 +21,8 @@ function run(ctx: CliContext): number {
 
   if (!generated.ok) {
     // A custom-agent error carries its cause as a structured diagnostic, so it
-    // is emitted through the diagnostic channel (no error block). A generate or
-    // skill UserFacingError carries no diagnostics, so it prints as a one-line
+    // is emitted through the diagnostic channel (no error block). A
+    // UserFacingError carries no diagnostics, so it prints as a one-line
     // error block instead. Either way the run exits nonzero with nothing
     // written.
     if (generated.diagnostics.length > 0) {

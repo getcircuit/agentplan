@@ -153,8 +153,8 @@ test('a server literally named __proto__ round-trips as data', () => {
 
 test('parse fails closed on an integer literal outside the safe range', () => {
   // 9007199254740992 (2^53) and 9007199254740993 parse to the SAME double:
-  // two different source configs would prove identically. Design-04 (amended)
-  // defines both as unparseable. The check is per literal, either sign.
+  // two different source configs would prove identically, so both count as
+  // unparseable. The check is per literal, either sign.
   expect(opencode.parse('{"mcp":{"a":{"n":9007199254740992}}}')).toBeUndefined()
   expect(opencode.parse('{"mcp":{"a":{"n":9007199254740993}}}')).toBeUndefined()
   expect(opencode.parse('{"a":-9007199254740993}')).toBeUndefined()

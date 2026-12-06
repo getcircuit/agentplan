@@ -4,9 +4,8 @@ import path from 'node:path'
 import * as v from '../vendor/valibot.mjs'
 
 import type { SourceBucket } from '../declared-config.ts'
-import { normalizedRelativePath, resolveUserPath } from '../paths.ts'
+import { normalizedRelativePath } from '../paths.ts'
 import { compilePathMatcher } from '../source-glob.ts'
-import { escapeRegExp } from '../validation.ts'
 
 // Types
 
@@ -209,83 +208,6 @@ function listSkillDirectories(parentDir: string): string[] {
   visit(parentDir)
 
   return skillDirs.sort((left, right) => left.localeCompare(right))
-}
-
-// Source resolution
-
-/**
- * Resolves one source path, including a single glob segment, into existing
- * directories. Missing sources are ignored so optional folders do not break sync.
- */
-function resolveSourcePath(ctx: SkillContext, sourcePath: string): string[] {
-  // A leading `~` is the home directory, so a personal skills folder can be
-  // declared as `~/Projects/skills` rather than a brittle `../../` chain.
-  const absolutePath = resolveUserPath(ctx.rootDir, sourcePath)
-
-  if (!sourcePath.includes('*')) {
-    if (
-      fs.existsSync(absolutePath) &&
-      fs.statSync(absolutePath).isDirectory() &&
-      !fs.lstatSync(absolutePath).isSymbolicLink()
-    ) {
-      return [absolutePath]
-    }
-
-    return []
-  }
-
-  const segments = sourcePath.split('/')
-  const globIndex = segments.findIndex((segment) => segment.includes('*'))
-
-  if (globIndex === -1) {
-    return []
-  }
-
-  const parentPath = resolveUserPath(
-    ctx.rootDir,
-    segments.slice(0, globIndex).join('/') || '.',
-  )
-
-  const globPattern = segments[globIndex]
-  const remainingSegments = segments.slice(globIndex + 1)
-
-  if (!fs.existsSync(parentPath) || !fs.statSync(parentPath).isDirectory()) {
-    return []
-  }
-
-  const globRegex = new RegExp(
-    `^${globPattern.split('*').map(escapeRegExp).join('.*')}$`,
-  )
-
-  const matches: string[] = []
-
-  const entries = fs.readdirSync(parentPath, { withFileTypes: true })
-
-  for (const entry of entries) {
-    if (entry.name.startsWith('.')) {
-      continue
-    }
-
-    if (!entry.isDirectory() || !globRegex.test(entry.name)) {
-      continue
-    }
-
-    const candidatePath = path.join(
-      parentPath,
-      entry.name,
-      ...remainingSegments,
-    )
-
-    if (
-      fs.existsSync(candidatePath) &&
-      fs.statSync(candidatePath).isDirectory() &&
-      !fs.lstatSync(candidatePath).isSymbolicLink()
-    ) {
-      matches.push(candidatePath)
-    }
-  }
-
-  return matches.sort()
 }
 
 // Naming
@@ -620,7 +542,6 @@ export {
   preferenceKeySpecificity,
   preferenceValueToBoolean,
   publicNameForFolderScopedSkill,
-  resolveSourcePath,
   ruleKeyLabel,
   runtimeDirectoryName,
   skillFrontmatterProblems,

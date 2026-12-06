@@ -1,5 +1,5 @@
 import type { ListResult } from '../list.ts'
-import type { ListSkillsResult } from '../skills/index.ts'
+import type { ListSkillsResult } from '../skills/list-skills.ts'
 import { stdoutColor } from './colors.ts'
 import {
   appendHarnessesSection,

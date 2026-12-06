@@ -5,21 +5,6 @@ import * as v from '../vendor/valibot.mjs'
 import { jsonRecord } from '../json-shapes.ts'
 
 /**
- * One artifact ownership record read back from `agentplan.lock.json`. This is
- * the only part of the lock that carries authority: an artifact may be
- * updated or removed when its on-disk state matches the recorded proof.
- * Records without a proof are reporting leftovers and prove nothing.
- *
- * The field names mirror the lock file's current on-disk shape; `targetId`
- * identifies which surface owns the artifact.
- */
-type ArtifactLedgerRecord = {
-  targetId: string
-  artifactPath: string
-  contentHash?: string
-}
-
-/**
  * True when the path is relative and stays inside the directory it is joined
  * with: not absolute, and not escaping upward after normalization. Ledger
  * paths arrive from disk (possibly via a pulled branch) and are later joined
@@ -204,8 +189,6 @@ const ownedArtifactSchema = v.variant('kind', [
 
 type OwnedEntryHashes = v.InferOutput<typeof ownedEntryHashesSchema>
 
-type OwnedArrayPathRecord = v.InferOutput<typeof ownedArrayPathRecordSchema>
-
 type OwnedArrayEntryPaths = v.InferOutput<typeof ownedArrayEntryPathsSchema>
 
 type OwnedArtifact = v.InferOutput<typeof ownedArtifactSchema>
@@ -314,10 +297,8 @@ export {
   serializeOwnedEntryRecord,
 }
 export type {
-  ArtifactLedgerRecord,
   OwnedArrayArtifact,
   OwnedArrayEntryPaths,
-  OwnedArrayPathRecord,
   OwnedArtifact,
   OwnedEntryArtifact,
   OwnedEntryHashes,

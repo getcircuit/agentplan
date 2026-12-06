@@ -133,9 +133,6 @@ const instructionEntriesSchema = v.pipe(
   ),
 )
 
-/** An entry selects or excludes one or more instruction paths for the same outputs. */
-type InstructionConfigEntry = v.InferOutput<typeof instructionEntrySchema>
-
 /**
  * The patterns a valid `include` or `exclude` value names, or null when the
  * value is not a non-empty path or list of non-empty paths.
@@ -152,7 +149,6 @@ export {
   DUPLICATE_BRIDGE,
   ONE_PATTERN_KEY,
   HARNESS_WITHOUT_BRIDGE,
-  type InstructionConfigEntry,
   instructionEntriesSchema,
   instructionPatternKeys,
   instructionPatterns,

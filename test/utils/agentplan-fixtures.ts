@@ -3,26 +3,6 @@ import path from 'node:path'
 
 import { applyGenerateOutputs } from '../../src/apply.ts'
 import type { GenerateResult } from '../../src/generate.ts'
-import type { McpServer } from '../../src/mcp/validator.ts'
-
-type TestLocalServerOverrides = Partial<Extract<McpServer, { type: 'local' }>>
-
-/**
- * A minimal enabled local MCP server for tests. Override only the fields a test
- * actually cares about; the defaults (enabled local `node` with no args) are
- * scaffolding so the test reads as its meaningful delta.
- */
-function buildTestLocalServer(
-  overrides: TestLocalServerOverrides = {},
-): McpServer {
-  return {
-    type: 'local',
-    enabled: true,
-    command: 'node',
-    args: [],
-    ...overrides,
-  }
-}
 
 function writeJson({
   data,
@@ -118,10 +98,4 @@ function executeGenerateResult(
   applyGenerateOutputs({ configPath, result, skillOutputs: null })
 }
 
-export {
-  buildTestLocalServer,
-  createAgentplanWorkspace,
-  executeGenerateResult,
-  writeJson,
-  writeText,
-}
+export { createAgentplanWorkspace, executeGenerateResult, writeJson, writeText }

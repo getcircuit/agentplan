@@ -1,3 +1,4 @@
+import { UserFacingError } from '../user-facing-error.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -5,11 +6,7 @@ import { isSafeRuntimeName } from '../artifacts/ledger.ts'
 import { parentRealpathWithinRoot } from '../artifacts/materialize.ts'
 import { applySkillOutputs } from '../apply.ts'
 import { buildSurfaceInputs } from '../generate-workspace.ts'
-import {
-  computeResolvedSkills,
-  generateSkills,
-  UserFacingError,
-} from './generate-skills.ts'
+import { computeResolvedSkills, generateSkills } from './generate-skills.ts'
 import { runtimeDirectoryName } from './skill-helpers.ts'
 import { newerLockRefusal, readLock } from '../lock.ts'
 import { siblingGeneratedPath } from '../paths.ts'

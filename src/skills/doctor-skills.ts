@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 import fs from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -24,11 +22,11 @@ import {
   classifyPreferenceKey,
   listSkillDirectories,
   parseSkillFile,
-  resolveSourcePath,
   skillFrontmatterProblems,
   runtimeDirectoryName,
   withoutLeadingDotSlash,
 } from './skill-helpers.ts'
+import { resolveSourcePath } from '../source-glob.ts'
 import type {
   ResolvedSources,
   SkillContext,
@@ -216,7 +214,7 @@ function discoverSources({
     ...policy.sources.global,
     ...policy.sources.scoped,
   ]) {
-    for (const resolvedDir of resolveSourcePath(ctx, sourcePath)) {
+    for (const resolvedDir of resolveSourcePath(ctx.rootDir, sourcePath)) {
       for (const skillDir of listSkillDirectories(resolvedDir)) {
         skillDirs.add(skillDir)
       }
@@ -754,9 +752,8 @@ function doctorSkills(options: ValidatorOptions): DoctorSkillsResult {
   //
   // A config problem leaves the inventory unresolved, so all three checks skip;
   // doctor's config check reports shape errors. `computeResolvedSkillsWorkspace` returns
-  // `invalid-config` for BOTH a shape-invalid config (the workspace
-  // UserFacingError) and a bad preference/`file:` pin (the skills
-  // UserFacingError), so neither throws here — the `kind` guard below is the
+  // `invalid-config` for BOTH a shape-invalid config and a bad
+  // preference/`file:` pin, so neither throws here — the `kind` guard below is the
   // only branch needed. A genuine bug still propagates.
   const computed = computeResolvedSkillsWorkspace({ configPath })
 

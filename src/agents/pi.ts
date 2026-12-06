@@ -8,13 +8,11 @@ import {
 
 export const harness = defineHarness({
   // Pi coding agent (global config `~/.pi/agent`, override
-  // `PI_CODING_AGENT_DIR`; Pi research section 5). Pi auto-loads the canonical
-  // root AGENTS.md natively (concatenated; Pi research section 1), so it
-  // declares only the ambient instruction surface with no bridge. Pi reads
-  // `.agents/skills` directly (Pi research section 2), so no skills bridge.
-  // Pi has no core MCP support: MCP reaches Pi only through extensions (the
-  // `pi-subagents` `mcp:` tool prefix; Pi research section 3), so Pi declares
-  // no MCP surface.
+  // `PI_CODING_AGENT_DIR`). Pi auto-loads the canonical root AGENTS.md
+  // natively (concatenated), so it declares only the ambient instruction
+  // surface with no bridge. Pi reads `.agents/skills` directly, so no skills
+  // bridge. Pi has no core MCP support: MCP reaches Pi only through extensions
+  // (the `pi-subagents` `mcp:` tool prefix), so Pi declares no MCP surface.
   id: 'pi',
   label: 'Pi',
   detection: {

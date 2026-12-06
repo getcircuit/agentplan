@@ -7,14 +7,14 @@
 //
 // This is the CONFIG→PLAN step only. It reads source files from disk (to hash
 // them and read their exec bit) but writes nothing, touches no lock, and does not
-// wire into apply.ts/generate.ts — that integration is .5b, which consumes the
-// shape this module returns. The prior lock's harness-file records arrive as a
+// wire into apply.ts/generate.ts; harness-files-outputs.ts consumes the shape
+// this module returns and applies it. The prior lock's harness-file records arrive as a
 // parameter (`priorRecords`) so the planner stays pure and testable.
 //
 // Fatal-config-error signal: a user config error becomes an ERROR-severity
 // diagnostic in the returned plan; the planner never throws for one. The offending
 // write is omitted from `writes`/`desired`, so a caller that inspects the plan
-// cannot materialize a rejected pair. .5b decides to abort by calling
+// cannot materialize a rejected pair. The caller decides to abort by calling
 // `hasErrors(plan.diagnostics)`, exactly as generateWorkspace already aborts on
 // the source↔output overlap guard. The planner throws ONLY for a programmer error
 // (an unexpanded match that escaped its own source prefix), never for user input.
@@ -24,7 +24,6 @@ import path from 'node:path'
 
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
 import type { HarnessId } from './agents/contract.ts'
-import { defaultConfigFileNames } from './cli/context.ts'
 import { isContainedRelativePath } from './artifacts/ledger.ts'
 import type { ArtifactRemoval, ArtifactWrite } from './artifacts/materialize.ts'
 import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
@@ -32,10 +31,11 @@ import { error as diagError, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ResolvedHarnessFile } from './harness-files-resolve.ts'
 import { readNativeSource, resolveNativeSourceFiles } from './native-source.ts'
-import { attributeNativeTarget } from './native-target.ts'
+import { attributeNativeTarget, crossReadAgentDirs } from './native-target.ts'
 import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
 import { isGlobPattern } from './source-glob.ts'
 import {
+  defaultConfigFileNames,
   isCaseInsensitiveFilesystem,
   isUnderDir,
   normalizedRelativePath,
@@ -44,7 +44,7 @@ import {
 import { hashText } from './validation.ts'
 
 /**
- * The harness-file plan: everything .5b needs to apply the surface and rebuild its
+ * The harness-file plan: everything the caller needs to apply the surface and rebuild its
  * ledger section. `writes` and `desired` are 1:1 by path (each surviving expanded
  * pair contributes one of each); `removals` covers every prior record the new
  * desired set no longer holds. `diagnostics` carries all errors and warnings; a
@@ -93,7 +93,7 @@ const RESERVED_OUTPUT_ROOT = '.agents/skills'
  * @param effective the source→destination pairs `resolveHarnessFiles`
  *   produced; every `to` here is the EXACT declared string (a file or a `dir/`),
  *   unexpanded.
- * @param priorRecords the prior lock's `harness-file` records. The caller (.5b)
+ * @param priorRecords the prior lock's `harness-file` records. The caller
  *   supplies them so the planner stays pure. Used to wire `previousContentHash`
  *   onto writes and to derive removals for paths the new set drops.
  * @param enabledHarnesses the resolved harness gate (the same set every other
@@ -574,7 +574,7 @@ function describeRejection(reason: string): string {
     case 'owned-entry':
       return 'This path is an entry-owned MCP config file. Its agentplan-managed content travels via the MCP surface, never a whole-file native copy.'
     case 'cross-read-agent-dir':
-      return 'This path is inside a custom-agent directory that other harnesses also auto-read (.claude/agents, .codex/agents). A verbatim native copy cannot be proven valid for those readers, so it is excluded in v1.'
+      return `This path is inside a custom-agent directory that other harnesses also auto-read (${crossReadAgentDirs().join(', ')}). A verbatim native copy cannot be proven valid for those readers, so it is excluded in v1.`
     default:
       return 'sources.harnessFiles writes only inside known harness directories. This path is under no registered harness home.'
   }

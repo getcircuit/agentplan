@@ -1,4 +1,4 @@
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 import { runUpdateCheck } from '../../update/update-notifier.ts'
 
 /**

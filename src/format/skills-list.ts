@@ -1,4 +1,4 @@
-import type { ListSkillsResult } from '../skills/index.ts'
+import type { ListSkillsResult } from '../skills/list-skills.ts'
 import { stdoutColor } from './colors.ts'
 
 /** Renders the `skills list` table: per-skill rows, unmanaged and global notes, and the sync verdict. */

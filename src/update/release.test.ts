@@ -1,182 +1,82 @@
-import { EventEmitter } from 'node:events'
-import type { spawn as nodeSpawn } from 'node:child_process'
-import { PassThrough } from 'node:stream'
-
 import { expect, test, vi } from 'vitest'
+
+import type { FetchFn } from './github-release.ts'
 import {
   normalizeReleaseTarget,
   readAgentplanRelease,
   stripReleaseTagPrefix,
 } from './release.ts'
 
-// The default lookup spawns `gh` asynchronously so the update spinner keeps
-// animating during the network call; readAgentplanRelease is therefore async and
-// its runGh seam may return synchronously or as a promise. These exercise both
-// shapes through the injected seam without touching the network.
+// These drive the real readAgentplanRelease through an injected fetch, so the
+// URL choice, response checks and parsing all run. Only the network is replaced.
 
-function ghJson(tagName: string, url: string) {
-  return {
-    status: 0,
-    stdout: JSON.stringify({ tagName, url }),
-    stderr: '',
-  }
-}
+const API = 'https://api.github.com/repos/getcircuit/agentplan/releases'
 
-test('readAgentplanRelease returns a promise even for a synchronous runGh', () => {
-  const result = readAgentplanRelease(undefined, {
-    runGh: () => ghJson('agentplan@1.2.3', 'https://example.test/1.2.3'),
-  })
-
-  // A promise is the observable proof that the lookup is async: the default seam
-  // spawns `gh` (not spawnSync), so a caller can await it without blocking the
-  // event loop and freezing the spinner.
-  expect(result).toBeInstanceOf(Promise)
-})
-
-test('awaits a runGh that resolves asynchronously and uses its result', async () => {
-  let resolvedBeforeAwait = false
-
-  const release = await readAgentplanRelease(undefined, {
-    // Resolve on a later macrotask, mirroring a real spawned child that settles
-    // on `close`. If the lookup did not await, it would read stdout too early.
-    runGh: () =>
-      new Promise((resolve) => {
-        setTimeout(() => {
-          resolvedBeforeAwait = true
-          resolve(ghJson('agentplan@2.5.0', 'https://example.test/2.5.0'))
-        }, 5)
-      }),
-  })
-
-  expect(resolvedBeforeAwait).toBe(true)
-  expect(release).toEqual({
-    tagName: 'agentplan@2.5.0',
-    version: '2.5.0',
-    url: 'https://example.test/2.5.0',
-  })
-})
-
-test('surfaces an actionable error when gh exits non-zero', async () => {
-  await expect(
-    readAgentplanRelease(undefined, {
-      runGh: async () => ({
-        status: 1,
-        stdout: '',
-        stderr: 'gh: not authenticated',
-      }),
-    }),
-  ).rejects.toThrow(/gh auth status.*gh: not authenticated/s)
-})
-
-// These exercise the REAL defaultRunGh through the public readAgentplanRelease
-// by injecting a spawn seam (not runGh), so the actual child orchestration runs:
-// stdout/stderr capture, the settle guard, and error/close resolution.
-
-type FakeChild = EventEmitter & {
-  stdout: PassThrough
-  stderr: PassThrough
-}
-
-function fakeChild(): FakeChild {
-  const child = new EventEmitter() as FakeChild
-
-  child.stdout = new PassThrough()
-  child.stderr = new PassThrough()
-
-  return child
-}
-
-function spawnReturning(child: FakeChild): typeof nodeSpawn {
-  return (() => child) as unknown as typeof nodeSpawn
-}
-
-test('parses the release when the real gh spawn closes cleanly', async () => {
-  const child = fakeChild()
-
-  const promise = readAgentplanRelease(undefined, {
-    spawn: spawnReturning(child),
-  })
-
-  child.stdout.write(
-    JSON.stringify({
-      tagName: 'agentplan@1.2.3',
-      url: 'https://example.test/1.2.3',
+/** A fetch stub answering with a release response for `tagName`. */
+function releaseFetch(tagName: string) {
+  return vi.fn<FetchFn>(async () =>
+    Response.json({
+      tag_name: tagName,
+      html_url: `https://example.test/${tagName}`,
+      assets: [
+        { name: 'agentplan-1.2.3.tgz', url: `${API}/assets/1` },
+        { name: 'broken-entry' },
+      ],
     }),
   )
-  child.emit('close', 0)
+}
 
-  await expect(promise).resolves.toEqual({
+test('reads the latest release and its asset download URLs', async () => {
+  const fetchStub = releaseFetch('agentplan@1.2.3')
+
+  const release = await readAgentplanRelease(undefined, { fetch: fetchStub })
+
+  expect(fetchStub.mock.calls[0]?.[0]).toBe(`${API}/latest`)
+  expect(release).toEqual({
     tagName: 'agentplan@1.2.3',
     version: '1.2.3',
-    url: 'https://example.test/1.2.3',
+    url: 'https://example.test/agentplan@1.2.3',
+    assets: { 'agentplan-1.2.3.tgz': `${API}/assets/1` },
   })
 })
 
-test('a spawn error surfaces the actionable gh auth message', async () => {
-  const child = fakeChild()
+test('reads a pinned version by its percent-encoded release tag', async () => {
+  const fetchStub = releaseFetch('agentplan@1.2.3')
 
-  const promise = readAgentplanRelease(undefined, {
-    spawn: spawnReturning(child),
-  })
+  await readAgentplanRelease('1.2.3', { fetch: fetchStub })
 
-  // A missing `gh` emits child 'error'; defaultRunGh resolves status:null, so
-  // readAgentplanRelease throws the actionable auth guidance.
-  child.emit('error', new Error('spawn gh ENOENT'))
-
-  await expect(promise).rejects.toThrow(/gh auth status/)
+  expect(fetchStub.mock.calls[0]?.[0]).toBe(`${API}/tags/agentplan%401.2.3`)
 })
 
-test('a non-zero gh exit throws with the captured stderr', async () => {
-  const child = fakeChild()
+test('a missing release names the target, the status and the GitHub message', async () => {
+  const fetchStub: FetchFn = async () =>
+    Response.json({ message: 'Not Found' }, { status: 404 })
 
-  const promise = readAgentplanRelease(undefined, {
-    spawn: spawnReturning(child),
-  })
-
-  child.stderr.write('release not found')
-  child.emit('close', 1)
-
-  await expect(promise).rejects.toThrow(/release not found/)
-})
-
-test('a child error after close is a no-op single settle', async () => {
-  const child = fakeChild()
-  const unhandled = vi.fn()
-
-  process.once('unhandledRejection', unhandled)
-
-  const promise = readAgentplanRelease(undefined, {
-    spawn: spawnReturning(child),
-  })
-
-  child.stdout.write(
-    JSON.stringify({
-      tagName: 'agentplan@4.5.6',
-      url: 'https://example.test/4.5.6',
-    }),
+  await expect(
+    readAgentplanRelease('9.9.9', { fetch: fetchStub }),
+  ).rejects.toThrow(
+    'Could not read agentplan agentplan@9.9.9 from getcircuit/agentplan. GitHub responded with HTTP 404: Not Found',
   )
-  child.emit('close', 0)
-
-  const release = await promise
-
-  // A late error must not re-settle the underlying runGh promise.
-  child.emit('error', new Error('late failure'))
-  await Promise.resolve()
-
-  expect(release.version).toBe('4.5.6')
-  expect(unhandled).not.toHaveBeenCalled()
-
-  process.removeListener('unhandledRejection', unhandled)
 })
 
-test('readAgentplanRelease strips the agentplan@ tag prefix so the version stays clean', async () => {
-  const release = await readAgentplanRelease(undefined, {
-    runGh: () => ghJson('agentplan@1.2.3', 'https://example.test/1.2.3'),
-  })
+test('a rate-limited lookup surfaces the GitHub message', async () => {
+  const fetchStub: FetchFn = async () =>
+    Response.json(
+      { message: 'API rate limit exceeded for 203.0.113.1.' },
+      { status: 403 },
+    )
 
-  expect(release.version).toBe('1.2.3')
-  expect(release.version).not.toContain('agentplan@')
-  expect(release.tagName).toBe('agentplan@1.2.3')
+  await expect(
+    readAgentplanRelease(undefined, { fetch: fetchStub }),
+  ).rejects.toThrow(/HTTP 403: API rate limit exceeded/)
+})
+
+test('a response without a tag name is rejected', async () => {
+  const fetchStub: FetchFn = async () => Response.json({ html_url: 'x' })
+
+  await expect(
+    readAgentplanRelease(undefined, { fetch: fetchStub }),
+  ).rejects.toThrow('GitHub release response did not include tag_name')
 })
 
 test('stripReleaseTagPrefix strips the agentplan@ prefix', () => {
@@ -218,7 +118,7 @@ test('normalizeReleaseTarget rejects a non-version target', () => {
 // through normalizeReleaseTarget before touching the network.
 test('readAgentplanRelease accepts an agentplan@ tag as the update target', async () => {
   const release = await readAgentplanRelease('agentplan@1.2.3', {
-    runGh: () => ghJson('agentplan@1.2.3', 'https://example.test/1.2.3'),
+    fetch: releaseFetch('agentplan@1.2.3'),
   })
 
   expect(release.version).toBe('1.2.3')

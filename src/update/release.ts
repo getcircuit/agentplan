@@ -1,5 +1,11 @@
-import { spawn } from 'node:child_process'
 import { compareSemver, isSemverString } from '../install/semver.ts'
+import {
+  describeGithubFailure,
+  fetchOrExplain,
+  type FetchFn,
+  GITHUB_API_URL,
+  githubApiHeaders,
+} from './github-release.ts'
 
 /**
  * GitHub repository that publishes agentplan CLI release assets.
@@ -15,25 +21,15 @@ type AgentplanRelease = {
   tagName: string
   version: string
   url: string | null
+  /** REST API download URL of each release asset, keyed by asset file name. */
+  assets: Record<string, string>
 }
 
-/** Result of invoking `gh` for a release lookup. */
-type RunGhResult = {
-  status: number | null
-  stdout: string
-  stderr: string
-}
-
-/**
- * Overrides for reading release metadata through GitHub CLI. `runGh` may return
- * synchronously or as a promise, so test fakes can stay synchronous while the
- * real implementation spawns `gh` asynchronously and keeps the event loop free.
- */
+/** Overrides for reading release metadata from the GitHub REST API. */
 type ReleaseLookupOptions = {
   repo?: string
-  runGh?: (args: string[]) => RunGhResult | Promise<RunGhResult>
-  /** Spawn seam at the OS edge, threaded into {@link defaultRunGh}. Defaults to the real spawn. */
-  spawn?: typeof spawn
+  /** Network seam; defaults to the global `fetch`. */
+  fetch?: FetchFn
 }
 
 /**
@@ -81,99 +77,79 @@ function stripReleaseTagPrefix(tagName: string): string {
 }
 
 /**
- * Spawn `gh` asynchronously and resolve its exit status and captured output.
- *
- * Uses {@link spawn} (not `spawnSync`) so the network call never blocks the
- * event loop; a spinner's timer keeps ticking while `gh` runs. A spawn error
- * (e.g. `gh` missing) resolves with `status: null` and the error message as
- * `stderr`, matching the previous synchronous error-message behavior.
+ * Read the asset download URLs out of a release response, skipping any entry
+ * that lacks a string name or URL.
  */
-function defaultRunGh(
-  args: string[],
-  spawnFn: typeof spawn = spawn,
-): Promise<RunGhResult> {
-  return new Promise((resolve) => {
-    const child = spawnFn('gh', args, { stdio: ['ignore', 'pipe', 'pipe'] })
-    let stdout = ''
-    let stderr = ''
-    let settled = false
+function readReleaseAssets(assets: unknown): Record<string, string> {
+  const result: Record<string, string> = {}
 
-    if (child.stdout) {
-      child.stdout.setEncoding('utf8')
-      child.stdout.on('data', (chunk) => {
-        stdout += chunk
-      })
+  if (!Array.isArray(assets)) return result
+
+  for (const asset of assets as unknown[]) {
+    if (typeof asset !== 'object' || asset === null) continue
+
+    const { name, url } = asset as { name?: unknown; url?: unknown }
+
+    if (typeof name === 'string' && typeof url === 'string') {
+      result[name] = url
     }
+  }
 
-    if (child.stderr) {
-      child.stderr.setEncoding('utf8')
-      child.stderr.on('data', (chunk) => {
-        stderr += chunk
-      })
-    }
-
-    child.on('error', (error) => {
-      if (settled) return
-      settled = true
-      resolve({ status: null, stdout, stderr: stderr || error.message })
-    })
-
-    child.on('close', (code) => {
-      if (settled) return
-      settled = true
-      resolve({ status: code, stdout, stderr })
-    })
-  })
+  return result
 }
 
-/** Read agentplan release metadata through GitHub CLI, preserving private-repo auth behavior. */
+/**
+ * Read agentplan release metadata from the GitHub REST API.
+ *
+ * With no `version`, reads the latest published release; drafts and
+ * prereleases never count as latest. Requests are anonymous unless
+ * `GH_TOKEN` or `GITHUB_TOKEN` is set (see {@link githubApiHeaders}).
+ */
 async function readAgentplanRelease(
   version?: string,
   options: ReleaseLookupOptions = {},
 ): Promise<AgentplanRelease> {
   const repo = options.repo ?? DEFAULT_RELEASE_REPO
-  const runGh = options.runGh ?? ((args) => defaultRunGh(args, options.spawn))
   const normalized = version ? normalizeReleaseTarget(version) : null
-  const args = [
-    'release',
-    'view',
-    ...(normalized ? [normalized.tagName] : []),
-    '--repo',
-    repo,
-    '--json',
-    'tagName,url',
-  ]
+  const releasePath = normalized
+    ? `tags/${encodeURIComponent(normalized.tagName)}`
+    : 'latest'
+  const response = await fetchOrExplain(
+    options.fetch ?? fetch,
+    `${GITHUB_API_URL}/repos/${repo}/releases/${releasePath}`,
+    { headers: githubApiHeaders('application/vnd.github+json') },
+  )
 
-  const result = await runGh(args)
-
-  if (result.status !== 0) {
-    const detail =
-      result.stderr.trim() || `gh exited with status ${result.status}`
+  if (!response.ok) {
+    const target = normalized ? normalized.tagName : 'latest release'
+    const reason = await describeGithubFailure(response)
 
     throw new Error(
-      `Could not read agentplan release from GitHub. Run: gh auth status --hostname github.com. ${detail}`,
+      `Could not read agentplan ${target} from ${repo}. ${reason}`,
     )
   }
 
-  const parsed = JSON.parse(result.stdout) as {
-    tagName?: unknown
-    url?: unknown
+  const parsed = (await response.json()) as {
+    tag_name?: unknown
+    html_url?: unknown
+    assets?: unknown
   }
 
-  if (typeof parsed.tagName !== 'string' || parsed.tagName.length === 0) {
-    throw new Error('GitHub release response did not include tagName')
+  if (typeof parsed.tag_name !== 'string' || parsed.tag_name.length === 0) {
+    throw new Error('GitHub release response did not include tag_name')
   }
 
-  // The release's tagName is bumpy's `agentplan@<version>` tag, not a bare
+  // The release's tag is bumpy's `agentplan@<version>` tag, not a bare
   // version or a `v<version>` update request, so strip its prefix (not
   // normalizeReleaseTarget's leading-`v` handling) before deriving the clean
   // version and re-deriving a canonical tagName.
-  const release = normalizeReleaseTarget(stripReleaseTagPrefix(parsed.tagName))
+  const release = normalizeReleaseTarget(stripReleaseTagPrefix(parsed.tag_name))
 
   return {
     tagName: release.tagName,
     version: release.version,
-    url: typeof parsed.url === 'string' ? parsed.url : null,
+    url: typeof parsed.html_url === 'string' ? parsed.html_url : null,
+    assets: readReleaseAssets(parsed.assets),
   }
 }
 

@@ -3,6 +3,9 @@ import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 
+/** The agentplan config file names a workspace may use, in discovery priority order. */
+const defaultConfigFileNames = ['agentplan.jsonc', 'agentplan.json']
+
 /**
  * The agentplan package root: the directory of the nearest `package.json` named
  * `agentplan`, walking up from this module.
@@ -172,6 +175,7 @@ function isCaseInsensitiveFilesystem(rootDir: string): boolean {
 
 export {
   canonicalizeRootRelativePath,
+  defaultConfigFileNames,
   expandHome,
   isCaseInsensitiveFilesystem,
   isUnderDir,

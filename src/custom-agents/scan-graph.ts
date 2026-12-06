@@ -56,7 +56,7 @@ type HarnessScan = {
  * surfaceIds it cross-reads (`crossReadsSurfaceIds`), and this map resolves
  * those ids to their registered `dir`. No harness id or dir literal lives here;
  * the cross-read fact lives on the harness adapter that does the cross-reading
- * (see the cursor surface in agents/cursor.ts), sourced from harness-research.
+ * (see the cursor surface in agents/cursor.ts).
  *
  * Because both keys (the cross-reading surfaceId) and values (the resolved
  * sibling dirs) come from the registry, renaming a surfaceId or a dir either

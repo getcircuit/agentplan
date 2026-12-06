@@ -1,4 +1,4 @@
-import type { CommandSpec } from '../registry.ts'
+import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
 import { ExitCode } from '../exit.ts'
 import { runUpdate } from '../../update/run-update.ts'

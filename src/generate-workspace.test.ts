@@ -175,11 +175,10 @@ test('the lock never claims a custom-agent file the run did not write', () => {
 })
 
 test('the skills fast path reports a skills error instead of throwing', () => {
-  // generateSkillsWorkspace runs the skills-only generator, which throws its own
-  // UserFacingError (distinct class from the config one). A file preference on a
-  // selector key is rejected there. The fast path must catch BOTH error classes
-  // and return { ok: false }; if it only catches the config class, this skills
-  // error escapes as an unhandled throw and config-edit 500s after writing.
+  // generateSkillsWorkspace runs the skills-only generator, which rejects a file
+  // preference on a selector key with a UserFacingError. The fast path must
+  // return { ok: false }; an unhandled throw makes config-edit 500 after
+  // writing.
   const root = tempWorkspace()
   const configPath = path.join(root, 'agentplan.jsonc')
 

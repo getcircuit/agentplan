@@ -140,12 +140,6 @@ const MCP_HARNESS_IDS = [
   ...new Set(mcpSurfaces().map(({ harness }) => harness.id)),
 ]
 
-/**
- * Every mcp surface id, in registry order. Each materializing surface keys by
- * this independent identity; its declaring adapter supplies the coarse gate.
- */
-const MCP_SURFACE_IDS = mcpSurfaces().map(({ surface }) => surface.surfaceId)
-
 function getHarness(id: HarnessId): Harness {
   const harness = HARNESSES.find((candidate) => candidate.id === id)
 
@@ -284,7 +278,6 @@ function assertRegistryWritePathsContained(): void {
 export {
   HARNESSES,
   HARNESS_IDS,
-  MCP_SURFACE_IDS,
   MCP_HARNESS_IDS,
   assertRegistryWritePathsContained,
   isRepoContainedWritePath,

@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 
-import type { FlagSpec } from './registry.ts'
+import type { FlagSpec } from './command-spec.ts'
 
 /**
  * Flags recognized for every command, parsed alongside each command's own

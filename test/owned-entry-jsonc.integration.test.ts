@@ -11,11 +11,11 @@ import { createJsoncOwnedEntryStrategy } from '../src/artifacts/jsonc-strategy.t
 import { hashCanonicalValue } from '../src/artifacts/canonical-value.ts'
 import type { GenerateResult } from '../src/generate.ts'
 import type { Lock } from '../src/lock.ts'
-import type { SurfacePlan } from '../src/artifacts/surface-plan.ts'
+import type { SurfacePlan } from '../src/surface-plan.ts'
 import type { OwnedEntryOperation } from '../src/artifacts/owned-entry.ts'
 
 /**
- * The ADR-04 matrix rows for JSONC targets (opencode/Gemini), now REACHABLE with
+ * Owned-entry scenarios for JSONC targets (opencode/Gemini), reachable with
  * the real JSONC strategy through real files on disk. These drive the production
  * strategy and the production owned-entry resolver (the one clean/doctor default
  * to), never an injected test double, so they prove the shipped mechanics:

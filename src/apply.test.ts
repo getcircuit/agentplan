@@ -21,7 +21,7 @@ import type {
 } from './artifacts/owned-entry.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
-import type { SurfacePlan } from './artifacts/surface-plan.ts'
+import type { SurfacePlan } from './surface-plan.ts'
 import type { GenerateResult } from './generate.ts'
 import { isCaseInsensitiveFilesystem, siblingGeneratedPath } from './paths.ts'
 import { hashText } from './validation.ts'

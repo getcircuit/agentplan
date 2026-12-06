@@ -1,7 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 
-import { UserFacingError } from '../generate.ts'
+import { UserFacingError } from '../user-facing-error.ts'
 
 /**
  * Refuse to resolve install paths on native Windows. The data-root and

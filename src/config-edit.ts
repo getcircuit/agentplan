@@ -5,13 +5,14 @@ import {
   unknownPrefixKeyMessage,
   skillPreferenceKeyPattern,
 } from './skills/skill-preferences.ts'
-import { HARNESSES, isHarnessId } from './agents/index.ts'
+import { isHarnessId } from './agents/index.ts'
 import {
   instructionPatterns,
   instructionBridgeHarnesses,
 } from './instruction-config.ts'
 import type { HarnessId } from './agents/contract.ts'
 import { normalizeInstructionBridges } from './declared-config.ts'
+import { serverNamePattern } from './mcp/validator.ts'
 import { preferenceKeyIdentity } from './skills/skill-helpers.ts'
 import { isRecord } from './validation.ts'
 
@@ -84,7 +85,6 @@ type SingleEdit = { path: JSONPath; value: unknown; isArrayInsertion?: boolean }
 type EditPlan = { edits: SingleEdit[] } | { error: string }
 
 const skillsetNamePattern = /^[a-z0-9-]+$/
-const mcpNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 /** The top-level config keys that hold user overrides, cleared by config.reset. */
 const OVERRIDE_SECTIONS = ['skills', 'harnesses', 'mcp'] as const
 /**
@@ -93,7 +93,6 @@ const OVERRIDE_SECTIONS = ['skills', 'harnesses', 'mcp'] as const
  * have no dashboard control, so reset keeps them.
  */
 const OVERRIDE_SOURCES = ['skills', 'instructions'] as const
-const HARNESS_IDS = new Set<string>(HARNESSES.map((harness) => harness.id))
 /** Reads the array currently at a config path, or an empty array if it is missing. */
 function arrayAt(configText: string, path: readonly string[]): unknown[] {
   let node: unknown = parse(configText)
@@ -326,13 +325,13 @@ function planEdit(op: ConfigOp, configText: string): EditPlan {
 
       return one({ path: ['skills', `skillset:${op.name}`], value: op.state })
     case 'harness.set':
-      if (!HARNESS_IDS.has(op.harnessId)) {
+      if (!isHarnessId(op.harnessId)) {
         return { error: `Unknown harness: ${op.harnessId}` }
       }
 
       return one({ path: ['harnesses', op.harnessId], value: op.state })
     case 'harness.unset':
-      if (!HARNESS_IDS.has(op.harnessId)) {
+      if (!isHarnessId(op.harnessId)) {
         return { error: `Unknown harness: ${op.harnessId}` }
       }
 
@@ -363,25 +362,25 @@ function planEdit(op: ConfigOp, configText: string): EditPlan {
     case 'source.instruction.remove':
       return planInstructionRemove(configText, op.pattern, op.harnesses)
     case 'mcp.set':
-      if (!mcpNamePattern.test(op.name)) {
+      if (!serverNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
 
       return one({ path: ['mcp', op.name], value: op.server })
     case 'mcp.edit':
-      if (!mcpNamePattern.test(op.name)) {
+      if (!serverNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
 
       return planMcpEdit(op.name, op.changes)
     case 'mcp.remove':
-      if (!mcpNamePattern.test(op.name)) {
+      if (!serverNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
 
       return one({ path: ['mcp', op.name], value: undefined })
     case 'mcp.enable':
-      if (!mcpNamePattern.test(op.name)) {
+      if (!serverNamePattern.test(op.name)) {
         return { error: `Invalid server name: ${op.name}` }
       }
 

@@ -26,9 +26,12 @@ import type { Diagnostic } from './diagnostics.ts'
 import { resolveInstructionPath } from './instructions.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
 import { resolveUserPath } from './paths.ts'
-import { compilePathMatcher, isGlobPattern } from './source-glob.ts'
-import { runtimeSkillsRoot } from './skills/index.ts'
-import { resolveSourcePath } from './skills/skill-helpers.ts'
+import {
+  compilePathMatcher,
+  isGlobPattern,
+  resolveSourcePath,
+} from './source-glob.ts'
+import { runtimeSkillsRoot } from './skills/generate-skills.ts'
 import { candidateDir, detectOverlaps } from './source-output-guard.ts'
 import type { LabeledCandidate } from './source-output-guard.ts'
 import { resolveEffectiveHarnessFiles } from './harness-files-outputs.ts'
@@ -74,7 +77,7 @@ function directorySourceCandidates(
   pattern: string,
 ): LabeledCandidate[] {
   if (pattern.includes('*')) {
-    return resolveSourcePath({ rootDir }, pattern).map((dir) => ({
+    return resolveSourcePath(rootDir, pattern).map((dir) => ({
       label: `${family}: ${dir}`,
       dir: candidateDir(dir),
     }))

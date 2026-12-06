@@ -584,7 +584,9 @@ reports each of those as an error. `skills list` accepts `--enabled` or
 picks one, and `--force` reinstalls or downgrades. Once a day agentplan checks for a
 newer release in the background and prints a notice in an interactive terminal;
 set `AGENTPLAN_NO_UPDATE_NOTIFIER` or `NO_UPDATE_NOTIFIER` to turn it off. It
-is always off when `CI` is set. `agentplan uninstall` removes the
+is always off when `CI` is set. Both read public GitHub releases without
+signing in; when `GH_TOKEN` or `GITHUB_TOKEN` is set, agentplan sends it to
+GitHub, which raises the rate limit. `agentplan uninstall` removes the
 installed CLI after a confirmation prompt (`-y` skips it). It keeps every
 project's config and generated files.
 

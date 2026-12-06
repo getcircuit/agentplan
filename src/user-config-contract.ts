@@ -16,9 +16,6 @@ import { skillPreferencesSchema } from './skills/skill-preferences.ts'
 // sections as parts: the config boundary passes the lenient parts it checks on
 // read, and the editor schema passes each owner's full schema.
 
-/** Editor-facing schema path written into root `agentplan.jsonc`. */
-const userConfigSchemaPath = './agentplan.schema.json'
-
 const stringListSchema = v.array(v.string())
 
 const extendsPathSchema = v.string()
@@ -151,5 +148,5 @@ const userConfigEditorSchema = userConfigSchema({
 /** The user config after the read checks. */
 type UserConfig = v.InferOutput<typeof userConfigReadSchema>
 
-export { userConfigEditorSchema, userConfigReadSchema, userConfigSchemaPath }
+export { userConfigEditorSchema, userConfigReadSchema }
 export type { UserConfig }

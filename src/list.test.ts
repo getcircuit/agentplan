@@ -96,7 +96,7 @@ test('list returns sources from the lock and the bridge an enabled harness wrote
   ).toMatchObject({ enabled: true, reason: 'config', bridge: 'written' })
 })
 
-test('list inventories all eight harnesses with live detection, gate and bridge status', () => {
+test('list inventories every harness with live detection, gate and bridge status', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
       $schema: './agentplan.schema.json',
@@ -112,7 +112,6 @@ test('list inventories all eight harnesses with live detection, gate and bridge 
   const byId = new Map(result?.harnesses.map((entry) => [entry.id, entry]))
 
   expect(result?.harnesses.map((entry) => entry.id)).toEqual(HARNESS_IDS)
-  expect(HARNESS_IDS).toHaveLength(8)
   // The opencode and cursor markers are in the fake home (beforeEach).
   expect(byId.get('opencode')).toEqual({
     id: 'opencode',

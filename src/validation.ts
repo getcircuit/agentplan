@@ -66,25 +66,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/**
- * Validates a value is a record of string-to-string for an MCP output shape,
- * pushing flat `<path> <message>` strings (not ValidationIssue objects) so an
- * output validator's error list stays homogeneous. Shared by the mcpServers and
- * vscodeServers families, whose `headers`/`env` checks are identical.
- */
-function validateStringRecordForOutput(
-  value: unknown,
-  path: string,
-  errors: string[],
-): void {
-  const issues: ValidationIssue[] = []
-
-  validateStringRecord(value, path, issues, {
-    objectMessage: 'must be an object',
-  })
-  errors.push(...issues.map((issue) => `${issue.path} ${issue.message}`))
-}
-
 /** Drops keys whose value is undefined, preserving the object's type. */
 function omitUndefined<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(
@@ -96,57 +77,6 @@ function formatObjectKey(key: string): string {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)
     ? `.${key}`
     : `[${JSON.stringify(key)}]`
-}
-
-function joinPath(path: string, key: string): string {
-  return `${path}${formatObjectKey(key)}`
-}
-
-function validateStringRecord(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-  options: { objectMessage?: string } = {},
-): Record<string, string> | undefined {
-  if (!isRecord(value)) {
-    errors.push({
-      path,
-      message: options.objectMessage || 'must be an object with string values',
-    })
-
-    return undefined
-  }
-
-  const result: Record<string, string> = {}
-
-  for (const [key, item] of Object.entries(value)) {
-    if (typeof item !== 'string') {
-      errors.push({ path: joinPath(path, key), message: 'must be a string' })
-      continue
-    }
-
-    result[key] = item
-  }
-
-  return result
-}
-
-function validateRequiredBoolean(
-  value: unknown,
-  path: string,
-  errors: ValidationIssue[],
-): boolean | null {
-  if (typeof value === 'boolean') {
-    return value
-  }
-
-  errors.push({ path, message: 'must be a boolean' })
-
-  return null
-}
-
-function formatValidationIssues(errors: readonly ValidationIssue[]): string {
-  return errors.map((error) => `${error.path}: ${error.message}`).join('\n')
 }
 
 function ok(): { ok: true; errors: [] }
@@ -199,7 +129,6 @@ export {
   fail,
   finalizeArtifactContent,
   formatObjectKey,
-  formatValidationIssues,
   hashText,
   isPlainObject,
   isRecord,
@@ -207,8 +136,5 @@ export {
   ok,
   omitUndefined,
   parseJsonc,
-  validateRequiredBoolean,
-  validateStringRecord,
-  validateStringRecordForOutput,
 }
 export type { ValidationIssue, ValidationResult }

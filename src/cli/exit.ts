@@ -1,5 +1,4 @@
-import { UserFacingError } from '../generate.ts'
-import { UserFacingError as SkillUserFacingError } from '../skills/index.ts'
+import { UserFacingError } from '../user-facing-error.ts'
 import { formatUserFacingError } from '../format/diagnostics.ts'
 
 /**
@@ -22,18 +21,13 @@ export type ExitCodeValue = (typeof ExitCode)[keyof typeof ExitCode]
 
 /**
  * Translates a thrown UserFacingError into an exit code and the one-line stderr
- * message to print. Both the instruction and skill generators throw their own
- * `UserFacingError` class; either is rendered through the shared
- * {@link formatUserFacingError} block. Returns null for any other error so the
- * caller can rethrow or handle it generically.
+ * message to print, rendered through {@link formatUserFacingError}. Returns
+ * null for any other error so the caller can rethrow or handle it generically.
  */
 export function translateUserFacingError(
   error: unknown,
 ): { code: ExitCodeValue; message: string } | null {
-  if (
-    error instanceof UserFacingError ||
-    error instanceof SkillUserFacingError
-  ) {
+  if (error instanceof UserFacingError) {
     return {
       code: ExitCode.Failure,
       message: formatUserFacingError(error.message),

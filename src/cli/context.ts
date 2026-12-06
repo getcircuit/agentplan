@@ -4,9 +4,7 @@ import path from 'node:path'
 
 import { createTui } from './tui/index.ts'
 import type { Tui } from './tui/index.ts'
-
-/** Config file names probed during upward discovery, in priority order. */
-export const defaultConfigFileNames = ['agentplan.jsonc', 'agentplan.json']
+import { defaultConfigFileNames } from '../paths.ts'
 
 /**
  * The resolved invocation a command handler runs against. Derived from parsed

@@ -16,7 +16,7 @@ import * as sourceGuard from './guard-materializable-sources.ts'
 import * as customAgents from './custom-agents/generate.ts'
 import * as harnessFiles from './harness-files-outputs.ts'
 import * as settings from './settings/settings-outputs.ts'
-import { generateSkills } from './skills/index.ts'
+import { generateSkills } from './skills/generate-skills.ts'
 import { isRecord } from './validation.ts'
 
 const tempDirs: string[] = []

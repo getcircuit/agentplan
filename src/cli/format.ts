@@ -1,8 +1,8 @@
 import path from 'node:path'
 
 import { list } from '../list.ts'
-import { listSkills } from '../skills/index.ts'
-import type { ListSkillsResult } from '../skills/index.ts'
+import { listSkills } from '../skills/list-skills.ts'
+import type { ListSkillsResult } from '../skills/list-skills.ts'
 import { siblingGeneratedPath } from '../paths.ts'
 import {
   foreignLockVersionText,

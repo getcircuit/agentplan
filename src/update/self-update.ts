@@ -11,7 +11,7 @@ import type { BinMechanism } from '../install/install-self.ts'
 import { resolveInstallLocation } from '../install/locate-install.ts'
 import type { ResolvedInstallLocation } from '../install/locate-install.ts'
 import { parseReleaseManifestJson } from '../install/release-manifest.ts'
-import { downloadGhReleaseAsset } from './gh-release.ts'
+import { downloadReleaseAsset } from './github-release.ts'
 import { assertSafeTarEntries } from './tar-safety.ts'
 import {
   compareReleaseVersions,
@@ -103,13 +103,13 @@ type SelfUpdateOptions = {
     version?: string,
   ) => AgentplanRelease | Promise<AgentplanRelease>
   /**
-   * Fetch a release asset. May report streamed bytes through `onProgress`
-   * (ignored by the synchronous test seam). Returns the local path, possibly as
-   * a promise so the real streaming download can be awaited.
+   * Fetch a release asset from its download `url`. May report streamed bytes
+   * through `onProgress` (ignored by the synchronous test seam). Returns the
+   * local path, possibly as a promise so the real streaming download can be
+   * awaited.
    */
   downloadAsset?: (options: {
-    repo: string
-    tag: string
+    url: string
     assetName: string
     destinationDir: string
     onProgress?: (downloaded: number) => void
@@ -142,7 +142,7 @@ function releaseLookupError(error: unknown): UpdateError {
   return new UpdateError(
     'release_lookup_failed',
     message,
-    'Run: gh auth status --hostname github.com, then rerun agentplan update.',
+    'Check your network connection and rerun agentplan update. If GitHub rate-limits the request, set GH_TOKEN to a GitHub token first.',
   )
 }
 
@@ -487,7 +487,16 @@ async function runSelfUpdate(
     )
   }
 
-  const downloadAsset = options.downloadAsset ?? downloadGhReleaseAsset
+  const downloadAsset = options.downloadAsset ?? downloadReleaseAsset
+  const assetUrl = (name: string): string => {
+    const url = release.assets[name]
+
+    if (!url) {
+      throw new Error(`Release ${release.tagName} has no asset ${name}.`)
+    }
+
+    return url
+  }
   const runInstall = options.runInstall ?? installSelf
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-update-'))
 
@@ -502,8 +511,7 @@ async function runSelfUpdate(
 
     try {
       const manifest = await downloadAsset({
-        repo,
-        tag: release.tagName,
+        url: assetUrl(manifestName),
         assetName: manifestName,
         destinationDir: tempDir,
       })
@@ -517,8 +525,7 @@ async function runSelfUpdate(
     }
 
     const { localPath: checksumPath } = await downloadAsset({
-      repo,
-      tag: release.tagName,
+      url: assetUrl(`${assetName}.sha256`),
       assetName: `${assetName}.sha256`,
       destinationDir: tempDir,
     })
@@ -531,8 +538,7 @@ async function runSelfUpdate(
       total,
       download: async (onProgress) => {
         const { localPath } = await downloadAsset({
-          repo,
-          tag: release.tagName,
+          url: assetUrl(assetName),
           assetName,
           destinationDir: tempDir,
           onProgress,

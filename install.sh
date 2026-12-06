@@ -14,17 +14,19 @@
 # that and print manual PATH guidance instead.
 #
 # Usage:
-#   gh release download -R getcircuit/agentplan -p install.sh -O - | sh
-#   gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --bin-dir ~/bin
-#   gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --version 1.2.3
-#   gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --no-modify-path
+#   curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --bin-dir ~/bin
+#   curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version 2.0.0
+#   curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --no-modify-path
 #
 # Pin a version with `--version <v>` (passed after `sh -s --`) or the
 # AGENTPLAN_VERSION env var on the `sh` that runs this script. NOTE: setting
-# AGENTPLAN_VERSION on the LEFT of the pipe (the `gh` process) does NOT reach
+# AGENTPLAN_VERSION on the LEFT of the pipe (the `curl` process) does NOT reach
 # this script. Use one of:
-#   gh release download -R getcircuit/agentplan -p install.sh -O - | sh -s -- --version 1.2.3
-#   gh release download -R getcircuit/agentplan -p install.sh -O - | AGENTPLAN_VERSION=1.2.3 sh
+#   curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version 2.0.0
+#   curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | AGENTPLAN_VERSION=2.0.0 sh
+#
+# Downloads are anonymous: the release must be public.
 set -eu
 
 # Repository that publishes agentplan release assets.
@@ -39,7 +41,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --version)
       if [ "$#" -lt 2 ]; then
-        echo "agentplan: --version requires a value, e.g. --version 1.2.3" >&2
+        echo "agentplan: --version requires a value, e.g. --version 2.0.0" >&2
         exit 1
       fi
       pinned_version="$2"
@@ -55,15 +57,9 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# Prereq: GitHub CLI must be installed.
-if ! command -v gh >/dev/null 2>&1; then
-  echo "agentplan: GitHub CLI is required. Install it: brew install gh" >&2
-  exit 1
-fi
-
-# Prereq: gh must be authenticated for the repo's host.
-if ! gh auth status >/dev/null 2>&1; then
-  echo "agentplan: GitHub CLI is not authenticated. Run: gh auth login" >&2
+# Prereq: curl downloads the release.
+if ! command -v curl >/dev/null 2>&1; then
+  echo "agentplan: curl is required but was not found on PATH." >&2
   exit 1
 fi
 
@@ -88,18 +84,33 @@ if [ "$node_major" -lt 24 ]; then
   exit 1
 fi
 
+# Work in a temp directory; clean it up on any exit (do not exec, so the trap runs).
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT INT TERM
+
 # Resolve the target tag and version. Precedence: --version, then
 # AGENTPLAN_VERSION, then the latest release. --version/AGENTPLAN_VERSION take
-# a bare version (e.g. "1.2.3"); bumpy's release tags are "agentplan@<version>"
+# a bare version (e.g. "2.0.0"); bumpy's release tags are "agentplan@<version>"
 # (see .bumpy/_config.json), so a pinned version is prefixed to build the tag.
-# A stray leading "v" on the pinned input (e.g. --version v1.2.3) is stripped
-# first so the tag is never "agentplan@v1.2.3".
+# A stray leading "v" on the pinned input (e.g. --version v2.0.0) is stripped
+# first so the tag is never "agentplan@v2.0.0".
 if [ -n "$pinned_version" ]; then
   tag="agentplan@${pinned_version#v}"
 elif [ -n "${AGENTPLAN_VERSION:-}" ]; then
   tag="agentplan@${AGENTPLAN_VERSION#v}"
 else
-  tag="$(gh release view -R "$REPO" --json tagName --jq .tagName)"
+  # The REST API names the latest published release; drafts and prereleases
+  # never count as latest.
+  if ! curl -fsSL -H "Accept: application/vnd.github+json" \
+    -o "$work/latest.json" "https://api.github.com/repos/$REPO/releases/latest"; then
+    echo "agentplan: could not read the latest release of $REPO from GitHub." >&2
+    exit 1
+  fi
+  tag="$(node -e 'const r=require(process.argv[1]);process.stdout.write(typeof r.tag_name==="string"?r.tag_name:"")' "$work/latest.json")"
+  if [ -z "$tag" ]; then
+    echo "agentplan: the latest release of $REPO has no tag name. Aborting." >&2
+    exit 1
+  fi
 fi
 # Strip the "agentplan@" tag prefix to recover the bare version used in asset
 # names and manifest checks. Tolerate a tag that somehow lacks the prefix
@@ -109,16 +120,17 @@ case "$tag" in
   *) version="$tag" ;;
 esac
 
-# Work in a temp directory; clean it up on any exit (do not exec, so the trap runs).
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT INT TERM
-
-# Download the CLI tarball, its checksum sidecar, and the release manifest.
-gh release download "$tag" -R "$REPO" \
-  -p "agentplan-$version.tgz" \
-  -p "agentplan-$version.tgz.sha256" \
-  -p "agentplan-$version.release.json" \
-  -D "$work"
+# Download the CLI tarball, its checksum sidecar, and the release manifest from
+# the release's public download URLs. The "@" in the tag is percent-encoded in
+# the URL path.
+tag_path="$(printf '%s' "$tag" | sed 's/@/%40/g')"
+for asset in "agentplan-$version.tgz" "agentplan-$version.tgz.sha256" "agentplan-$version.release.json"; do
+  if ! curl -fsSL -o "$work/$asset" \
+    "https://github.com/$REPO/releases/download/$tag_path/$asset"; then
+    echo "agentplan: could not download $asset from release $tag of $REPO." >&2
+    exit 1
+  fi
+done
 
 # Check that the download matches the hashes the release publishes: the locally
 # computed hash must equal both the manifest's cli.sha256 and the .sha256

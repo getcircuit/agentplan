@@ -23,7 +23,8 @@ type GateSource = 'explicit' | 'detected' | 'default'
  * The one shared per-harness gate, resolved once from the root `harnesses` map
  * and the detected-harness set. Every surface planner consumes it; each surface
  * then ANDs its own intrinsic precondition
- * (only MCP has one: servers must be declared). See ADR 0002, Constraint A.
+ * (only MCP has one: servers must be declared). An explicit "enabled" turns
+ * the gate on but never overrides a surface's own precondition.
  *
  * This lives at the surface-neutral layer, not under `mcp/`, because the gate is
  * cross-surface enable/disable logic, not MCP-specific. Keeping it here lets

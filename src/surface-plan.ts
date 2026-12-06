@@ -1,8 +1,8 @@
-import { type Diagnostic } from '../diagnostics.ts'
-import { type OwnedArtifact } from './ledger.ts'
-import { type ArtifactOperations } from './materialize.ts'
-import { type OwnedEntryOperation } from './owned-entry.ts'
-import { type SettingsMergeOperation } from '../settings/settings-merge.ts'
+import { type Diagnostic } from './diagnostics.ts'
+import { type OwnedArtifact } from './artifacts/ledger.ts'
+import { type ArtifactOperations } from './artifacts/materialize.ts'
+import { type OwnedEntryOperation } from './artifacts/owned-entry.ts'
+import { type SettingsMergeOperation } from './settings/settings-merge.ts'
 
 /**
  * One materialized surface's contribution to a generate run: its apply-time

@@ -2023,7 +2023,7 @@ test('active junie harness creates .junie/guidelines.md and .junie/skills symlin
 })
 
 test('an enabled serverless agent gets its bridge but no mcp artifact', () => {
-  // Constraint A asymmetry: harnesses.<harness> = "enabled" forces the harness's
+  // Gate asymmetry: harnesses.<harness> = "enabled" forces the harness's
   // gate on across every surface it owns, but each surface still ANDs its own
   // intrinsic precondition. The bridge surfaces have none, so CLAUDE.md and the
   // skills symlink are written. The MCP surface requires declared servers; with
@@ -2058,7 +2058,7 @@ test('an enabled serverless agent gets its bridge but no mcp artifact', () => {
 })
 
 test('a disabled agent suppresses both its bridge and its mcp artifact', () => {
-  // The flip side of Constraint A: harnesses.<harness> = "disabled" forces the
+  // The flip side of the gate asymmetry: harnesses.<harness> = "disabled" forces the
   // gate off, so neither the bridge surfaces nor the MCP surface materialize,
   // even with servers declared.
   const { configPath } = createAgentplanWorkspace({
