@@ -193,25 +193,19 @@ async function runSubcommand(
     return reportUnknownSubcommand(parent, subcommands, subName)
   }
 
-  const parsed = parseCommand(argv, sub.flags)
-  const format = resolveFormat(parsed.values)
-  const ctx = buildContext({
-    flags: parsed.values,
-    // parseCommand drops the command name; drop the subcommand token too so the
-    // sub-spec sees only its own positionals (e.g. the <key> for enable).
-    positionals: parsed.positionals.slice(1),
-    format,
-  })
-
-  return sub.run(ctx)
+  // Drop the subcommand token too, so the sub-spec sees only its own
+  // positionals (e.g. the <key> for enable).
+  return runCommand(`${parent.name} ${sub.name}`, sub, sub.run, argv, 1)
 }
 
 /**
  * Strictly parses argv for `command`. An unknown flag fails with the parser's
- * own message plus any upgrade hint for that flag.
+ * own message plus any upgrade hint for that flag. `commandName` is the full
+ * name the user typed, such as `skills generate`, and keys the hint lookup.
  */
 function parseCommandFlags(
   argv: string[],
+  commandName: string,
   command: CommandSpec,
 ): ReturnType<typeof parseCommand> {
   try {
@@ -231,11 +225,40 @@ function parseCommandFlags(
     throw new Error(
       withUpgradeHint(error.message, {
         kind: 'cli-flag',
-        command: command.name,
+        command: commandName,
         flag,
       }),
     )
   }
+}
+
+/**
+ * Runs one resolved command or subcommand: parses its flags, builds its
+ * context, runs its handler, then shows the update notice. `commandName` is
+ * the full name the user typed, such as `skills generate`. `skipPositionals`
+ * drops leading positionals that named the command, so the handler sees only
+ * its own arguments.
+ */
+async function runCommand(
+  commandName: string,
+  command: CommandSpec,
+  handler: NonNullable<CommandSpec['run']>,
+  argv: string[],
+  skipPositionals: number,
+): Promise<number> {
+  const parsed = parseCommandFlags(argv, commandName, command)
+  const format = resolveFormat(parsed.values)
+  const ctx = buildContext({
+    flags: parsed.values,
+    positionals: parsed.positionals.slice(skipPositionals),
+    format,
+  })
+
+  const code = await handler(ctx)
+
+  runNotifier(commandName, ctx)
+
+  return code
 }
 
 /**
@@ -289,19 +312,7 @@ export async function run(argv: string[]): Promise<number> {
       throw new Error(`Command '${command.name}' has no handler`)
     }
 
-    const parsed = parseCommandFlags(argv, command)
-    const format = resolveFormat(parsed.values)
-    const ctx = buildContext({
-      flags: parsed.values,
-      positionals: parsed.positionals,
-      format,
-    })
-
-    const code = await command.run(ctx)
-
-    runNotifier(command.name, ctx)
-
-    return code
+    return await runCommand(command.name, command, command.run, argv, 0)
   } catch (error) {
     const translated = translateUserFacingError(error)
 

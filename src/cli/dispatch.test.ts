@@ -1,10 +1,20 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { run } from './dispatch.ts'
 import { renderHelp } from './render-help.ts'
 import { COMMANDS } from './registry.ts'
 import { parseCommand } from './parse-args.ts'
 import { doctorCommand } from './commands/doctor.ts'
+import { maybeStartBackgroundCheck } from '../update/update-notifier.ts'
+
+vi.mock('../update/update-notifier.ts', () => ({
+  notifierEnabled: () => true,
+  getUpdateNotice: () => null,
+  maybeStartBackgroundCheck: vi.fn(),
+}))
 
 type Captured = { stdout: string[]; stderr: string[] }
 
@@ -145,3 +155,27 @@ test('an unknown short flag before --target gets no --target hint', async () => 
   expect(stderr).toMatch(/^Unknown option '-x'/)
   expect(stderr).not.toContain('agentplan 2.0')
 })
+
+test.each(['doctor', 'skills doctor'])(
+  '%s runs the update notifier on an interactive terminal',
+  async (command) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-dispatch-'))
+    const savedTty = process.stderr.isTTY
+
+    process.stderr.isTTY = true
+    vi.mocked(maybeStartBackgroundCheck).mockClear()
+
+    try {
+      await run([
+        ...command.split(' '),
+        '--config',
+        path.join(root, 'agentplan.jsonc'),
+      ])
+    } finally {
+      process.stderr.isTTY = savedTty
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+
+    expect(maybeStartBackgroundCheck).toHaveBeenCalledOnce()
+  },
+)
