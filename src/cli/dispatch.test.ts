@@ -157,6 +157,20 @@ test('help after a command still rejects a flag the command does not take', asyn
   expect(captured.stderr.join('\n')).toMatch(/force/)
 })
 
+test.each([
+  ['clean', './x'],
+  ['update', '1.0.0', '2.0.0'],
+  ['skills', 'enable', 'a', 'b'],
+])(
+  '%s with an extra argument exits 1 and prints the usage',
+  async (...argv) => {
+    expect(await run(argv)).toBe(1)
+    expect(captured.stderr.join('\n')).toMatch(
+      /^Unexpected argument '.+'\. Usage: agentplan /,
+    )
+  },
+)
+
 test.each([['--target', '1.2.0'], ['--target=1.2.0']])(
   'update rejects the 1.x %s flag and names the version argument',
   async (...flag) => {

@@ -1,3 +1,4 @@
+import { usagePositionals } from './command-spec.ts'
 import type { CommandGroup, CommandSpec, FlagSpec } from './command-spec.ts'
 import { GLOBAL_FLAGS } from './parse-args.ts'
 
@@ -109,10 +110,7 @@ function renderOptionsBlock(commands: CommandSpec[]): string {
  * positional placeholders in its usage, such as `update [version]`.
  */
 function commandLabel(command: CommandSpec): string {
-  const placeholders =
-    command.usage.match(/<[^>]+>|\[(?!options\])[^\]]+\]/g) ?? []
-
-  return [command.name, ...placeholders].join(' ')
+  return [command.name, ...usagePositionals(command.usage)].join(' ')
 }
 
 /** Pads command labels to a shared column so summaries align across groups. */
@@ -126,9 +124,7 @@ function commandLine(command: CommandSpec, nameWidth: number): string {
  * subcommand's usage, so the rendered line stays in sync with the spec.
  */
 function subcommandLabel(parent: CommandSpec, sub: CommandSpec): string {
-  const placeholders = sub.usage.match(/<[^>]+>/g) ?? []
-
-  return [parent.name, sub.name, ...placeholders].join(' ')
+  return [parent.name, sub.name, ...usagePositionals(sub.usage)].join(' ')
 }
 
 /**

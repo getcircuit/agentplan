@@ -1,4 +1,5 @@
 import { COMMANDS, lookup } from './registry.ts'
+import { usagePositionals } from './command-spec.ts'
 import type { CommandSpec } from './command-spec.ts'
 import { firstUnknownOption, parseCommand, parseGlobals } from './parse-args.ts'
 import { buildContext } from './context.ts'
@@ -264,12 +265,17 @@ async function runCommand(
   skipPositionals: number,
 ): Promise<number> {
   const parsed = parseCommandFlags(argv, commandName, command)
+  const positionals = parsed.positionals.slice(skipPositionals)
+  const extra = positionals[usagePositionals(command.usage).length]
+
+  if (extra !== undefined) {
+    console.error(`Unexpected argument '${extra}'. Usage: ${command.usage}`)
+
+    return ExitCode.Usage
+  }
+
   const format = resolveFormat(parsed.values)
-  const ctx = buildContext({
-    flags: parsed.values,
-    positionals: parsed.positionals.slice(skipPositionals),
-    format,
-  })
+  const ctx = buildContext({ flags: parsed.values, positionals, format })
 
   const code = await handler(ctx)
 

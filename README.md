@@ -164,7 +164,7 @@ each receives for a custom agent.
 | `help`                 | Prints help for every command and flag                              |
 
 Commands find the nearest `agentplan.jsonc` by walking up from the current
-directory; `--config <path>` overrides that. `agentplan docs usage` prints the
+directory to your home directory; `--config <path>` overrides that. `agentplan docs usage` prints the
 full reference offline.
 
 ## Docs

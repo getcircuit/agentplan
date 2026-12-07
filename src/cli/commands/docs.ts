@@ -13,12 +13,6 @@ const usage = 'agentplan docs [topic]'
 function run({ positionals, stdout, stderr }: CliContext): number {
   const [topic] = positionals
 
-  if (positionals.length > 1) {
-    stderr.write(`Usage: ${usage}\n`)
-
-    return ExitCode.Usage
-  }
-
   if (topic === undefined) {
     stdout.write('Run agentplan docs <topic> to read a guide.\n\n')
     for (const [name, description] of docsGuides) {

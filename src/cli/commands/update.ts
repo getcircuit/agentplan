@@ -1,6 +1,5 @@
 import type { CommandSpec } from '../command-spec.ts'
 import type { CliContext } from '../context.ts'
-import { ExitCode } from '../exit.ts'
 import { runUpdate } from '../../update/run-update.ts'
 
 const usage = 'agentplan update [version] [options]'
@@ -8,12 +7,6 @@ const usage = 'agentplan update [version] [options]'
 /** Updates the installed agentplan CLI from its GitHub release. */
 function run(ctx: CliContext): Promise<number> | number {
   const [version] = ctx.positionals
-
-  if (ctx.positionals.length > 1) {
-    ctx.stderr.write(`Usage: ${usage}\n`)
-
-    return ExitCode.Usage
-  }
 
   return runUpdate({
     version: version ?? null,

@@ -2739,6 +2739,17 @@ test('generate announces the default config it silently created on stderr', () =
   expect(second.stderr).not.toContain('Created agentplan.jsonc')
 })
 
+test('a dry run without a config says it would create one and writes nothing', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const result = runGenerate(workspaceRoot, ['--dry-run', '--text'])
+
+  expect(result.status).toBe(0)
+  expect(result.stderr).toContain('Would create agentplan.jsonc')
+  expect(
+    realFs.existsSync(realPath.join(workspaceRoot, 'agentplan.jsonc')),
+  ).toBe(false)
+})
+
 test('doctor --json emits one machine-readable object with the expected keys', () => {
   const workspaceRoot = makeTempWorkspace()
 

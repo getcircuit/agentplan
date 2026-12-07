@@ -27,10 +27,12 @@ command. Run `agentplan docs usage` to read it offline.
 ## Config file and discovery
 
 Every command looks for `agentplan.jsonc`, then `agentplan.json`, starting in
-the current directory and walking up until your home directory. Pass
-`--config <path>` to choose a file. If no config exists, `agentplan generate`
-writes a starter `agentplan.jsonc` in the current directory and tells you to
-add instruction sources.
+the current directory and walking up to your home directory, or to `/` outside
+it. Pass `--config <path>` to choose a file; to start a new project inside a
+folder that already has a config, run `agentplan generate --config
+./agentplan.jsonc`. If no config exists, `agentplan generate` writes a starter
+`agentplan.jsonc` in the current directory, with every detected harness
+enabled, and generates from it in the same run.
 
 The config accepts these top-level keys:
 
@@ -455,7 +457,7 @@ settings file.
   directory of whoever runs `generate`.
 
 A key that the same file's MCP block uses (`mcp`, `mcpServers`,
-`mcp_servers`, or VS Code's `inputs`) is reserved: `settings-reserved-key`.
+or `mcp_servers`) is reserved: `settings-reserved-key`.
 
 ### Arrays inside owned keys
 
