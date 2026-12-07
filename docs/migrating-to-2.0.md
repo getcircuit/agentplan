@@ -68,7 +68,7 @@ In 1.x every global skill belonged to a namespace that agentplan derived from it
 
 A leading `./` in a path is optional: `./shared/**` and `shared/**` are the same key. A trailing `/**` also selects the skill at the folder it starts from, so `shared/**` selects a skill at `shared` too.
 
-When several keys match one skill, the most specific kind wins: an exact path, then a skillset, then a name, then a path glob, then `*`. Between two keys of the same kind, the longer one wins.
+When several keys match one skill, the most specific kind wins: an exact path, then a skillset, then a name, then a path glob, then `*`. Between two keys of the same kind, the one with more characters that are not `*` wins; `agentplan docs usage` gives the full rule.
 
 The namespace is the first folder of the skill's path, so a key with a path after the namespace, `ns:rest/of/path`, becomes the path `ns/rest/of/path`. Convert each 1.x key like this:
 
@@ -100,7 +100,7 @@ To use the later copy instead, disable the earlier one by its path, for example 
 
 Run `agentplan doctor` and fix each error it reports; every error names the key or field to change. Doctor checks in stages: the config shape first, then the `harnesses` keys, then skill keys and custom-agent frontmatter, so run it again after each round of fixes. Repeat until it reports no errors.
 
-Until the first 2.0 `generate`, doctor checks the config only: it shows config errors and one `lock-schema-version` warning, and hides findings about generated files, which step 4 rewrites. That warning lists each generated file you edited after 1.x wrote it. Move each edit you want to keep into the sources agentplan generates from, such as an instruction file under `sources.instructions`, before step 4.
+Until the first 2.0 `generate`, doctor checks the config only: it shows config errors and one `lock-schema-version` warning, and hides findings about generated files, which step 4 rewrites. That warning lists each generated file you edited after 1.x wrote it. Move each edit you want to keep into the sources agentplan generates from, such as an instruction file under `sources.instructions`, before step 4. A coding agent should show this list to the user and wait for an answer before step 4.
 
 ## 4. Generate twice
 

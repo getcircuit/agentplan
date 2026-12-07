@@ -1,7 +1,7 @@
 import type { ListSkillsResult } from '../../skills/list-skills.ts'
 import { stdoutColor } from './colors.ts'
 
-/** Renders the `skills list` table: per-skill rows, unmanaged and global notes, and the sync verdict. */
+/** Renders the `skills list` table: per-skill rows, unmanaged and home-folder notes, and the sync verdict. */
 export function formatSkillsListText(result: ListSkillsResult): string {
   const {
     disabled,
@@ -34,7 +34,7 @@ export function formatSkillsListText(result: ListSkillsResult): string {
   const scopeText = (skill: ListSkillsResult['skills'][number]) =>
     skill.materialization === 'proxied'
       ? stdoutColor('scoped'.padEnd(scopeW), 'yellow')
-      : stdoutColor('standalone'.padEnd(scopeW), 'blue')
+      : stdoutColor('global'.padEnd(scopeW), 'blue')
 
   const nameText = (skill: ListSkillsResult['skills'][number]) => {
     const name = String(skill.name).padEnd(nameW)
@@ -112,7 +112,10 @@ export function formatSkillsListText(result: ListSkillsResult): string {
   if (globalSkills.length > 0) {
     lines.push(
       '',
-      stdoutColor(`Global ~/.agents/skills: ${globalSkills.join(', ')}`, 'dim'),
+      stdoutColor(
+        `Home ~/.agents/skills (not managed): ${globalSkills.join(', ')}`,
+        'dim',
+      ),
     )
   }
 

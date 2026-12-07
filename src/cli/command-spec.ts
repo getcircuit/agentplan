@@ -38,4 +38,15 @@ type CommandSpec = {
   run?(ctx: CliContext): number | Promise<number>
 }
 
+/**
+ * The positional placeholders in a usage line, in order: `<name>` and
+ * `[version]`, but not `[options]`, an optional flag such as `[--dry-run]`, or
+ * a flag's value such as the `<dir>` in `--from <dir>`. The dispatcher rejects
+ * more positionals than this, and the help shows them beside the command name.
+ */
+function usagePositionals(usage: string): string[] {
+  return usage.match(/(?<!--[\w-]+ )<[^>]+>|\[(?!options\]|-)[^\]]+\]/g) ?? []
+}
+
+export { usagePositionals }
 export type { CommandGroup, CommandSpec, FlagSpec }

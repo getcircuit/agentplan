@@ -1,8 +1,9 @@
 import { COMMANDS, lookup } from './registry.ts'
+import { usagePositionals } from './command-spec.ts'
 import type { CommandSpec } from './command-spec.ts'
 import { firstUnknownOption, parseCommand, parseGlobals } from './parse-args.ts'
 import { buildContext } from './context.ts'
-import { renderHelp } from './render-help.ts'
+import { renderCommandHelp, renderHelp } from './render-help.ts'
 import { ExitCode, translateUserFacingError } from './exit.ts'
 import type { ExitCodeValue } from './exit.ts'
 import { readPackageVersion } from '../version.ts'
@@ -199,6 +200,33 @@ async function runSubcommand(
 }
 
 /**
+ * The arguments before the first `--help` or `-h`, so `agentplan --help
+ * generate` shows the full help and `skills --help list` the help of skills.
+ */
+function argvBeforeHelp(argv: string[]): string[] {
+  const index = argv.findIndex((arg) => arg === '--help' || arg === '-h')
+
+  return index === -1 ? argv : argv.slice(0, index)
+}
+
+/**
+ * The command or subcommand `--help` should describe, from the positionals
+ * before it: `skills generate --help` names the `generate` subcommand. Null for
+ * no command or an unknown one, which falls back to the full help.
+ */
+function helpTarget(positionals: string[]): CommandSpec | null {
+  const command = positionals[0] ? lookup(positionals[0]) : undefined
+
+  if (!command || command.hidden) return null
+
+  const sub = command.subcommands?.find(
+    (subcommand) => subcommand.name === positionals[1],
+  )
+
+  return sub ?? command
+}
+
+/**
  * Strictly parses argv for `command`. An unknown flag fails with the parser's
  * own message plus any upgrade hint for that flag. `commandName` is the full
  * name the user typed, such as `skills generate`, and keys the hint lookup.
@@ -247,12 +275,17 @@ async function runCommand(
   skipPositionals: number,
 ): Promise<number> {
   const parsed = parseCommandFlags(argv, commandName, command)
+  const positionals = parsed.positionals.slice(skipPositionals)
+  const extra = positionals[usagePositionals(command.usage).length]
+
+  if (extra !== undefined) {
+    console.error(`Unexpected argument '${extra}'. Usage: ${command.usage}`)
+
+    return ExitCode.Usage
+  }
+
   const format = resolveFormat(parsed.values)
-  const ctx = buildContext({
-    flags: parsed.values,
-    positionals: parsed.positionals.slice(skipPositionals),
-    format,
-  })
+  const ctx = buildContext({ flags: parsed.values, positionals, format })
 
   const code = await handler(ctx)
 
@@ -273,19 +306,21 @@ export async function run(argv: string[]): Promise<number> {
 
     // --version and --help short-circuit before any command runs, even with no
     // command or an unrecognized one. The permissive parse above tolerates
-    // unknown options, so re-parse strictly against the global schema before
-    // short-circuiting: `--version --badflag` must still be rejected as a usage
-    // error, the same as the flat strict parse did.
+    // unknown options, so re-parse strictly first: `--version --badflag` is a
+    // usage error. `<command> --help` parses against that command's flags, so
+    // `generate --dry-run --help` prints the help of generate.
+    if (globals.values.help && !globals.values.version) {
+      const target = helpTarget(parseGlobals(argvBeforeHelp(argv)).positionals)
+
+      parseCommand(argv, target?.flags)
+      console.log(target ? renderCommandHelp(target) : renderHelp(COMMANDS))
+
+      return ExitCode.Ok
+    }
+
     if (globals.values.version || globals.values.help) {
       parseCommand(argv, undefined)
-
-      if (globals.values.version) {
-        console.log(readPackageVersion())
-
-        return ExitCode.Ok
-      }
-
-      console.log(renderHelp(COMMANDS))
+      console.log(readPackageVersion())
 
       return ExitCode.Ok
     }

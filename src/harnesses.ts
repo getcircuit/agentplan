@@ -386,7 +386,26 @@ function preservedBridgeWarning(relativePath: string): Diagnostic {
       source: relativePath,
       fix: {
         kind: 'note',
-        text: 'Remove the file before regenerating if Agentplan should own it.',
+        text: 'Copy any edits you want to keep into an instruction source, then move the file aside and rerun agentplan generate.',
+      },
+    },
+  )
+}
+
+/**
+ * The warning for an instruction bridge, such as CLAUDE.md, that holds a file
+ * agentplan did not write. agentplan leaves the file alone, so that harness
+ * reads it instead of the instructions built from the config's sources.
+ */
+function unownedBridgeWarning(relativePath: string): Diagnostic {
+  return diagWarning(
+    'bridge-unowned',
+    `${relativePath} was not written by agentplan, so its harness does not get the generated instructions`,
+    {
+      source: relativePath,
+      fix: {
+        kind: 'note',
+        text: 'Move its content into an instruction source, delete the file, and rerun agentplan generate.',
       },
     },
   )
@@ -477,15 +496,18 @@ function planInstructionCopy({
     const recordHash = previousHash ?? headerHash
 
     // A bridge file Agentplan never recorded is the user's, unless it already
-    // holds the desired bytes. One that starts with the generated header looks
-    // like Agentplan's output, such as a bridge a 1.x run wrote, so the user is
-    // told why it stays; a file without the header is plainly theirs.
+    // holds the desired bytes. Either way the user is told why it stays: one
+    // that starts with the generated header looks like Agentplan's output, such
+    // as a bridge a 1.x run wrote; one without it hides the generated
+    // instructions from its harness.
     const isUnownedBridge =
       !isCanonical && recordHash === undefined && existing !== null
     if (isUnownedBridge && !isSettled) {
-      if (existing.startsWith(GENERATED_HEADER)) {
-        diagnostics.push(preservedBridgeWarning(relativePath))
-      }
+      diagnostics.push(
+        existing.startsWith(GENERATED_HEADER)
+          ? preservedBridgeWarning(relativePath)
+          : unownedBridgeWarning(relativePath),
+      )
       return
     }
 
@@ -618,6 +640,8 @@ export {
   detectStaleHarnessConfigPaths,
   isHarnessInstalled,
   planHarnessArtifacts,
+  preservedBridgeWarning,
   projectHarnessBridges,
   resolveHarnesses,
+  unownedBridgeWarning,
 }

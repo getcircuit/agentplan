@@ -45,8 +45,10 @@ function run(ctx: CliContext): number {
   // is empty. Routed through the TUI status sink (stderr), never stdout, so the
   // --json payload and piped text stay clean.
   if (generated.report.result.configCreated) {
+    const verb = ctx.flags['dry-run'] ? 'Would create' : 'Created'
+
     ctx.tui.log(
-      `Created ${path.basename(ctx.configPath)} — add instruction sources, then rerun.`,
+      `${verb} ${path.basename(ctx.configPath)} — add instruction sources, then rerun.`,
     )
   }
 

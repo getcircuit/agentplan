@@ -35,7 +35,7 @@ function harnessGateSchema(harnessIds: readonly string[]) {
       harnessPreferenceSchema,
     ),
     v.description(
-      'Per-harness gate. One entry gates a harness across every surface it owns (instruction bridge, skills bridge, MCP artifact). Values are "enabled" or "disabled". Omit a harness to follow host detection.',
+      'Turns each harness on or off for everything agentplan writes for it. Values are "enabled" or "disabled". Omit a harness to enable it when its config folder or file exists in your home directory.',
     ),
     v.metadata({
       additionalProperties: false,

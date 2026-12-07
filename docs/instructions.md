@@ -40,7 +40,8 @@ instruction files and not into `AGENTS.md`.
 
 Only a harness with its own instruction file can be listed: `claude-code`
 (`CLAUDE.md`), `gemini` (`GEMINI.md`) or `junie`. agentplan writes that file,
-called a bridge, as a copy of `AGENTS.md` plus the entries listed for it. A
+called a bridge, from the same sources as `AGENTS.md` plus the entries listed
+for it. A
 harness that reads `AGENTS.md` itself shares it with every other harness, so
 it cannot get text of its own.
 

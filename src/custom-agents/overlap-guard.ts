@@ -71,7 +71,7 @@ function detectSourceOutputOverlaps({
       detail:
         `SOURCE and MATERIALIZED directories must be disjoint (${relation}). ` +
         'Point sources.customAgents at a directory outside every harness ' +
-        'agents output dir (the default is .agents/agents).',
+        'agents output dir; the built-in source is .agentplan/agents.',
     }),
   })
 }

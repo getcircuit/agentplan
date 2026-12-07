@@ -55,7 +55,7 @@ const filePreferenceSchema = v.pipe(
     }
   }),
   v.description(
-    'Exact file: path to one skill package directory containing SKILL.md. Implies enabled and auto-discovers the skill.',
+    'file: and the path of one skill folder containing SKILL.md. Picks that folder for this skill name, even outside sources.skills, and enables it unless a more specific key disables it.',
   ),
 )
 
@@ -96,7 +96,7 @@ const skillPreferencesSchema = v.pipe(
     }
   }),
   v.description(
-    'Skill enablement overrides. Keys are selector patterns, values are "enabled" or "disabled".',
+    'Which skills are on. A key is a skill name, a path, a path glob, skillset:<name>, or *; the value is "enabled", "disabled", or file:<path>. A skill no key matches is off.',
   ),
 )
 

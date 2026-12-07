@@ -17,7 +17,7 @@
 // subset), while a tombstone names the keys to drop in `drop` (a non-empty array
 // of strings) and must not carry `keys` (the two never coexist); `to` must
 // attribute to a known settings file; a declared key that another surface
-// reserves (the MCP block key, VS Code `inputs`) is a hard error; a missing
+// reserves (the MCP block key) is a hard error; a missing
 // fragment or a declared key absent from the fragment is an error. The value
 // bound for each `(to, key)` is read from that entry's `from` fragment, parsed in
 // the target's format. A key whose value CONTAINS an array is a valid binding: it
@@ -468,7 +468,7 @@ function resolveSettings(
         seenPerLayer.add(layerKey)
 
         // A reserved key is a HARD rejection regardless of operation: owning OR
-        // dropping the co-hosted MCP block (or VS Code's `inputs`) is never legal,
+        // dropping the co-hosted MCP block is never legal,
         // even though a drop writes nothing. Without this the tombstone path would
         // bypass the reserved-key check the materializing path enforces and
         // silently "accept" the reserved key as a drop.
@@ -668,8 +668,7 @@ function resolveSettings(
 
 /**
  * The reserved-key error, shared by the materializing and tombstone paths: a key
- * another surface of the file owns (the co-hosted MCP block key, or VS Code's
- * `inputs`) is a HARD rejection whether it is being OWNED or DROPPED — no double
+ * another surface of the file owns (the co-hosted MCP block key) is a HARD rejection whether it is being OWNED or DROPPED — no double
  * owner, and a tombstone of a reserved key is never a legal drop.
  */
 function reservedKeyDiagnostic(entry: SettingsEntry, key: string): Diagnostic {
@@ -678,7 +677,7 @@ function reservedKeyDiagnostic(entry: SettingsEntry, key: string): Diagnostic {
     `settings entry for "${entry.to}" targets reserved key "${key}"`,
     {
       source: entry.to,
-      detail: `"${key}" is owned by another surface of this file (the MCP block key, or VS Code's "inputs"); settings must not double-own it. Remove it from this entry.`,
+      detail: `"${key}" is owned by another surface of this file (the MCP block key); settings must not double-own it. Remove it from this entry.`,
     },
   )
 }

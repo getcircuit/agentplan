@@ -1,3 +1,4 @@
+import { usagePositionals } from './command-spec.ts'
 import type { CommandGroup, CommandSpec, FlagSpec } from './command-spec.ts'
 import { GLOBAL_FLAGS } from './parse-args.ts'
 
@@ -21,8 +22,6 @@ type FlagEntry = {
   token: string
   describe: string
   commands: string[]
-  /** True once two commands declare this flag with differing describe text. */
-  diverged: boolean
 }
 
 /** Builds the `-x, --name <placeholder>` left-hand token for one flag. */
@@ -36,11 +35,9 @@ function flagToken(name: string, flag: FlagSpec[string]): string {
 
 /**
  * Folds one command's flags into the accumulating distinct-flag map. The first
- * command to declare a flag fixes its token; a later command with a different
- * description marks the flag diverged and the shortest description wins, so the
- * rendered line reads with the most general phrasing and lists every command it
- * applies to. Global flags pass an empty `commandLabel` and never contribute to
- * the divergence list.
+ * command to declare a flag fixes its token; the shortest description wins, so
+ * the rendered line reads with the most general phrasing and lists every command
+ * it applies to. Global flags pass an empty `commandLabel` and list no commands.
  */
 function collectFlags(
   into: Map<string, FlagEntry>,
@@ -55,7 +52,6 @@ function collectFlags(
         token: flagToken(name, flag),
         describe: flag.describe,
         commands: commandLabel ? [commandLabel] : [],
-        diverged: false,
       })
 
       continue
@@ -65,12 +61,9 @@ function collectFlags(
       existing.commands.push(commandLabel)
     }
 
-    if (flag.describe !== existing.describe) {
-      existing.diverged = true
-      // Keep the shortest variant: the least command-specific phrasing.
-      if (flag.describe.length < existing.describe.length) {
-        existing.describe = flag.describe
-      }
+    // Keep the shortest variant: the least command-specific phrasing.
+    if (flag.describe.length < existing.describe.length) {
+      existing.describe = flag.describe
     }
   }
 }
@@ -78,10 +71,9 @@ function collectFlags(
 /**
  * Derives the Options block straight from the registry: the global flags first,
  * then each command's (and subcommand's) declared flags in registry order. A
- * flag is rendered once. When the same flag carries the same description on
- * every command, that description stands alone; when descriptions differ across
- * commands, the shortest (most general) description is shown with the applicable
- * commands in parentheses, so the line documents scope without going stale.
+ * flag is rendered once, with the commands that accept it in parentheses; a
+ * global flag has none. When descriptions differ across commands, the shortest
+ * (most general) one is shown.
  * Walking the registry means a new or renamed flag is documented automatically.
  */
 function renderOptionsBlock(commands: CommandSpec[]): string {
@@ -105,9 +97,7 @@ function renderOptionsBlock(commands: CommandSpec[]): string {
   const tokenWidth = Math.max(...entries.map((entry) => entry.token.length))
   const lines = entries.map((entry) => {
     const scope =
-      entry.diverged && entry.commands.length > 0
-        ? ` (${entry.commands.join(', ')})`
-        : ''
+      entry.commands.length > 0 ? ` (${entry.commands.join(', ')})` : ''
 
     return `  ${entry.token.padEnd(tokenWidth)}  ${entry.describe}${scope}`
   })
@@ -115,9 +105,17 @@ function renderOptionsBlock(commands: CommandSpec[]): string {
   return `Options:\n${lines.join('\n')}`
 }
 
-/** Pads command names to a shared column so summaries align across groups. */
+/**
+ * The display label for a command in the help block: its name plus any
+ * positional placeholders in its usage, such as `update [version]`.
+ */
+function commandWithPositionals(command: CommandSpec): string {
+  return [command.name, ...usagePositionals(command.usage)].join(' ')
+}
+
+/** Pads command labels to a shared column so summaries align across groups. */
 function commandLine(command: CommandSpec, nameWidth: number): string {
-  return `  ${command.name.padEnd(nameWidth)}  ${command.summary}`
+  return `  ${commandWithPositionals(command).padEnd(nameWidth)}  ${command.summary}`
 }
 
 /**
@@ -126,9 +124,7 @@ function commandLine(command: CommandSpec, nameWidth: number): string {
  * subcommand's usage, so the rendered line stays in sync with the spec.
  */
 function subcommandLabel(parent: CommandSpec, sub: CommandSpec): string {
-  const placeholders = sub.usage.match(/<[^>]+>/g) ?? []
-
-  return [parent.name, sub.name, ...placeholders].join(' ')
+  return [parent.name, sub.name, ...usagePositionals(sub.usage)].join(' ')
 }
 
 /**
@@ -159,7 +155,9 @@ export function renderHelp(commands: CommandSpec[]): string {
   const isTty = process.stdout.isTTY && !process.env.NO_COLOR
   const badge = isTty ? '✦ ' : ''
   const visible = commands.filter((command) => !command.hidden)
-  const nameWidth = Math.max(...visible.map((command) => command.name.length))
+  const nameWidth = Math.max(
+    ...visible.map((command) => commandWithPositionals(command).length),
+  )
 
   const sections: string[] = []
   let currentGroup: CommandGroup | null = null
@@ -192,5 +190,30 @@ export function renderHelp(commands: CommandSpec[]): string {
     ...sections,
     ...subcommandBlocks,
     renderOptionsBlock(visible),
+  ].join('\n\n')
+}
+
+/**
+ * Renders help for one command: its usage line, summary, and the flags it
+ * accepts followed by the global ones. A router command such as `skills` lists
+ * its subcommands instead of flags.
+ */
+export function renderCommandHelp(command: CommandSpec): string {
+  const flags = new Map<string, FlagEntry>()
+
+  collectFlags(flags, command.flags ?? {}, '')
+  collectFlags(flags, GLOBAL_FLAGS, '')
+
+  const entries = [...flags.values()]
+  const tokenWidth = Math.max(...entries.map((entry) => entry.token.length))
+  const options = entries
+    .map((entry) => `  ${entry.token.padEnd(tokenWidth)}  ${entry.describe}`)
+    .join('\n')
+
+  return [
+    `Usage: ${command.usage}`,
+    command.summary,
+    ...(command.subcommands ? [renderSubcommandsBlock(command)] : []),
+    `Options:\n${options}`,
   ].join('\n\n')
 }

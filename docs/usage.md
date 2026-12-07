@@ -12,6 +12,7 @@ command. Run `agentplan docs usage` to read it offline.
 - [Config file and discovery](#config-file-and-discovery)
 - [extends](#extends)
 - [harnesses and detection](#harnesses-and-detection)
+  - [Supported harnesses](#supported-harnesses)
 - [Git and teams](#git-and-teams)
 - [mcp servers](#mcp-servers)
 - [sources.instructions](#sourcesinstructions)
@@ -26,10 +27,12 @@ command. Run `agentplan docs usage` to read it offline.
 ## Config file and discovery
 
 Every command looks for `agentplan.jsonc`, then `agentplan.json`, starting in
-the current directory and walking up until your home directory. Pass
-`--config <path>` to choose a file. If no config exists, `agentplan generate`
-writes a starter `agentplan.jsonc` in the current directory and tells you to
-add instruction sources.
+the current directory and walking up to your home directory, or to `/` outside
+it. Pass `--config <path>` to choose a file; to start a new project inside a
+folder that already has a config, run `agentplan generate --config
+./agentplan.jsonc`. If no config exists, `agentplan generate` writes a starter
+`agentplan.jsonc` in the current directory, with every detected harness
+enabled, and generates from it in the same run.
 
 The config accepts these top-level keys:
 
@@ -93,7 +96,7 @@ A harness is a tool such as Claude Code or Codex; the agents it runs,
 including your custom agents, are what the files configure. `harnesses` turns
 each harness on or off for every surface it has: instructions, skills,
 subagents, harness files, settings, and MCP entries. Values are `"enabled"` or
-`"disabled"`. A harness you leave out is enabled when its config directory
+`"disabled"`. A harness you leave out is enabled when its config folder or file
 exists under `$HOME`:
 
 | `HarnessId`   | Detected by                     |
@@ -110,6 +113,27 @@ exists under `$HOME`:
 Detection depends on the home directory of whoever runs `generate`, so two
 people can get different files from the same config. In a shared repository,
 list every harness in `harnesses`; the starter config already does.
+
+### Supported harnesses
+
+The Bridge column says whether agentplan writes a bridge for the harness; the
+others read `AGENTS.md` and `.agents/skills/` themselves. Secret reference is
+the environment reference each MCP file expands; see [Secrets](#secrets).
+
+<!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
+
+| Harness       | Bridge | Instruction file       | Skills           | MCP artifact            | Secret reference | Settings                |
+| ------------- | ------ | ---------------------- | ---------------- | ----------------------- | ---------------- | ----------------------- |
+| `opencode`    | no     | native `AGENTS.md`     | —                | `opencode.json`         | `{env:TOKEN}`    | `opencode.json`         |
+| `claude-code` | yes    | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `${TOKEN}`       | `.claude/settings.json` |
+| `codex`       | no     | native `AGENTS.md`     | —                | `.codex/config.toml`    | none             | `.codex/config.toml`    |
+| `cursor`      | no     | native `AGENTS.md`     | —                | `.cursor/mcp.json`      | `${env:TOKEN}`   | —                       |
+| `junie`       | yes    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | `${env:TOKEN}`   | —                       |
+| `gemini`      | yes    | `GEMINI.md`            | —                | `.gemini/settings.json` | `${TOKEN}`       | `.gemini/settings.json` |
+| `copilot`     | no     | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `${env:TOKEN}`   | `.vscode/settings.json` |
+| `pi`          | no     | native `AGENTS.md`     | —                | —                       | —                | `.pi/settings.json`     |
+
+<!-- END GENERATED support-table -->
 
 MCP entries need one more condition: at least one server must be declared,
 and servers declared in a base config count.
@@ -143,7 +167,8 @@ person's home directory, so the settings file it lands in differs per person.
 
 `mcp` maps a server name to its definition. A server with `command` is local
 (stdio); a server with `url` is remote (HTTP). Setting `type` is an error, and
-a server cannot have both.
+a server cannot have both. Every server goes to every enabled harness that
+supports MCP; a server cannot be limited to some harnesses.
 
 ```jsonc
 {
@@ -156,7 +181,6 @@ a server cannot have both.
     },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/",
-      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" },
       "oauth": { "scopes": ["repo"] },
     },
     "internal-search": { "enabled": false },
@@ -183,14 +207,25 @@ Cursor, Junie, Gemini, and Copilot drop `cwd`, `timeoutMs`, and `oauth`; those
 tools ask you to authorize a remote server when they first use it. Pi has no
 MCP support.
 
+Claude Code asks you to approve `.mcp.json` servers before it starts them.
+Codex reads `.codex/config.toml` only in a project you trusted in Codex, and
+`doctor` warns when it is not (`codex-project-untrusted`). Gemini CLI 0.22 and
+earlier reject remote entries.
+
 ### Secrets
 
-Put secrets in `env` or `headers` as environment references, never as literal
-values. agentplan copies `env` and `headers` values into each file exactly as
-written; it does not translate `${VAR}` into each tool's own reference syntax.
-These values never appear in the lock, `list`, or `doctor` output. `doctor`
-reports a literal secret inside a managed entry of a git-tracked file as an
-`mcp-owned-entry-secret-literal` error.
+agentplan copies `env` and `headers` values into each file exactly as written
+and never resolves them. Each harness expands its own environment reference,
+listed in the [support table](#supported-harnesses)'s Secret reference column
+(Junie reads `$TOKEN` in `env` and `${env:TOKEN}` in `headers`), and Codex
+expands none. So one value cannot reach a secret in every harness: `doctor`
+reports a value that looks like a credential its harness reads as a literal, inside a managed entry of a git-tracked file,
+as `mcp-owned-entry-secret-literal` (`codex-secret-literal` for Codex).
+
+For a server that needs a credential, prefer one the harnesses sign in to with
+OAuth, or declare it in each tool's own user-level config instead of
+`agentplan.jsonc`. These values never appear in the lock, `list`, or `doctor`
+output.
 
 ### Override, disable, and remove a server
 
@@ -221,8 +256,11 @@ contain the same name, it leaves both alone and warns.
 
 ## sources.skills and skill preferences
 
-A skill is a folder with a `SKILL.md`. `sources.skills` lists the folders that
-hold skills, in two groups:
+A skill is a folder with a `SKILL.md`. Its frontmatter needs a `name` made of
+lowercase letters, digits, and dashes, and a `description`; the body after it
+must not be empty. An optional `skillsets:` list makes the skill match
+`skillset:<name>` keys. `sources.skills` lists the folders that hold skills, in
+two groups:
 
 ```jsonc
 {
@@ -285,7 +323,9 @@ decided each skill; its JSON `matchedBy` holds the key as written. Its
 
 When two skills share a public name, the first one in source order is used,
 unless it is disabled and a later copy is enabled, or a `file:<path>` value
-pins one copy. `agentplan skills list` shows each skipped copy as `shadowed`
+pins one copy. A `"<name>": "file:<path>"` entry picks the folder used for that
+skill name, even one outside `sources.skills`, and enables it unless a more
+specific key disables it. `agentplan skills list` shows each skipped copy as `shadowed`
 with the path of the copy used instead; a shadowed copy is never written to
 `.agents/skills`.
 
@@ -313,8 +353,8 @@ definitions. agentplan always reads `.agentplan/agents/` as well. See
 
 ## sources.harnessFiles
 
-`sources.harnessFiles` copies whole files into harness directories byte for byte: a
-Claude output style, a `statusline.sh`, a `.cursor/sandbox.json`. agentplan
+`sources.harnessFiles` copies whole UTF-8 text files into harness directories
+unchanged: a Claude output style, a `statusline.sh`, a `.cursor/sandbox.json`. agentplan
 owns each copied file and updates it when its source changes. A base config
 can declare the set once for every project that extends it.
 
@@ -352,7 +392,7 @@ matches nothing is a `harness-file-source-empty-match` warning.
 `.opencode`, or `.pi`. agentplan rejects, as `harness-file-target-rejected`:
 
 - files it manages by entry or key: the MCP files and settings files in the
-  [support table](../README.md#supported-harnesses)
+  [support table](#supported-harnesses)
 - `.claude/agents` and `.codex/agents`, because Cursor reads them too
 - anything under `.github` or `.vscode`, or outside a harness directory
 
@@ -394,7 +434,7 @@ reporting that difference there.
 file, such as `outputStyle` in `.claude/settings.json` or `model` in
 `.codex/config.toml`. You and agentplan share the file: agentplan owns only the
 keys it wrote, and every other key stays yours. The
-[support table](../README.md#supported-harnesses) lists each harness's
+[support table](#supported-harnesses) lists each harness's
 settings file.
 
 ```jsonc
@@ -423,7 +463,7 @@ settings file.
   directory of whoever runs `generate`.
 
 A key that the same file's MCP block uses (`mcp`, `mcpServers`,
-`mcp_servers`, or VS Code's `inputs`) is reserved: `settings-reserved-key`.
+or `mcp_servers`) is reserved: `settings-reserved-key`.
 
 ### Arrays inside owned keys
 
@@ -448,8 +488,8 @@ TOML files have limits:
 
 ### Edits, removal, and clean
 
-If you edit an owned key, agentplan stops managing that key, warns once, and
-keeps updating the others. A key that existed before agentplan first wrote it
+If you edit an owned key, it becomes yours: `generate` reports it as
+`preserved` and keeps updating the others. A key that existed before agentplan first wrote it
 stays yours. Removing an entry from the config removes its keys from the file
 when they still match the lock. `clean` removes owned keys and array elements
 but never deletes the file.
@@ -486,6 +526,9 @@ Run `agentplan help` for the full flag list.
 `generate`, `clean`, and `doctor` print text unless you pass `--json`. `list`,
 `skills list`, and `skills sources` print text in a terminal and JSON in a
 pipe. Progress and diagnostics go to stderr, so stdout holds only the report.
+The text reports of `doctor` and `skills doctor` also go to stderr; `doctor
+--json` goes to stdout. `agentplan <command> --help` prints one command's
+usage and flags.
 The CLI honors `NO_COLOR` and `FORCE_COLOR`, and prints plain lines in CI or a
 pipe.
 
@@ -507,13 +550,14 @@ states:
 
 A run with nothing to change prints `No changes.` If an instruction file you
 edited blocks an update, `generate` prints `Generate incomplete.`, still applies
-the other updates, and exits `1`. To regenerate that file, move your copy aside
-and rerun. An edited MCP entry or settings key becomes yours and does not fail
-the run.
+the other updates, and exits `1`. To regenerate that file, copy any edits you
+want to keep into an instruction source, then move the file aside and rerun. An
+edited MCP entry or settings key becomes yours and does not fail the run.
 
 `generate` writes nothing and exits `1` when the lock cannot be read: restore
-it from version control, or delete it so `generate` rebuilds ownership from
-scratch. It also stops on a lock a newer agentplan wrote, such as after a
+it from version control. Deleting it instead makes every MCP entry, settings
+key, custom agent, and harness file agentplan wrote yours; only instruction
+files and skills are taken back. It also stops on a lock a newer agentplan wrote, such as after a
 branch switch, instead of rewriting it as an older version; upgrade agentplan
 with `agentplan update`. A 1.x lock does not stop it; see
 [Upgrading to 2.0](#upgrading-to-20).
@@ -530,8 +574,12 @@ When everything was removed, `clean` deletes the lock and schema. When
 something was preserved, it keeps a lock that covers only what survived, prints
 `lock retained`, and exits `1`. With no lock, it prints `Nothing to clean` and
 exits `0`. If the lock cannot be read, or another agentplan version wrote it,
-`clean` removes nothing and exits `1`. For a 1.x lock, run `agentplan generate`
-first; for a lock from a newer agentplan, upgrade agentplan.
+`clean` removes nothing and exits `1`. For a 1.x lock, follow
+[Upgrading to 2.0](#upgrading-to-20) first, since its first `generate`
+overwrites edited files; for a lock from a newer agentplan, upgrade agentplan.
+
+To stop using agentplan in a project, run `agentplan clean`, check what it
+preserved, then delete your config file.
 
 ### doctor
 
@@ -541,6 +589,10 @@ hands it to you; an edited instruction file is an error
 (`owned-artifact-drifted`). An unreadable lock (`lock-unreadable`) and a lock
 from a newer agentplan (`lock-schema-version`) are errors; a 1.x lock is a
 `lock-schema-version` warning. Warnings do not fail the run.
+
+In CI, install with `--no-modify-path --bin-dir <dir>`, using a directory on
+the job's `PATH`, and run `agentplan doctor`: it exits `1` on errors, such as
+an instruction file that no longer matches its sources.
 
 ### list
 
@@ -587,8 +639,10 @@ set `AGENTPLAN_NO_UPDATE_NOTIFIER` or `NO_UPDATE_NOTIFIER` to turn it off. It
 is always off when `CI` is set. Both read public GitHub releases without
 signing in; when `GH_TOKEN` or `GITHUB_TOKEN` is set, agentplan sends it to
 GitHub, which raises the rate limit. `agentplan uninstall` removes the
-installed CLI after a confirmation prompt (`-y` skips it). It keeps every
-project's config and generated files.
+installed CLI. It asks first only in a terminal; with `-y`, `--json`, or no
+terminal, such as an agent's shell, it removes at once. It keeps every
+project's config and generated files. Pass `--install-root <path>` if you
+installed it somewhere other than the default.
 
 ### docs and version
 
@@ -597,23 +651,28 @@ one. `agentplan version` prints the version.
 
 ### Exit codes
 
-| Command    | `0`                            | `1`                                                                        |
-| ---------- | ------------------------------ | -------------------------------------------------------------------------- |
-| `generate` | Success, no-op, or dry run     | Any error, a blocked update, or a skill needing repair                     |
-| `clean`    | Everything removed, or no lock | Something was preserved, or the lock is unreadable or from another version |
-| `doctor`   | No errors (warnings allowed)   | At least one error                                                         |
-| `list`     | Report printed                 | No lock yet, or a lock that is unreadable or from another version          |
-| any        |                                | Unknown command or bad arguments                                           |
+| Command                            | `0`                            | `1`                                                                        |
+| ---------------------------------- | ------------------------------ | -------------------------------------------------------------------------- |
+| `generate`                         | Success or no-op               | Any error, a blocked update, or a skill needing repair                     |
+| `clean`                            | Everything removed, or no lock | Something was preserved, or the lock is unreadable or from another version |
+| `doctor`                           | No errors (warnings allowed)   | At least one error                                                         |
+| `skills generate`, `skills doctor` | As `generate` and `doctor`     | As `generate` and `doctor`                                                 |
+| `list`                             | Report printed                 | No lock yet, or a lock that is unreadable or from another version          |
+| any                                |                                | Unknown command or bad arguments                                           |
+
+`--dry-run` exits `1` for the errors and blocked updates it finds while
+planning; a few, such as a file where a folder must go, show only in the real
+run.
 
 ## Troubleshooting
 
 | Symptom                                                 | Cause and fix                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | A harness's MCP file is not written                     | The harness is off (not detected, not in `harnesses`) or no server is declared. Check `agentplan list`, then set `harnesses.<harnessId>`. |
-| `generate` keeps reporting an MCP entry as `preserved`  | You edited it, so it is yours. Restore the original value or delete the entry, then run `generate` to hand it back.                       |
-| `generate` exits `1` with `Generate incomplete.`        | An instruction file you edited blocks its update. Move the file aside and rerun.                                                          |
+| `generate` keeps reporting an MCP entry as `preserved`  | You edited it, so it is yours. To hand it back, delete the entry from the tool's file, then run `generate`.                               |
+| `generate` exits `1` with `Generate incomplete.`        | An instruction file you edited blocks its update. Copy your edits into an instruction source, move the file aside, and rerun.             |
 | A removed server is still in a tool's file              | The entry was edited before removal, so agentplan kept it. Delete it by hand.                                                             |
-| `generate` stops with `Cannot read agentplan.lock.json` | The lock is corrupt. Restore it from version control, or delete it so `generate` rebuilds ownership from scratch.                         |
+| `generate` stops with `Cannot read agentplan.lock.json` | The lock is corrupt. Restore it from version control; see [generate](#generate) for what deleting it gives up.                            |
 | `generate` stops on a lock `from a newer agentplan`     | A newer agentplan wrote the lock, for example on another branch. Upgrade with `agentplan update`.                                         |
 | `doctor` fails with `skills must be an object`          | Make `skills` an object such as `{}`, or remove the key.                                                                                  |
 

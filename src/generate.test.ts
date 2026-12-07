@@ -1910,7 +1910,7 @@ test.each([
   [
     'an unreadable lock',
     (lock: Record<string, unknown>) => ({ ...lock, artifacts: undefined }),
-    'Cannot read /workspace/agentplan.lock.json. Restore it from version control, or delete it so agentplan generate rebuilds ownership from scratch. No files were written.',
+    'Cannot read /workspace/agentplan.lock.json. Restore it from version control. Deleting it instead makes every MCP entry, settings key, custom agent, and harness file agentplan wrote yours. No files were written.',
   ],
 ])('generate stops on %s and writes nothing', (_label, rewrite, message) => {
   const { configPath } = createAgentplanWorkspace({
@@ -2220,6 +2220,28 @@ test('a user-edited instruction copy is preserved with a warning, not clobbered'
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).toContain(
     'instructions:claude-code',
   )
+})
+
+test('a hand-written instruction bridge is kept with a warning that names the fix', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+      harnesses: { 'claude-code': 'enabled' },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  writeText({ filePath: '/workspace/CLAUDE.md', text: '# My notes\n' })
+
+  const result = generateToFs(configPath)
+
+  expect(fs.readFileSync('/workspace/CLAUDE.md', 'utf8')).toBe('# My notes\n')
+  expect(
+    result.diagnostics.filter(
+      (d) => d.code === 'bridge-unowned' && d.source === 'CLAUDE.md',
+    ),
+  ).toHaveLength(1)
 })
 
 test('a header-marked copy with no ledger entry is adopted and updated', () => {
