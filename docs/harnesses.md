@@ -10,8 +10,8 @@ export, `harness`, containing every tool-specific fact. `src/agents/index.ts`
 imports the declarations, aggregates them as `HARNESSES`, and projects their
 surfaces for the rest of the program. It does not define harness behavior.
 
-The generated [supported-harnesses](../README.md#supported-harnesses) and
-[custom-agent-support](../README.md#custom-agent-support) tables are the current
+The generated [supported-harnesses](usage.md#supported-harnesses) and
+[custom-agent support](custom-agents.md#what-each-harness-gets) tables are the current
 capability matrix. They are generated from the adapters; this document does not
 repeat them.
 
@@ -89,7 +89,9 @@ harness can declare multiple entries without a single-or-array union.
   TOML field order, diagnostics, safe secret-reference syntax, and optional
   provider-owned doctor hook. `settingsTarget` authorizes `sources.settings` to
   target that file; normalization derives the settings ownership strategy.
-- `customAgents`: native agent directories and portable trait bindings.
+- `customAgents`: native agent directories and portable trait bindings. A new
+  portable field is one row in `src/custom-agents/renderers/traits.ts` and one
+  binding in every adapter.
   Markdown, `.md`, empty sibling reads, own-directory precedence, and no
   extension gate are defaults; adapters state only exceptions. `reads` names
   exact custom-agent surface ids, which default to their adapter ids.
@@ -184,7 +186,7 @@ settings, or harness files; it simply gets no empty MCP artifact.
    - `src/agent-registry-invariants.test.ts` and
      `src/skills/reserved-files.test.ts`: the instruction file names harnesses
      read on their own.
-7. Run `yarn gen:support-table` to regenerate the README support tables, and
+7. Run `yarn gen:support-table` to regenerate the support tables in `docs/`, and
    `yarn gen:config-schema` to regenerate the editor schema, which lists every
    harness id under `harnesses`.
 

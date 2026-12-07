@@ -1,5 +1,6 @@
 /**
- * Generates the README "Supported harnesses" table FROM the `HARNESSES` registry so
+ * Generates the "Supported harnesses" table in docs/usage.md and the custom-agent
+ * support table in docs/custom-agents.md FROM the `HARNESSES` registry so
  * it can never silently go stale as harness surfaces change. Every cell derives
  * from a harness's declared surfaces:
  *   - Bridge: `yes` when agentplan writes an instruction or skills bridge for
@@ -8,12 +9,13 @@
  *     `AGENTS.md`` when it is the canonical root file, else the bridge path.
  *   - Skills: the skills bridge surface path, or `—`.
  *   - MCP artifact: the mcp surface's `artifactPath`, or `—`.
+ *   - Secret reference: the environment reference the MCP file expands.
  *   - Settings: the settings surface's `artifactPath`, or `—`.
  *
  * Two modes:
- *   - `--write` splices the rendered table into README.md between the generated
+ *   - `--write` splices each rendered table into its guide between the generated
  *     markers (`yarn gen:support-table`).
- *   - `--check` exits nonzero when README's marked block differs from the render,
+ *   - `--check` exits nonzero when a marked block differs from the render,
  *     so drift fails the gate. The colocated test enforces the same equality
  *     inside `yarn check`; this mode is the manual/CI-command equivalent.
  *
@@ -54,11 +56,9 @@ const CUSTOM_AGENTS_BEGIN_MARKER =
 const CUSTOM_AGENTS_END_MARKER =
   '<!-- END GENERATED custom-agent-support-table -->'
 
-const README_PATH = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'README.md',
-)
+const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const USAGE_PATH = path.join(REPO_ROOT, 'docs', 'usage.md')
+const CUSTOM_AGENTS_PATH = path.join(REPO_ROOT, 'docs', 'custom-agents.md')
 
 /** Wraps a value in a markdown code span. */
 function code(value: string): string {
@@ -157,9 +157,9 @@ function renderTable(header: string[], rows: string[][]): string {
 }
 
 /**
- * The README "Supported harnesses" table, derived entirely from the `HARNESSES`
+ * The "Supported harnesses" table, derived entirely from the `HARNESSES`
  * registry. Pure: no filesystem or process access, so the gate test can compare
- * it against README's marked block.
+ * it against the marked block in docs/usage.md.
  */
 export function renderSupportTable(
   harnesses: readonly Harness[] = HARNESSES,
@@ -167,7 +167,7 @@ export function renderSupportTable(
   return renderTable(HEADER, harnesses.map(harnessRow))
 }
 
-/** A readable rendering of one adapter binding for the README support matrix. */
+/** A readable rendering of one adapter binding for the support matrix. */
 function traitBindingCell(
   trait: Trait,
   binding: CustomAgentTraitBinding,
@@ -198,7 +198,7 @@ function traitBindingCell(
   }
 }
 
-/** A README cell for one field written only when the portable trait is active. */
+/** A cell for one field written only when the portable trait is active. */
 function literalFieldCell(field: CustomAgentLiteralField): string {
   if (field.kind === 'scalar') {
     return `${code(field.key)} = ${code(field.value)}`
@@ -268,7 +268,7 @@ export function renderCustomAgentSupportTable(): string {
 }
 
 /**
- * The table text between the generated markers in a README document, or null when
+ * The table text between the generated markers in a document, or null when
  * the markers are absent. Trimmed of the blank lines oxfmt inserts between the
  * HTML-comment markers and the table block, so the comparison targets the table
  * itself (internal drift in any cell still shows). Shared by `--write`,
@@ -285,62 +285,86 @@ function markedBlockBetween(
   return readme.slice(begin + beginMarker.length, end).trim()
 }
 
-function markedBlock(readme: string): string | null {
-  return markedBlockBetween(readme, BEGIN_MARKER, END_MARKER)
+function markedBlock(document: string): string | null {
+  return markedBlockBetween(document, BEGIN_MARKER, END_MARKER)
 }
 
-function markedCustomAgentSupportBlock(readme: string): string | null {
+function markedCustomAgentSupportBlock(document: string): string | null {
   return markedBlockBetween(
-    readme,
+    document,
     CUSTOM_AGENTS_BEGIN_MARKER,
     CUSTOM_AGENTS_END_MARKER,
   )
 }
 
 function replaceMarkedBlock(
-  readme: string,
+  document: string,
   beginMarker: string,
   endMarker: string,
   table: string,
 ): string {
-  const begin = readme.indexOf(beginMarker)
-  const end = readme.indexOf(endMarker)
+  const begin = document.indexOf(beginMarker)
+  const end = document.indexOf(endMarker)
   if (begin === -1 || end === -1 || end < begin) {
     throw new Error(
-      `README.md is missing generated-table markers (${beginMarker} … ${endMarker}); add them around the table first.`,
+      `Missing generated-table markers (${beginMarker} … ${endMarker}); add them around the table first.`,
     )
   }
 
   const block = `${beginMarker}\n\n${table}\n\n${endMarker}`
-  return readme.slice(0, begin) + block + readme.slice(end + endMarker.length)
+  return (
+    document.slice(0, begin) + block + document.slice(end + endMarker.length)
+  )
 }
 
+/** Each generated table and the guide that holds it. */
+const TARGETS = [
+  {
+    filePath: USAGE_PATH,
+    beginMarker: BEGIN_MARKER,
+    endMarker: END_MARKER,
+    render: () => renderSupportTable(),
+  },
+  {
+    filePath: CUSTOM_AGENTS_PATH,
+    beginMarker: CUSTOM_AGENTS_BEGIN_MARKER,
+    endMarker: CUSTOM_AGENTS_END_MARKER,
+    render: renderCustomAgentSupportTable,
+  },
+]
+
 function writeTable(): void {
-  const readme = readFileSync(README_PATH, 'utf8')
-  const updated = replaceMarkedBlock(
-    replaceMarkedBlock(readme, BEGIN_MARKER, END_MARKER, renderSupportTable()),
-    CUSTOM_AGENTS_BEGIN_MARKER,
-    CUSTOM_AGENTS_END_MARKER,
-    renderCustomAgentSupportTable(),
-  )
-  writeFileSync(README_PATH, updated)
-  process.stdout.write('Wrote generated support tables into README.md\n')
+  for (const target of TARGETS) {
+    const document = readFileSync(target.filePath, 'utf8')
+    writeFileSync(
+      target.filePath,
+      replaceMarkedBlock(
+        document,
+        target.beginMarker,
+        target.endMarker,
+        target.render(),
+      ),
+    )
+  }
+  process.stdout.write('Wrote generated support tables into docs/\n')
 }
 
 function checkTable(): void {
-  const readme = readFileSync(README_PATH, 'utf8')
-  const block = markedBlock(readme)
-  const customAgentBlock = markedCustomAgentSupportBlock(readme)
-  if (
-    block !== renderSupportTable() ||
-    customAgentBlock !== renderCustomAgentSupportTable()
-  ) {
+  const stale = TARGETS.filter(
+    (target) =>
+      markedBlockBetween(
+        readFileSync(target.filePath, 'utf8'),
+        target.beginMarker,
+        target.endMarker,
+      ) !== target.render(),
+  )
+  if (stale.length > 0) {
     process.stderr.write(
-      'README support-table is out of date; run `yarn gen:support-table`.\n',
+      'Support tables are out of date; run `yarn gen:support-table`.\n',
     )
     process.exit(1)
   }
-  process.stdout.write('README support-table is up to date.\n')
+  process.stdout.write('Support tables are up to date.\n')
 }
 
 function main(): void {
@@ -355,4 +379,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main()
 }
 
-export { markedBlock, markedCustomAgentSupportBlock }
+export {
+  CUSTOM_AGENTS_PATH,
+  USAGE_PATH,
+  markedBlock,
+  markedCustomAgentSupportBlock,
+}

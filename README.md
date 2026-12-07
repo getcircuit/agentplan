@@ -132,48 +132,14 @@ overwrites edits in every file the 1.x lock records. Read
 
 ## Supported harnesses
 
-`harnesses` turns each harness on or off. A harness you leave out of
-`harnesses` is on when its config directory exists in your home directory, so
-list every harness in a shared repository. The Bridge column says whether
-agentplan writes a bridge for the harness; the others read `AGENTS.md` and
-`.agents/skills/` natively.
-
-<!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
-
-| Harness       | Bridge | Instruction file       | Skills           | MCP artifact            | Secret reference | Settings                |
-| ------------- | ------ | ---------------------- | ---------------- | ----------------------- | ---------------- | ----------------------- |
-| `opencode`    | no     | native `AGENTS.md`     | —                | `opencode.json`         | `{env:TOKEN}`    | `opencode.json`         |
-| `claude-code` | yes    | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `${TOKEN}`       | `.claude/settings.json` |
-| `codex`       | no     | native `AGENTS.md`     | —                | `.codex/config.toml`    | none             | `.codex/config.toml`    |
-| `cursor`      | no     | native `AGENTS.md`     | —                | `.cursor/mcp.json`      | `${env:TOKEN}`   | —                       |
-| `junie`       | yes    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | `${env:TOKEN}`   | —                       |
-| `gemini`      | yes    | `GEMINI.md`            | —                | `.gemini/settings.json` | `${TOKEN}`       | `.gemini/settings.json` |
-| `copilot`     | no     | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `${env:TOKEN}`   | `.vscode/settings.json` |
-| `pi`          | no     | native `AGENTS.md`     | —                | —                       | —                | `.pi/settings.json`     |
-
-<!-- END GENERATED support-table -->
-
-### Custom-agent support
-
-A subagent is one Markdown file in `.agentplan/agents/`. agentplan writes it in
-each harness's own format; see [docs/custom-agents.md](docs/custom-agents.md).
-In the table, `Skip` means a `readonly: true` agent is withheld from that
-harness, and `Drop` means `launchable: true` is ignored there.
-
-<!-- BEGIN GENERATED custom-agent-support-table (yarn gen:support-table) -->
-
-| Harness       | Artifact                           | Name         | Description         | Launchable                                           | Read-only                                                                                                                                                                                                                                                                                                 | Reads                  | Extension gate                                                      |
-| ------------- | ---------------------------------- | ------------ | ------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
-| `opencode`    | `.opencode/agents/<name>.md`       | filename     | field `description` | `mode`: `false` → `subagent`; `mode`: `true` → `all` | `permission.*` = `deny`, `permission.read` = `allow`, `permission.glob` = `allow`, `permission.grep` = `allow`, `permission.list` = `allow`, `permission.lsp` = `allow`, `permission.webfetch` = `allow`, `permission.websearch` = `allow`, `permission.skill` = `allow`, `permission.question` = `allow` | —                      | —                                                                   |
-| `claude-code` | `.claude/agents/<name>.md`         | field `name` | field `description` | `claude --agent <name>`                              | `tools` = `Read, Grep, Glob`                                                                                                                                                                                                                                                                              | —                      | —                                                                   |
-| `codex`       | `.codex/agents/<name>.toml` (TOML) | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                   |
-| `cursor`      | `.cursor/agents/<name>.md`         | field `name` | field `description` | Drop                                                 | field `readonly`                                                                                                                                                                                                                                                                                          | `claude-code`, `codex` | —                                                                   |
-| `junie`       | `.junie/agents/<name>.md`          | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                   |
-| `gemini`      | `.gemini/agents/<name>.md`         | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                   |
-| `copilot`     | `.github/agents/<name>.agent.md`   | field `name` | field `description` | `copilot --agent=<name>`                             | `tools` = `read, search`                                                                                                                                                                                                                                                                                  | —                      | —                                                                   |
-| `pi`          | `.pi/agents/<name>.md`             | filename     | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | `~/.pi/agent/extensions/subagent/agents` or `PI_CODING_AGENT_DIR/…` |
-
-<!-- END GENERATED custom-agent-support-table -->
+Claude Code (`claude-code`), Codex, Cursor, Junie, Gemini, GitHub Copilot
+(`copilot`), OpenCode, and Pi. A harness you leave out of `harnesses` is on
+when its config directory exists in your home directory, so list every harness
+in a shared repository. The
+[support table](docs/usage.md#supported-harnesses) lists the files agentplan
+writes for each one, and
+[docs/custom-agents.md](docs/custom-agents.md#what-each-harness-gets) what
+each receives for a custom agent.
 
 ## Commands
 

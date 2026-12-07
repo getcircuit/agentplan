@@ -12,6 +12,7 @@ command. Run `agentplan docs usage` to read it offline.
 - [Config file and discovery](#config-file-and-discovery)
 - [extends](#extends)
 - [harnesses and detection](#harnesses-and-detection)
+  - [Supported harnesses](#supported-harnesses)
 - [Git and teams](#git-and-teams)
 - [mcp servers](#mcp-servers)
 - [sources.instructions](#sourcesinstructions)
@@ -111,6 +112,27 @@ Detection depends on the home directory of whoever runs `generate`, so two
 people can get different files from the same config. In a shared repository,
 list every harness in `harnesses`; the starter config already does.
 
+### Supported harnesses
+
+The Bridge column says whether agentplan writes a bridge for the harness; the
+others read `AGENTS.md` and `.agents/skills/` themselves. Secret reference is
+the environment reference each MCP file expands; see [Secrets](#secrets).
+
+<!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
+
+| Harness       | Bridge | Instruction file       | Skills           | MCP artifact            | Secret reference | Settings                |
+| ------------- | ------ | ---------------------- | ---------------- | ----------------------- | ---------------- | ----------------------- |
+| `opencode`    | no     | native `AGENTS.md`     | —                | `opencode.json`         | `{env:TOKEN}`    | `opencode.json`         |
+| `claude-code` | yes    | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `${TOKEN}`       | `.claude/settings.json` |
+| `codex`       | no     | native `AGENTS.md`     | —                | `.codex/config.toml`    | none             | `.codex/config.toml`    |
+| `cursor`      | no     | native `AGENTS.md`     | —                | `.cursor/mcp.json`      | `${env:TOKEN}`   | —                       |
+| `junie`       | yes    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | `${env:TOKEN}`   | —                       |
+| `gemini`      | yes    | `GEMINI.md`            | —                | `.gemini/settings.json` | `${TOKEN}`       | `.gemini/settings.json` |
+| `copilot`     | no     | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `${env:TOKEN}`   | `.vscode/settings.json` |
+| `pi`          | no     | native `AGENTS.md`     | —                | —                       | —                | `.pi/settings.json`     |
+
+<!-- END GENERATED support-table -->
+
 MCP entries need one more condition: at least one server must be declared,
 and servers declared in a base config count.
 
@@ -183,11 +205,16 @@ Cursor, Junie, Gemini, and Copilot drop `cwd`, `timeoutMs`, and `oauth`; those
 tools ask you to authorize a remote server when they first use it. Pi has no
 MCP support.
 
+Claude Code asks you to approve `.mcp.json` servers before it starts them.
+Codex reads `.codex/config.toml` only in a project you trusted in Codex, and
+`doctor` warns when it is not (`codex-project-untrusted`). Gemini CLI 0.22 and
+earlier reject remote entries.
+
 ### Secrets
 
 agentplan copies `env` and `headers` values into each file exactly as written
 and never resolves them. Each harness expands its own environment reference,
-listed in the support table's Secret reference column, and Codex expands none.
+listed in the [support table](#supported-harnesses)'s Secret reference column, and Codex expands none.
 So one value cannot reach a secret in every harness: `doctor` reports a value
 its harness reads as a literal, inside a managed entry of a git-tracked file,
 as `mcp-owned-entry-secret-literal` (`codex-secret-literal` for Codex).
@@ -357,7 +384,7 @@ matches nothing is a `harness-file-source-empty-match` warning.
 `.opencode`, or `.pi`. agentplan rejects, as `harness-file-target-rejected`:
 
 - files it manages by entry or key: the MCP files and settings files in the
-  [support table](../README.md#supported-harnesses)
+  [support table](#supported-harnesses)
 - `.claude/agents` and `.codex/agents`, because Cursor reads them too
 - anything under `.github` or `.vscode`, or outside a harness directory
 
@@ -399,7 +426,7 @@ reporting that difference there.
 file, such as `outputStyle` in `.claude/settings.json` or `model` in
 `.codex/config.toml`. You and agentplan share the file: agentplan owns only the
 keys it wrote, and every other key stays yours. The
-[support table](../README.md#supported-harnesses) lists each harness's
+[support table](#supported-harnesses) lists each harness's
 settings file.
 
 ```jsonc
@@ -491,6 +518,9 @@ Run `agentplan help` for the full flag list.
 `generate`, `clean`, and `doctor` print text unless you pass `--json`. `list`,
 `skills list`, and `skills sources` print text in a terminal and JSON in a
 pipe. Progress and diagnostics go to stderr, so stdout holds only the report.
+The text reports of `doctor` and `skills doctor` also go to stderr; their
+`--json` goes to stdout. `agentplan <command> --help` prints one command's
+usage and flags.
 The CLI honors `NO_COLOR` and `FORCE_COLOR`, and prints plain lines in CI or a
 pipe.
 
@@ -596,7 +626,8 @@ signing in; when `GH_TOKEN` or `GITHUB_TOKEN` is set, agentplan sends it to
 GitHub, which raises the rate limit. `agentplan uninstall` removes the
 installed CLI. It asks first only in a terminal; with `-y`, `--json`, or no
 terminal, such as an agent's shell, it removes at once. It keeps every
-project's config and generated files.
+project's config and generated files. Pass `--install-root <path>` if you
+installed it somewhere other than the default.
 
 ### docs and version
 
@@ -605,13 +636,16 @@ one. `agentplan version` prints the version.
 
 ### Exit codes
 
-| Command    | `0`                            | `1`                                                                        |
-| ---------- | ------------------------------ | -------------------------------------------------------------------------- |
-| `generate` | Success, no-op, or dry run     | Any error, a blocked update, or a skill needing repair                     |
-| `clean`    | Everything removed, or no lock | Something was preserved, or the lock is unreadable or from another version |
-| `doctor`   | No errors (warnings allowed)   | At least one error                                                         |
-| `list`     | Report printed                 | No lock yet, or a lock that is unreadable or from another version          |
-| any        |                                | Unknown command or bad arguments                                           |
+| Command                            | `0`                            | `1`                                                                        |
+| ---------------------------------- | ------------------------------ | -------------------------------------------------------------------------- |
+| `generate`                         | Success or no-op               | Any error, a blocked update, or a skill needing repair                     |
+| `clean`                            | Everything removed, or no lock | Something was preserved, or the lock is unreadable or from another version |
+| `doctor`                           | No errors (warnings allowed)   | At least one error                                                         |
+| `skills generate`, `skills doctor` | As `generate` and `doctor`     | As `generate` and `doctor`                                                 |
+| `list`                             | Report printed                 | No lock yet, or a lock that is unreadable or from another version          |
+| any                                |                                | Unknown command or bad arguments                                           |
+
+`--dry-run` exits as the real run would.
 
 ## Troubleshooting
 

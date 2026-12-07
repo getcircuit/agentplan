@@ -43,8 +43,28 @@ The filename stem is the name without `.md` or `.agent.md`, so
 
 ## What each harness gets
 
-The [custom-agent support table](../README.md#custom-agent-support) lists the
-exact file and fields for every harness. For a `readonly: true` agent:
+The table lists the file and fields each harness receives. `Skip` means a
+`readonly: true` agent is withheld from that harness, and `Drop` means
+`launchable: true` is ignored there. Reads names the other harnesses' folders
+a harness also loads agents from, and Extension gate the folder that must
+exist before Pi receives agents.
+
+<!-- BEGIN GENERATED custom-agent-support-table (yarn gen:support-table) -->
+
+| Harness       | Artifact                           | Name         | Description         | Launchable                                           | Read-only                                                                                                                                                                                                                                                                                                 | Reads                  | Extension gate                                                      |
+| ------------- | ---------------------------------- | ------------ | ------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
+| `opencode`    | `.opencode/agents/<name>.md`       | filename     | field `description` | `mode`: `false` → `subagent`; `mode`: `true` → `all` | `permission.*` = `deny`, `permission.read` = `allow`, `permission.glob` = `allow`, `permission.grep` = `allow`, `permission.list` = `allow`, `permission.lsp` = `allow`, `permission.webfetch` = `allow`, `permission.websearch` = `allow`, `permission.skill` = `allow`, `permission.question` = `allow` | —                      | —                                                                   |
+| `claude-code` | `.claude/agents/<name>.md`         | field `name` | field `description` | `claude --agent <name>`                              | `tools` = `Read, Grep, Glob`                                                                                                                                                                                                                                                                              | —                      | —                                                                   |
+| `codex`       | `.codex/agents/<name>.toml` (TOML) | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                   |
+| `cursor`      | `.cursor/agents/<name>.md`         | field `name` | field `description` | Drop                                                 | field `readonly`                                                                                                                                                                                                                                                                                          | `claude-code`, `codex` | —                                                                   |
+| `junie`       | `.junie/agents/<name>.md`          | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                   |
+| `gemini`      | `.gemini/agents/<name>.md`         | field `name` | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | —                                                                   |
+| `copilot`     | `.github/agents/<name>.agent.md`   | field `name` | field `description` | `copilot --agent=<name>`                             | `tools` = `read, search`                                                                                                                                                                                                                                                                                  | —                      | —                                                                   |
+| `pi`          | `.pi/agents/<name>.md`             | filename     | field `description` | Drop                                                 | Skip                                                                                                                                                                                                                                                                                                      | —                      | `~/.pi/agent/extensions/subagent/agents` or `PI_CODING_AGENT_DIR/…` |
+
+<!-- END GENERATED custom-agent-support-table -->
+
+For a `readonly: true` agent:
 
 ```mermaid
 flowchart LR
@@ -148,9 +168,6 @@ the field, not the harness:
 - A field whose value is a harness-specific token, such as `model` or `tools`,
   is rejected at parse. A wrong translation would be a valid but different
   value, and nothing would catch it.
-
-Adding a field means one row in `src/custom-agents/renderers/traits.ts` and one
-binding in every adapter.
 
 Every harness gets its own file in its own folder, and every harness prefers
 its own folder over folders it borrows. Cursor also reads `.claude/agents` and

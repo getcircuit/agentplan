@@ -1,47 +1,42 @@
 import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { expect, test } from 'vitest'
 import type { Harness } from '../src/agents/contract.ts'
 import {
+  CUSTOM_AGENTS_PATH,
+  USAGE_PATH,
   markedBlock,
   markedCustomAgentSupportBlock,
   renderCustomAgentSupportTable,
   renderSupportTable,
 } from './gen-support-table.ts'
 
-const README_PATH = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'README.md',
-)
-
-test('README support tables match the registry-rendered tables', () => {
-  const readme = readFileSync(README_PATH, 'utf8')
-  const block = markedBlock(readme)
-  const customAgentBlock = markedCustomAgentSupportBlock(readme)
+test("the guides' support tables match the registry-rendered tables", () => {
+  const block = markedBlock(readFileSync(USAGE_PATH, 'utf8'))
+  const customAgentBlock = markedCustomAgentSupportBlock(
+    readFileSync(CUSTOM_AGENTS_PATH, 'utf8'),
+  )
 
   // A missing marker means the block was hand-removed; surface that distinctly
   // from a drifted table so the fix is obvious.
   expect(
     block,
-    'README support-table markers are missing; run `yarn gen:support-table`.',
+    'Support-table markers are missing; run `yarn gen:support-table`.',
   ).not.toBeNull()
 
   expect(
     customAgentBlock,
-    'README custom-agent support-table markers are missing; run `yarn gen:support-table`.',
+    'Custom-agent support-table markers are missing; run `yarn gen:support-table`.',
   ).not.toBeNull()
 
   expect(
     block,
-    'README support-table is out of date; run `yarn gen:support-table`.',
+    'Support table is out of date; run `yarn gen:support-table`.',
   ).toBe(renderSupportTable())
 
   expect(
     customAgentBlock,
-    'README custom-agent support-table is out of date; run `yarn gen:support-table`.',
+    'Custom-agent support table is out of date; run `yarn gen:support-table`.',
   ).toBe(renderCustomAgentSupportTable())
 })
 

@@ -135,6 +135,28 @@ test('plain --version and --help still short-circuit with exit 0', async () => {
   expect(await run(['--help'])).toBe(0)
 })
 
+test('help after a command describes that command and accepts its flags', async () => {
+  expect(await run(['generate', '--dry-run', '--help'])).toBe(0)
+
+  const help = captured.stdout.join('\n')
+
+  expect(help).toMatch(/^Usage: agentplan generate \[options\]/)
+  expect(help).toContain('--dry-run')
+  expect(help).not.toContain('--force')
+})
+
+test('help after a skills subcommand describes the subcommand', async () => {
+  expect(await run(['skills', 'repair', '--help'])).toBe(0)
+  expect(captured.stdout.join('\n')).toMatch(
+    /^Usage: agentplan skills repair <name>/,
+  )
+})
+
+test('help after a command still rejects a flag the command does not take', async () => {
+  expect(await run(['clean', '--force', '--help'])).toBe(1)
+  expect(captured.stderr.join('\n')).toMatch(/force/)
+})
+
 test.each([['--target', '1.2.0'], ['--target=1.2.0']])(
   'update rejects the 1.x %s flag and names the version argument',
   async (...flag) => {
