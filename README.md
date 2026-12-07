@@ -19,6 +19,40 @@ flowchart LR
   lock -. next run skips anything you edited .-> gen
 ```
 
+## Why agentplan exists
+
+Each harness reads its own setup: Claude Code reads `CLAUDE.md` and
+`.mcp.json`, Codex reads `AGENTS.md` and `.codex/config.toml`, and the others
+have their own folders and formats. A team that uses more than one copies the
+same instructions, skills, and server entries into each format, and the copies
+drift.
+
+The harder problem is sharing. agentplan started at Spoke, where engineers,
+designers, marketers, and support staff worked across many repositories, each
+with the harness that suited them. Every shared setup hit the same tradeoff: a
+small neutral baseline left people rebuilding useful workflows in private
+copies, and an opinionated one pushed one person's habits onto everyone. The
+team settled on standardizing what a project tells agents, not which agent
+people run, and on sharing in layers instead of all or nothing. agentplan is
+built on that:
+
+- **Write once for every harness.** Instructions, skills, custom agents, and
+  MCP servers live in one place, and `generate` writes each harness's native
+  files. Supporting another harness is a change to agentplan, not to your
+  setup.
+- **Inherit a baseline, then change it freely.** A team publishes a base
+  config. Each project or person `extends` it, or several bases such as a team
+  one and a personal one, then adds sources, turns off inherited skills or
+  servers, or excludes inherited instruction files. Dropping `extends` makes
+  the whole plan yours. Nobody forks the baseline to change it.
+- **Regenerate without losing edits.** The lock records what agentplan wrote,
+  so a later run updates its own output and leaves your changes alone. See
+  [Your files are safe](#your-files-are-safe).
+- **Use the files you already have.** Sources are local files and folders.
+  agentplan does not fetch or install anything, so it works alongside a skill
+  registry or package manager: they put files on disk, and agentplan decides
+  what each harness sees.
+
 ## Install
 
 You need Node 24 or newer on macOS or Linux; on Windows, use WSL2. agentplan
