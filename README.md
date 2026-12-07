@@ -27,7 +27,7 @@ have their own folders and formats. A team that uses more than one copies the
 same instructions, skills, and server entries into each format, and the copies
 drift.
 
-The harder problem is sharing. agentplan started at Spoke, where engineers,
+The harder problem is sharing. agentplan started in a company where engineers,
 designers, marketers, and support staff worked across many repositories, each
 with the harness that suited them. Every shared setup hit the same tradeoff: a
 small neutral baseline left people rebuilding useful workflows in private
