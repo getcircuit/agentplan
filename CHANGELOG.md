@@ -4,6 +4,13 @@
 
 
 
+
+## 2.0.3
+<sub>2026-12-07</sub>
+
+- *(patch)*
+  `generate --dry-run` now lists the skill packages a real run would copy or remove. Subcommands such as `skills doctor` now show the update notice and upgrade hints like top-level commands.
+
 ## 2.0.2
 <sub>2026-12-06</sub>
 
