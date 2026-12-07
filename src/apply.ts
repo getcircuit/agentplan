@@ -273,34 +273,7 @@ function applyGenerateOutputs({
           },
         ]
       : []),
-    ...(settingsOutputs &&
-    (settingsOutputs.operations.length > 0 ||
-      settingsOutputs.mergeOperations.length > 0)
-      ? [
-          {
-            // Settings ride their own surface slot AFTER the mcp surface, so on a
-            // co-hosted file the mcp block is spliced before the settings keys.
-            // No whole-file operations (settings never owns a file) and no
-            // plan-derived ledger (its records are built after execution from
-            // outcomes, in the shared owned-entry loop). The whole-value ops are
-            // listed BEFORE the merge ops so, within one file, a key migrating from
-            // array-free to array-containing is removed by the whole-value op
-            // before the merge op adopts it.
-            surfaceId: 'settings',
-            operations: {
-              ensureDirs: [],
-              writes: [],
-              removals: [],
-              linkWrites: [],
-              linkRemovals: [],
-            },
-            ledger: [],
-            diagnostics: [],
-            ownedEntryOperations: settingsOutputs.operations,
-            settingsMergeOperations: settingsOutputs.mergeOperations,
-          },
-        ]
-      : []),
+    ...settingsSurfaces(settingsOutputs),
   ]
 
   // Preflight BEFORE any output (including AGENTS.md) is written: a harness-file
@@ -624,6 +597,46 @@ function mcpOwnedEntryWriteDeclinedDiagnostic(
  * and each op sees the previous op's edit — identical to the old write-then-reread.
  */
 /**
+ * The settings surface for the owned-entry executor, or none when no settings
+ * key is configured. Shared by a real run and a dry-run preview so both fold
+ * the same operations in the same order.
+ */
+function settingsSurfaces(
+  settingsOutputs: SettingsOutputs | null | undefined,
+): SurfacePlan[] {
+  const hasOperations =
+    settingsOutputs &&
+    (settingsOutputs.operations.length > 0 ||
+      settingsOutputs.mergeOperations.length > 0)
+
+  if (!hasOperations) return []
+
+  // Settings ride their own surface slot AFTER the mcp surface, so on a
+  // co-hosted file the mcp block is spliced before the settings keys. No
+  // whole-file operations (settings never owns a file) and no plan-derived
+  // ledger (its records are built after execution from outcomes, in the shared
+  // owned-entry loop). The whole-value ops are listed BEFORE the merge ops so,
+  // within one file, a key migrating from array-free to array-containing is
+  // removed by the whole-value op before the merge op adopts it.
+  return [
+    {
+      surfaceId: 'settings',
+      operations: {
+        ensureDirs: [],
+        writes: [],
+        removals: [],
+        linkWrites: [],
+        linkRemovals: [],
+      },
+      ledger: [],
+      diagnostics: [],
+      ownedEntryOperations: settingsOutputs.operations,
+      settingsMergeOperations: settingsOutputs.mergeOperations,
+    },
+  ]
+}
+
+/**
  * One heterogeneous file step's product, tagged so the caller routes it back to
  * the operation that produced it: a whole-value owned-entry outcome, or a
  * array-merge edit (which additionally carries its element record and
@@ -697,6 +710,7 @@ function settingsMergeFileStep(
 function executeOwnedEntryOperationsByFile(
   surfaces: SurfacePlan[],
   rootDir: string,
+  { dryRun = false }: { dryRun?: boolean } = {},
 ): {
   ownedByOperation: Map<OwnedEntryOperation, OwnedEntryOutcome>
   mergeByOperation: Map<SettingsMergeOperation, SettingsMergeEdit>
@@ -726,7 +740,7 @@ function executeOwnedEntryOperationsByFile(
   const mergeByOperation = new Map<SettingsMergeOperation, SettingsMergeEdit>()
 
   for (const steps of stepsByFile.values()) {
-    for (const payload of executeFileSteps(steps, rootDir)) {
+    for (const payload of executeFileSteps(steps, rootDir, { dryRun })) {
       if (payload.kind === 'owned') {
         ownedByOperation.set(payload.operation, payload.outcome)
       } else {
@@ -1215,9 +1229,51 @@ function applySkillRuntime(
   return [...packageOutcomes, ...runtimeOutcomes]
 }
 
+/**
+ * The per-entry outcomes a real run would report for every MCP entry and
+ * settings key, computed without writing. A dry run uses it so an entry already
+ * on disk shows as unchanged and an edited one as preserved, the same as the
+ * real run reports them.
+ */
+function previewOwnedEntryOutcomes({
+  configPath,
+  result,
+  settingsOutputs,
+}: {
+  configPath: string
+  result: GenerateResult
+  settingsOutputs?: SettingsOutputs | null
+}): SurfacedOwnedEntryOutcome[] {
+  const rootDir = path.dirname(path.resolve(configPath))
+  const surfaces = [
+    ...result.surfacePlans,
+    ...settingsSurfaces(settingsOutputs),
+  ]
+  const { ownedByOperation, mergeByOperation } =
+    executeOwnedEntryOperationsByFile(surfaces, rootDir, { dryRun: true })
+  const outcomes: SurfacedOwnedEntryOutcome[] = []
+
+  for (const surface of surfaces) {
+    for (const operation of surface.ownedEntryOperations ?? []) {
+      const outcome = ownedByOperation.get(operation)
+
+      if (outcome) outcomes.push({ ...outcome, surfaceId: surface.surfaceId })
+    }
+
+    for (const operation of surface.settingsMergeOperations ?? []) {
+      const edit = mergeByOperation.get(operation)
+
+      if (edit) outcomes.push({ ...edit.outcome, surfaceId: surface.surfaceId })
+    }
+  }
+
+  return outcomes
+}
+
 export {
   applyGenerateOutputs,
   applySkillOutputs,
+  previewOwnedEntryOutcomes,
   assertSurfacesDisjoint,
   collisionCheckSurfaces,
   ownedSkillLedger,

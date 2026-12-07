@@ -11,13 +11,17 @@ import type { GenerateResult as SkillGenerateResult } from './skills/generate-sk
 import type { SkillRuntimePlan } from './skills/runtime-artifacts.ts'
 import { generateCustomAgents } from './custom-agents/generate.ts'
 import type { CustomAgentsResult } from './custom-agents/generate.ts'
-import { applyGenerateOutputs, applySkillOutputs } from './apply.ts'
+import {
+  applyGenerateOutputs,
+  applySkillOutputs,
+  previewOwnedEntryOutcomes,
+} from './apply.ts'
 import {
   buildSurfaceInputs,
   readUserConfigForSurfaces,
 } from './surface-inputs.ts'
 import type { SurfaceInputs } from './surface-inputs.ts'
-import type { ApplyResult } from './apply.ts'
+import type { ApplyResult, SurfacedOwnedEntryOutcome } from './apply.ts'
 import { guardMaterializableSources } from './guard-materializable-sources.ts'
 import { buildHarnessFilesOutputs } from './harness-files-outputs.ts'
 import type { HarnessFilesOutputs as HarnessFilesSurface } from './harness-files-outputs.ts'
@@ -26,8 +30,6 @@ import type { SettingsOutputs as SettingsSurface } from './settings/settings-out
 import { hasErrors } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
-import type { OwnedEntryOperation } from './artifacts/owned-entry.ts'
-import type { SettingsMergeOperation } from './settings/settings-merge.ts'
 
 /** One file Generate touched, for the UI's result summary. */
 type GenerateChange = {
@@ -164,19 +166,11 @@ type GenerateDryRunPlans = {
   customAgentOperations: ArtifactOperations
   harnessFileOperations: ArtifactOperations
   /**
-   * The settings surface's planned per-key owned-entry operations. Threaded here
-   * (unlike the MCP operations, which ride the GenerateResult's surfacePlans) so
-   * the dry-run report can show a planned settings write under "Settings keys:".
-   * Empty when no `sources.settings` are configured.
+   * What a real run would report for each MCP entry and settings key, computed
+   * against the files on disk without writing: written, unchanged, removed, or
+   * preserved.
    */
-  settingsOperations: OwnedEntryOperation[]
-  /**
-   * The settings surface's planned array-element merge operations,
-   * threaded here for the same reason as `settingsOperations`, so the dry-run
-   * report shows a planned array-containing settings key under "Settings keys:".
-   * Empty when no owned key contains an array.
-   */
-  settingsMergeOperations: SettingsMergeOperation[]
+  ownedEntryOutcomes: SurfacedOwnedEntryOutcome[]
 }
 
 const emptyArtifactOperations: ArtifactOperations = {
@@ -287,8 +281,11 @@ function generateWorkspace({
           surfaces.customAgents?.operations ?? emptyArtifactOperations,
         harnessFileOperations:
           surfaces.harnessFiles?.operations ?? emptyArtifactOperations,
-        settingsOperations: surfaces.settings?.operations ?? [],
-        settingsMergeOperations: surfaces.settings?.mergeOperations ?? [],
+        ownedEntryOutcomes: previewOwnedEntryOutcomes({
+          configPath,
+          result,
+          settingsOutputs: surfaces.settings,
+        }),
       },
       changes: [],
       notices,

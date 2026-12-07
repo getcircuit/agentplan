@@ -450,6 +450,35 @@ test('generate dry-run JSON reports MCP artifact states without writing', () => 
   ).toBe(false)
 })
 
+test('a dry run after generate reports MCP entries as the real run would', () => {
+  const workspaceRoot = makeTempWorkspace()
+
+  expect(runGenerate(workspaceRoot, ['--text']).status).toBe(0)
+
+  const settled = runGenerate(workspaceRoot, ['--dry-run', '--text'])
+
+  expect(settled.status).toBe(0)
+  expect(settled.stdout).toContain('No changes.')
+  expect(settled.stdout).not.toContain('.cursor/mcp.json :: docs')
+
+  const cursorPath = realPath.join(workspaceRoot, '.cursor/mcp.json')
+  const edited = JSON.parse(realFs.readFileSync(cursorPath, 'utf8'))
+
+  edited.mcpServers.docs.args = ['edited.js']
+  realFs.writeFileSync(cursorPath, JSON.stringify(edited, null, 2))
+
+  const output = JSON.parse(
+    runGenerate(workspaceRoot, ['--dry-run', '--json']).stdout,
+  )
+
+  expect(output.ownedEntryArtifacts).toEqual(
+    expect.arrayContaining([
+      { state: 'preserved', artifactPath: '.cursor/mcp.json :: docs' },
+      { state: 'unchanged', artifactPath: 'opencode.json :: docs' },
+    ]),
+  )
+})
+
 test('generate preserves user content in an existing .mcp.json while splicing the managed entry in', () => {
   // Under whole-file ownership an existing user .mcp.json blocked the surface
   // entirely. Owned-entries is STRONGER: the file stays the

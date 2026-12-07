@@ -688,7 +688,11 @@ type FileStep<P> = {
  * parentRealpathWithinRoot) and the squatter check run once for the shared path;
  * each step re-proves its own ownership inside `compute`.
  */
-function executeFileSteps<P>(steps: FileStep<P>[], rootDir: string): P[] {
+function executeFileSteps<P>(
+  steps: FileStep<P>[],
+  rootDir: string,
+  { dryRun = false }: { dryRun?: boolean } = {},
+): P[] {
   if (steps.length === 0) return []
 
   // Every step targets the same physical file, so the path-level guards and reads
@@ -737,6 +741,8 @@ function executeFileSteps<P>(steps: FileStep<P>[], rootDir: string): P[] {
   const canBirth =
     initialContent !== null || directoryCanExist(path.dirname(absolutePath))
 
+  // A dry run folds the same steps and returns the same payloads, and only
+  // skips the final write, so it reports exactly what a real run would do.
   let content = initialContent
   const payloads: P[] = []
   for (const step of steps) {
@@ -749,7 +755,7 @@ function executeFileSteps<P>(steps: FileStep<P>[], rootDir: string): P[] {
   // what was read. Birthing a new file creates its parent tree first, matching the
   // old per-operation birth. An all-declined / all-unchanged run writes nothing,
   // so the file's mtime stays truthful.
-  if (content !== null && content !== initialContent) {
+  if (!dryRun && content !== null && content !== initialContent) {
     if (initialContent === null) {
       fs.mkdirSync(path.dirname(absolutePath), { recursive: true })
     }
