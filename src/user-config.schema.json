@@ -96,7 +96,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Project-wide skill source roots. Skills discovered here keep their own name."
+              "description": "Project-wide skill source roots. Supports glob patterns. Skills discovered here keep their own name."
             },
             "scoped": {
               "type": "array",
@@ -114,7 +114,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Custom-agent (subagent) source roots. Each directory holds markdown+frontmatter agent files. Global-only: scanned with no repo-scoped namespacing. Supports glob patterns for multi-repo projects."
+          "description": "Extra custom-agent (subagent) sources: folders, files, or globs of markdown agent files with frontmatter. agentplan always reads .agentplan/agents as well."
         },
         "harnessFiles": {
           "type": "array",
@@ -221,16 +221,16 @@
           {
             "type": "string",
             "pattern": "^file:",
-            "description": "Exact file: path to one skill package directory containing SKILL.md. Implies enabled and auto-discovers the skill."
+            "description": "file: and the path of one skill folder containing SKILL.md. Enables the skill in that folder under this name, even outside sources.skills."
           }
         ]
       },
-      "description": "Skill enablement overrides. Keys are selector patterns, values are \"enabled\" or \"disabled\"."
+      "description": "Which skills are on. A key is a skill name, a path, a path glob, skillset:<name>, or *; the value is \"enabled\", \"disabled\", or file:<path>. A skill no key matches is off."
     },
     "harnesses": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Per-harness gate. One entry gates a harness across every surface it owns (instruction bridge, skills bridge, MCP artifact). Values are \"enabled\" or \"disabled\". Omit a harness to follow host detection.",
+      "description": "Turns each harness on or off for everything agentplan writes for it. Values are \"enabled\" or \"disabled\". Omit a harness to enable it when its config directory exists in your home directory.",
       "properties": {
         "opencode": {
           "enum": ["enabled", "disabled"]

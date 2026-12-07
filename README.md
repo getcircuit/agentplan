@@ -31,7 +31,7 @@ curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/inst
 To pin a version, pass it to the script:
 
 ```sh
-curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version 2.0.0
+curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version <version>
 ```
 
 The script checks the download against the release's published hashes. When
@@ -78,8 +78,8 @@ agentplan doctor
 
 - `AGENTS.md`, built from your instruction sources, which OpenCode reads
   directly
-- `CLAUDE.md`, a bridge: a copy of the same instructions at the path Claude
-  Code reads. agentplan writes a bridge only for a harness that does not read
+- `CLAUDE.md`, a bridge: the same instructions, plus any limited to Claude
+  Code, at the path Claude Code reads. agentplan writes a bridge only for a harness that does not read
   `AGENTS.md` or `.agents/skills/` directly.
 - `.agents/skills/`, the skills directory, and `.claude/skills`, a bridge
   symlink to it

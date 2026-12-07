@@ -109,13 +109,13 @@ function renderOptionsBlock(commands: CommandSpec[]): string {
  * The display label for a command in the help block: its name plus any
  * positional placeholders in its usage, such as `update [version]`.
  */
-function commandLabel(command: CommandSpec): string {
+function commandWithPositionals(command: CommandSpec): string {
   return [command.name, ...usagePositionals(command.usage)].join(' ')
 }
 
 /** Pads command labels to a shared column so summaries align across groups. */
 function commandLine(command: CommandSpec, nameWidth: number): string {
-  return `  ${commandLabel(command).padEnd(nameWidth)}  ${command.summary}`
+  return `  ${commandWithPositionals(command).padEnd(nameWidth)}  ${command.summary}`
 }
 
 /**
@@ -156,7 +156,7 @@ export function renderHelp(commands: CommandSpec[]): string {
   const badge = isTty ? '✦ ' : ''
   const visible = commands.filter((command) => !command.hidden)
   const nameWidth = Math.max(
-    ...visible.map((command) => commandLabel(command).length),
+    ...visible.map((command) => commandWithPositionals(command).length),
   )
 
   const sections: string[] = []

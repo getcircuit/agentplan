@@ -172,7 +172,7 @@ function planHarnessFiles({
           `sources.harnessFiles source "${pair.from}" is not valid UTF-8 and cannot be materialized`,
           {
             source: pair.from,
-            detail: `${describeError(readError)} A native source must be UTF-8 text; binary sources (images, fonts, compiled blobs) are unsupported in v1.`,
+            detail: `${describeError(readError)} A native source must be UTF-8 text; binary sources such as images and fonts are not supported.`,
           },
         ),
       )

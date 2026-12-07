@@ -68,7 +68,7 @@ In 1.x every global skill belonged to a namespace that agentplan derived from it
 
 A leading `./` in a path is optional: `./shared/**` and `shared/**` are the same key. A trailing `/**` also selects the skill at the folder it starts from, so `shared/**` selects a skill at `shared` too.
 
-When several keys match one skill, the most specific kind wins: an exact path, then a skillset, then a name, then a path glob, then `*`. Between two keys of the same kind, the longer one wins.
+When several keys match one skill, the most specific kind wins: an exact path, then a skillset, then a name, then a path glob, then `*`. Between two keys of the same kind, the one with more characters that are not `*` wins; `agentplan docs usage` gives the full rule.
 
 The namespace is the first folder of the skill's path, so a key with a path after the namespace, `ns:rest/of/path`, becomes the path `ns/rest/of/path`. Convert each 1.x key like this:
 

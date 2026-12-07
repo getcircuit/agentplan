@@ -230,7 +230,7 @@ test('skills command renders colored status and scope columns', () => {
     /\u001B\[2mfrontend-\u001B\[22mvercel-react-best-practices\s+\u001B\[31mdisabled\u001B\[39m\s+\u001B\[33mscoped\s+\u001B\[39m/,
   )
   expect(result.stdout).toMatch(
-    /project-coding\s+\u001B\[32menabled\s+\u001B\[39m\s+\u001B\[34mstandalone\u001B\[39m/,
+    /project-coding\s+\u001B\[32menabled\s+\u001B\[39m\s+\u001B\[34mglobal\s*\u001B\[39m/,
   )
   expect(result.stdout).toMatch(/\u001B\[36m\*\u001B\[39m/)
   expect(result.stdout).toMatch(

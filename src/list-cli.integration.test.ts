@@ -395,11 +395,11 @@ test('doctor surfaces a tampered managed MCP entry; list stays a lock projection
   expect(doctorResult.stderr).toContain('owned-entry-drifted')
 })
 
-test('list skills summary truncates standalone names and scoped repos', () => {
+test('list skills summary truncates global names and scoped repos', () => {
   const workspaceRoot = makeTempWorkspace()
 
   // Craft a real on-disk source set the summary recomputes from: more than
-  // three enabled standalone skills and more than three enabled scoped repos,
+  // three enabled global skills and more than three enabled scoped repos,
   // plus a disabled skill that must never be named. `generate` materializes the
   // runtime so the status reads synced; the truncation is driven by the
   // recomputed enabled inventory, never a hand-written lock.
@@ -461,8 +461,8 @@ test('list skills summary truncates standalone names and scoped repos', () => {
   const result = runAgentplan(workspaceRoot, ['list', '--text'])
 
   expect(result.status).toBe(0)
-  // First three standalone names alphabetically, then the remaining count.
-  expect(result.stdout).toMatch(/standalone: alpha, bravo, charlie, \+2 more/)
+  // First three global names alphabetically, then the remaining count.
+  expect(result.stdout).toMatch(/global: alpha, bravo, charlie, \+2 more/)
   // Top three repos by count as repo (count), then the remaining repo count.
   expect(result.stdout).toMatch(
     /scoped: android-client \(4\), ios-client \(3\), frontend \(2\), \+2 more repos/,

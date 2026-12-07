@@ -294,7 +294,7 @@ export function appendSkillsSection(
   // unavailable, the count header above still stands on its own.
   if (detail) {
     const enabledSkills = detail.skills.filter((skill) => skill.enabled)
-    const standaloneNames = enabledSkills
+    const globalNames = enabledSkills
       .filter((skill) => skill.materialization !== 'proxied')
       .map((skill) => String(skill.name))
 
@@ -302,8 +302,8 @@ export function appendSkillsSection(
       (skill) => skill.materialization === 'proxied',
     )
 
-    if (standaloneNames.length > 0) {
-      lines.push(`  standalone: ${summarizeNames(standaloneNames)}`)
+    if (globalNames.length > 0) {
+      lines.push(`  global: ${summarizeNames(globalNames)}`)
     }
 
     if (scopedSkills.length > 0) {

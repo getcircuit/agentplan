@@ -351,8 +351,8 @@ definitions. agentplan always reads `.agentplan/agents/` as well. See
 
 ## sources.harnessFiles
 
-`sources.harnessFiles` copies whole files into harness directories byte for byte: a
-Claude output style, a `statusline.sh`, a `.cursor/sandbox.json`. agentplan
+`sources.harnessFiles` copies whole UTF-8 text files into harness directories
+unchanged: a Claude output style, a `statusline.sh`, a `.cursor/sandbox.json`. agentplan
 owns each copied file and updates it when its source changes. A base config
 can declare the set once for every project that extends it.
 

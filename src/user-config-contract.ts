@@ -36,7 +36,7 @@ const skillSourcesSchema = v.pipe(
       v.pipe(
         stringListSchema,
         v.description(
-          'Project-wide skill source roots. Skills discovered here keep their own name.',
+          'Project-wide skill source roots. Supports glob patterns. Skills discovered here keep their own name.',
         ),
       ),
     ),
@@ -55,7 +55,7 @@ const skillSourcesSchema = v.pipe(
 const customAgentSourcesSchema = v.pipe(
   stringListSchema,
   v.description(
-    'Custom-agent (subagent) source roots. Each directory holds markdown+frontmatter agent files. Global-only: scanned with no repo-scoped namespacing. Supports glob patterns for multi-repo projects.',
+    'Extra custom-agent (subagent) sources: folders, files, or globs of markdown agent files with frontmatter. agentplan always reads .agentplan/agents as well.',
   ),
 )
 
