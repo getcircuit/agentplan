@@ -13,6 +13,7 @@ import {
   generateWorkspace,
 } from './generate-workspace.ts'
 import { computeResolvedSkillsWorkspace } from './skills/resolved-skills.ts'
+import { buildGenerateReport } from './cli/format/generate-report.ts'
 import type { ApplyResult } from './apply.ts'
 
 const tempDirs: string[] = []
@@ -279,6 +280,75 @@ test('the lock never claims a skill artifact the run did not materialize', () =>
       true,
     )
   }
+})
+
+test('a dry run lists the skill package a real generate then writes', () => {
+  const root = tempWorkspace()
+  const configPath = path.join(root, 'agentplan.jsonc')
+
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      sources: { instructions: [], skills: { global: ['skills'] } },
+      harnesses: { 'claude-code': 'enabled' },
+      skills: { '*': 'enabled' },
+    }),
+  )
+  writeSkill(root, 'skills/sample-skill', 'sample-skill')
+  const packageDir = path.join(root, '.agents/skills/sample-skill')
+
+  const planned = generateWorkspace({ configPath, dryRun: true })
+
+  expect(planned.ok).toBe(true)
+  if (!planned.ok) return
+  const skillRows = buildGenerateReport(
+    configPath,
+    planned.report,
+  ).skillArtifacts
+
+  expect(skillRows).toContainEqual({
+    state: 'written',
+    artifactPath: '.agents/skills/sample-skill',
+  })
+  expect(fs.existsSync(packageDir)).toBe(false)
+
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+  expect(fs.existsSync(path.join(packageDir, 'SKILL.md'))).toBe(true)
+})
+
+test('a dry run lists the skill package a real generate then removes', () => {
+  const root = tempWorkspace()
+  const configPath = path.join(root, 'agentplan.jsonc')
+  const writeSkillsConfig = (preference: 'enabled' | 'disabled') =>
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        sources: { instructions: [], skills: { global: ['skills'] } },
+        harnesses: { 'claude-code': 'enabled' },
+        skills: { '*': preference },
+      }),
+    )
+
+  writeSkill(root, 'skills/sample-skill', 'sample-skill')
+  writeSkillsConfig('enabled')
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+  const packageDir = path.join(root, '.agents/skills/sample-skill')
+
+  writeSkillsConfig('disabled')
+  const planned = generateWorkspace({ configPath, dryRun: true })
+
+  expect(planned.ok).toBe(true)
+  if (!planned.ok) return
+  expect(
+    buildGenerateReport(configPath, planned.report).skillArtifacts,
+  ).toContainEqual({
+    state: 'removed',
+    artifactPath: '.agents/skills/sample-skill',
+  })
+  expect(fs.existsSync(packageDir)).toBe(true)
+
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+  expect(fs.existsSync(packageDir)).toBe(false)
 })
 
 test('generateSkillsWorkspace returns ok:false for a malformed config instead of throwing', () => {
