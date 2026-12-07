@@ -255,8 +255,11 @@ contain the same name, it leaves both alone and warns.
 
 ## sources.skills and skill preferences
 
-A skill is a folder with a `SKILL.md`. `sources.skills` lists the folders that
-hold skills, in two groups:
+A skill is a folder with a `SKILL.md`. Its frontmatter needs a `name` made of
+lowercase letters, digits, and dashes, and a `description`; the body after it
+must not be empty. An optional `skillsets:` list makes the skill match
+`skillset:<name>` keys. `sources.skills` lists the folders that hold skills, in
+two groups:
 
 ```jsonc
 {
@@ -319,7 +322,8 @@ decided each skill; its JSON `matchedBy` holds the key as written. Its
 
 When two skills share a public name, the first one in source order is used,
 unless it is disabled and a later copy is enabled, or a `file:<path>` value
-pins one copy. `agentplan skills list` shows each skipped copy as `shadowed`
+pins one copy. A `"<name>": "file:<path>"` entry enables the skill in that
+folder, even one outside `sources.skills`, and uses it for that name. `agentplan skills list` shows each skipped copy as `shadowed`
 with the path of the copy used instead; a shadowed copy is never written to
 `.agents/skills`.
 
@@ -572,6 +576,9 @@ exits `0`. If the lock cannot be read, or another agentplan version wrote it,
 [Upgrading to 2.0](#upgrading-to-20) first, since its first `generate`
 overwrites edited files; for a lock from a newer agentplan, upgrade agentplan.
 
+To stop using agentplan in a project, run `agentplan clean`, then delete
+`agentplan.jsonc`.
+
 ### doctor
 
 Checks every output against the config and sources and prints a verdict. An
@@ -580,6 +587,10 @@ hands it to you; an edited instruction file is an error
 (`owned-artifact-drifted`). An unreadable lock (`lock-unreadable`) and a lock
 from a newer agentplan (`lock-schema-version`) are errors; a 1.x lock is a
 `lock-schema-version` warning. Warnings do not fail the run.
+
+In CI, install with `--no-modify-path --bin-dir <dir>`, using a directory on
+the job's `PATH`, and run `agentplan doctor`: it exits `1` when a committed
+output no longer matches the config and sources.
 
 ### list
 
