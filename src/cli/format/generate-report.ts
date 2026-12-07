@@ -5,15 +5,9 @@ import type {
   ArtifactOperations,
   ArtifactOutcome,
 } from '../../artifacts/materialize.ts'
-import type {
-  OwnedEntryOperation,
-  OwnedEntryOutcome,
-} from '../../artifacts/owned-entry.ts'
+import type { OwnedEntryOutcome } from '../../artifacts/owned-entry.ts'
 import type { SurfacedOwnedEntryOutcome } from '../../apply.ts'
-import type {
-  SettingsArrayDeclined,
-  SettingsMergeOperation,
-} from '../../settings/settings-merge.ts'
+import type { SettingsArrayDeclined } from '../../settings/settings-merge.ts'
 import type { GenerateResult } from '../../generate.ts'
 import type { GenerateReportData } from '../../generate-workspace.ts'
 import type { SkillRuntimePlan } from '../../skills/runtime-artifacts.ts'
@@ -114,28 +108,19 @@ export function buildGenerateReport(
       )
     : outcomeRows(applied?.harnessFileOutcomes ?? [])
 
-  // Owned MCP entries (opencode, Gemini): the executor's per-entry outcomes on
-  // a real run (only the 'mcp'-surface outcomes; settings ride their own list
-  // below); the planned per-entry edits on a dry run (the mcp surface plan carries
-  // the operations in both modes).
-  const ownedEntryArtifacts = result.dryRun
-    ? ownedEntryPlanRows(mcpOwnedEntryOperations(result))
-    : ownedEntryOutcomeRows(
-        ownedEntryOutcomesForSurface(applied?.ownedEntryOutcomes, 'mcp'),
-      )
-
-  // Owned settings keys: the same split, from the 'settings'-surface
-  // outcomes on a real run and the planned settings operations on a dry run. Kept
-  // apart from the MCP rows so a settings write reports under its own header and
-  // shows up in a dry run, instead of being lumped under the MCP section.
-  const settingsOwnedEntryArtifacts = result.dryRun
-    ? [
-        ...ownedEntryPlanRows(dryRunPlans?.settingsOperations ?? []),
-        ...settingsMergePlanRows(dryRunPlans?.settingsMergeOperations ?? []),
-      ]
-    : ownedEntryOutcomeRows(
-        ownedEntryOutcomesForSurface(applied?.ownedEntryOutcomes, 'settings'),
-      )
+  // MCP entries and settings keys: the executor's per-entry outcomes on a real
+  // run, and the same outcomes computed without writing on a dry run, so both
+  // report an entry already on disk as unchanged. Split by surface so a
+  // settings key reports under "Settings keys:" and not with the MCP entries.
+  const ownedEntryOutcomes = result.dryRun
+    ? dryRunPlans?.ownedEntryOutcomes
+    : applied?.ownedEntryOutcomes
+  const ownedEntryArtifacts = ownedEntryOutcomeRows(
+    ownedEntryOutcomesForSurface(ownedEntryOutcomes, 'mcp'),
+  )
+  const settingsOwnedEntryArtifacts = ownedEntryOutcomeRows(
+    ownedEntryOutcomesForSurface(ownedEntryOutcomes, 'settings'),
+  )
 
   // Declined array elements come only from a real run's merge execution.
   const settingsArrayMergeDeclined = applied?.settingsArrayMergeDeclined ?? []
@@ -211,19 +196,6 @@ export function buildGenerateReport(
 }
 
 /**
- * The mcp surface's grouped owned-entry operations (opencode, Gemini), used to
- * render the dry-run per-entry rows. Empty when no owned-entry surface planned
- * anything this run.
- */
-function mcpOwnedEntryOperations(
-  result: GenerateResult,
-): OwnedEntryOperation[] {
-  const mcp = result.surfacePlans.find((surface) => surface.surfaceId === 'mcp')
-
-  return mcp?.ownedEntryOperations ?? []
-}
-
-/**
  * The owned-entry outcomes produced by ONE surface ('mcp' or 'settings'), from
  * the flat tagged list apply returns. Splitting on the surface tag is what keeps
  * a settings write out of the MCP section (and vice versa) on a real run.
@@ -264,52 +236,6 @@ function ownedEntryOutcomeRows(
       rows.push({
         state,
         artifactPath: `${outcome.rootRelativePath} :: ${entry.name}`,
-      })
-    }
-  }
-
-  return rows
-}
-
-/**
- * Derives planned per-entry pseudo-rows for the dry-run report from the grouped
- * owned-entry operations, in the executed rows' vocabulary. There are no
- * ownership decisions at plan time (proofs run at touch time), so every desired
- * edit becomes a row.
- */
-function ownedEntryPlanRows(
-  operations: OwnedEntryOperation[],
-): GenerateSurfaceRow[] {
-  const rows: GenerateSurfaceRow[] = []
-
-  for (const operation of operations) {
-    for (const entry of operation.desiredEntries) {
-      rows.push({
-        state: entry.removed ? 'removed' : 'written',
-        artifactPath: `${operation.rootRelativePath} :: ${entry.name}`,
-      })
-    }
-  }
-
-  return rows
-}
-
-/**
- * Derives planned per-key pseudo-rows for the dry-run report from the array-merge
- * operations, in the executed rows' vocabulary. Ownership decisions
- * (per-element proofs) run at touch time, so a dry run shows each array-containing
- * key as a plain 'written' row under "Settings keys:", beside the whole-value ones.
- */
-function settingsMergePlanRows(
-  operations: SettingsMergeOperation[],
-): GenerateSurfaceRow[] {
-  const rows: GenerateSurfaceRow[] = []
-
-  for (const operation of operations) {
-    for (const desire of operation.desired) {
-      rows.push({
-        state: 'written',
-        artifactPath: `${operation.rootRelativePath} :: ${desire.key}`,
       })
     }
   }
