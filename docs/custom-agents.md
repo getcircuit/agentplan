@@ -110,28 +110,28 @@ such as `.claude/agents`.
 Errors, the codes down to `source-output-overlap`, stop `generate` before it
 writes anything.
 
-| Code                                  | Meaning                                                                | Fix                                            |
-| ------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------- |
-| `custom-agent-invalid-frontmatter`    | The file has no `---` frontmatter block                                | Start the file with frontmatter                |
-| `custom-agent-missing-name`           | No `name`                                                              | Add `name`                                     |
-| `custom-agent-missing-description`    | No `description`                                                       | Add `description`                              |
-| `custom-agent-missing-body`           | The body is empty                                                      | Write the system prompt below the frontmatter  |
-| `custom-agent-unknown-field`          | A key outside the four supported fields                                | Remove it                                      |
-| `custom-agent-invalid-field-shape`    | A field holds a list                                                   | Use a single value                             |
-| `custom-agent-invalid-readonly`       | `readonly` is not `true` or `false`                                    | Fix the value                                  |
-| `custom-agent-invalid-launchable`     | `launchable` is not `true` or `false`                                  | Fix the value                                  |
-| `custom-agent-name-filename-mismatch` | `name` differs from the filename stem                                  | Rename the file or the agent                   |
-| `custom-agent-duplicate-name`         | Two source files use one `name`                                        | Rename one                                     |
-| `custom-agent-reserved-file`          | The file is named `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`             | Rename it                                      |
-| `custom-agent-reader-conflict`        | A harness that reads this folder cannot enforce `readonly`             | Disable that harness or drop `readonly`        |
-| `source-output-overlap`               | A source overlaps a folder agentplan writes                            | Point the source at your own folder            |
-| `custom-agent-capability-dropped`     | Warning: agent withheld from a harness (`readonly`)                    | None needed; see the support table             |
-| `custom-agent-launchable-afford`      | Notice: start a session with the printed command                       | None needed                                    |
-| `custom-agent-launchable-dropped`     | Notice: the harness cannot launch it; written for delegation only      | None needed                                    |
-| `custom-agent-not-generated`          | `doctor` error: an agent file has no lock record yet                   | Run `agentplan generate`                       |
-| `custom-agent-file-unowned`           | `doctor` warning: an agent's path holds a file agentplan did not write | Delete the file, then run `agentplan generate` |
-| `custom-agent-orphaned-record`        | `doctor` error: a lock record points at an agent no longer wanted      | Run `agentplan generate`                       |
-| `custom-agent-several-definitions`    | Error: a harness would load several definitions of one agent           | Report it; this is an adapter bug              |
+| Code                                  | Meaning                                                                | Fix                                           |
+| ------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------- |
+| `custom-agent-invalid-frontmatter`    | The file has no `---` frontmatter block                                | Start the file with frontmatter               |
+| `custom-agent-missing-name`           | No `name`                                                              | Add `name`                                    |
+| `custom-agent-missing-description`    | No `description`                                                       | Add `description`                             |
+| `custom-agent-missing-body`           | The body is empty                                                      | Write the system prompt below the frontmatter |
+| `custom-agent-unknown-field`          | A key outside the four supported fields                                | Remove it                                     |
+| `custom-agent-invalid-field-shape`    | A field holds a list                                                   | Use a single value                            |
+| `custom-agent-invalid-readonly`       | `readonly` is not `true` or `false`                                    | Fix the value                                 |
+| `custom-agent-invalid-launchable`     | `launchable` is not `true` or `false`                                  | Fix the value                                 |
+| `custom-agent-name-filename-mismatch` | `name` differs from the filename stem                                  | Rename the file or the agent                  |
+| `custom-agent-duplicate-name`         | Two source files use one `name`                                        | Rename one                                    |
+| `custom-agent-reserved-file`          | The file is named `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md`             | Rename it                                     |
+| `custom-agent-reader-conflict`        | A harness that reads this folder cannot enforce `readonly`             | Disable that harness                          |
+| `source-output-overlap`               | A source overlaps a folder agentplan writes                            | Point the source at your own folder           |
+| `custom-agent-capability-dropped`     | Warning: agent withheld from a harness (`readonly`)                    | None needed; see the support table            |
+| `custom-agent-launchable-afford`      | Notice: start a session with the printed command                       | None needed                                   |
+| `custom-agent-launchable-dropped`     | Notice: the harness cannot launch it; written for delegation only      | None needed                                   |
+| `custom-agent-not-generated`          | `doctor` error: an agent file has no lock record yet                   | Run `agentplan generate`                      |
+| `custom-agent-file-unowned`           | `doctor` warning: an agent's path holds a file agentplan did not write | Move the file aside or rename the agent       |
+| `custom-agent-orphaned-record`        | `doctor` error: a lock record points at an agent no longer wanted      | Run `agentplan generate`                      |
+| `custom-agent-several-definitions`    | Error: a harness would load several definitions of one agent           | Report it; this is an adapter bug             |
 
 ## How it works
 

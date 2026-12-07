@@ -386,7 +386,7 @@ function preservedBridgeWarning(relativePath: string): Diagnostic {
       source: relativePath,
       fix: {
         kind: 'note',
-        text: 'Remove the file before regenerating if Agentplan should own it.',
+        text: 'Copy any edits you want to keep into an instruction source, then move the file aside and rerun agentplan generate.',
       },
     },
   )

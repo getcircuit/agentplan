@@ -109,7 +109,7 @@ function doctorCustomAgents(
             source: entry.path,
             fix: {
               kind: 'note',
-              text: 'Delete the file if agentplan should write it, then run agentplan generate.',
+              text: 'Move the file aside or rename the agent, then run agentplan generate.',
             },
           },
         ),

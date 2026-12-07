@@ -448,8 +448,8 @@ TOML files have limits:
 
 ### Edits, removal, and clean
 
-If you edit an owned key, agentplan stops managing that key, warns once, and
-keeps updating the others. A key that existed before agentplan first wrote it
+If you edit an owned key, it becomes yours: `generate` reports it as
+`preserved` and keeps updating the others. A key that existed before agentplan first wrote it
 stays yours. Removing an entry from the config removes its keys from the file
 when they still match the lock. `clean` removes owned keys and array elements
 but never deletes the file.
@@ -507,13 +507,14 @@ states:
 
 A run with nothing to change prints `No changes.` If an instruction file you
 edited blocks an update, `generate` prints `Generate incomplete.`, still applies
-the other updates, and exits `1`. To regenerate that file, move your copy aside
-and rerun. An edited MCP entry or settings key becomes yours and does not fail
-the run.
+the other updates, and exits `1`. To regenerate that file, copy any edits you
+want to keep into an instruction source, then move the file aside and rerun. An
+edited MCP entry or settings key becomes yours and does not fail the run.
 
 `generate` writes nothing and exits `1` when the lock cannot be read: restore
-it from version control, or delete it so `generate` rebuilds ownership from
-scratch. It also stops on a lock a newer agentplan wrote, such as after a
+it from version control. Deleting it instead makes every MCP entry, settings
+key, custom agent, and harness file agentplan wrote yours; only instruction
+files and skills are taken back. It also stops on a lock a newer agentplan wrote, such as after a
 branch switch, instead of rewriting it as an older version; upgrade agentplan
 with `agentplan update`. A 1.x lock does not stop it; see
 [Upgrading to 2.0](#upgrading-to-20).
@@ -530,8 +531,9 @@ When everything was removed, `clean` deletes the lock and schema. When
 something was preserved, it keeps a lock that covers only what survived, prints
 `lock retained`, and exits `1`. With no lock, it prints `Nothing to clean` and
 exits `0`. If the lock cannot be read, or another agentplan version wrote it,
-`clean` removes nothing and exits `1`. For a 1.x lock, run `agentplan generate`
-first; for a lock from a newer agentplan, upgrade agentplan.
+`clean` removes nothing and exits `1`. For a 1.x lock, follow
+[Upgrading to 2.0](#upgrading-to-20) first, since its first `generate`
+overwrites edited files; for a lock from a newer agentplan, upgrade agentplan.
 
 ### doctor
 
@@ -587,7 +589,8 @@ set `AGENTPLAN_NO_UPDATE_NOTIFIER` or `NO_UPDATE_NOTIFIER` to turn it off. It
 is always off when `CI` is set. Both read public GitHub releases without
 signing in; when `GH_TOKEN` or `GITHUB_TOKEN` is set, agentplan sends it to
 GitHub, which raises the rate limit. `agentplan uninstall` removes the
-installed CLI after a confirmation prompt (`-y` skips it). It keeps every
+installed CLI. It asks first only in a terminal; with `-y`, `--json`, or no
+terminal, such as an agent's shell, it removes at once. It keeps every
 project's config and generated files.
 
 ### docs and version
@@ -610,10 +613,10 @@ one. `agentplan version` prints the version.
 | Symptom                                                 | Cause and fix                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | A harness's MCP file is not written                     | The harness is off (not detected, not in `harnesses`) or no server is declared. Check `agentplan list`, then set `harnesses.<harnessId>`. |
-| `generate` keeps reporting an MCP entry as `preserved`  | You edited it, so it is yours. Restore the original value or delete the entry, then run `generate` to hand it back.                       |
-| `generate` exits `1` with `Generate incomplete.`        | An instruction file you edited blocks its update. Move the file aside and rerun.                                                          |
+| `generate` keeps reporting an MCP entry as `preserved`  | You edited it, so it is yours. To hand it back, delete the entry from the tool's file, then run `generate`.                               |
+| `generate` exits `1` with `Generate incomplete.`        | An instruction file you edited blocks its update. Copy your edits into an instruction source, move the file aside, and rerun.             |
 | A removed server is still in a tool's file              | The entry was edited before removal, so agentplan kept it. Delete it by hand.                                                             |
-| `generate` stops with `Cannot read agentplan.lock.json` | The lock is corrupt. Restore it from version control, or delete it so `generate` rebuilds ownership from scratch.                         |
+| `generate` stops with `Cannot read agentplan.lock.json` | The lock is corrupt. Restore it from version control; see [generate](#generate) for what deleting it gives up.                            |
 | `generate` stops on a lock `from a newer agentplan`     | A newer agentplan wrote the lock, for example on another branch. Upgrade with `agentplan update`.                                         |
 | `doctor` fails with `skills must be an object`          | Make `skills` an object such as `{}`, or remove the key.                                                                                  |
 

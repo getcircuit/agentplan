@@ -222,7 +222,7 @@ function newerLockRefusal(lockPath: string, version: number): string {
  * ownership record it held.
  */
 function unreadableLockRefusal(lockPath: string): string {
-  return `Cannot read ${lockPath}. Restore it from version control, or delete it so agentplan generate rebuilds ownership from scratch.`
+  return `Cannot read ${lockPath}. Restore it from version control. Deleting it instead makes every MCP entry, settings key, custom agent, and harness file agentplan wrote yours.`
 }
 
 /**

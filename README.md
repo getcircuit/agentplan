@@ -115,11 +115,11 @@ it, such as `.mcp.json` or `.claude/settings.json`, it owns single entries and
 keys and keeps the rest of the file as you wrote it. `agentplan clean` removes
 only what still matches the lock and never deletes `agentplan.jsonc`.
 
-| On the next run, the item... | agentplan...                                      |
-| ---------------------------- | ------------------------------------------------- |
-| matches its hash in the lock | updates or removes it                             |
-| differs (you edited it)      | leaves it alone and warns; `doctor` reports drift |
-| has no lock record           | never touches it                                  |
+| On the next run, the item... | agentplan...                                                                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| matches its hash in the lock | updates or removes it                                                                                                        |
+| differs (you edited it)      | leaves it alone. An edited instruction file or skill blocks its update and `generate` exits `1`; anything else becomes yours |
+| has no lock record           | never touches it                                                                                                             |
 
 One exception: an `AGENTS.md` or instruction bridge such as `CLAUDE.md` with no
 lock record is taken over when it already matches the output, or when it

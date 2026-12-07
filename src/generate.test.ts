@@ -1910,7 +1910,7 @@ test.each([
   [
     'an unreadable lock',
     (lock: Record<string, unknown>) => ({ ...lock, artifacts: undefined }),
-    'Cannot read /workspace/agentplan.lock.json. Restore it from version control, or delete it so agentplan generate rebuilds ownership from scratch. No files were written.',
+    'Cannot read /workspace/agentplan.lock.json. Restore it from version control. Deleting it instead makes every MCP entry, settings key, custom agent, and harness file agentplan wrote yours. No files were written.',
   ],
 ])('generate stops on %s and writes nothing', (_label, rewrite, message) => {
   const { configPath } = createAgentplanWorkspace({

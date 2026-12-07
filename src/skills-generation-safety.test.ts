@@ -186,7 +186,7 @@ test('an unreadable lock prevents every skills write', () => {
 })
 
 test.each([
-  ['{}', 'Restore it from version control, or delete it'],
+  ['{}', 'Restore it from version control. Deleting it instead'],
   [
     '{"schemaVersion":99,"instructions":{"sources":[]},"artifacts":[{"id":"harness-file:notes","path":"notes.md","kind":"harness-file","contentHash":"abc"}]}',
     "schemaVersion 99 from a newer agentplan (this version writes 2). Upgrade agentplan with 'agentplan update'",

@@ -594,7 +594,7 @@ function validateLock(
         {
           fix: {
             kind: 'note',
-            text: 'Restore it from version control, or delete it so agentplan generate rebuilds ownership from scratch.',
+            text: 'Restore it from version control. Deleting it instead makes every MCP entry, settings key, custom agent, and harness file agentplan wrote yours.',
           },
         },
       ),

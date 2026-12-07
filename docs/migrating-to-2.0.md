@@ -100,7 +100,7 @@ To use the later copy instead, disable the earlier one by its path, for example 
 
 Run `agentplan doctor` and fix each error it reports; every error names the key or field to change. Doctor checks in stages: the config shape first, then the `harnesses` keys, then skill keys and custom-agent frontmatter, so run it again after each round of fixes. Repeat until it reports no errors.
 
-Until the first 2.0 `generate`, doctor checks the config only: it shows config errors and one `lock-schema-version` warning, and hides findings about generated files, which step 4 rewrites. That warning lists each generated file you edited after 1.x wrote it. Move each edit you want to keep into the sources agentplan generates from, such as an instruction file under `sources.instructions`, before step 4.
+Until the first 2.0 `generate`, doctor checks the config only: it shows config errors and one `lock-schema-version` warning, and hides findings about generated files, which step 4 rewrites. That warning lists each generated file you edited after 1.x wrote it. Move each edit you want to keep into the sources agentplan generates from, such as an instruction file under `sources.instructions`, before step 4. A coding agent should show this list to the user and wait for an answer before step 4.
 
 ## 4. Generate twice
 
