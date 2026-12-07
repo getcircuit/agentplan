@@ -420,15 +420,15 @@ function planRowsFromOperations(
 }
 
 /**
- * Lists the planned skills runtime as report rows: plain operations plus the
- * whole packages to copy or delete, each named by its package folder as a real
- * run reports it.
+ * Lists the planned skills runtime as report rows, in the order a real run
+ * applies them: whole packages to delete, packages to copy, then plain
+ * operations such as scoped proxy files. Packages are named by their folder,
+ * as a real run reports them.
  */
 function skillPlanRows(runtime: SkillRuntimePlan | null): GenerateSurfaceRow[] {
   if (!runtime) return []
 
   return [
-    ...planRowsFromOperations(runtime.operations),
     ...runtime.packageRemovals.map((removal) => ({
       state: 'removed',
       artifactPath: removal.rootRelativePath,
@@ -437,6 +437,7 @@ function skillPlanRows(runtime: SkillRuntimePlan | null): GenerateSurfaceRow[] {
       state: 'written',
       artifactPath: write.rootRelativePath,
     })),
+    ...planRowsFromOperations(runtime.operations),
   ]
 }
 

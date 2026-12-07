@@ -316,6 +316,41 @@ test('a dry run lists the skill package a real generate then writes', () => {
   expect(fs.existsSync(path.join(packageDir, 'SKILL.md'))).toBe(true)
 })
 
+test('a dry run lists the skill package a real generate then removes', () => {
+  const root = tempWorkspace()
+  const configPath = path.join(root, 'agentplan.jsonc')
+  const writeSkillsConfig = (preference: 'enabled' | 'disabled') =>
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        sources: { instructions: [], skills: { global: ['skills'] } },
+        harnesses: { 'claude-code': 'enabled' },
+        skills: { '*': preference },
+      }),
+    )
+
+  writeSkill(root, 'skills/sample-skill', 'sample-skill')
+  writeSkillsConfig('enabled')
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+  const packageDir = path.join(root, '.agents/skills/sample-skill')
+
+  writeSkillsConfig('disabled')
+  const planned = generateWorkspace({ configPath, dryRun: true })
+
+  expect(planned.ok).toBe(true)
+  if (!planned.ok) return
+  expect(
+    buildGenerateReport(configPath, planned.report).skillArtifacts,
+  ).toContainEqual({
+    state: 'removed',
+    artifactPath: '.agents/skills/sample-skill',
+  })
+  expect(fs.existsSync(packageDir)).toBe(true)
+
+  expect(generateWorkspace({ configPath }).ok).toBe(true)
+  expect(fs.existsSync(packageDir)).toBe(false)
+})
+
 test('generateSkillsWorkspace returns ok:false for a malformed config instead of throwing', () => {
   // sources.customAgents as a string triggers the shape validator inside
   // buildSurfaceInputs, which throws UserFacingError. The skills-only fast path
