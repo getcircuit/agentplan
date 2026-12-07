@@ -234,10 +234,10 @@ type ManagedCodexEntries = Record<string, unknown>
  * a literal is the user's own risk, not a repository leak — the secrets
  * gate is specifically about committed files. TOML has no env indirection for an
  * ARBITRARY inline `env`/`http_headers`/`args` value in agentplan's current
- * mapping, so the doctor error is the whole gate: it tells the user to move the
- * secret to Codex's env-indirection fields (`env_vars` / `bearer_token_env_var` /
- * `env_http_headers`) or out of the committed file. The literal value is NEVER
- * echoed in the diagnostic.
+ * mapping, and agentplan cannot write Codex's env-indirection fields, so the
+ * doctor error is the whole gate: it tells the user to declare the server in the
+ * user-level `~/.codex/config.toml` instead. The literal value is NEVER echoed in
+ * the diagnostic.
  */
 function collectCodexSecretDiagnostics(
   managedEntries: ManagedCodexEntries,
@@ -247,7 +247,7 @@ function collectCodexSecretDiagnostics(
   if (!gitTracked) return []
 
   const diagnostics: Diagnostic[] = []
-  const report = (serverName: string, slot: string, indirection: string) => {
+  const report = (serverName: string, slot: string, remedy: string) => {
     diagnostics.push(
       diagError(
         'codex-secret-literal',
@@ -256,9 +256,8 @@ function collectCodexSecretDiagnostics(
           source: artifactPath,
           detail:
             `The managed MCP entry "${serverName}" stores a secret-looking value inline at ` +
-            `\`${slot}\` in a git-tracked file. Codex supports env indirection for MCP servers — ` +
-            `${indirection} — or move the server to your user config layer so the literal is not ` +
-            `committed. The value itself is not shown here to avoid leaking it further.`,
+            `\`${slot}\` in a git-tracked file. ${remedy}. ` +
+            `The value itself is not shown here to avoid leaking it further.`,
         },
       ),
     )
@@ -278,8 +277,8 @@ function collectCodexSecretDiagnostics(
         report(
           serverName,
           `${table}.${key}`,
-          `use \`env_vars = ["${key}"]\` (stdio) or \`bearer_token_env_var\`/\`env_http_headers\` (http) ` +
-            'so the credential comes from the environment',
+          'Codex has no inline environment reference, and agentplan cannot write its env_vars or ' +
+            'bearer_token_env_var fields, so declare this server in ~/.codex/config.toml instead of agentplan.jsonc',
         )
       }
     }
@@ -292,8 +291,8 @@ function collectCodexSecretDiagnostics(
         report(
           serverName,
           `args[${index}]`,
-          'pass the credential via `env` referenced with `env_vars` and read it in the server, ' +
-            'rather than inline on the command line',
+          'Keep the credential off the command line: declare this server in ~/.codex/config.toml ' +
+            'instead of agentplan.jsonc',
         )
       }
     }

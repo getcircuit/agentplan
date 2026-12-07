@@ -486,7 +486,7 @@ function ownedEntrySecretDiagnostic(
         `Move it to an environment variable and reference it as ${referenceExample}.`,
       fix: {
         kind: 'note',
-        text: `Replace the literal with ${referenceExample}, then regenerate.`,
+        text: `Use ${referenceExample} for this harness, or move the server to the harness's user-level config: agentplan writes one value to every harness, and each reads a different reference syntax.`,
       },
     },
   )

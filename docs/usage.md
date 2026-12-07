@@ -143,7 +143,8 @@ person's home directory, so the settings file it lands in differs per person.
 
 `mcp` maps a server name to its definition. A server with `command` is local
 (stdio); a server with `url` is remote (HTTP). Setting `type` is an error, and
-a server cannot have both.
+a server cannot have both. Every server goes to every enabled harness that
+supports MCP; a server cannot be limited to some harnesses.
 
 ```jsonc
 {
@@ -156,7 +157,6 @@ a server cannot have both.
     },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/",
-      "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" },
       "oauth": { "scopes": ["repo"] },
     },
     "internal-search": { "enabled": false },
@@ -185,12 +185,17 @@ MCP support.
 
 ### Secrets
 
-Put secrets in `env` or `headers` as environment references, never as literal
-values. agentplan copies `env` and `headers` values into each file exactly as
-written; it does not translate `${VAR}` into each tool's own reference syntax.
-These values never appear in the lock, `list`, or `doctor` output. `doctor`
-reports a literal secret inside a managed entry of a git-tracked file as an
-`mcp-owned-entry-secret-literal` error.
+agentplan copies `env` and `headers` values into each file exactly as written
+and never resolves them. Each harness expands its own environment reference,
+listed in the support table's Secret reference column, and Codex expands none.
+So one value cannot reach a secret in every harness: `doctor` reports a value
+its harness reads as a literal, inside a managed entry of a git-tracked file,
+as `mcp-owned-entry-secret-literal` (`codex-secret-literal` for Codex).
+
+For a server that needs a credential, prefer one the harnesses sign in to with
+OAuth, or declare it in each tool's own user-level config instead of
+`agentplan.jsonc`. These values never appear in the lock, `list`, or `doctor`
+output.
 
 ### Override, disable, and remove a server
 

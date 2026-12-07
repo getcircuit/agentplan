@@ -93,7 +93,7 @@ function instructionCell(harness: Harness): string {
   )
 }
 
-/** The six cells for one harness row, in column order. */
+/** The cells for one harness row, in column order. */
 function harnessRow(harness: Harness): string[] {
   const settings = harness.surfaces.filter(
     (surface) => surface.kind === 'settings',
@@ -107,8 +107,26 @@ function harnessRow(harness: Harness): string[] {
     valuesCell(
       harnessMcpSurfaces(harness).map((surface) => code(surface.artifactPath)),
     ),
+    secretReferenceCell(harness),
     valuesCell(settings.map((surface) => code(surface.artifactPath))),
   ]
+}
+
+/**
+ * The environment reference each MCP file expands, such as `${TOKEN}`. `none`
+ * marks an MCP file with no inline reference syntax, where any value is a
+ * literal; a harness without MCP gets the empty cell.
+ */
+function secretReferenceCell(harness: Harness): string {
+  const surfaces = harnessMcpSurfaces(harness)
+
+  if (surfaces.length === 0) return EMPTY_CELL
+
+  return valuesCell(
+    surfaces.map((surface) =>
+      surface.secretReference ? code(surface.secretReference.example) : 'none',
+    ),
+  )
 }
 
 const HEADER = [
@@ -117,6 +135,7 @@ const HEADER = [
   'Instruction file',
   'Skills',
   'MCP artifact',
+  'Secret reference',
   'Settings',
 ]
 
@@ -209,7 +228,7 @@ function customAgentReadsCell(surface: CustomAgentsSurface): string {
 function customAgentExtensionGateCell(surface: CustomAgentsSurface): string {
   if (surface.extensionSignal === null) return EMPTY_CELL
 
-  const extensionPath = `${surface.extensionSignal.defaultHomeRelative}/${surface.extensionSignal.homePaths.join('/')}`
+  const extensionPath = `~/${surface.extensionSignal.defaultHomeRelative}/${surface.extensionSignal.homePaths.join('/')}`
 
   return `${code(extensionPath)} or ${code(`${surface.extensionSignal.homeEnvVar}/…`)}`
 }
