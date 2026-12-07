@@ -28,10 +28,10 @@ ships as a GitHub release and installs with `curl`, no GitHub account needed:
 curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh
 ```
 
-To pin a version, pass it to the script:
+To pin a version, pass it to the script, replacing `2.0.0`:
 
 ```sh
-curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version <version>
+curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version 2.0.0
 ```
 
 The script checks the download against the release's published hashes. When
@@ -116,11 +116,11 @@ it, such as `.mcp.json` or `.claude/settings.json`, it owns single entries and
 keys and keeps the rest of the file as you wrote it. `agentplan clean` removes
 only what still matches the lock and never deletes `agentplan.jsonc`.
 
-| On the next run, the item... | agentplan...                                                                                                                 |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| matches its hash in the lock | updates or removes it                                                                                                        |
-| differs (you edited it)      | leaves it alone. An edited instruction file or skill blocks its update and `generate` exits `1`; anything else becomes yours |
-| has no lock record           | never touches it                                                                                                             |
+| On the next run, the item... | agentplan...                                                                                                                                       |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| matches its hash in the lock | updates or removes it                                                                                                                              |
+| differs (you edited it)      | leaves it alone. An edited instruction file or skill blocks its update and `generate` exits `1`; an edited MCP entry or settings key becomes yours |
+| has no lock record           | never touches it                                                                                                                                   |
 
 One exception: an `AGENTS.md` or instruction bridge such as `CLAUDE.md` with no
 lock record is taken over when it already matches the output, or when it
@@ -140,7 +140,7 @@ overwrites edits in every file the 1.x lock records. Read
 
 Claude Code (`claude-code`), Codex, Cursor, Junie, Gemini, GitHub Copilot
 (`copilot`), OpenCode, and Pi. A harness you leave out of `harnesses` is on
-when its config directory exists in your home directory, so list every harness
+when its config folder or file exists in your home directory, so list every harness
 in a shared repository. The
 [support table](docs/usage.md#supported-harnesses) lists the files agentplan
 writes for each one, and

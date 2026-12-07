@@ -55,7 +55,7 @@ const filePreferenceSchema = v.pipe(
     }
   }),
   v.description(
-    'file: and the path of one skill folder containing SKILL.md. Enables the skill in that folder under this name, even outside sources.skills.',
+    'file: and the path of one skill folder containing SKILL.md. Picks that folder for this skill name, even outside sources.skills, and enables it unless a more specific key disables it.',
   ),
 )
 

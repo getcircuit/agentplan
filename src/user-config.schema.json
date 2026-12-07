@@ -221,7 +221,7 @@
           {
             "type": "string",
             "pattern": "^file:",
-            "description": "file: and the path of one skill folder containing SKILL.md. Enables the skill in that folder under this name, even outside sources.skills."
+            "description": "file: and the path of one skill folder containing SKILL.md. Picks that folder for this skill name, even outside sources.skills, and enables it unless a more specific key disables it."
           }
         ]
       },
@@ -230,7 +230,7 @@
     "harnesses": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Turns each harness on or off for everything agentplan writes for it. Values are \"enabled\" or \"disabled\". Omit a harness to enable it when its config directory exists in your home directory.",
+      "description": "Turns each harness on or off for everything agentplan writes for it. Values are \"enabled\" or \"disabled\". Omit a harness to enable it when its config folder or file exists in your home directory.",
       "properties": {
         "opencode": {
           "enum": ["enabled", "disabled"]

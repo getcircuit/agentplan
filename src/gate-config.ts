@@ -35,7 +35,7 @@ function harnessGateSchema(harnessIds: readonly string[]) {
       harnessPreferenceSchema,
     ),
     v.description(
-      'Turns each harness on or off for everything agentplan writes for it. Values are "enabled" or "disabled". Omit a harness to enable it when its config directory exists in your home directory.',
+      'Turns each harness on or off for everything agentplan writes for it. Values are "enabled" or "disabled". Omit a harness to enable it when its config folder or file exists in your home directory.',
     ),
     v.metadata({
       additionalProperties: false,

@@ -64,31 +64,12 @@ exist before Pi receives agents.
 
 <!-- END GENERATED custom-agent-support-table -->
 
-For a `readonly: true` agent:
-
-```mermaid
-flowchart LR
-  S[".agentplan/agents/reviewer.md (readonly: true)"] --> P[parse once]
-  P --> A[".claude/agents/reviewer.md"]
-  P --> B[".cursor/agents/reviewer.md"]
-  P --> C[".opencode/agents/reviewer.md"]
-  P --> D[".github/agents/reviewer.agent.md"]
-  P -. "cannot enforce readonly" .-> X["withheld with a warning"]
-```
-
-- Claude Code and Copilot express `readonly` as a read-only `tools` list,
-  OpenCode as `permission` rules, and Cursor as its own `readonly` field.
-- Codex, Junie, Gemini, and Pi cannot enforce it, so agentplan withholds the
-  agent from them with a `custom-agent-capability-dropped` warning. Writing it
-  without the restriction would give it more power than you declared.
-- `launchable: true` becomes `mode: all` in OpenCode. Claude Code and Copilot
-  have no file field for it, so agentplan prints the launch command
-  (`claude --agent <name>`, `copilot --agent=<name>`). Elsewhere the agent is
-  written for delegation only, with a notice. Every harness can still delegate
-  to a launchable agent.
-- Codex receives a TOML file whose `developer_instructions` holds the body.
-- Pi receives agents only when its subagent extension is installed under
-  `~/.pi/agent/extensions/subagent/agents`, or under `PI_CODING_AGENT_DIR`.
+A harness marked `Skip` cannot enforce `readonly`, so agentplan withholds the
+agent from it with a `custom-agent-capability-dropped` warning: writing it
+without the restriction would give it more power than you declared. Where
+`launchable` is `Drop`, the agent is written for delegation only, with a
+notice; Claude Code and Copilot have no file field for it, so agentplan prints
+the launch command instead.
 
 ## Unsupported fields
 

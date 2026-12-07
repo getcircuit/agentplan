@@ -96,7 +96,7 @@ A harness is a tool such as Claude Code or Codex; the agents it runs,
 including your custom agents, are what the files configure. `harnesses` turns
 each harness on or off for every surface it has: instructions, skills,
 subagents, harness files, settings, and MCP entries. Values are `"enabled"` or
-`"disabled"`. A harness you leave out is enabled when its config directory
+`"disabled"`. A harness you leave out is enabled when its config folder or file
 exists under `$HOME`:
 
 | `HarnessId`   | Detected by                     |
@@ -216,9 +216,10 @@ earlier reject remote entries.
 
 agentplan copies `env` and `headers` values into each file exactly as written
 and never resolves them. Each harness expands its own environment reference,
-listed in the [support table](#supported-harnesses)'s Secret reference column, and Codex expands none.
-So one value cannot reach a secret in every harness: `doctor` reports a value
-its harness reads as a literal, inside a managed entry of a git-tracked file,
+listed in the [support table](#supported-harnesses)'s Secret reference column
+(Junie reads `$TOKEN` in `env` and `${env:TOKEN}` in `headers`), and Codex
+expands none. So one value cannot reach a secret in every harness: `doctor`
+reports a value that looks like a credential its harness reads as a literal, inside a managed entry of a git-tracked file,
 as `mcp-owned-entry-secret-literal` (`codex-secret-literal` for Codex).
 
 For a server that needs a credential, prefer one the harnesses sign in to with
@@ -322,8 +323,9 @@ decided each skill; its JSON `matchedBy` holds the key as written. Its
 
 When two skills share a public name, the first one in source order is used,
 unless it is disabled and a later copy is enabled, or a `file:<path>` value
-pins one copy. A `"<name>": "file:<path>"` entry enables the skill in that
-folder, even one outside `sources.skills`, and uses it for that name. `agentplan skills list` shows each skipped copy as `shadowed`
+pins one copy. A `"<name>": "file:<path>"` entry picks the folder used for that
+skill name, even one outside `sources.skills`, and enables it unless a more
+specific key disables it. `agentplan skills list` shows each skipped copy as `shadowed`
 with the path of the copy used instead; a shadowed copy is never written to
 `.agents/skills`.
 
@@ -524,8 +526,8 @@ Run `agentplan help` for the full flag list.
 `generate`, `clean`, and `doctor` print text unless you pass `--json`. `list`,
 `skills list`, and `skills sources` print text in a terminal and JSON in a
 pipe. Progress and diagnostics go to stderr, so stdout holds only the report.
-The text reports of `doctor` and `skills doctor` also go to stderr; their
-`--json` goes to stdout. `agentplan <command> --help` prints one command's
+The text reports of `doctor` and `skills doctor` also go to stderr; `doctor
+--json` goes to stdout. `agentplan <command> --help` prints one command's
 usage and flags.
 The CLI honors `NO_COLOR` and `FORCE_COLOR`, and prints plain lines in CI or a
 pipe.
@@ -576,8 +578,8 @@ exits `0`. If the lock cannot be read, or another agentplan version wrote it,
 [Upgrading to 2.0](#upgrading-to-20) first, since its first `generate`
 overwrites edited files; for a lock from a newer agentplan, upgrade agentplan.
 
-To stop using agentplan in a project, run `agentplan clean`, then delete
-`agentplan.jsonc`.
+To stop using agentplan in a project, run `agentplan clean`, check what it
+preserved, then delete your config file.
 
 ### doctor
 
@@ -589,8 +591,8 @@ from a newer agentplan (`lock-schema-version`) are errors; a 1.x lock is a
 `lock-schema-version` warning. Warnings do not fail the run.
 
 In CI, install with `--no-modify-path --bin-dir <dir>`, using a directory on
-the job's `PATH`, and run `agentplan doctor`: it exits `1` when a committed
-output no longer matches the config and sources.
+the job's `PATH`, and run `agentplan doctor`: it exits `1` on errors, such as
+an instruction file that no longer matches its sources.
 
 ### list
 
@@ -658,7 +660,9 @@ one. `agentplan version` prints the version.
 | `list`                             | Report printed                 | No lock yet, or a lock that is unreadable or from another version          |
 | any                                |                                | Unknown command or bad arguments                                           |
 
-`--dry-run` exits as the real run would.
+`--dry-run` exits `1` for the errors and blocked updates it finds while
+planning; a few, such as a file where a folder must go, show only in the real
+run.
 
 ## Troubleshooting
 

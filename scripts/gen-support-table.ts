@@ -334,17 +334,20 @@ const TARGETS = [
 ]
 
 function writeTable(): void {
-  for (const target of TARGETS) {
-    const document = readFileSync(target.filePath, 'utf8')
-    writeFileSync(
-      target.filePath,
-      replaceMarkedBlock(
-        document,
-        target.beginMarker,
-        target.endMarker,
-        target.render(),
-      ),
-    )
+  // Render every guide before writing any, so a missing marker leaves both
+  // guides untouched.
+  const updates = TARGETS.map((target) => ({
+    filePath: target.filePath,
+    content: replaceMarkedBlock(
+      readFileSync(target.filePath, 'utf8'),
+      target.beginMarker,
+      target.endMarker,
+      target.render(),
+    ),
+  }))
+
+  for (const update of updates) {
+    writeFileSync(update.filePath, update.content)
   }
   process.stdout.write('Wrote generated support tables into docs/\n')
 }

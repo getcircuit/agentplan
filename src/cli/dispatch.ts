@@ -200,6 +200,16 @@ async function runSubcommand(
 }
 
 /**
+ * The arguments before the first `--help` or `-h`, so `agentplan --help
+ * generate` shows the full help and `skills --help list` the help of skills.
+ */
+function argvBeforeHelp(argv: string[]): string[] {
+  const index = argv.findIndex((arg) => arg === '--help' || arg === '-h')
+
+  return index === -1 ? argv : argv.slice(0, index)
+}
+
+/**
  * The command or subcommand `--help` should describe, from the positionals
  * before it: `skills generate --help` names the `generate` subcommand. Null for
  * no command or an unknown one, which falls back to the full help.
@@ -300,7 +310,7 @@ export async function run(argv: string[]): Promise<number> {
     // usage error. `<command> --help` parses against that command's flags, so
     // `generate --dry-run --help` prints the help of generate.
     if (globals.values.help && !globals.values.version) {
-      const target = helpTarget(globals.positionals)
+      const target = helpTarget(parseGlobals(argvBeforeHelp(argv)).positionals)
 
       parseCommand(argv, target?.flags)
       console.log(target ? renderCommandHelp(target) : renderHelp(COMMANDS))

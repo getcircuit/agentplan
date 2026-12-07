@@ -145,6 +145,11 @@ test('help after a command describes that command and accepts its flags', async 
   expect(help).not.toContain('--force')
 })
 
+test('help before a command shows the full help', async () => {
+  expect(await run(['--help', 'generate'])).toBe(0)
+  expect(captured.stdout.join('\n')).toMatch(/^Usage: agentplan <command>/)
+})
+
 test('help after a skills subcommand describes the subcommand', async () => {
   expect(await run(['skills', 'repair', '--help'])).toBe(0)
   expect(captured.stdout.join('\n')).toMatch(

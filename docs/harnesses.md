@@ -15,9 +15,8 @@ The generated [supported-harnesses](usage.md#supported-harnesses) and
 capability matrix. They are generated from the adapters; this document does not
 repeat them.
 
-agentplan supports each harness's current stable release. One older floor is known:
-Gemini CLI 0.22 and earlier reject the `type` field agentplan writes into remote
-MCP entries.
+agentplan supports each harness's current stable release. Known older floors
+and per-harness MCP caveats are in [usage.md](usage.md#mcp-servers).
 
 ## Declaration contract
 
@@ -145,9 +144,7 @@ mappers cover the seven harnesses that support MCP; Pi has none.
 | disabled server  | omitted                                                   | omitted                           | full entry with `disabled: true`                          | `enabled = false`            |
 
 Harnesses that drop `oauth` authorize remote servers interactively at runtime.
-Codex drops a boolean `oauth`, which has nothing to map. Codex reads a
-project's `.codex/config.toml` only when the project is trusted, so `doctor`
-warns when it is not.
+Codex drops a boolean `oauth`, which has nothing to map.
 
 How agentplan owns these entries inside user files is in
 [architecture.md](architecture.md#ownership).
