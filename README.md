@@ -1,49 +1,83 @@
 # agentplan
 
-agentplan turns one `agentplan.jsonc` into the instruction files, skills,
-subagents, settings, and MCP server entries that Claude Code, Codex, Cursor,
-Junie, Gemini, GitHub Copilot, OpenCode, and Pi each read. These tools are
-harnesses: each one runs agents, including the custom agents you write. You
-declare everything once; `agentplan generate` writes each harness's native
-format and records a hash of everything it writes, so later runs update its
-own output and leave your edits alone.
+agentplan turns one `agentplan.jsonc` into the files each coding-agent tool
+reads: instructions, skills, custom agents, settings, and MCP server entries
+for Claude Code, Codex, Cursor, Junie, Gemini, GitHub Copilot, OpenCode, and
+Pi. These tools are called harnesses here. `agentplan generate` writes each
+harness's native format and records a hash of everything it writes, so later
+runs update its own output and leave your edits alone.
 
 ```mermaid
 flowchart LR
-  cfg["agentplan.jsonc (+ extends base)"] --> gen[agentplan generate]
-  src["instruction files, skill folders, .agentplan/agents"] --> gen
-  gen --> md[AGENTS.md]
-  gen --> br["CLAUDE.md, GEMINI.md, skills, subagents"]
-  gen --> mcp["server entries in .mcp.json, opencode.json, .codex/config.toml"]
-  gen --> lock["agentplan.lock.json: hash of each thing written"]
-  lock -. next run skips anything you edited .-> gen
+  src["agentplan.jsonc + your instruction and skill files"] --> gen[agentplan generate]
+  gen --> out["AGENTS.md, CLAUDE.md, skills, MCP entries, ..."]
+  gen --> lock[agentplan.lock.json]
+  lock -. next run skips what you edited .-> gen
 ```
+
+## Why agentplan exists
+
+Each harness reads its own setup: Claude Code reads `CLAUDE.md` and
+`.mcp.json`, Codex reads `AGENTS.md` and `.codex/config.toml`, and the others
+have their own folders and formats. A team that uses more than one copies the
+same instructions, skills, and server entries into each format, and the copies
+drift.
+
+Sharing a setup is the harder problem. agentplan started in a company where
+engineers, designers, marketers, and support staff worked across many
+repositories, each in the harness that suited them. A small neutral baseline
+left people rebuilding useful workflows in private copies, and an opinionated
+one pushed one person's habits onto everyone. So agentplan standardizes what a
+project tells agents, not which harness people run, and shares in layers:
+
+- **Inherit a baseline, then change it.** A team publishes a base config. A
+  project or a person `extends` it, or several bases at once, then adds
+  sources or turns off inherited skills, servers, and instruction files.
+  Nobody forks the baseline, and dropping `extends` makes the whole plan yours.
+- **Use the files you already have.** Sources are local files and folders.
+  agentplan fetches and installs nothing, so it works alongside any skill
+  registry or package manager.
+
+<details>
+<summary>How agentplan compares to similar tools</summary>
+
+Ruler, Rulesync, and AI-Rulez also turn one source into many harnesses'
+files. agentplan differs in three ways: it shares in layers through `extends`,
+it reads only local files, and its lock keeps your edits down to a single MCP
+entry or settings key. Package managers such as APM and Vercel's skills solve a
+different problem, getting files onto disk, so they pair with agentplan.
+
+| Tool                                                   | Similar                                                                                 | Different                                                                                                                      |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [Ruler](https://github.com/intellectronica/ruler)      | One `.ruler/` folder becomes each harness's rules, MCP servers, skills, and subagents   | Reads `.ruler/` folders; agentplan also layers base configs, such as a team one and a personal one                             |
+| [Rulesync](https://github.com/dyoshikawa/rulesync)     | Generates rules, skills, MCP, and custom agents for many harnesses from ordered sources | Also fetches remote rules and skills and pins them; agentplan reads local files and records what it wrote, not what it fetched |
+| [AI-Rulez](https://github.com/Goldziher/ai-rulez)      | One config with layers and local overrides, generating for many harnesses               | Also fetches, locks, and validates remote includes; agentplan leaves an edited generated file alone instead of rewriting it    |
+| [Microsoft APM](https://github.com/microsoft/apm)      | Installs instructions, skills, agents, and MCP servers for several harnesses            | A package manager with versions and dependencies; agentplan installs nothing and can render what APM installs                  |
+| [Vercel skills](https://github.com/vercel-labs/skills) | Puts skills where agents read them                                                      | Installs skills from Git or URLs; point it at a folder agentplan lists in `sources.skills`                                     |
+
+Compared in December 2026; these tools change quickly.
+
+</details>
 
 ## Install
 
-You need Node 24 or newer on macOS or Linux; on Windows, use WSL2. agentplan
-ships as a GitHub release and installs with `curl`, no GitHub account needed:
+You need Node 24 or newer on macOS or Linux; on Windows, use WSL2:
 
 ```sh
 curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh
 ```
 
-To pin a version, pass it to the script, replacing `2.0.0`:
-
-```sh
-curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh -s -- --version 2.0.0
-```
-
-The script checks the download against the release's published hashes. When
-its bin directory is not on your `PATH`, it adds it by appending a marked block
-to your shell startup file, such as `~/.zshrc`. Pass `--no-modify-path` to
-skip that and print the line to add yourself, or `--bin-dir <dir>` to install
-somewhere else. Run `agentplan update` to upgrade later.
+The script checks the download against the release's published hashes and, if
+needed, adds its bin directory to your `PATH` in your shell startup file. Pass
+options after `sh -s --`: `--version 2.0.0` pins a version, `--no-modify-path`
+leaves startup files alone, and `--bin-dir <dir>` installs elsewhere. Run
+`agentplan update` to upgrade later.
 
 ## Quick start
 
-Write one instruction file, `AGENTS.base.md`, then create `agentplan.jsonc`
-next to it:
+Running `agentplan generate` without an `agentplan.jsonc` creates a starter
+config. To write one yourself, create an instruction file, `AGENTS.base.md`,
+and this `agentplan.jsonc` next to it:
 
 ```jsonc
 {
@@ -51,8 +85,8 @@ next to it:
   "sources": {
     "instructions": ["AGENTS.base.md"],
   },
-  // Skills stay off until a key here enables them.
-  "skills": {},
+  // A harness left out here is on when its config exists in your home
+  // directory, so a shared repository lists every one.
   "harnesses": {
     "claude-code": "enabled",
     "opencode": "enabled",
@@ -76,23 +110,22 @@ agentplan doctor
 
 `generate` writes:
 
-- `AGENTS.md`, built from your instruction sources, which OpenCode reads
-  directly
-- `CLAUDE.md`, a bridge: the same instructions, plus any limited to Claude
-  Code, at the path Claude Code reads. agentplan writes a bridge only for a harness that does not read
-  `AGENTS.md` or `.agents/skills/` directly.
-- `.agents/skills/`, the skills directory, and `.claude/skills`, a bridge
-  symlink to it
-- `agentplan.lock.json`, the ownership record, and `agentplan.schema.json`, the
-  editor schema
+```text
+AGENTS.md              # your instructions; OpenCode reads this file
+CLAUDE.md              # the same instructions, where Claude Code reads them
+.agents/skills/        # skills
+.claude/skills         # symlink to .agents/skills/ for Claude Code
+agentplan.lock.json    # what agentplan wrote, with a hash of each
+agentplan.schema.json  # editor schema for agentplan.jsonc
+```
 
-Running `generate` again with no changes reports `No changes.` Running it
-without an `agentplan.jsonc` creates a starter config.
+agentplan writes a file like `CLAUDE.md` only for a harness that does not read
+`AGENTS.md` or `.agents/skills/` directly. Running `generate` again with no
+changes reports `No changes.`
 
 ### Add an MCP server
 
-Add an `mcp` entry and run `agentplan generate` again. The command below is a
-placeholder; point it at your own server:
+Add an `mcp` entry to `agentplan.jsonc` and run `agentplan generate` again:
 
 ```jsonc
 {
@@ -109,78 +142,63 @@ agentplan then adds a `docs` entry to `.mcp.json` for Claude Code and to
 `opencode.json` for OpenCode. [docs/usage.md](docs/usage.md#mcp-servers) lists
 every server field.
 
-## Your files are safe
+## How agentplan protects your edits
 
 agentplan changes only what its lock says it wrote. In files you share with
 it, such as `.mcp.json` or `.claude/settings.json`, it owns single entries and
 keys and keeps the rest of the file as you wrote it. `agentplan clean` removes
 only what still matches the lock and never deletes `agentplan.jsonc`.
 
-| On the next run, the item... | agentplan...                                                                                                                                       |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| matches its hash in the lock | updates or removes it                                                                                                                              |
-| differs (you edited it)      | leaves it alone. An edited instruction file or skill blocks its update and `generate` exits `1`; an edited MCP entry or settings key becomes yours |
-| has no lock record           | never touches it                                                                                                                                   |
+| On the next run, an item that...           | agentplan...                              |
+| ------------------------------------------ | ----------------------------------------- |
+| matches its hash in the lock               | updates or removes it                     |
+| is an instruction file or skill you edited | leaves it alone, and `generate` exits `1` |
+| is an MCP entry or settings key you edited | leaves it alone and hands it to you       |
+| has no lock record                         | never touches it                          |
 
-One exception: an `AGENTS.md` or instruction bridge such as `CLAUDE.md` with no
-lock record is taken over when it already matches the output, or when it
-starts with agentplan's generated header and there is no lock file yet. From
-then on agentplan manages it like its own.
-
-Any other bridge you already have, such as a hand-written `CLAUDE.md`, is left
-alone, and that harness keeps reading it; `generate` and `doctor` warn with
-`bridge-unowned`. To adopt agentplan in such a repository, move the file's
-content into an instruction source, delete the file, and run `generate`.
-
-Upgrading from agentplan 1.x is the other exception: the first 2.0 `generate`
-overwrites edits in every file the 1.x lock records. Read
-[docs/migrating-to-2.0.md](docs/migrating-to-2.0.md) before you run it.
+A hand-written `CLAUDE.md` or other harness file you already have stays yours,
+and that harness keeps reading it; `generate` and `doctor` warn with
+`bridge-unowned`. To switch it to agentplan, move its content into an
+instruction source, delete the file, and run `generate`.
+[docs/architecture.md](docs/architecture.md) lists which existing files
+agentplan adopts.
 
 ## Supported harnesses
 
 Claude Code (`claude-code`), Codex, Cursor, Junie, Gemini, GitHub Copilot
-(`copilot`), OpenCode, and Pi. A harness you leave out of `harnesses` is on
-when its config folder or file exists in your home directory, so list every harness
-in a shared repository. The
-[support table](docs/usage.md#supported-harnesses) lists the files agentplan
-writes for each one, and
-[docs/custom-agents.md](docs/custom-agents.md#what-each-harness-gets) what
-each receives for a custom agent.
+(`copilot`), OpenCode, and Pi; the others use their lowercase name as the key.
+The [support table](docs/usage.md#supported-harnesses) lists the files
+agentplan writes for each harness, and
+[docs/custom-agents.md](docs/custom-agents.md#what-each-harness-gets) lists
+what each receives for a custom agent.
 
 ## Commands
 
-| Command                | What it does                                                        |
-| ---------------------- | ------------------------------------------------------------------- |
-| `generate`             | Writes every output, the lock, and the schema                       |
-| `clean`                | Removes what `generate` wrote, keeping anything you edited          |
-| `doctor`               | Checks that outputs match the config and sources                    |
-| `list`                 | Shows sources, harnesses, skills, and MCP servers from the lock     |
-| `ui`                   | Opens a local browser dashboard for editing the config              |
-| `skills generate`      | Regenerates only the skills                                         |
-| `skills doctor`        | Checks only the skills                                              |
-| `skills list`          | Lists each skill, whether it is on, and which rule decided          |
-| `skills sources`       | Prints the skill source folders after `extends` is applied          |
-| `skills enable <key>`  | Sets a skill preference to `enabled` and regenerates skills         |
-| `skills disable <key>` | Sets a skill preference to `disabled` and regenerates skills        |
-| `skills repair <name>` | Backs up a locally changed skill and regenerates it from its source |
-| `update [version]`     | Installs the latest release, or the given version                   |
-| `uninstall`            | Removes the agentplan install; your projects keep their files       |
-| `docs [topic]`         | Lists the bundled guides, or prints one                             |
-| `version`              | Prints the version                                                  |
-| `help`                 | Prints help for every command and flag                              |
+| Command               | What it does                                                  |
+| --------------------- | ------------------------------------------------------------- |
+| `generate`            | Writes every output, the lock, and the schema                 |
+| `doctor`              | Checks that outputs match the config and sources              |
+| `clean`               | Removes what `generate` wrote, keeping anything you edited    |
+| `list`                | Shows sources, harnesses, skills, and MCP servers             |
+| `ui`                  | Opens a local browser dashboard for editing the config        |
+| `skills <command>`    | Lists, enables, disables, checks, and repairs skills          |
+| `update`, `uninstall` | Upgrades or removes agentplan; your projects keep their files |
 
 Commands find the nearest `agentplan.jsonc` by walking up from the current
-directory to your home directory; `--config <path>` overrides that. `agentplan docs usage` prints the
+directory to your home directory; `--config <path>` overrides that. Run
+`agentplan help` for every command and flag, or `agentplan docs usage` for the
 full reference offline.
 
 ## Docs
 
 - [Usage](docs/usage.md): every config key, every command, and troubleshooting
-- [Migrating to 2.0](docs/migrating-to-2.0.md): upgrading a project from 1.x
+- [Migrating to 2.0](docs/migrating-to-2.0.md): read it before your first 2.0
+  `generate` in a 1.x project, which overwrites edits in every file the 1.x
+  lock records
 - [Instruction sources](docs/instructions.md): paths, globs, exclusions, and
-  instructions for some harnesses only
-- [Custom agents](docs/custom-agents.md): writing subagents and what each
-  harness receives
+  harness-specific instructions
+- [Custom agents](docs/custom-agents.md): writing them and what each harness
+  receives
 
 Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md). Internals live in
 [docs/architecture.md](docs/architecture.md).
