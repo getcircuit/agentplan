@@ -6,6 +6,13 @@
 
 
 
+
+## 2.0.5
+<sub>2026-12-07</sub>
+
+- *(patch)*
+  `generate --dry-run` reports MCP entries and settings keys the way the real run does: one already on disk is unchanged, and an edited one is preserved, instead of every entry showing as written.
+
 ## 2.0.4
 <sub>2026-12-07</sub>
 
