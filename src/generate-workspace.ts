@@ -8,6 +8,7 @@ import { readInheritedConfig } from './declared-config.ts'
 import type { InheritedConfig } from './declared-config.ts'
 import { generateSkills } from './skills/generate-skills.ts'
 import type { GenerateResult as SkillGenerateResult } from './skills/generate-skills.ts'
+import type { SkillRuntimePlan } from './skills/runtime-artifacts.ts'
 import { generateCustomAgents } from './custom-agents/generate.ts'
 import type { CustomAgentsResult } from './custom-agents/generate.ts'
 import { applyGenerateOutputs, applySkillOutputs } from './apply.ts'
@@ -158,7 +159,8 @@ function formatCustomAgentNotice(diagnostic: Diagnostic): string {
  * shows the planned operations instead of executed outcomes.
  */
 type GenerateDryRunPlans = {
-  skillOperations: ArtifactOperations
+  /** The planned skills runtime, including whole-package writes and removals. Null when the run has no skills config. */
+  skillRuntime: SkillRuntimePlan | null
   customAgentOperations: ArtifactOperations
   harnessFileOperations: ArtifactOperations
   /**
@@ -280,8 +282,7 @@ function generateWorkspace({
       diagnostics,
       applied: null,
       dryRunPlans: {
-        skillOperations:
-          surfaces.skills?.runtime.operations ?? emptyArtifactOperations,
+        skillRuntime: surfaces.skills?.runtime ?? null,
         customAgentOperations:
           surfaces.customAgents?.operations ?? emptyArtifactOperations,
         harnessFileOperations:

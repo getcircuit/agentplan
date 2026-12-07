@@ -641,19 +641,5 @@ function materializeManagedPackages({
   return outcomes
 }
 
-function emptySkillRuntimePlan(): SkillRuntimePlan {
-  return {
-    diagnostics: [],
-    operations: emptyOperations(),
-    ledger: [],
-    packageWrites: [],
-    packageRemovals: [],
-  }
-}
-
-export {
-  emptySkillRuntimePlan,
-  materializeManagedPackages,
-  planSkillRuntimeArtifacts,
-}
+export { materializeManagedPackages, planSkillRuntimeArtifacts }
 export type { DesiredSkillRuntimeEntry, SkillRuntimePlan }

@@ -16,6 +16,7 @@ import type {
 } from '../../settings/settings-merge.ts'
 import type { GenerateResult } from '../../generate.ts'
 import type { GenerateReportData } from '../../generate-workspace.ts'
+import type { SkillRuntimePlan } from '../../skills/runtime-artifacts.ts'
 import { stdoutColor } from './colors.ts'
 import type { StyleTextStyle } from './colors.ts'
 
@@ -98,9 +99,7 @@ export function buildGenerateReport(
       )
 
   const skillArtifacts = result.dryRun
-    ? planRowsFromOperations(
-        dryRunPlans?.skillOperations ?? emptyArtifactOperations(),
-      )
+    ? skillPlanRows(dryRunPlans?.skillRuntime ?? null)
     : outcomeRows(applied?.skillOutcomes ?? [])
 
   const customAgentArtifacts = result.dryRun
@@ -418,6 +417,27 @@ function planRowsFromOperations(
   }
 
   return rows
+}
+
+/**
+ * Lists the planned skills runtime as report rows: plain operations plus the
+ * whole packages to copy or delete, each named by its package folder as a real
+ * run reports it.
+ */
+function skillPlanRows(runtime: SkillRuntimePlan | null): GenerateSurfaceRow[] {
+  if (!runtime) return []
+
+  return [
+    ...planRowsFromOperations(runtime.operations),
+    ...runtime.packageRemovals.map((removal) => ({
+      state: 'removed',
+      artifactPath: removal.rootRelativePath,
+    })),
+    ...runtime.packageWrites.map((write) => ({
+      state: 'written',
+      artifactPath: write.rootRelativePath,
+    })),
+  ]
 }
 
 /** Renders the generate report as the human-facing text block. */

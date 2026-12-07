@@ -7,10 +7,7 @@ import type { OwnedArtifact } from '../artifacts/ledger.ts'
 import { hasErrors, warning as diagWarning } from '../diagnostics.ts'
 import type { ConfigLayer } from '../declared-config.ts'
 import type { Diagnostic } from '../diagnostics.ts'
-import {
-  emptySkillRuntimePlan,
-  planSkillRuntimeArtifacts,
-} from './runtime-artifacts.ts'
+import { planSkillRuntimeArtifacts } from './runtime-artifacts.ts'
 import type { SkillRuntimePlan } from './runtime-artifacts.ts'
 import {
   bestPolicyMatch,
@@ -1084,7 +1081,7 @@ function generateSkills(options: GeneratorOptions): GenerateResult {
       dryRun: true,
       diagnostics,
       schema: null,
-      runtime: emptySkillRuntimePlan(),
+      runtime,
     }
   }
 
