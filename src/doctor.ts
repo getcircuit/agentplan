@@ -10,6 +10,8 @@ import {
   resolveHarnesses,
   HARNESS_BRIDGES,
   detectStaleHarnessConfigPaths,
+  preservedBridgeWarning,
+  unownedBridgeWarning,
 } from './harnesses.ts'
 import type { HarnessId } from './agents/contract.ts'
 import { harnessPreferencesForReading } from './gate-config.ts'
@@ -838,12 +840,17 @@ function resolveHarnessesConfig(
   )
 }
 
-/** Verifies that active harness instruction bridges and skills bridge symlinks exist. */
+/**
+ * Verifies that active harness instruction bridges and skills bridge symlinks
+ * exist, and that each instruction bridge is one agentplan wrote. `ownedArtifacts`
+ * is null without a lock this version wrote, which records no bridge yet.
+ */
 function validateHarnessBridges(
   ctx: DoctorContext,
   config: Record<string, unknown> | null,
   diagnostics: Diagnostic[],
   detectedHarnesses: Set<HarnessId>,
+  ownedArtifacts: OwnedArtifact[] | null,
 ): void {
   const harnesses = config ? resolveHarnessesConfig(ctx, config) : {}
   const resolved = resolveHarnesses(harnesses, detectedHarnesses)
@@ -863,6 +870,24 @@ function validateHarnessBridges(
             `active harness ${name} is missing instruction file`,
             { source: bridge.path, fix: RUN_GENERATE },
           ),
+        )
+
+        continue
+      }
+
+      const isRecorded = ownedArtifacts?.some(
+        (record) => record.kind === 'file' && record.path === bridge.path,
+      )
+
+      if (ownedArtifacts && !isRecorded && isRegularFile(filePath)) {
+        const looksGenerated = fs
+          .readFileSync(filePath, 'utf8')
+          .startsWith(GENERATED_HEADER)
+
+        diagnostics.push(
+          looksGenerated
+            ? preservedBridgeWarning(bridge.path)
+            : unownedBridgeWarning(bridge.path),
         )
       }
     }
@@ -1168,7 +1193,15 @@ function doctor(options: ValidatorOptions): DoctorResult {
   if (userConfig) {
     const detectedHarnesses = detectInstalledHarnesses()
 
-    validateHarnessBridges(ctx, userConfig, diagnostics, detectedHarnesses)
+    validateHarnessBridges(
+      ctx,
+      userConfig,
+      diagnostics,
+      detectedHarnesses,
+      parseLockDocument(lockFile?.value).status === 'current'
+        ? ownedArtifacts
+        : null,
+    )
     validateHarnessConfigPaths(diagnostics, detectedHarnesses)
     if (configCanPlan) {
       validateMcpState(ctx, diagnostics, detectedHarnesses)

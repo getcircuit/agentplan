@@ -2222,6 +2222,28 @@ test('a user-edited instruction copy is preserved with a warning, not clobbered'
   )
 })
 
+test('a hand-written instruction bridge is kept with a warning that names the fix', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+      harnesses: { 'claude-code': 'enabled' },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  writeText({ filePath: '/workspace/CLAUDE.md', text: '# My notes\n' })
+
+  const result = generateToFs(configPath)
+
+  expect(fs.readFileSync('/workspace/CLAUDE.md', 'utf8')).toBe('# My notes\n')
+  expect(
+    result.diagnostics.filter(
+      (d) => d.code === 'bridge-unowned' && d.source === 'CLAUDE.md',
+    ),
+  ).toHaveLength(1)
+})
+
 test('a header-marked copy with no ledger entry is adopted and updated', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {

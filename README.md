@@ -128,9 +128,9 @@ starts with agentplan's generated header and there is no lock file yet. From
 then on agentplan manages it like its own.
 
 Any other bridge you already have, such as a hand-written `CLAUDE.md`, is left
-alone without a warning, and that harness keeps reading it. To adopt agentplan
-in such a repository, move the file's content into an instruction source,
-delete the file, and run `generate`.
+alone, and that harness keeps reading it; `generate` and `doctor` warn with
+`bridge-unowned`. To adopt agentplan in such a repository, move the file's
+content into an instruction source, delete the file, and run `generate`.
 
 Upgrading from agentplan 1.x is the other exception: the first 2.0 `generate`
 overwrites edits in every file the 1.x lock records. Read

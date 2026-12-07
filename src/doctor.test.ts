@@ -73,6 +73,32 @@ test('doctor passes after a clean generate', () => {
   expect(status).toBe(0)
 })
 
+test('doctor warns about a hand-written instruction bridge until it is replaced', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: ['doc.md'] },
+      harnesses: { 'claude-code': 'enabled' },
+    },
+    sourceFiles: { 'doc.md': '# Doc' },
+  })
+
+  writeText({ filePath: '/workspace/CLAUDE.md', text: '# My notes\n' })
+  generateToFs(configPath)
+
+  const before = runVerify(configPath)
+
+  expect(before.status).toBe(0)
+  expect(before.diagnostics.map((d) => d.code)).toContain('bridge-unowned')
+
+  fs.rmSync('/workspace/CLAUDE.md')
+  generateToFs(configPath)
+
+  expect(runVerify(configPath).diagnostics.map((d) => d.code)).not.toContain(
+    'bridge-unowned',
+  )
+})
+
 test('array extends passes doctor and resolves inherited config from both bases', () => {
   // `extends` accepts a list of base configs merged in order. Doctor must accept
   // the array shape and resolve harnesses/sources from every base, not just one.
