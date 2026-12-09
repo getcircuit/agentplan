@@ -19,7 +19,6 @@ concurrency:
 jobs:
   release:
     name: Release
-    # A GitHub-hosted runner the organization keeps for its public repositories.
     runs-on: github-public-repo-runner-linux
     permissions:
       contents: write

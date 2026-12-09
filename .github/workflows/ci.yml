@@ -20,7 +20,6 @@ jobs:
   bumpy-check:
     name: 🐸 Bumpy
     if: github.event_name == 'pull_request'
-    # A GitHub-hosted runner the organization keeps for its public repositories.
     runs-on: github-public-repo-runner-linux
     timeout-minutes: 5
     permissions:
@@ -70,7 +69,6 @@ jobs:
 
   validate:
     name: Validate
-    # A GitHub-hosted runner the organization keeps for its public repositories.
     runs-on: github-public-repo-runner-linux
     timeout-minutes: 15
 
