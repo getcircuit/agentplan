@@ -19,7 +19,8 @@ concurrency:
 jobs:
   release:
     name: Release
-    runs-on: ubuntu-latest
+    # A GitHub-hosted runner the organization keeps for its public repositories.
+    runs-on: github-public-repo-runner-linux
     permissions:
       contents: write
     steps:
