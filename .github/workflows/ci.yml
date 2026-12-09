@@ -20,7 +20,7 @@ jobs:
   bumpy-check:
     name: 🐸 Bumpy
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: github-public-repo-runner-linux
     timeout-minutes: 5
     permissions:
       # A job-level `permissions` block replaces the workflow default, so
@@ -69,7 +69,7 @@ jobs:
 
   validate:
     name: Validate
-    runs-on: ubuntu-latest
+    runs-on: github-public-repo-runner-linux
     timeout-minutes: 15
 
     steps:

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   release:
     name: Release
-    runs-on: ubuntu-latest
+    runs-on: github-public-repo-runner-linux
     permissions:
       contents: write
     steps:
