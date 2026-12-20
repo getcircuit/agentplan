@@ -2,4 +2,4 @@
 'agentplan': minor
 ---
 
-When discovery finds no config below your home directory, `generate` creates a starter config in the current directory instead of updating your home config. Commands run inside a Git repository no longer find a config above its root. Pass `--config` to use that file. Both `clean` and `ui` show which config they use.
+Every command stops config discovery before stepping up into your home directory or past a Git repository root. Run from `~` to use the home config, or pass `--config` to select it or a config above the repository. `generate` creates a config in the current folder when discovery finds none, and `clean` and `ui` print the config path they use.

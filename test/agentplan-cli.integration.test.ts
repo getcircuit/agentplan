@@ -1396,7 +1396,7 @@ describe('doctor and the skills commands hold the generate contract', () => {
   })
 })
 
-test('clean in an unconfigured Git repo leaves generated home files intact and reports the project config', () => {
+function makeUnconfiguredRepoUnderGeneratedHome() {
   const home = makeMinimalWorkspace({
     agentplanConfig: {
       sources: { instructions: ['AGENTS.base.md'] },
@@ -1406,20 +1406,35 @@ test('clean in an unconfigured Git repo leaves generated home files intact and r
   const env = { ...process.env, HOME: home }
   expect(runAgentplanCli(['generate'], home, env).status).toBe(0)
   const files = [
+    'agentplan.jsonc',
     'AGENTS.md',
     'CLAUDE.md',
     'agentplan.lock.json',
     'agentplan.schema.json',
   ]
   const readHomeFiles = () =>
-    files.map((file) => fs.readFileSync(path.join(home, file), 'utf8'))
+    files.map((file) => fs.readFileSync(path.join(home, file)))
   const before = readHomeFiles()
   const project = path.join(home, 'project')
   fs.mkdirSync(path.join(project, '.git'), { recursive: true })
+  return { project, env, readHomeFiles, before }
+}
+
+test('clean in an unconfigured Git repo leaves generated home files intact and reports the project config', () => {
+  const { project, env, readHomeFiles, before } =
+    makeUnconfiguredRepoUnderGeneratedHome()
   const cleaned = runAgentplanCli(['clean', '--text'], project, env)
   expect(cleaned.status).toBe(0)
   expect(cleaned.stdout).toContain(
     `Config: ${path.join(project, 'agentplan.jsonc')}`,
   )
+  expect(readHomeFiles()).toEqual(before)
+})
+
+test('generate in an unconfigured Git repo creates a local config and leaves generated home files intact', () => {
+  const { project, env, readHomeFiles, before } =
+    makeUnconfiguredRepoUnderGeneratedHome()
+  expect(runAgentplanCli(['generate'], project, env).status).toBe(0)
+  expect(fs.statSync(path.join(project, 'agentplan.jsonc')).isFile()).toBe(true)
   expect(readHomeFiles()).toEqual(before)
 })

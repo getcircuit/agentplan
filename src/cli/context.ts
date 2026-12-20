@@ -59,6 +59,7 @@ export function findWorkspaceConfig(startDir = process.cwd()): string | null {
   const realHome = realPathOrResolved(homeDir)
   const isHome = (dir: string) =>
     dir === homeDir || realPathOrResolved(dir) === realHome
+  const startsInHome = isHome(currentDir)
 
   while (true) {
     for (const configFileName of defaultConfigFileNames) {
@@ -74,7 +75,7 @@ export function findWorkspaceConfig(startDir = process.cwd()): string | null {
     if (
       parent === currentDir ||
       fs.existsSync(path.join(currentDir, '.git')) ||
-      isHome(currentDir) ||
+      startsInHome ||
       isHome(parent)
     ) {
       return null

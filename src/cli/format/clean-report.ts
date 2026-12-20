@@ -106,31 +106,29 @@ function arrayEntryRows(reports: CleanArrayEntryReport[]): {
 function nothingRemovedMessage(
   result: Exclude<CleanResult, { status: 'cleaned' }>,
 ): string {
-  if (result.status === 'nothing-to-clean') {
-    return 'Nothing to clean (no lock found). Run agentplan generate first.'
+  // eslint-disable-next-line default-case -- The return type requires every status to be handled.
+  switch (result.status) {
+    case 'nothing-to-clean':
+      return 'Nothing to clean (no lock found). Run agentplan generate first.'
+    case 'lock-older-version':
+      return stdoutColor(
+        `agentplan.lock.json has ${result.lockVersion}, so it proves ownership of nothing. Nothing was removed. ` +
+          'Run agentplan generate first so this version records what it owns, then run agentplan clean.',
+        'red',
+      )
+    case 'lock-newer-version':
+      return stdoutColor(
+        `agentplan.lock.json has ${result.lockVersion}, so this version cannot read what it owns. Nothing was removed. ` +
+          "Upgrade agentplan with 'agentplan update', then run agentplan clean.",
+        'red',
+      )
+    case 'lock-unreadable':
+      return stdoutColor(
+        'Lock is unreadable (corrupt or malformed). Nothing was removed. ' +
+          'Restore agentplan.lock.json from version control, or delete it and run agentplan generate to rebuild ownership from scratch.',
+        'red',
+      )
   }
-
-  if (result.status === 'lock-older-version') {
-    return stdoutColor(
-      `agentplan.lock.json has ${result.lockVersion}, so it proves ownership of nothing. Nothing was removed. ` +
-        'Run agentplan generate first so this version records what it owns, then run agentplan clean.',
-      'red',
-    )
-  }
-
-  if (result.status === 'lock-newer-version') {
-    return stdoutColor(
-      `agentplan.lock.json has ${result.lockVersion}, so this version cannot read what it owns. Nothing was removed. ` +
-        "Upgrade agentplan with 'agentplan update', then run agentplan clean.",
-      'red',
-    )
-  }
-
-  return stdoutColor(
-    'Lock is unreadable (corrupt or malformed). Nothing was removed. ' +
-      'Restore agentplan.lock.json from version control, or delete it and run agentplan generate to rebuild ownership from scratch.',
-    'red',
-  )
 }
 
 /**
