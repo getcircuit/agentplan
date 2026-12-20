@@ -148,16 +148,14 @@ export function emitCleanReport(
   result: CleanResult,
   format: 'json' | 'text' | undefined,
 ): number {
+  const absoluteConfigPath = path.resolve(configPath)
+
   if (format === 'json') {
     console.log(
-      JSON.stringify(
-        { configPath: path.resolve(configPath), ...result },
-        null,
-        2,
-      ),
+      JSON.stringify({ configPath: absoluteConfigPath, ...result }, null, 2),
     )
   } else {
-    console.log(formatCleanReportText(result, configPath))
+    console.log(formatCleanReportText(result, absoluteConfigPath))
   }
 
   if (

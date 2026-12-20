@@ -1,5 +1,3 @@
-import path from 'node:path'
-
 import type {
   CleanArrayEntryReport,
   CleanArtifactReport,
@@ -101,45 +99,52 @@ function arrayEntryRows(reports: CleanArrayEntryReport[]): {
   })
 }
 
-/** Renders the clean report as the human-facing text block. */
-export function formatCleanReportText(
-  result: CleanResult,
-  configPath: string,
+/**
+ * Returns the message for a clean that removed nothing: there was no lock,
+ * or the lock was from another version or unreadable.
+ */
+function nothingRemovedMessage(
+  result: Exclude<CleanResult, { status: 'cleaned' }>,
 ): string {
-  const configLine = `Config: ${path.resolve(configPath)}`
-
   if (result.status === 'nothing-to-clean') {
-    return `Nothing to clean (no lock found). Run agentplan generate first.\n${configLine}`
+    return 'Nothing to clean (no lock found). Run agentplan generate first.'
   }
 
   if (result.status === 'lock-older-version') {
-    return (
-      stdoutColor(
-        `agentplan.lock.json has ${result.lockVersion}, so it proves ownership of nothing. Nothing was removed. ` +
-          'Run agentplan generate first so this version records what it owns, then run agentplan clean.',
-        'red',
-      ) + `\n${configLine}`
+    return stdoutColor(
+      `agentplan.lock.json has ${result.lockVersion}, so it proves ownership of nothing. Nothing was removed. ` +
+        'Run agentplan generate first so this version records what it owns, then run agentplan clean.',
+      'red',
     )
   }
 
   if (result.status === 'lock-newer-version') {
-    return (
-      stdoutColor(
-        `agentplan.lock.json has ${result.lockVersion}, so this version cannot read what it owns. Nothing was removed. ` +
-          "Upgrade agentplan with 'agentplan update', then run agentplan clean.",
-        'red',
-      ) + `\n${configLine}`
+    return stdoutColor(
+      `agentplan.lock.json has ${result.lockVersion}, so this version cannot read what it owns. Nothing was removed. ` +
+        "Upgrade agentplan with 'agentplan update', then run agentplan clean.",
+      'red',
     )
   }
 
-  if (result.status === 'lock-unreadable') {
-    return (
-      stdoutColor(
-        'Lock is unreadable (corrupt or malformed). Nothing was removed. ' +
-          'Restore agentplan.lock.json from version control, or delete it and run agentplan generate to rebuild ownership from scratch.',
-        'red',
-      ) + `\n${configLine}`
-    )
+  return stdoutColor(
+    'Lock is unreadable (corrupt or malformed). Nothing was removed. ' +
+      'Restore agentplan.lock.json from version control, or delete it and run agentplan generate to rebuild ownership from scratch.',
+    'red',
+  )
+}
+
+/**
+ * Renders the clean report as the human-facing text block.
+ * @param configPath - The already absolute config path.
+ */
+export function formatCleanReportText(
+  result: CleanResult,
+  configPath: string,
+): string {
+  const configLine = `Config: ${configPath}`
+
+  if (result.status !== 'cleaned') {
+    return `${nothingRemovedMessage(result)}\n${configLine}`
   }
 
   const lines = [

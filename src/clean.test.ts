@@ -452,6 +452,31 @@ test('clean on a lock a newer agentplan wrote removes nothing and asks for an up
   }
 })
 
+test.each([
+  ['lock-older-version', 1],
+  ['lock-newer-version', 3],
+  ['lock-unreadable', null],
+] as const)(
+  '%s prints the config line after the refusal message',
+  (status, schemaVersion) => {
+    const { configPath, root } = generatedWorkspace()
+    const lockPath = path.join(root, 'agentplan.lock.json')
+    const lockBytes =
+      schemaVersion === null
+        ? '{'
+        : JSON.stringify({ ...readMutableLock(lockPath), schemaVersion })
+
+    fs.writeFileSync(lockPath, lockBytes)
+    const result = cleanWorkspace({ configPath })
+
+    expect(result.status).toBe(status)
+    expect(formatCleanReportText(result, configPath).split('\n')).toEqual([
+      expect.stringContaining('Nothing was removed.'),
+      `Config: ${configPath}`,
+    ])
+  },
+)
+
 test('clean retains the lock when some lock entries cannot be accounted for', () => {
   // Partial degradation: a lock whose `artifacts` is an array but where some
   // entries are malformed (proof-less) so parseOwnedArtifacts drops them. Those
