@@ -15,9 +15,14 @@ afterEach(() => {
   }
 })
 
-function runAgentplanCli(args: string[], cwd = workspaceRoot) {
+function runAgentplanCli(
+  args: string[],
+  cwd = workspaceRoot,
+  env = process.env,
+) {
   return childProcess.spawnSync('node', [agentplanCliPath, ...args], {
     cwd,
+    env,
     encoding: 'utf8',
   })
 }
@@ -1389,4 +1394,32 @@ describe('doctor and the skills commands hold the generate contract', () => {
       expect(runAgentplanCli(args, root).status).toBe(1)
     })
   })
+})
+
+test('clean in an unconfigured Git repo leaves generated home files intact and reports the project config', () => {
+  const home = makeMinimalWorkspace({
+    agentplanConfig: {
+      sources: { instructions: ['AGENTS.base.md'] },
+      harnesses: { 'claude-code': 'enabled' },
+    },
+  })
+  const env = { ...process.env, HOME: home }
+  expect(runAgentplanCli(['generate'], home, env).status).toBe(0)
+  const files = [
+    'AGENTS.md',
+    'CLAUDE.md',
+    'agentplan.lock.json',
+    'agentplan.schema.json',
+  ]
+  const readHomeFiles = () =>
+    files.map((file) => fs.readFileSync(path.join(home, file), 'utf8'))
+  const before = readHomeFiles()
+  const project = path.join(home, 'project')
+  fs.mkdirSync(path.join(project, '.git'), { recursive: true })
+  const cleaned = runAgentplanCli(['clean', '--text'], project, env)
+  expect(cleaned.status).toBe(0)
+  expect(cleaned.stdout).toContain(
+    `Config: ${path.join(project, 'agentplan.jsonc')}`,
+  )
+  expect(readHomeFiles()).toEqual(before)
 })

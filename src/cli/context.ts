@@ -35,10 +35,30 @@ export type CliContext = {
   tui: Tui
 }
 
-/** Walks upward from startDir to find the nearest agentplan config, stopping at home or filesystem root. */
+/**
+ * Returns the real path of a directory, falling back to its resolved absolute
+ * path if the filesystem lookup fails.
+ */
+function realPathOrResolved(dir: string): string {
+  try {
+    return fs.realpathSync(dir)
+  } catch {
+    return path.resolve(dir)
+  }
+}
+
+/**
+ * Returns the nearest config path or null. The search includes the Git root
+ * and checks HOME itself when started there. It stops before stepping up into
+ * HOME, comparing real paths so a symlinked HOME counts.
+ */
 export function findWorkspaceConfig(startDir = process.cwd()): string | null {
   let currentDir = path.resolve(startDir)
   const homeDir = path.resolve(os.homedir())
+
+  const realHome = realPathOrResolved(homeDir)
+  const isHome = (dir: string) =>
+    dir === homeDir || realPathOrResolved(dir) === realHome
 
   while (true) {
     for (const configFileName of defaultConfigFileNames) {
@@ -49,20 +69,24 @@ export function findWorkspaceConfig(startDir = process.cwd()): string | null {
       }
     }
 
-    if (currentDir === homeDir || currentDir === path.dirname(currentDir)) {
+    const parent = path.dirname(currentDir)
+
+    if (
+      parent === currentDir ||
+      fs.existsSync(path.join(currentDir, '.git')) ||
+      isHome(currentDir) ||
+      isHome(parent)
+    ) {
       return null
     }
 
-    currentDir = path.dirname(currentDir)
+    currentDir = parent
   }
 }
 
 /** Resolves the config path to use when no explicit `--config` was given. */
 function defaultConfigPath(): string {
-  // Portable discovery: an explicit --config wins upstream; otherwise walk up
-  // from cwd to the nearest agentplan config; otherwise fall back to a config
-  // in the current directory. No assumption about install depth or workspace
-  // layout, so the tool resolves correctly outside its original nesting.
+  // Without an explicit config or a workspace match, target the current directory.
   return (
     findWorkspaceConfig() ||
     path.resolve(process.cwd(), defaultConfigFileNames[0])

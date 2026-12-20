@@ -419,7 +419,7 @@ test('clean on a 1.x lock removes nothing and names the version', () => {
     lockVersion:
       'schemaVersion 1 from an older agentplan (this version writes 2)',
   })
-  expect(formatCleanReportText(result)).toContain(
+  expect(formatCleanReportText(result, configPath)).toContain(
     'Nothing was removed. Run agentplan generate first',
   )
   expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
@@ -443,7 +443,7 @@ test('clean on a lock a newer agentplan wrote removes nothing and asks for an up
     lockVersion:
       'schemaVersion 3 from a newer agentplan (this version writes 2)',
   })
-  expect(formatCleanReportText(result)).toContain(
+  expect(formatCleanReportText(result, configPath)).toContain(
     "Nothing was removed. Upgrade agentplan with 'agentplan update'",
   )
   expect(fs.readFileSync(lockPath, 'utf8')).toBe(lockBytes)
@@ -1605,4 +1605,21 @@ test('clean preserves a same-byte AGENTS replacement when an inode is reused', (
   expect(result.meta.state).toBe('retained')
   expect(fs.readFileSync(agentsPath, 'utf8')).toBe(agentsBytes)
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
+})
+
+test('clean reports the config path for dry-run, cleaned and nothing-to-clean outcomes', () => {
+  const { configPath } = generatedWorkspace()
+  const dryRun = cleanWorkspace({ configPath, dryRun: true })
+  const cleaned = cleanWorkspace({ configPath })
+  const nothingToClean = cleanWorkspace({ configPath })
+
+  expect(dryRun).toMatchObject({ status: 'cleaned', dryRun: true })
+  expect(cleaned).toMatchObject({ status: 'cleaned', dryRun: false })
+  expect(nothingToClean.status).toBe('nothing-to-clean')
+
+  for (const result of [dryRun, cleaned, nothingToClean]) {
+    expect(formatCleanReportText(result, configPath).split('\n')[1]).toBe(
+      `Config: ${configPath}`,
+    )
+  }
 })

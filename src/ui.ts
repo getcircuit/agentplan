@@ -783,6 +783,7 @@ function startUi({
     const url = `http://127.0.0.1:${port}/?token=${token}`
 
     console.log(`Agentplan UI running at ${url}`)
+    console.log(`Config: ${path.resolve(configPath)}`)
     console.log('Press Ctrl+C to stop.')
     resetIdle()
     if (open) openBrowser(url)

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, onTestFinished, expect, test, vi } from 'vitest'
 
 import { buildContext, findWorkspaceConfig } from './context.ts'
 
@@ -74,4 +74,74 @@ test('config discovery finds an agentplan.json, and prefers agentplan.jsonc in t
   } finally {
     fs.rmSync(outer, { recursive: true, force: true })
   }
+})
+
+function discoveryWorkspace() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-discovery-'))
+  const home = path.join(root, 'home')
+  const project = path.join(home, 'project')
+  const nested = path.join(project, 'nested')
+  fs.mkdirSync(nested, { recursive: true })
+  fs.writeFileSync(path.join(home, 'agentplan.jsonc'), '{}')
+  vi.stubEnv('HOME', home)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+    fs.rmSync(root, { force: true, recursive: true })
+  })
+  return { root, home, project, nested }
+}
+
+test('does not climb into HOME from an unconfigured Git repo under HOME', () => {
+  const { project } = discoveryWorkspace()
+  fs.mkdirSync(path.join(project, '.git'))
+  expect(findWorkspaceConfig(project)).toBeNull()
+})
+
+test('does not climb into HOME from a non-Git folder under HOME', () => {
+  const { nested } = discoveryWorkspace()
+  expect(findWorkspaceConfig(nested)).toBeNull()
+})
+
+test.each(['directory', 'file'])(
+  'stops at a .git %s and ignores an enclosing config',
+  (kind) => {
+    const { project, nested } = discoveryWorkspace()
+    fs.writeFileSync(path.join(project, 'agentplan.jsonc'), '{}')
+    const marker = path.join(nested, '.git')
+    if (kind === 'directory') fs.mkdirSync(marker)
+    else fs.writeFileSync(marker, 'gitdir: ../metadata')
+    expect(findWorkspaceConfig(nested)).toBeNull()
+  },
+)
+
+test('finds the Git root config from a nested monorepo subfolder', () => {
+  const { project, nested } = discoveryWorkspace()
+  fs.mkdirSync(path.join(project, '.git'))
+  const config = path.join(project, 'agentplan.jsonc')
+  fs.writeFileSync(config, '{}')
+  expect(findWorkspaceConfig(nested)).toBe(config)
+})
+
+test('finds the home config when run in HOME itself, including a Git HOME', () => {
+  const { home } = discoveryWorkspace()
+  const config = path.join(home, 'agentplan.jsonc')
+  expect(findWorkspaceConfig(home)).toBe(config)
+  fs.mkdirSync(path.join(home, '.git'))
+  expect(findWorkspaceConfig(home)).toBe(config)
+})
+
+test('finds a project config from a nested non-Git subfolder', () => {
+  const { project, nested } = discoveryWorkspace()
+  const config = path.join(project, 'agentplan.json')
+  fs.writeFileSync(config, '{}')
+  expect(findWorkspaceConfig(nested)).toBe(config)
+})
+
+test('treats a symlinked HOME as the boundary and preserves caller spelling', () => {
+  const { root, home, nested } = discoveryWorkspace()
+  const alias = path.join(root, 'alias')
+  fs.symlinkSync(home, alias, 'dir')
+  vi.stubEnv('HOME', alias)
+  expect(findWorkspaceConfig(nested)).toBeNull()
+  expect(findWorkspaceConfig(alias)).toBe(path.join(alias, 'agentplan.jsonc'))
 })

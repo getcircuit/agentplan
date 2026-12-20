@@ -157,7 +157,7 @@ export function emitCleanReport(
       ),
     )
   } else {
-    console.log(formatCleanReportText(result))
+    console.log(formatCleanReportText(result, configPath))
   }
 
   if (
