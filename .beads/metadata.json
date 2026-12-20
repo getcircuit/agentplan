@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "agentplan",
+  "project_id": "0139a2cc-9811-4549-a29d-7fe31c62fbc2"
+}
