@@ -9,11 +9,14 @@ command. Run `agentplan docs usage` to read it offline.
 
 ## Contents
 
+- [Install](#install)
 - [Config file and discovery](#config-file-and-discovery)
+  - [A config in your home folder](#a-config-in-your-home-folder)
 - [extends](#extends)
 - [harnesses and detection](#harnesses-and-detection)
   - [Supported harnesses](#supported-harnesses)
 - [Git and teams](#git-and-teams)
+- [What agentplan changes](#what-agentplan-changes)
 - [mcp servers](#mcp-servers)
 - [sources.instructions](#sourcesinstructions)
 - [sources.skills and skill preferences](#sourcesskills-and-skill-preferences)
@@ -23,6 +26,20 @@ command. Run `agentplan docs usage` to read it offline.
 - [CLI commands](#cli-commands)
 - [Troubleshooting](#troubleshooting)
 - [Upgrading to 2.0](#upgrading-to-20)
+
+## Install
+
+agentplan needs Node 24 or newer on macOS or Linux; on Windows, use WSL2:
+
+```sh
+curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh
+```
+
+The script checks the download against the release's published hashes and, if
+needed, adds its bin directory to your `PATH` in your shell startup file. Pass
+options after `sh -s --`: `--version 2.0.0` pins a version, `--no-modify-path`
+leaves startup files alone, and `--bin-dir <dir>` installs elsewhere. Run
+`agentplan update` to upgrade later.
 
 ## Config file and discovery
 
@@ -57,10 +74,34 @@ config. Do not edit them, and keep the lock: it records a hash of every file,
 entry, and key agentplan wrote, and agentplan changes only what those records
 cover.
 
+### A config in your home folder
+
+A `~/agentplan.jsonc` gives you one personal setup for the whole machine, for
+example from a private repository cloned as `~/ai`. Its files land in your
+home folder like any other output: `~/AGENTS.md`, `~/CLAUDE.md`,
+`~/.agents/skills/` and the `~/.claude/skills` link. Three things behave
+differently there:
+
+- Commands run in a project without its own config find the home config, so
+  `generate` there updates your home files. To start a project config, run
+  `agentplan generate --config ./agentplan.jsonc`.
+- If `~/.claude/skills` is already a real folder rather than a link,
+  agentplan leaves it alone and writes no link, so Claude Code does not see
+  `~/.agents/skills/`. Move the folder's skills into a skill source, remove
+  the folder and rerun `generate`.
+- Whether an agent reads these home files inside a project depends on the
+  agent. Check where each one looks for user-level instructions and skills.
+
+To pick up changes from another machine, pull the source repository and run
+`agentplan generate` again; agentplan copies files and does not watch them.
+
 ## extends
 
 `extends` names one base config or a list of them. Paths resolve from the
 directory of your `agentplan.jsonc`; absolute paths and `~/` work too.
+Paths inside a base resolve the same way, from your config and not from the
+base's folder. A base shared across repositories therefore writes its paths
+as the projects see them, such as `../team-ai/rules.md`, or with `~/`.
 
 ```jsonc
 {
@@ -162,6 +203,27 @@ the files `generate` writes. A fresh clone then passes `agentplan doctor`, and
 `agentplan generate` reports `No changes.` as long as `harnesses` lists every
 harness. A `sources.settings` value that starts with `~` expands to each
 person's home directory, so the settings file it lands in differs per person.
+
+## What agentplan changes
+
+agentplan changes only what its lock says it wrote. In files you share with
+it, such as `.mcp.json` or `.claude/settings.json`, it owns single entries and
+keys and keeps the rest of the file as you wrote it. `agentplan clean` removes
+only what still matches the lock and never deletes `agentplan.jsonc`.
+
+| On the next run, an item that...           | agentplan...                              |
+| ------------------------------------------ | ----------------------------------------- |
+| matches its hash in the lock               | updates or removes it                     |
+| is an instruction file or skill you edited | leaves it alone, and `generate` exits `1` |
+| is an MCP entry or settings key you edited | leaves it alone and hands it to you       |
+| has no lock record                         | never touches it                          |
+
+A hand-written `CLAUDE.md` or other bridge file you already have stays yours,
+and that harness keeps reading it; `generate` and `doctor` warn with
+`bridge-unowned`. A hand-written `AGENTS.md` is preserved too, and `generate`
+exits `1` with `Generate incomplete.` To switch either to agentplan, move its
+content into an instruction source, delete the file, and run `generate`.
+[architecture.md](architecture.md) lists which existing files agentplan adopts.
 
 ## mcp servers
 
