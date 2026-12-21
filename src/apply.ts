@@ -585,7 +585,7 @@ function mcpOwnedEntryWriteDeclinedDiagnostic(
     {
       source: rootRelativePath,
       detail:
-        linkNote(rootDir, rootRelativePath, 'these MCP entries') ??
+        linkNote(rootDir, rootRelativePath, null) ??
         'agentplan kept the file and any existing ownership proofs. Check that the file is readable and its MCP server container is an object, then run generate again.',
     },
   )
@@ -595,7 +595,10 @@ function mcpOwnedEntryWriteDeclinedDiagnostic(
  * The reason a write was declined when the target file is itself a symbolic
  * link, such as one a dotfile manager created, or null when it is not. The
  * executor declines every write to a linked file, whatever it holds, so the
- * only ways out are to replace the link or to stop declaring the entries, eg.
+ * advice is to replace the link or, for settings keys (`removable`), to stop
+ * declaring them. MCP gets only the first: a declined MCP write keeps its
+ * ownership records, so removing the servers would only schedule removals the
+ * link declines too. eg.
  * '".codex/config.toml" is a link to "../dotfiles/config.toml", and agentplan
  * does not edit a file through a link. ...'. A linked parent folder is not
  * named here: only the file's own link is read.
@@ -603,7 +606,7 @@ function mcpOwnedEntryWriteDeclinedDiagnostic(
 function linkNote(
   rootDir: string,
   rootRelativePath: string,
-  what: string,
+  removable: string | null,
 ): string | null {
   let target: string
 
@@ -615,7 +618,9 @@ function linkNote(
 
   return (
     `"${rootRelativePath}" is a link to "${target}", and agentplan does not edit a file through a link. ` +
-    `Replace the link with the file it points to, or remove ${what} from agentplan.jsonc and keep them in the linked file yourself, then run generate again.`
+    (removable === null
+      ? 'Replace the link with the file it points to, then run generate again.'
+      : `Replace the link with the file it points to, or remove ${removable} from agentplan.jsonc and keep them in the linked file yourself, then run generate again.`)
   )
 }
 
