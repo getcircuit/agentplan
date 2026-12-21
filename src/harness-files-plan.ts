@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
+import { isHomeInstructionPath } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import type { ArtifactRemoval, ArtifactWrite } from './artifacts/materialize.ts'
 import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
@@ -38,6 +39,7 @@ import {
   defaultConfigFileNames,
   isCaseInsensitiveFilesystem,
   isContainedRelativePath,
+  isHomeFolder,
   isUnderDir,
   normalizedRelativePath,
   resolveUserPath,
@@ -128,9 +130,12 @@ function planHarnessFiles({
   // detection, the source read, or the desired/writes set. Attribution is
   // computed once here and the enabled check reuses it. Only enabled survivors
   // continue as `desiredPairs`.
+  // A config in the home folder writes each agent's home instruction file
+  // itself, so a harness file may not target one there.
+  const atHome = isHomeFolder(rootDir)
   const desiredPairs: ExpandedPair[] = []
   for (const pair of expandedPairs) {
-    const attribution = validateTarget(pair, diagnostics)
+    const attribution = validateTarget(pair, atHome, diagnostics)
     if (attribution == null) continue
     if (!enabledHarnesses.has(attribution.owner)) continue
     desiredPairs.push(pair)
@@ -377,6 +382,7 @@ function expandLiteral(input: {
  */
 function validateTarget(
   pair: ExpandedPair,
+  atHome: boolean,
   diagnostics: Diagnostic[],
 ): { owner: HarnessId; readers: HarnessId[] } | null {
   const { to, from } = pair
@@ -396,7 +402,7 @@ function validateTarget(
     return null
   }
 
-  if (isReservedOutput(to)) {
+  if (isReservedOutput(to) || (atHome && isHomeInstructionPath(to))) {
     diagnostics.push(
       diagError(
         'harness-file-target-reserved',
@@ -404,7 +410,7 @@ function validateTarget(
         {
           source: from,
           detail:
-            'AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, and anything under .agents/skills are reserved and cannot be targeted by a harness file.',
+            "AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, anything under .agents/skills and, for a config in the home folder, each agent's user-level instruction file are reserved and cannot be targeted by a harness file.",
         },
       ),
     )

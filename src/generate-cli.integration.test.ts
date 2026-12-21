@@ -2740,32 +2740,186 @@ function makeBareWorkspace(): string {
   return workspaceRoot
 }
 
-test('generate announces the default config it silently created on stderr', () => {
+test('a first generate without a config writes only the starter config and its schema', () => {
   const workspaceRoot = makeBareWorkspace()
+  const result = runGenerate(workspaceRoot, ['--text'])
 
+  expect(result.status).toBe(0)
+  expect(result.stdout).toContain(
+    'Created agentplan.jsonc and its schema. Nothing else was generated.',
+  )
+  expect(realFs.readdirSync(workspaceRoot).sort()).toEqual(
+    expect.arrayContaining(['agentplan.jsonc', 'agentplan.schema.json']),
+  )
+
+  for (const output of [
+    'AGENTS.md',
+    'CLAUDE.md',
+    'GEMINI.md',
+    '.junie',
+    '.agents',
+    'agentplan.lock.json',
+  ]) {
+    expect(realFs.existsSync(realPath.join(workspaceRoot, output))).toBe(false)
+  }
+
+  // The second run generates from the config the person now owns.
+  const second = runGenerate(workspaceRoot, ['--text'])
+
+  expect(second.status).toBe(0)
+  expect(second.stdout).not.toContain('Created agentplan.jsonc')
   expect(
-    realFs.existsSync(realPath.join(workspaceRoot, 'agentplan.jsonc')),
-  ).toBe(false)
+    realFs.existsSync(realPath.join(workspaceRoot, 'agentplan.lock.json')),
+  ).toBe(true)
+})
+
+test('a first generate next to a hand-written AGENTS.md leaves every agent file untouched', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const teamRules = '# Team rules\n\nAlways run tests.\n'
+
+  realFs.writeFileSync(realPath.join(workspaceRoot, 'AGENTS.md'), teamRules)
 
   const result = runGenerate(workspaceRoot, ['--text'])
 
   expect(result.status).toBe(0)
+  expect(result.stdout).toContain('rename it (for example to rules.md)')
   expect(
-    realFs.existsSync(realPath.join(workspaceRoot, 'agentplan.jsonc')),
-  ).toBe(true)
+    realFs.readFileSync(realPath.join(workspaceRoot, 'AGENTS.md'), 'utf8'),
+  ).toBe(teamRules)
 
-  // The notice rides the stderr status channel, never stdout, so a piped or
-  // --json consumer of the report stays clean.
-  expect(result.stderr).toContain(
-    'Created agentplan.jsonc — add instruction sources, then rerun.',
+  for (const bridge of ['CLAUDE.md', 'GEMINI.md', '.junie/guidelines.md']) {
+    expect(realFs.existsSync(realPath.join(workspaceRoot, bridge))).toBe(false)
+  }
+})
+
+test('a first generate with --json reports the starter files it wrote, or on a dry run would write', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const files = [
+    realPath.join(workspaceRoot, 'agentplan.jsonc'),
+    realPath.join(workspaceRoot, 'agentplan.schema.json'),
+  ]
+
+  const preview = runGenerate(workspaceRoot, ['--dry-run', '--json'])
+
+  expect(JSON.parse(preview.stdout)).toEqual({
+    configPath: files[0],
+    starter: true,
+    dryRun: true,
+    files,
+  })
+  expect(realFs.existsSync(files[0])).toBe(false)
+
+  const written = runGenerate(workspaceRoot, ['--json'])
+
+  expect(JSON.parse(written.stdout)).toEqual({
+    configPath: files[0],
+    starter: true,
+    dryRun: false,
+    files,
+  })
+  expect(realFs.existsSync(files[1])).toBe(true)
+})
+
+test('a first generate for a config in another folder tells you to rerun with its path', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const result = childProcess.spawnSync(
+    process.execPath,
+    [cliPath, 'generate', '--config', 'my plans/agentplan.jsonc', '--text'],
+    {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    },
   )
-  expect(result.stdout).not.toContain('Created agentplan.jsonc')
 
-  // A second run finds the config already present and stays silent about it.
-  const second = runGenerate(workspaceRoot, ['--text'])
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain(
+    "then run agentplan generate --config 'my plans/agentplan.jsonc' again",
+  )
+})
 
-  expect(second.status).toBe(0)
-  expect(second.stderr).not.toContain('Created agentplan.jsonc')
+test('a first generate for a config in a parent folder names it, since discovery would pick a nearer one', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const child = realPath.join(workspaceRoot, 'child')
+
+  realFs.mkdirSync(child)
+  realFs.writeFileSync(realPath.join(child, 'agentplan.jsonc'), '{}\n')
+
+  const result = childProcess.spawnSync(
+    process.execPath,
+    [cliPath, 'generate', '--config', '../agentplan.jsonc', '--text'],
+    {
+      cwd: child,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    },
+  )
+
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain(
+    'then run agentplan generate --config ../agentplan.jsonc again',
+  )
+})
+
+test('a first generate with a custom config name points the schema and the next command at that name', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const result = childProcess.spawnSync(
+    process.execPath,
+    [cliPath, 'generate', '--config', 'personal.jsonc', '--text'],
+    {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    },
+  )
+
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain(
+    'then run agentplan generate --config personal.jsonc again',
+  )
+  expect(
+    realFs.readFileSync(realPath.join(workspaceRoot, 'personal.jsonc'), 'utf8'),
+  ).toContain('"$schema": "./personal.schema.json"')
+  expect(
+    realFs.existsSync(realPath.join(workspaceRoot, 'personal.schema.json')),
+  ).toBe(true)
+})
+
+test('a first generate for a config named with a leading dash prints a next command that works', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const run = (args: string[]) =>
+    childProcess.spawnSync(process.execPath, [cliPath, ...args, '--text'], {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    })
+
+  const starter = run(['generate', '--config=-team.jsonc'])
+
+  expect(starter.status, starter.stderr).toBe(0)
+  expect(starter.stdout).toContain(
+    'then run agentplan generate --config ./-team.jsonc again',
+  )
+
+  const next = run(['generate', '--config', './-team.jsonc', '--dry-run'])
+
+  expect(next.status, next.stderr).toBe(0)
 })
 
 test('a dry run without a config says it would create one and writes nothing', () => {
@@ -2773,10 +2927,13 @@ test('a dry run without a config says it would create one and writes nothing', (
   const result = runGenerate(workspaceRoot, ['--dry-run', '--text'])
 
   expect(result.status).toBe(0)
-  expect(result.stderr).toContain('Would create agentplan.jsonc')
-  expect(
-    realFs.existsSync(realPath.join(workspaceRoot, 'agentplan.jsonc')),
-  ).toBe(false)
+  expect(result.stdout).toContain(
+    'Would create agentplan.jsonc and its schema. No files were written.',
+  )
+  expect(realFs.readdirSync(workspaceRoot)).not.toContain('agentplan.jsonc')
+  expect(realFs.readdirSync(workspaceRoot)).not.toContain(
+    'agentplan.schema.json',
+  )
 })
 
 test('doctor --json emits one machine-readable object with the expected keys', () => {
@@ -2944,6 +3101,7 @@ test('doctor --json still emits one JSON object when the config went invalid aft
     label: 'Claude Code',
     detected: false,
     bridge: 'written',
+    homeInstructions: null,
   })
   expect(
     report.harnesses.find((entry: { id: string }) => entry.id === 'gemini'),

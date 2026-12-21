@@ -9,11 +9,15 @@ command. Run `agentplan docs usage` to read it offline.
 
 ## Contents
 
+- [Install](#install)
 - [Config file and discovery](#config-file-and-discovery)
+  - [A config in your home folder](#a-config-in-your-home-folder)
 - [extends](#extends)
 - [harnesses and detection](#harnesses-and-detection)
   - [Supported harnesses](#supported-harnesses)
 - [Git and teams](#git-and-teams)
+  - [Your setup on top of the team's](#your-setup-on-top-of-the-teams)
+- [What agentplan changes](#what-agentplan-changes)
 - [mcp servers](#mcp-servers)
 - [sources.instructions](#sourcesinstructions)
 - [sources.skills and skill preferences](#sourcesskills-and-skill-preferences)
@@ -24,15 +28,40 @@ command. Run `agentplan docs usage` to read it offline.
 - [Troubleshooting](#troubleshooting)
 - [Upgrading to 2.0](#upgrading-to-20)
 
+## Install
+
+agentplan needs Node 24 or newer on macOS or Linux; on Windows, use WSL2:
+
+```sh
+curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/install.sh | sh
+```
+
+The script checks the download against the release's published hashes and, if
+needed, adds its bin directory to your `PATH` in your shell startup file, or
+prints the line to add when it cannot. Pass
+options after `sh -s --`: `--version 2.0.0` pins a version, `--no-modify-path`
+leaves startup files alone, and `--bin-dir <dir>` installs elsewhere. Run
+`agentplan update` to upgrade later.
+
 ## Config file and discovery
 
 Every command looks for `agentplan.jsonc`, then `agentplan.json`, starting in
-the current directory and walking up to your home directory, or to `/` outside
-it. Pass `--config <path>` to choose a file; to start a new project inside a
-folder that already has a config, run `agentplan generate --config
-./agentplan.jsonc`. If no config exists, `agentplan generate` writes a starter
-`agentplan.jsonc` in the current directory, with every detected harness
-enabled, and generates from it in the same run.
+the current directory and walking up through parent folders, Git repositories
+included. The search stops before your home directory, so a project under home
+never picks up `~/agentplan.jsonc`; discovery finds it only for commands run
+in the home directory itself, though `--config` can name it from anywhere. Outside home, the search continues to `/`. Pass
+`--config <path>` to choose a file; to start a new project inside a folder that
+already has a config, run `agentplan generate --config ./agentplan.jsonc`.
+
+If no config exists, `agentplan generate` writes a starter `agentplan.jsonc`
+and `agentplan.schema.json` in the current directory, with every detected
+harness enabled, and stops. List your instruction files in
+`sources.instructions` before you run it again. A hand-written
+`AGENTS.md` stays untouched: rename it, for example to `rules.md`, and list
+that name. With `--json` it prints `{ configPath, starter: true, dryRun, files }`,
+where `files` lists the config and schema it wrote, or on a dry run would
+write. With `--config other.jsonc`, the starter is `other.jsonc` with
+`other.schema.json`, and the next run needs the same `--config`.
 
 The config accepts these top-level keys:
 
@@ -54,8 +83,69 @@ in every `extends` base.
 
 agentplan writes `agentplan.lock.json` and `agentplan.schema.json` next to the
 config. Do not edit them, and keep the lock: it records a hash of every file,
-entry, and key agentplan wrote, and agentplan changes only what those records
-cover.
+entry, and key agentplan wrote and the target of every link it made, and
+agentplan changes only what those records cover. A file that already holds
+exactly what agentplan would write, or a link that already points where
+agentplan would point it, is taken over and recorded.
+
+### A config in your home folder
+
+A `~/agentplan.jsonc` gives you one personal setup for the whole machine, for
+example from a private repository cloned as `~/ai`. Discovery finds it only
+for commands run in your home folder.
+
+There, agentplan writes each enabled agent's user-level instruction file, the
+one the agent reads in every project. No single home file reaches every agent, so
+a home config writes no shared `~/AGENTS.md`, and it removes a `~/AGENTS.md`, `~/CLAUDE.md` or
+`~/GEMINI.md` it wrote before. A hand-written one stays. If you linked a home
+file to one of those, such as `~/.claude/CLAUDE.md` to `~/CLAUDE.md`,
+agentplan leaves the link alone and keeps the file it reads, with the usual
+ownership checks, even when that file's own agent is disabled. The file gets
+its own agent's text when that agent is enabled, otherwise the text of the
+agent reading it. When it cannot give a reader that reader's own text, such as
+Claude-only text in `~/.claude/CLAUDE.md` read by Codex, generate warns; remove
+the link to have agentplan write the user-level file itself.
+
+<!-- BEGIN GENERATED home-instructions-table (yarn gen:support-table) -->
+
+| Agent          | User-level instruction file          |
+| -------------- | ------------------------------------ |
+| OpenCode       | `~/.config/opencode/AGENTS.md`       |
+| Claude Code    | `~/.claude/CLAUDE.md`                |
+| Codex          | `~/.codex/AGENTS.md`                 |
+| Cursor         | none                                 |
+| Junie          | `~/.junie/AGENTS.md`                 |
+| Gemini         | `~/.gemini/GEMINI.md`                |
+| GitHub Copilot | `~/.copilot/copilot-instructions.md` |
+| Pi             | `~/.pi/agent/AGENTS.md`              |
+
+<!-- END GENERATED home-instructions-table -->
+
+These are each agent's default locations; an agent setting that moves its
+folder, such as `CODEX_HOME` or `COPILOT_HOME`, is not followed. The Junie
+CLI reads `~/.junie/AGENTS.md`. Cursor keeps user rules in its settings, so
+a home config writes no instructions for it, and generate says so.
+
+Skills, MCP entries and settings land at the same relative paths a project's
+would. Most of those are also where the agents read user-level setup:
+`~/.agents/skills/`, the `~/.claude/skills` link, `~/.claude/settings.json`,
+`~/.codex/config.toml`, `~/.gemini/settings.json`, `~/.cursor/mcp.json` and
+`~/.junie/mcp/mcp.json`. Some are not, so their agents ignore them at home:
+
+- Claude Code MCP servers go to `~/.mcp.json`, which Claude Code reads only in
+  sessions started in your home folder. agentplan never writes
+  `~/.claude.json`; add user-level servers with `claude mcp add --scope user`.
+- OpenCode reads `~/.config/opencode/opencode.json`, not `~/opencode.json`.
+- Pi reads `~/.pi/agent/settings.json`, not `~/.pi/settings.json`.
+- Copilot's `.vscode/mcp.json` and `.vscode/settings.json` are workspace
+  files, not VS Code's or the Copilot CLI's user-level ones.
+
+In a home config, `sources.harnessFiles` cannot target a user-level instruction
+file, because `generate` writes it.
+
+To pick up changes from another machine, pull the source repository and run
+`agentplan generate` in your home folder again; agentplan copies files and does
+not watch them.
 
 ## extends
 
@@ -64,9 +154,19 @@ directory of your `agentplan.jsonc`; absolute paths and `~/` work too.
 
 ```jsonc
 {
-  "extends": ["./team.agentplan.json", "~/personal.agentplan.json"],
+  "extends": "../team-ai/agentplan.base.jsonc",
 }
 ```
+
+Every base must exist for everyone who runs `generate`, so do not list a
+personal base in a shared config. A missing instruction file, by contrast, is
+only a notice and does not stop `generate`.
+
+Paths inside a base resolve from your config's folder too, not from the
+base's. A base shared from another repository therefore writes its paths the
+way the projects see them, such as `../team-ai/rules.md`, or with `~/`. The
+same rule lets a base name a file that sits beside each person's config, such
+as `AGENTS.user.md`, and each person gets their own.
 
 agentplan reads each base in list order, then your config on top:
 
@@ -162,6 +262,61 @@ the files `generate` writes. A fresh clone then passes `agentplan doctor`, and
 `agentplan generate` reports `No changes.` as long as `harnesses` lists every
 harness. A `sources.settings` value that starts with `~` expands to each
 person's home directory, so the settings file it lands in differs per person.
+
+### Your setup on top of the team's
+
+When generated files are committed, the instructions they were built from are
+committed with them, so personal notes would reach the whole team. To combine the
+team's setup with each person's own, commit sources instead of outputs:
+
+- The team commits its instruction files and a base config, for example in
+  `team/`, and ignores the config, lock, schema and generated files at the
+  root.
+- Each person keeps an uncommitted root `agentplan.jsonc` that extends the
+  base, adds their own sources, and picks their agents and skills.
+- The base can list a personal file such as `AGENTS.user.md`. It resolves
+  beside each person's config, and a person without one gets a notice.
+
+```jsonc
+// agentplan.jsonc, not committed
+{
+  "extends": "team/agentplan.base.jsonc",
+  "sources": { "instructions": ["~/ai/this-project.md"] },
+  "harnesses": { "claude-code": "enabled", "codex": "enabled" },
+}
+```
+
+Each agent's generated instruction file then holds the team's rules followed
+by yours. The cost: a fresh clone has no agent files until its owner adds a
+root config and runs `agentplan generate`; without that config, the first run
+only writes a starter.
+
+A repository that commits its generated files has no place for one person's
+notes yet. Agents differ in which extra local file they read, and some replace
+the shared file with it instead of adding to it, so no single output works for
+every agent.
+
+## What agentplan changes
+
+agentplan changes only what its lock says it wrote. In files you share with
+it, such as `.mcp.json` or `.claude/settings.json`, it owns single entries and
+keys and keeps the rest of the file as you wrote it. `agentplan clean` removes
+only what still matches the lock and never deletes `agentplan.jsonc`.
+
+| On the next run, an item that...           | agentplan...                                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| matches its hash in the lock               | updates or removes it                                                                                                         |
+| is an instruction file or skill you edited | leaves it alone, and `generate` exits `1`                                                                                     |
+| is an MCP entry or settings key you edited | leaves it alone and hands it to you                                                                                           |
+| has no lock record                         | leaves it alone, unless it already holds what agentplan would write or, with no lock at all, starts with the generated header |
+
+A hand-written `CLAUDE.md` or other instruction file you already have stays
+yours, and that agent keeps reading it; `generate` and `doctor` warn with
+`bridge-unowned`. A hand-written `AGENTS.md` is preserved too, and `generate`
+exits `1` with `Generate incomplete.` To switch either to agentplan, move its
+content into an instruction source, delete the file, and run `generate`.
+[architecture.md](architecture.md#ownership) lists which existing files
+agentplan adopts.
 
 ## mcp servers
 
@@ -319,7 +474,8 @@ there when it differs only by a leading `./`, warn when another key also
 matches, and regenerate skills. `agentplan skills list` shows the key that
 decided each skill; its JSON `matchedBy` holds the key as written. Its
 `globalSkills` field lists the skills in your home directory's
-`~/.agents/skills`, which agentplan does not manage.
+`~/.agents/skills` that this config does not manage; it is empty for a config
+in your home folder, which writes that folder itself.
 
 When two skills share a public name, the first one in source order is used,
 unless it is disabled and a later copy is enabled, or a `file:<path>` value
@@ -600,7 +756,9 @@ Prints instruction sources, every harness and whether it is on and why, MCP
 servers and the harnesses that receive them, and a skills summary. It reads
 the lock, so run `generate` first. The JSON form lists all eight harnesses
 under `harnesses`, each with `detected` (probed now), `enabled`, `reason`, and
-`bridge` (`none`, `written`, or `not-written`), plus per-server
+`bridge` (`none`, `written`, or `not-written`). For a config in the home
+folder, `homeInstructions` reports the harness's user-level instruction file the
+same way; it is `null` elsewhere. Then come per-server
 `desiredHarnesses`, `materializedHarnesses`, and `omittedHarnesses` lists and
 the managed entries.
 

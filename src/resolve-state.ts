@@ -49,6 +49,7 @@ import { resolveSourcePath } from './source-glob.ts'
 import { isSafeRuntimeName } from './artifacts/ledger.ts'
 import type { OwnedEntryArtifact } from './artifacts/ledger.ts'
 import {
+  isHomeFolder,
   normalizedRelativePath,
   resolveUserPath,
   siblingGeneratedPath,
@@ -87,6 +88,11 @@ type Provenance = 'inherited' | 'user'
 type ResolvedState = {
   config: {
     path: string
+    /**
+     * Whether the config lives in the home folder, where agentplan writes each
+     * agent's user-level instruction file instead of AGENTS.md.
+     */
+    atHome: boolean
     skills: ResolvedSkill[]
     harnesses: ResolvedHarness[]
     skillsets: ResolvedSkillset[]
@@ -1004,6 +1010,7 @@ function resolveState({ configPath }: { configPath: string }): ResolvedState {
   return {
     config: {
       path: path.resolve(configPath),
+      atHome: isHomeFolder(repoRoot),
       skills,
       harnesses: resolveHarnessRows(
         harnessDetection,

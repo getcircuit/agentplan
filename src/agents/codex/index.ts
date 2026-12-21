@@ -39,7 +39,9 @@ export const harness = defineHarness({
     globalConfigPaths: ['.codex'],
   },
   surfaces: {
-    instructions: [{ path: CANONICAL_AGENTS_FILENAME }],
+    instructions: [
+      { path: CANONICAL_AGENTS_FILENAME, homePath: '.codex/AGENTS.md' },
+    ],
     configs: [
       {
         path: '.codex/config.toml',

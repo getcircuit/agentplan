@@ -19,7 +19,9 @@ export const harness = defineHarness({
     globalConfigPaths: ['.pi/agent'],
   },
   surfaces: {
-    instructions: [{ path: CANONICAL_AGENTS_FILENAME }],
+    instructions: [
+      { path: CANONICAL_AGENTS_FILENAME, homePath: '.pi/agent/AGENTS.md' },
+    ],
     configs: [
       {
         // Pi merges project `.pi/settings.json` over `~/.pi/agent/settings.json`

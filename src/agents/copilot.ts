@@ -24,7 +24,12 @@ export const harness = defineHarness({
     globalConfigPaths: ['.copilot'],
   },
   surfaces: {
-    instructions: [{ path: CANONICAL_AGENTS_FILENAME }],
+    instructions: [
+      {
+        path: CANONICAL_AGENTS_FILENAME,
+        homePath: '.copilot/copilot-instructions.md',
+      },
+    ],
     configs: [
       {
         path: '.vscode/mcp.json',

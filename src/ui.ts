@@ -12,6 +12,7 @@ import { resolveState } from './resolve-state.ts'
 import type { ResolvedState } from './resolve-state.ts'
 import { isRecord } from './validation.ts'
 import { isHarnessId } from './agents/index.ts'
+import type { DiagnosticCode } from './diagnostics.ts'
 
 /**
  * The browser-facing UI for Agentplan. It is a second frontend over the same
@@ -393,6 +394,17 @@ function applyConfigOp({
 }
 
 /**
+ * Notices that explain what a config in the home folder writes, such as Cursor
+ * getting no instructions there. The CLI prints them; the dashboard shows them
+ * after a regenerate.
+ */
+const homeNoticeCodes = new Set<DiagnosticCode>([
+  'home-instructions-linked',
+  'home-instructions-link-mismatch',
+  'home-instructions-none',
+])
+
+/**
  * Runs a full generate over the current config WITHOUT editing it, then returns
  * fresh dashboard state in the same shape as a config edit. This is the one-click
  * resync for when agentplan.jsonc was edited outside the dashboard: the config is
@@ -418,7 +430,13 @@ function regenerate({
     // Non-error custom-agent diagnostics (a capability skip drops an agent for
     // one harness without aborting). The CLI prints these; surfacing them here
     // keeps the dashboard at parity instead of silently dropping the agent.
-    warnings.push(...generated.notices, ...generated.report.blockedUpdates)
+    warnings.push(
+      ...generated.notices,
+      ...generated.report.diagnostics
+        .filter((diagnostic) => homeNoticeCodes.has(diagnostic.code))
+        .map((diagnostic) => diagnostic.summary),
+      ...generated.report.blockedUpdates,
+    )
   }
 
   return { ok: true, state: resolveState({ configPath }), warnings }

@@ -31,7 +31,7 @@ beforeEach(() => {
   fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
 })
 
-import { generate } from './generate.ts'
+import { generate, writeStarterConfig } from './generate.ts'
 import { generateWorkspace } from './generate-workspace.ts'
 import { HARNESS_IDS } from './agents/index.ts'
 import {
@@ -374,7 +374,7 @@ test('generates schema file', () => {
   expect(instructionItems.oneOf[1].properties.harnesses).toMatchObject({
     minItems: 1,
     uniqueItems: true,
-    items: { enum: ['claude-code', 'junie', 'gemini'] },
+    items: { enum: ['claude-code', 'junie', 'gemini', 'copilot'] },
   })
 })
 
@@ -1095,7 +1095,6 @@ test('undetected harnesses default to inactive with reason undetected', () => {
     active: false,
     reason: 'undetected',
   })
-  expect(result.harnesses.opencode).toBeUndefined()
 })
 
 test('the lock records no harness state, only ownership', () => {
@@ -2316,6 +2315,37 @@ test('a bridge symlink the user pointed elsewhere stays theirs', () => {
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
     'skills-bridge:claude-code',
   )
+  expect(
+    result.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.code === 'bridge-skills-occupied' &&
+        diagnostic.source === '.claude/skills',
+    ),
+  ).toBeDefined()
+})
+
+test('a real skills folder at a bridge path is kept and reported for every agent that needs a bridge', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: [] },
+      harnesses: { 'claude-code': 'enabled', junie: 'enabled' },
+    },
+  })
+
+  for (const bridge of ['.claude/skills', '.junie/skills']) {
+    fs.mkdirSync(`/workspace/${bridge}/installed-skill`, { recursive: true })
+  }
+
+  const result = generateToFs(configPath)
+  const occupied = result.diagnostics
+    .filter((diagnostic) => diagnostic.code === 'bridge-skills-occupied')
+    .map((diagnostic) => diagnostic.source)
+    .sort()
+
+  expect(occupied).toEqual(['.claude/skills', '.junie/skills'])
+  expect(fs.existsSync('/workspace/.claude/skills/installed-skill')).toBe(true)
+  expect(fs.existsSync('/workspace/.junie/skills/installed-skill')).toBe(true)
 })
 
 test("an unclaimed absolute skills bridge link is the user's", () => {
@@ -2338,6 +2368,21 @@ test("an unclaimed absolute skills bridge link is the user's", () => {
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
     'skills-bridge:claude-code',
   )
+  // The link may well work, so the warning says only that agentplan left it.
+  expect(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'bridge-skills-occupied',
+    )?.summary,
+  ).toBe(
+    ".claude/skills is not agentplan's link to ../.agents/skills, so agentplan left it alone",
+  )
+  expect(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'bridge-skills-occupied',
+    )?.fix,
+  ).toMatchObject({
+    text: expect.stringMatching(/^For agentplan to manage this link,/),
+  })
 })
 
 // Dry run
@@ -2366,44 +2411,158 @@ test('dry run does not write any files', () => {
 
 // User config creation
 
-test('returns default user config content if missing', () => {
-  const rootDir = '/workspace'
-  const configPath = '/workspace/agentplan.jsonc'
-
-  fs.mkdirSync(rootDir, { recursive: true })
-
-  const result = generate({ configPath })
-
-  expect(result.configCreated).toBe(true)
-  expect(result.defaultConfigContent).toContain('"instructions"')
-  expect(result.defaultConfigContent).toContain('"skills"')
-
-  executeGenerateResult(configPath, result)
-
-  expect(fs.existsSync(configPath)).toBe(true)
-  const content = fs.readFileSync(configPath, 'utf8')
-
-  expect(content).toContain('"instructions"')
-  expect(content).toContain('"skills"')
-})
-
-test('starter config lists every registered harness, enabled only when detected', () => {
+test('generate refuses a missing config instead of inventing one', () => {
   fs.mkdirSync('/workspace', { recursive: true })
 
-  const result = generate({
-    configPath: '/workspace/agentplan.jsonc',
-    detectedHarnesses: new Set(['claude-code']),
-  })
-  const starter = JSON.parse(result.defaultConfigContent ?? '') as {
+  expect(() => generate({ configPath: '/workspace/agentplan.jsonc' })).toThrow(
+    /Config not found/,
+  )
+  expect(fs.existsSync('/workspace/agentplan.jsonc')).toBe(false)
+})
+
+test('the starter config lists every registered harness, enabled only when detected, beside its schema', () => {
+  const configPath = '/workspace/agentplan.jsonc'
+
+  writeStarterConfig(configPath, false, new Set(['claude-code']))
+
+  const starter = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+    sources: { instructions: string[] }
     harnesses: Record<string, string>
   }
 
+  expect(starter.sources.instructions).toEqual([])
   expect(Object.keys(starter.harnesses)).toEqual(HARNESS_IDS)
   for (const harnessId of HARNESS_IDS) {
     const expected = harnessId === 'claude-code' ? 'enabled' : 'disabled'
 
     expect(starter.harnesses[harnessId]).toBe(expected)
   }
+  expect(fs.existsSync('/workspace/agentplan.schema.json')).toBe(true)
+})
+
+test('the starter replaces a schema symlink instead of writing through it', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  fs.writeFileSync('/workspace/shared-schema.json', 'keep me\n')
+  fs.symlinkSync('shared-schema.json', '/workspace/agentplan.schema.json')
+
+  writeStarterConfig('/workspace/agentplan.jsonc', false, new Set())
+
+  expect(fs.readFileSync('/workspace/shared-schema.json', 'utf8')).toBe(
+    'keep me\n',
+  )
+  expect(
+    fs.lstatSync('/workspace/agentplan.schema.json').isSymbolicLink(),
+  ).toBe(false)
+})
+
+test('a starter config named with a double quote still parses', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+
+  writeStarterConfig('/workspace/my"plan.jsonc', false, new Set())
+
+  const starter = JSON.parse(
+    fs.readFileSync('/workspace/my"plan.jsonc', 'utf8'),
+  ) as { $schema: string }
+
+  expect(starter.$schema).toBe('./my"plan.schema.json')
+})
+
+test('the starter leaves the schema alone when a config already exists', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  fs.writeFileSync('/workspace/agentplan.jsonc', '{}\n')
+  fs.writeFileSync('/workspace/agentplan.schema.json', 'keep me\n')
+
+  expect(() =>
+    writeStarterConfig('/workspace/agentplan.jsonc', false, new Set()),
+  ).toThrow()
+  expect(fs.readFileSync('/workspace/agentplan.jsonc', 'utf8')).toBe('{}\n')
+  expect(fs.readFileSync('/workspace/agentplan.schema.json', 'utf8')).toBe(
+    'keep me\n',
+  )
+})
+
+test('the starter removes the config it created when the schema cannot be written', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+    throw new Error('disk full')
+  })
+
+  try {
+    expect(() =>
+      writeStarterConfig('/workspace/agentplan.jsonc', false, new Set()),
+    ).toThrow('disk full')
+  } finally {
+    rename.mockRestore()
+  }
+  expect(fs.existsSync('/workspace/agentplan.jsonc')).toBe(false)
+})
+
+test('a home config on a case-sensitive volume leaves a same-bytes file in other letter case alone', () => {
+  // A project copy recorded at .codex/agents.md, moved into the home folder.
+  fs.writeFileSync('/workspace/notes.md', 'Notes.\n')
+  fs.writeFileSync(
+    '/workspace/agentplan.jsonc',
+    JSON.stringify({
+      sources: {
+        instructions: [],
+        harnessFiles: [{ from: 'notes.md', to: '.codex/agents.md' }],
+      },
+      harnesses: { codex: 'enabled' },
+    }),
+  )
+  expect(
+    generateWorkspace({ configPath: '/workspace/agentplan.jsonc' }).ok,
+  ).toBe(true)
+  fs.mkdirSync('/home/agent/.codex', { recursive: true })
+  for (const file of ['agentplan.lock.json', 'notes.md', '.codex/agents.md']) {
+    fs.copyFileSync(`/workspace/${file}`, `/home/agent/${file}`)
+  }
+  // A different file the person wrote, with the same bytes.
+  fs.writeFileSync('/home/agent/.codex/AGENTS.md', 'Notes.\n')
+  fs.writeFileSync(
+    '/home/agent/agentplan.jsonc',
+    JSON.stringify({
+      sources: { instructions: [] },
+      harnesses: { codex: 'disabled' },
+    }),
+  )
+
+  expect(
+    generateWorkspace({ configPath: '/home/agent/agentplan.jsonc' }).ok,
+  ).toBe(true)
+  expect(fs.readFileSync('/home/agent/.codex/AGENTS.md', 'utf8')).toBe(
+    'Notes.\n',
+  )
+  // The old copy keeps its own claim, so the config that dropped it removes it.
+  expect(fs.existsSync('/home/agent/.codex/agents.md')).toBe(false)
+})
+
+test('the starter keeps a config someone wrote while its schema write failed', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+    // Another writer replaces the new config just before the schema fails.
+    fs.writeFileSync('/workspace/agentplan.jsonc', '{ "mine": true }\n')
+    throw new Error('disk full')
+  })
+
+  try {
+    expect(() =>
+      writeStarterConfig('/workspace/agentplan.jsonc', false, new Set()),
+    ).toThrow('disk full')
+  } finally {
+    rename.mockRestore()
+  }
+  expect(fs.readFileSync('/workspace/agentplan.jsonc', 'utf8')).toBe(
+    '{ "mine": true }\n',
+  )
+})
+
+test('a dry-run starter writes nothing', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+
+  writeStarterConfig('/workspace/agentplan.jsonc', true, new Set())
+
+  expect(fs.readdirSync('/workspace')).toEqual([])
 })
 
 // Parse-boundary validation

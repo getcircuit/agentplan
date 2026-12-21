@@ -194,7 +194,26 @@ function isCaseInsensitiveFilesystem(rootDir: string): boolean {
   }
 }
 
+/**
+ * Whether a folder is the user's home folder. A config there writes each
+ * agent's user-level files. Folders are compared by device and inode, so a
+ * symlinked home or another letter case of it on a case-insensitive volume,
+ * such as /Users/ME for /Users/me, still matches. A path that does not exist
+ * is compared as written.
+ */
+function isHomeFolder(dir: string): boolean {
+  try {
+    const folder = fs.statSync(dir)
+    const home = fs.statSync(os.homedir())
+
+    return folder.ino === home.ino && folder.dev === home.dev
+  } catch {
+    return path.resolve(dir) === path.resolve(os.homedir())
+  }
+}
+
 export {
+  isHomeFolder,
   canonicalizeRootRelativePath,
   defaultConfigFileNames,
   expandHome,

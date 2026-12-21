@@ -16,7 +16,7 @@ import { gateReason, HARNESS_BRIDGES } from './harnesses.ts'
 import type { HarnessResolution } from './harnesses.ts'
 import { readLock } from './lock.ts'
 import type { ResolvedInstructionSource } from './lock.ts'
-import { siblingGeneratedPath } from './paths.ts'
+import { isHomeFolder, siblingGeneratedPath } from './paths.ts'
 import { listSkills } from './skills/list-skills.ts'
 import type { SkillProblem } from './skills/list-skills.ts'
 
@@ -78,6 +78,12 @@ type HarnessListEntry = {
   enabled: boolean
   reason: HarnessResolution['reason']
   bridge: BridgeStatus
+  /**
+   * Whether the harness's user-level instruction file, such as
+   * `~/.codex/AGENTS.md`, is in the lock. Null for a config outside the home
+   * folder, which writes no such file; `none` when the harness has none.
+   */
+  homeInstructions: BridgeStatus | null
 }
 
 /**
@@ -86,7 +92,7 @@ type HarnessListEntry = {
  */
 type HarnessBridgeEntry = Pick<
   HarnessListEntry,
-  'id' | 'label' | 'detected' | 'bridge'
+  'id' | 'label' | 'detected' | 'bridge' | 'homeInstructions'
 >
 
 /**
@@ -144,29 +150,33 @@ type ListResult = {
 function buildHarnessBridges(
   artifacts: OwnedArtifact[],
   detectedHarnesses: Set<HarnessId>,
+  atHome: boolean,
 ): HarnessBridgeEntry[] {
   const recordedIds = new Set(artifacts.map((record) => record.id))
 
+  const statusOf = (ledgerIds: string[]): BridgeStatus => {
+    if (ledgerIds.length === 0) return 'none'
+
+    return ledgerIds.every((id) => recordedIds.has(id))
+      ? 'written'
+      : 'not-written'
+  }
+
   return HARNESSES.map((harness) => {
     const bridges = HARNESS_BRIDGES[harness.id]
-    const ledgerIds = bridges
-      ? [...bridges.instructions, ...bridges.skills].map(
-          (bridge) => bridge.ledgerId,
-        )
-      : []
-    let bridge: BridgeStatus = 'none'
-
-    if (ledgerIds.length > 0) {
-      bridge = ledgerIds.every((id) => recordedIds.has(id))
-        ? 'written'
-        : 'not-written'
-    }
+    // A home config writes no project bridges, only skills links.
+    const bridgeIds = [
+      ...(atHome ? [] : bridges.instructions),
+      ...bridges.skills,
+    ].map((bridge) => bridge.ledgerId)
+    const homeIds = bridges.homeInstructions.map((bridge) => bridge.ledgerId)
 
     return {
       id: harness.id,
       label: harnessLabel(harness.id),
       detected: detectedHarnesses.has(harness.id),
-      bridge,
+      bridge: statusOf(bridgeIds),
+      homeInstructions: atHome ? statusOf(homeIds) : null,
     }
   })
 }
@@ -180,16 +190,19 @@ function buildHarnessInventory(
   artifacts: OwnedArtifact[],
   detectedHarnesses: Set<HarnessId>,
   gate: Record<string, HarnessPreference>,
+  atHome: boolean,
 ): HarnessListEntry[] {
-  return buildHarnessBridges(artifacts, detectedHarnesses).map((entry) => {
-    const resolution = resolveHarnessGate(entry.id, gate, entry.detected)
+  return buildHarnessBridges(artifacts, detectedHarnesses, atHome).map(
+    (entry) => {
+      const resolution = resolveHarnessGate(entry.id, gate, entry.detected)
 
-    return {
-      ...entry,
-      enabled: resolution.value === 'enabled',
-      reason: gateReason(resolution.source),
-    }
-  })
+      return {
+        ...entry,
+        enabled: resolution.value === 'enabled',
+        reason: gateReason(resolution.source),
+      }
+    },
+  )
 }
 
 /**
@@ -351,6 +364,7 @@ function list({ configPath }: ListOptions): ListResult | null {
       lock.artifacts,
       detectedHarnesses,
       mcpPlan.harnesses,
+      isHomeFolder(path.dirname(path.resolve(configPath))),
     ),
     mcp: buildMcpListResult(configPath, mcpPlan),
     managedEntries: buildManagedEntries(lock.artifacts),

@@ -2,7 +2,7 @@ import type http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import {
   authorizeRequest,
@@ -569,4 +569,52 @@ test('GET /pick is token-gated', async () => {
   const denied = await fetch(`http://127.0.0.1:${port}/pick?kind=folder`)
 
   expect(denied.status).toBe(403)
+})
+
+test('POST /regenerate for a home config tells the dashboard which agent gets no instructions', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-home-'))
+  const configPath = path.join(home, 'agentplan.jsonc')
+
+  vi.stubEnv('HOME', home)
+  fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      sources: { instructions: ['rules.md'] },
+      harnesses: { cursor: 'enabled' },
+    }),
+  )
+
+  try {
+    const port = await listen(createUiServer({ configPath, token: TOKEN }))
+    const body = (await (await postRegenerate(port)).json()) as {
+      state: { config: { atHome: boolean } }
+      warnings: string[]
+    }
+
+    expect(body.state.config.atHome).toBe(true)
+    expect(body.warnings).toContain(
+      'Cursor has no user-level instruction file on disk, so this config writes no instructions for it.',
+    )
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+test('POST /config-edit refuses a scoped source for an agent whose project file is an AGENTS.md', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-scope-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  const original = '{\n  "skills": {}\n}\n'
+
+  fs.writeFileSync(configPath, original)
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(port, {
+    kind: 'source.instruction.add',
+    pattern: 'rules.md',
+    harnesses: ['copilot'],
+  })
+
+  expect(res.status).toBe(400)
+  expect(fs.readFileSync(configPath, 'utf8')).toBe(original)
 })

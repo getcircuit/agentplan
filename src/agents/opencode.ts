@@ -1,3 +1,4 @@
+import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
 import { defineHarness } from './define-agent.ts'
 import type { McpConfig } from '../mcp/validator.ts'
 import { migrateOpencodeMcpEntries } from './opencode-mcp-migration.ts'
@@ -44,6 +45,12 @@ export const harness = defineHarness({
     globalConfigPaths: ['.config/opencode'],
   },
   surfaces: {
+    instructions: [
+      {
+        path: CANONICAL_AGENTS_FILENAME,
+        homePath: '.config/opencode/AGENTS.md',
+      },
+    ],
     configs: [
       {
         path: 'opencode.json',

@@ -28,6 +28,7 @@ function run(ctx: CliContext): number {
 
   // Text mode streams the human-readable findings and a verdict to stderr; the
   // exit code is the single health signal in both modes.
+  console.error(`Config: ${ctx.configPath}`)
   emitDiagnostics(diagnostics)
   console.error(formatVerdict(diagnostics, ctx.tui.style))
 

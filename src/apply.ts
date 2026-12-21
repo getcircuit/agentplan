@@ -66,7 +66,7 @@ import type { Diagnostic } from './diagnostics.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import { isRecord } from './validation.ts'
-import { writeAtomic, writeIfChanged } from './write-atomic.ts'
+import { writeIfChanged } from './write-atomic.ts'
 
 /**
  * The slice of a skills generation result the transaction needs. Structural
@@ -236,11 +236,6 @@ function applyGenerateOutputs({
   }
 
   const rootDir = path.dirname(path.resolve(configPath))
-
-  if (result.configCreated && result.defaultConfigContent) {
-    fs.mkdirSync(path.dirname(configPath), { recursive: true })
-    writeAtomic(configPath, result.defaultConfigContent)
-  }
 
   // The pre-lock materialized surfaces, in fixed write order: the surface plans
   // from generate (mcp, then harness) followed by custom agents, then native
@@ -430,8 +425,11 @@ function applyGenerateOutputs({
 
   const mcpOutcomes = outcomesBySurface.get('mcp') ?? []
   const instructionAndHarnessOutcomes = outcomesBySurface.get('harness') ?? []
+  // A config in the home folder removes AGENTS.md instead of writing it; that
+  // removal is reported with the other bridges.
   const canonicalOutcome = instructionAndHarnessOutcomes.find(
-    (outcome) => outcome.rootRelativePath === 'AGENTS.md',
+    (outcome) =>
+      outcome.rootRelativePath === 'AGENTS.md' && outcome.operation === 'write',
   )
   let agentsOutcome: ApplyResult['agentsOutcome'] = null
   if (canonicalOutcome) {
@@ -440,7 +438,7 @@ function applyGenerateOutputs({
     if (canonicalOutcome.result === 'unchanged') agentsOutcome = 'unchanged'
   }
   const harnessOutcomes = instructionAndHarnessOutcomes.filter(
-    (outcome) => outcome.rootRelativePath !== 'AGENTS.md',
+    (outcome) => outcome !== canonicalOutcome,
   )
   const instructionLedger = deriveInstructionLedger(
     result.instructionOwnership,

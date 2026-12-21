@@ -1,10 +1,9 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 import { createTui } from './tui/index.ts'
 import type { Tui } from './tui/index.ts'
-import { defaultConfigFileNames } from '../paths.ts'
+import { defaultConfigFileNames, isHomeFolder } from '../paths.ts'
 
 /**
  * The resolved invocation a command handler runs against. Derived from parsed
@@ -35,10 +34,18 @@ export type CliContext = {
   tui: Tui
 }
 
-/** Walks upward from startDir to find the nearest agentplan config, stopping at home or filesystem root. */
+/**
+ * Walks upward from startDir to find the nearest agentplan config.
+ *
+ * The home folder's config applies only to commands started in the home
+ * folder itself: the walk stops before stepping up into home, so an
+ * unconfigured project under home never picks up `~/agentplan.jsonc`. Folders
+ * between the start and home are searched, Git repos included, so a repo
+ * inside a workspace folder finds the workspace's config. Home is compared by
+ * real path, so a symlinked home counts.
+ */
 export function findWorkspaceConfig(startDir = process.cwd()): string | null {
   let currentDir = path.resolve(startDir)
-  const homeDir = path.resolve(os.homedir())
 
   while (true) {
     for (const configFileName of defaultConfigFileNames) {
@@ -49,11 +56,17 @@ export function findWorkspaceConfig(startDir = process.cwd()): string | null {
       }
     }
 
-    if (currentDir === homeDir || currentDir === path.dirname(currentDir)) {
+    const parent = path.dirname(currentDir)
+
+    if (
+      isHomeFolder(currentDir) ||
+      isHomeFolder(parent) ||
+      parent === currentDir
+    ) {
       return null
     }
 
-    currentDir = path.dirname(currentDir)
+    currentDir = parent
   }
 }
 

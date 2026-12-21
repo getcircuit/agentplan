@@ -18,7 +18,7 @@ describe('Agentplan registry invariants', () => {
           // the ownership gap that must be closed before such a target ships.
           expect(
             isRepoContainedWritePath(writePath),
-            `${harness.id} surface declares write path '${writePath}' that escapes the repo root; a home/absolute artifact path needs the cross-repo ownership design before it can ship safely.`,
+            `${harness.id} surface declares write path '${writePath}' that escapes the config's folder; a target outside it needs its own ownership design before it can ship safely.`,
           ).toBe(true)
         }
       }
@@ -105,17 +105,19 @@ describe('Agentplan registry invariants', () => {
 
     for (const harness of HARNESSES) {
       for (const surface of harness.surfaces) {
-        const isSharedCanonical =
-          surface.kind === 'instruction' &&
-          surface.path === CANONICAL_AGENTS_FILENAME
-
-        if (isSharedCanonical) continue
-
         const paths = byKind.get(surface.kind) ?? new Map<string, string>()
 
         byKind.set(surface.kind, paths)
 
         for (const writePath of surfaceWritePaths(surface)) {
+          // Only the shared AGENTS.md itself is skipped; a home path declared
+          // beside it, such as .codex/AGENTS.md, must still be unique.
+          const isSharedCanonical =
+            surface.kind === 'instruction' &&
+            writePath === CANONICAL_AGENTS_FILENAME
+
+          if (isSharedCanonical) continue
+
           const prior = paths.get(writePath)
 
           expect(

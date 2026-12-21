@@ -1,4 +1,5 @@
 import { UserFacingError } from './user-facing-error.ts'
+import { writeAtomic } from './write-atomic.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -28,6 +29,7 @@ import type {
 } from './declared-config.ts'
 import { renderInstructions, resolveInstructions } from './instructions.ts'
 import type { InstructionContents, InstructionMatch } from './instructions.ts'
+import { scopedHarnessRefusals } from './instruction-config.ts'
 import {
   error as diagError,
   hasErrors,
@@ -48,7 +50,7 @@ import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './surface-plan.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import type { McpConfig } from './mcp/validator.ts'
-import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
+import { isHomeFolder, resolveUserPath, siblingGeneratedPath } from './paths.ts'
 import {
   FOREIGN_LOCK_DETAIL,
   foreignLockVersionText,
@@ -153,10 +155,6 @@ type GenerateResult = {
   surfacePlans: SurfacePlan[]
   /** Normalized MCP config after base/user resolution. */
   mcp: McpConfig
-  /** Whether the user config file was created because it was missing. */
-  configCreated: boolean
-  /** Default config content when configCreated is true. */
-  defaultConfigContent: string | null
   /** Harness ids whose tool was detected installed, for surfaces gated on detection. */
   detectedHarnesses: Set<HarnessId>
   /** Harness ids the root `harnesses` gate explicitly set to disabled. */
@@ -278,12 +276,22 @@ function resolveConfig(
     )
   }
 
+  const instructionSources = [...inherited.instructions, ...user.instructions]
+  const instructionExclusions = [
+    ...inherited.instructionExclusions,
+    ...user.instructionExclusions,
+  ]
+
+  const scopeError = ownInstructionFileError(ctx, [
+    ...instructionSources,
+    ...instructionExclusions,
+  ])
+
+  if (scopeError !== null) throw new UserFacingError(scopeError)
+
   return {
-    instructionSources: [...inherited.instructions, ...user.instructions],
-    instructionExclusions: [
-      ...inherited.instructionExclusions,
-      ...user.instructionExclusions,
-    ],
+    instructionSources,
+    instructionExclusions,
     harnesses: harnessesResult.value,
     mcp: mcpResult.value,
   }
@@ -379,13 +387,26 @@ function resolvedConfigDiagnostics(
     diagnostics.push(diagError('mcp-config-invalid', message))
   }
 
+  const user = configLayer(userConfig)
+  const scopeError = ownInstructionFileError(ctx, [
+    ...inherited.instructions,
+    ...user.instructions,
+    ...inherited.instructionExclusions,
+    ...user.instructionExclusions,
+  ])
+
+  if (scopeError !== null) {
+    diagnostics.push(diagError('config-shape-sources-instructions', scopeError))
+  }
+
   return diagnostics
 }
 
 /**
  * Returns every reason generate would reject a config before planning: its
  * extends bases ({@link readInheritedConfig}), then, when they load,
- * its `harnesses` and `mcp` sections ({@link resolvedConfigDiagnostics}).
+ * its `harnesses` and `mcp` sections and the harnesses its instruction
+ * entries name ({@link resolvedConfigDiagnostics}).
  * Returns nothing when the config itself cannot be read.
  */
 function configContractDiagnostics(configPath: string): Diagnostic[] {
@@ -447,6 +468,46 @@ function validatedInheritedLayer(
   }
 
   return inherited.layer
+}
+
+/**
+ * The error message for instruction entries that name a harness this config's
+ * location gives no instruction file of its own ({@link scopedHarnessRefusals}),
+ * or null when none do. Each entry is blamed on the config or extends base that
+ * declared it.
+ */
+function ownInstructionFileError(
+  ctx: GeneratorContext,
+  entries: { pattern: string; harnesses: HarnessId[] | null; layer: string }[],
+): string | null {
+  const atHome = isHomeFolder(ctx.rootDir)
+  const problemsByFile = new Map<string, string[]>()
+
+  for (const entry of entries) {
+    const file =
+      entry.layer === 'self'
+        ? ctx.userConfigPath
+        : resolveContextPath(ctx, entry.layer)
+    const refusals = scopedHarnessRefusals(entry.harnesses ?? [], atHome).map(
+      (refusal) => `${entry.pattern}: ${refusal}`,
+    )
+
+    if (refusals.length > 0) {
+      problemsByFile.set(file, [
+        ...(problemsByFile.get(file) ?? []),
+        ...refusals,
+      ])
+    }
+  }
+
+  if (problemsByFile.size === 0) return null
+
+  return [...problemsByFile]
+    .map(
+      ([file, problems]) =>
+        `invalid sources.instructions in ${file}\n${problems.join('\n')}`,
+    )
+    .join('\n')
 }
 
 /**
@@ -680,7 +741,10 @@ function buildUserSchema(): Record<string, unknown> {
  * keeps the committed file from depending on the next person's home directory,
  * because an omitted harness falls back to that person's detection.
  */
-function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
+function defaultUserConfigTemplate(
+  detectedHarnesses: Set<HarnessId>,
+  schemaFileName: string,
+): string {
   const harnessLines = HARNESS_IDS.map((harnessId, index) => {
     const preference = detectedHarnesses.has(harnessId) ? 'enabled' : 'disabled'
     const separator = index < HARNESS_IDS.length - 1 ? ',' : ''
@@ -690,7 +754,7 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
 
   return [
     '{',
-    '  "$schema": "./agentplan.schema.json",',
+    `  "$schema": ${JSON.stringify(`./${schemaFileName}`)},`,
     '  "sources": {',
     '    "instructions": [],',
     '    "skills": {',
@@ -707,6 +771,56 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
   ].join('\n')
 }
 
+/**
+ * Writes the starter `agentplan.jsonc` and its editor schema, and nothing else.
+ *
+ * `generate` calls this when no config exists, then stops: generating from an
+ * empty starter would write instruction files with no instructions, which hide
+ * a hand-written AGENTS.md from every agent that reads its own file
+ * (CLAUDE.md, GEMINI.md, .junie/guidelines.md). The person adds sources and
+ * reruns instead. With `dryRun` it writes nothing. Returns the paths it wrote,
+ * or would write.
+ */
+function writeStarterConfig(
+  configPath: string,
+  dryRun: boolean,
+  detectedHarnesses = detectInstalledHarnesses(),
+): string[] {
+  const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
+
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true })
+    // The config first, only if none exists, so a config that appeared since
+    // the caller looked stops the run before the schema is touched.
+    const template = defaultUserConfigTemplate(
+      detectedHarnesses,
+      path.basename(schemaPath),
+    )
+
+    fs.writeFileSync(configPath, template, { flag: 'wx' })
+
+    try {
+      writeAtomic(schemaPath, `${JSON.stringify(buildUserSchema(), null, 2)}\n`)
+    } catch (error) {
+      // Take back the config this run created, so a retry starts over instead
+      // of generating from a starter the user never saw. A file someone wrote
+      // there since is theirs and stays. Node has no compare-and-delete, so a
+      // write landing between this read and the removal is still lost.
+      let current: string | null = null
+
+      try {
+        current = fs.readFileSync(configPath, 'utf8')
+      } catch {
+        // Already gone: nothing to take back.
+      }
+      if (current === template) fs.rmSync(configPath, { force: true })
+      throw error
+    }
+  }
+
+  return [configPath, schemaPath]
+}
+
 // Main
 
 /**
@@ -715,9 +829,8 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
  */
 function generate(options: GeneratorOptions): GenerateResult {
   // Tripwire: fail loudly before any materialization if a harness surface ever
-  // declares a write target that escapes the repo root. All targets are
-  // repo-relative today; this makes a future unsafe path a named error instead
-  // of a silent cross-repo clobber.
+  // declares a write target outside the config's folder. This makes a future
+  // unsafe path a named error instead of a silent cross-repo clobber.
   assertRegistryWritePathsContained()
 
   const ctx: GeneratorContext = {
@@ -728,18 +841,17 @@ function generate(options: GeneratorOptions): GenerateResult {
   const diagnostics: Diagnostic[] = []
   const detectedHarnesses =
     options.detectedHarnesses ?? detectInstalledHarnesses()
-  const defaultConfigContent = defaultUserConfigTemplate(detectedHarnesses)
   // When generateWorkspace already read + validated the file, reuse that single
   // snapshot; otherwise read it here so direct callers stay self-sufficient.
-  const existingConfig = resolveExistingUserConfig(
-    ctx,
-    options.userConfigSnapshot,
-  )
+  const userConfig = resolveExistingUserConfig(ctx, options.userConfigSnapshot)
 
-  const configCreated = !existingConfig
-  const userConfig =
-    existingConfig ??
-    userConfigFromText(defaultConfigContent, ctx.userConfigPath)
+  if (!userConfig) {
+    // Only the CLI creates a starter config, and then stops: generating from
+    // an empty starter would write instruction files with no instructions.
+    throw new UserFacingError(
+      `Config not found: ${ctx.userConfigPath}. Run agentplan generate in that folder to create a starter config.`,
+    )
+  }
 
   const inherited = validatedInheritedLayer(
     options.userConfigSnapshot?.exists
@@ -754,7 +866,10 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolved.instructionSources,
     resolved.instructionExclusions,
   )
-  const instructions = renderInstructions(instructionPlan)
+  const instructions = renderInstructions(
+    instructionPlan,
+    isHomeFolder(ctx.rootDir),
+  )
   diagnostics.push(...instructions.diagnostics)
 
   const packagePlan = buildPackageCapabilityPlan(resolved, detectedHarnesses)
@@ -837,8 +952,6 @@ function generate(options: GeneratorOptions): GenerateResult {
       harnesses,
       surfacePlans,
       mcp: resolved.mcp,
-      configCreated,
-      defaultConfigContent: configCreated ? defaultConfigContent : null,
       detectedHarnesses: packagePlan.detectedHarnesses,
       disabledHarnesses,
       enabledHarnesses: enabled,
@@ -855,8 +968,6 @@ function generate(options: GeneratorOptions): GenerateResult {
     harnesses,
     surfacePlans,
     mcp: resolved.mcp,
-    configCreated,
-    defaultConfigContent: configCreated ? defaultConfigContent : null,
     detectedHarnesses: packagePlan.detectedHarnesses,
     disabledHarnesses,
     enabledHarnesses: enabled,
@@ -889,7 +1000,7 @@ function expectedInstructionContents(configPath: string): InstructionContents {
     resolved.instructionExclusions,
   )
 
-  return renderInstructions(plan)
+  return renderInstructions(plan, isHomeFolder(ctx.rootDir))
 }
 
 function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
@@ -936,6 +1047,7 @@ export {
   inheritedConfigWarnings,
   planMcpCapabilities,
   resolvedConfigDiagnostics,
+  writeStarterConfig,
   type GenerateResult,
   type McpCapabilityPlan,
   type UserConfigSnapshot,

@@ -9,6 +9,7 @@ import {
   normalizedRelativePath,
   resolveUserPath,
   siblingGeneratedPath,
+  isHomeFolder,
 } from '../paths.ts'
 import {
   MANAGED_MARKER,
@@ -423,10 +424,16 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
   return problems
 }
 
-function readGlobalSkills(): string[] {
+/**
+ * Lists the skill folders in `~/.agents/skills` that this config does not
+ * manage. A config in the home folder writes that folder itself, so its
+ * skills already appear in the main list and none are reported here.
+ */
+function readGlobalSkills(configPath: string): string[] {
   const globalSkillsDir = path.join(os.homedir(), '.agents/skills')
+  const configDir = path.dirname(path.resolve(configPath))
 
-  if (!fs.existsSync(globalSkillsDir)) {
+  if (!fs.existsSync(globalSkillsDir) || isHomeFolder(configDir)) {
     return []
   }
 
@@ -531,7 +538,7 @@ function listSkills({
   const result: ListSkillsResult = {
     disabled,
     enabled,
-    globalSkills: readGlobalSkills(),
+    globalSkills: readGlobalSkills(configPath),
     problems,
     skills,
     // A shadowed copy is neither enabled nor disabled, so a filter hides it.

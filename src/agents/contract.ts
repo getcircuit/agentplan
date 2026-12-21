@@ -60,6 +60,8 @@ type InstructionSurface = {
   surfaceId: string
   path: string
   ambient: boolean
+  /** The home-relative file a config in the home folder writes, or null. */
+  homePath: string | null
 }
 
 type SkillsSurface = {
@@ -155,6 +157,12 @@ type SurfaceDefinitionBase = {
 type InstructionDefinition = SurfaceDefinitionBase & {
   path: string
   ambient?: boolean
+  /**
+   * The file, relative to the home folder, that this agent reads in every
+   * project, such as `.codex/AGENTS.md`. A config in the home folder writes it
+   * instead of `path`. Omit it when the agent has no such file on disk.
+   */
+  homePath?: string
 }
 
 type SkillsDefinition = SurfaceDefinitionBase & {

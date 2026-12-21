@@ -75,3 +75,71 @@ test('config discovery finds an agentplan.json, and prefers agentplan.jsonc in t
     fs.rmSync(outer, { recursive: true, force: true })
   }
 })
+
+/**
+ * Builds a fake home folder in a temp dir, points `os.homedir()` at it, runs
+ * the scenario, then removes the folder.
+ */
+function withFakeHome(run: (home: string) => void) {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-home-')),
+  )
+  const home = path.join(root, 'home')
+
+  fs.mkdirSync(home)
+  vi.spyOn(os, 'homedir').mockReturnValue(home)
+
+  try {
+    run(home)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('a command run in a Git repo inside a workspace folder finds the workspace config', () => {
+  withFakeHome((home) => {
+    const workspace = path.join(home, 'projects', 'workspace')
+    const childRepo = path.join(workspace, 'web-app', 'src')
+
+    fs.mkdirSync(path.join(workspace, 'web-app', '.git'), { recursive: true })
+    fs.mkdirSync(childRepo, { recursive: true })
+    fs.writeFileSync(path.join(workspace, 'agentplan.jsonc'), '{}\n')
+
+    expect(findWorkspaceConfig(childRepo)).toBe(
+      path.join(workspace, 'agentplan.jsonc'),
+    )
+  })
+})
+
+test('a command run in an unconfigured project under home never finds the home config', () => {
+  withFakeHome((home) => {
+    const project = path.join(home, 'projects', 'app')
+
+    fs.mkdirSync(project, { recursive: true })
+    fs.writeFileSync(path.join(home, 'agentplan.jsonc'), '{}\n')
+
+    expect(findWorkspaceConfig(project)).toBeNull()
+  })
+})
+
+test('a command run in the home folder finds the home config', () => {
+  withFakeHome((home) => {
+    fs.writeFileSync(path.join(home, 'agentplan.jsonc'), '{}\n')
+
+    expect(findWorkspaceConfig(home)).toBe(path.join(home, 'agentplan.jsonc'))
+  })
+})
+
+test('a home folder reached through a symlink still stops the search', () => {
+  withFakeHome((home) => {
+    const linkedHome = path.join(path.dirname(home), 'linked-home')
+    const project = path.join(home, 'app')
+
+    fs.symlinkSync(home, linkedHome)
+    fs.mkdirSync(project)
+    fs.writeFileSync(path.join(home, 'agentplan.jsonc'), '{}\n')
+    vi.spyOn(os, 'homedir').mockReturnValue(linkedHome)
+
+    expect(findWorkspaceConfig(project)).toBeNull()
+  })
+})

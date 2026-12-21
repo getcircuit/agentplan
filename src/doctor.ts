@@ -3,16 +3,23 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
+import {
+  CANONICAL_INSTRUCTIONS_ID,
+  isInstructionLedgerId,
+} from './artifacts/instruction-ledger.ts'
 import { GENERATED_HEADER } from './instructions.ts'
 import type { InstructionContents } from './instructions.ts'
 import {
   resolveHarnesses,
   HARNESS_BRIDGES,
   detectStaleHarnessConfigPaths,
+  occupiedSkillsBridgeWarning,
+  planInstructionFiles,
   preservedBridgeWarning,
+  readLinkTargetIfPresent,
   unownedBridgeWarning,
 } from './harnesses.ts'
+import type { InstructionFileTarget } from './harnesses.ts'
 import type { HarnessId } from './agents/contract.ts'
 import { harnessPreferencesForReading } from './gate-config.ts'
 import type { HarnessPreference } from './gate.ts'
@@ -54,7 +61,11 @@ import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
 import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/ledger-ids.ts'
-import { isContainedRelativePath, siblingGeneratedPath } from './paths.ts'
+import {
+  isContainedRelativePath,
+  isHomeFolder,
+  siblingGeneratedPath,
+} from './paths.ts'
 import { parseUserConfig } from './config-shape.ts'
 import {
   FOREIGN_LOCK_DETAIL,
@@ -217,7 +228,7 @@ function validateOwnedArtifacts(
   ctx: DoctorContext,
   parsed: OwnedArtifact[],
   diagnostics: Diagnostic[],
-  instructions: InstructionContents | null,
+  instructionFiles: InstructionFileTarget[] | null,
   resolveOwnedEntryStrategy: OwnedEntryStrategyResolver,
   gitTracks: GitTrackedProbe,
 ): void {
@@ -303,20 +314,19 @@ function validateOwnedArtifacts(
   // Each instruction bridge has its own audience composition. A ledger hash that
   // differs from that bridge's expected content means the bridge is stale.
   const instructionEntries = entries.filter(
-    (entry) => entry.kind === 'file' && entry.id.startsWith('instructions:'),
+    (entry) => entry.kind === 'file' && isInstructionLedgerId(entry.id),
   )
 
   if (instructionEntries.length > 0) {
-    const expectedHashes = instructions
-      ? new Map([
-          ...Object.entries(HARNESS_BRIDGES).flatMap(([harnessId, harness]) =>
-            harness.instructions.map((bridge): [string, string] => [
-              bridge.ledgerId,
-              hashText(instructions.byHarness[harnessId as HarnessId]),
-            ]),
-          ),
-          [CANONICAL_INSTRUCTIONS_ID, hashText(instructions.canonical)],
-        ])
+    // The same plan generate writes from, so a file a home link keeps is
+    // expected to hold its reader's text.
+    const expectedHashes = instructionFiles
+      ? new Map(
+          instructionFiles.map((file) => [
+            file.ledgerId,
+            hashText(file.content),
+          ]),
+        )
       : null
 
     if (expectedHashes !== null) {
@@ -714,7 +724,8 @@ function validateAgentsFile(
   const isRecorded = ownedArtifacts.some(
     (record) => record.id === CANONICAL_INSTRUCTIONS_ID,
   )
-  if (isRecorded) return
+  // A config in the home folder writes each agent's home file, not AGENTS.md.
+  if (isRecorded || isHomeFolder(ctx.rootDir)) return
 
   if (!fs.existsSync(ctx.agentsPath)) {
     diagnostics.push(
@@ -858,9 +869,13 @@ function validateHarnessBridges(
   for (const [name, resolution] of Object.entries(resolved)) {
     const surface = HARNESS_BRIDGES[name]
 
-    if (!surface || !resolution.active) continue
+    if (!resolution.active) continue
 
-    for (const bridge of surface.instructions) {
+    const placedInstructions = isHomeFolder(ctx.rootDir)
+      ? surface.homeInstructions
+      : surface.instructions
+
+    for (const bridge of placedInstructions) {
       const filePath = path.join(ctx.rootDir, bridge.path)
 
       if (!fs.existsSync(filePath)) {
@@ -894,19 +909,33 @@ function validateHarnessBridges(
 
     for (const bridge of surface.skills) {
       const bridgePath = path.join(ctx.rootDir, bridge.path)
+      const linkTarget = readLinkTargetIfPresent(bridgePath)
 
-      try {
-        fs.readlinkSync(bridgePath)
-      } catch {
-        if (fs.existsSync(path.dirname(bridgePath))) {
-          diagnostics.push(
-            diagWarning(
-              'bridge-skills-missing',
-              `active harness ${name} is missing skills bridge`,
-              { source: bridge.path, fix: RUN_GENERATE },
-            ),
-          )
-        }
+      if (linkTarget === bridge.target) continue
+
+      // A link still pointing where the lock recorded is agentplan's, and the
+      // next generate points it at the current target.
+      const isRecordedLink = ownedArtifacts?.some(
+        (record) =>
+          record.kind === 'symlink' &&
+          record.id === bridge.ledgerId &&
+          record.linkTarget === linkTarget,
+      )
+
+      if (isRecordedLink) continue
+
+      if (linkTarget !== null || fs.existsSync(bridgePath)) {
+        diagnostics.push(
+          occupiedSkillsBridgeWarning(bridge.path, bridge.target),
+        )
+      } else if (fs.existsSync(path.dirname(bridgePath))) {
+        diagnostics.push(
+          diagWarning(
+            'bridge-skills-missing',
+            `active harness ${name} is missing skills bridge`,
+            { source: bridge.path, fix: RUN_GENERATE },
+          ),
+        )
       }
     }
   }
@@ -1120,6 +1149,33 @@ function doctor(options: ValidatorOptions): DoctorResult {
     }
   }
 
+  // Probe host detection once, then thread it through the instruction plan,
+  // the bridge check and the MCP plan so none re-walks the filesystem.
+  const detectedHarnesses = userConfig
+    ? detectInstalledHarnesses()
+    : new Set<HarnessId>()
+  const instructionPlan = expected
+    ? planInstructionFiles({
+        rootDir: ctx.rootDir,
+        canonicalContent: expected.canonical,
+        instructionContentByHarness: expected.byHarness,
+        harnesses: resolveHarnesses(
+          userConfig ? resolveHarnessesConfig(ctx, userConfig) : {},
+          detectedHarnesses,
+        ),
+      })
+    : null
+  const instructionFiles = instructionPlan?.files ?? null
+
+  // The plan's warnings, such as an agent reading another agent's text through
+  // a home link, are problems doctor reports too; its notices only describe
+  // what generate writes.
+  diagnostics.push(
+    ...(instructionPlan?.diagnostics ?? []).filter(
+      (diagnostic) => diagnostic.severity !== 'notice',
+    ),
+  )
+
   // Only a lock this version wrote carries ownership records to check.
   const ownedArtifacts = lockOwnedArtifacts(lockFile?.value)
 
@@ -1129,7 +1185,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
       ctx,
       ownedArtifacts,
       diagnostics,
-      expected,
+      instructionFiles,
       resolveStrategy,
       gitTracks,
     )
@@ -1170,14 +1226,21 @@ function doctor(options: ValidatorOptions): DoctorResult {
 
   // Only a generated AGENTS.md, one that starts with the generated header, is
   // compared with the rendered output; a file without the header is the user's.
+  // The text comes from the plan generate writes from: a home config writes no
+  // AGENTS.md unless a home link reads it, and then fills it with that
+  // reader's text.
+  const agentsFile = instructionFiles?.find(
+    (file) => file.ledgerId === CANONICAL_INSTRUCTIONS_ID,
+  )
+
   if (
-    expected &&
+    agentsFile?.active &&
     isRegularFile(ctx.agentsPath) &&
     !diagnostics.some((d) => d.severity === 'error')
   ) {
     const actual = fs.readFileSync(ctx.agentsPath, 'utf8')
 
-    if (actual.startsWith(GENERATED_HEADER) && actual !== expected.canonical) {
+    if (actual.startsWith(GENERATED_HEADER) && actual !== agentsFile.content) {
       diagnostics.push(
         diagError(
           'agents-md-stale',
@@ -1188,11 +1251,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
     }
   }
 
-  // Probe host detection once, then thread it through the bridge check and the
-  // MCP plan so neither re-walks the filesystem per harness.
   if (userConfig) {
-    const detectedHarnesses = detectInstalledHarnesses()
-
     validateHarnessBridges(
       ctx,
       userConfig,
@@ -1337,10 +1396,14 @@ function lockSources(lockRead: LockRead): ResolvedInstructionSource[] {
  * Each harness's live detection and bridge status from the lock's `artifacts`
  * ledger, for when the config cannot be resolved.
  */
-function lockHarnesses(lockRead: LockRead): DoctorHarnessReport[] {
+function lockHarnesses(
+  lockRead: LockRead,
+  rootDir: string,
+): DoctorHarnessReport[] {
   return buildHarnessBridges(
     lockRead.status === 'current' ? lockRead.artifacts : [],
     detectInstalledHarnesses(),
+    isHomeFolder(rootDir),
   )
 }
 
@@ -1394,14 +1457,15 @@ function buildDoctorReport(
     const listed = list({ configPath: resolved })
 
     sources = listed?.sources ?? lockSources(lockRead)
-    harnesses = listed?.harnesses ?? lockHarnesses(lockRead)
+    harnesses =
+      listed?.harnesses ?? lockHarnesses(lockRead, path.dirname(resolved))
   } catch (error) {
     // The dry-run generate that `list` runs threw (an invalid config raises a
     // UserFacingError). Fall back to the lock's own resolved sources and its
     // recorded bridges so the report stays complete, and capture the failure rather than letting
     // it escape and leave stdout empty.
     sources = lockSources(lockRead)
-    harnesses = lockHarnesses(lockRead)
+    harnesses = lockHarnesses(lockRead, path.dirname(resolved))
     reportError = error instanceof Error ? error.message : String(error)
   }
 

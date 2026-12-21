@@ -934,6 +934,26 @@ test('doctor accepts valid user-owned remote mcpServers URL and header shapes', 
   expect(text).not.toContain('malformed user-owned MCP artifact .mcp.json')
 })
 
+test('doctor reports a skills folder occupying the bridge path instead of calling it missing', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: [] },
+      harnesses: { 'claude-code': 'enabled' },
+    },
+  })
+
+  fs.mkdirSync('/workspace/.claude/skills/installed-skill', { recursive: true })
+
+  const { diagnostics: diags } = runVerify(configPath)
+  const codes = diags
+    .filter((d) => d.source === '.claude/skills')
+    .map((d) => d.code)
+
+  expect(codes).toContain('bridge-skills-occupied')
+  expect(codes).not.toContain('bridge-skills-missing')
+})
+
 test('doctor reports owned artifacts from every surface through one ledger', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {

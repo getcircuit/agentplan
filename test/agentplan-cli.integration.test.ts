@@ -5,6 +5,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import {
+  makeHome,
+  runDiscovering,
+  writeHomeConfig,
+} from './utils/home-fixtures.ts'
+
 const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
 const agentplanCliPath = path.join(workspaceRoot, 'cli.ts')
 const tempRoots: string[] = []
@@ -1388,5 +1394,106 @@ describe('doctor and the skills commands hold the generate contract', () => {
       expect(runAgentplanCli(['generate'], root).status).toBe(1)
       expect(runAgentplanCli(args, root).status).toBe(1)
     })
+  })
+})
+
+describe('config discovery in real layouts', () => {
+  test('generate in a Git repo inside a workspace folder builds the workspace from the team base and personal notes', () => {
+    const home = makeHome()
+    const workspace = path.join(home, 'projects', 'workspace')
+    const childRepo = path.join(workspace, 'web-app')
+
+    fs.mkdirSync(path.join(workspace, '.team'), { recursive: true })
+    fs.mkdirSync(path.join(childRepo, '.git'), { recursive: true })
+    fs.writeFileSync(path.join(workspace, '.team', 'rules.md'), 'Team rule.\n')
+    fs.writeFileSync(path.join(workspace, 'AGENTS.user.md'), 'My note.\n')
+    fs.writeFileSync(
+      path.join(workspace, '.team', 'base.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['.team/rules.md', 'AGENTS.user.md'] },
+      }),
+    )
+    fs.writeFileSync(
+      path.join(workspace, 'agentplan.jsonc'),
+      JSON.stringify({
+        extends: '.team/base.jsonc',
+        harnesses: { 'claude-code': 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], childRepo, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(fs.existsSync(path.join(childRepo, 'agentplan.jsonc'))).toBe(false)
+
+    const agentsMd = fs.readFileSync(path.join(workspace, 'AGENTS.md'), 'utf8')
+
+    expect(agentsMd).toContain('Team rule.')
+    expect(agentsMd).toContain('My note.')
+    expect(fs.readFileSync(path.join(workspace, 'CLAUDE.md'), 'utf8')).toBe(
+      agentsMd,
+    )
+  })
+
+  test('the README recipe puts the team rules, then personal notes, into every enabled agent file', () => {
+    const home = makeHome()
+    const project = path.join(home, 'projects', 'app')
+
+    fs.mkdirSync(path.join(project, 'team'), { recursive: true })
+    fs.mkdirSync(path.join(project, '.git'))
+    fs.mkdirSync(path.join(home, 'ai'))
+    fs.writeFileSync(path.join(project, 'team', 'rules.md'), 'Team rule.\n')
+    fs.writeFileSync(path.join(home, 'ai', 'this-project.md'), 'My note.\n')
+    fs.writeFileSync(
+      path.join(project, 'team', 'agentplan.base.jsonc'),
+      JSON.stringify({ sources: { instructions: ['team/rules.md'] } }),
+    )
+    fs.writeFileSync(
+      path.join(project, 'agentplan.jsonc'),
+      JSON.stringify({
+        extends: 'team/agentplan.base.jsonc',
+        sources: { instructions: ['~/ai/this-project.md'] },
+        harnesses: { 'claude-code': 'enabled', codex: 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], project, home)
+
+    expect(result.status, result.stderr).toBe(0)
+
+    const agentsMd = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')
+
+    expect(agentsMd.indexOf('Team rule.')).toBeGreaterThan(-1)
+    expect(agentsMd.indexOf('My note.')).toBeGreaterThan(
+      agentsMd.indexOf('Team rule.'),
+    )
+    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe(
+      agentsMd,
+    )
+  })
+
+  test('clean in an unconfigured project under home leaves the home outputs alone', () => {
+    const home = makeHome()
+    const project = path.join(home, 'projects', 'app')
+
+    fs.mkdirSync(project, { recursive: true })
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    writeHomeConfig(home, {
+      sources: { instructions: ['rules.md'] },
+      harnesses: { 'claude-code': 'enabled' },
+    })
+
+    expect(runDiscovering(['generate', '--text'], home, home).status).toBe(0)
+    expect(fs.existsSync(path.join(home, '.claude', 'CLAUDE.md'))).toBe(true)
+
+    const result = runDiscovering(['clean', '--text'], project, home)
+
+    // Config first, like generate, list and doctor.
+    expect(result.stdout.split('\n')[0]).toBe(
+      `Config: ${path.join(project, 'agentplan.jsonc')}`,
+    )
+    expect(result.stdout).toContain('Nothing to clean')
+    expect(fs.existsSync(path.join(home, '.claude', 'CLAUDE.md'))).toBe(true)
+    expect(fs.existsSync(path.join(home, 'agentplan.lock.json'))).toBe(true)
   })
 })

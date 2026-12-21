@@ -5,7 +5,8 @@ import path from 'node:path'
 import { GENERATED_HEADER } from './instructions.ts'
 import {
   HARNESSES,
-  harnessNeedsBridge,
+  harnessLabel,
+  homeInstructionPathOf,
   instructionSurfaces,
   skillsSurfaces,
 } from './agents/index.ts'
@@ -13,13 +14,18 @@ import type { Harness, HarnessDetection, HarnessId } from './agents/contract.ts'
 import { emptyOperations } from './artifacts/materialize.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
-import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
+import {
+  CANONICAL_INSTRUCTIONS_ID,
+  homeInstructionLedgerId,
+  instructionLedgerId,
+} from './artifacts/instruction-ledger.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
-import { warning as diagWarning } from './diagnostics.ts'
+import { notice, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveHarnessGate } from './gate.ts'
 import type { GateSource, HarnessPreference } from './gate.ts'
 import { hashText } from './validation.ts'
+import { isCaseInsensitiveFilesystem, isHomeFolder } from './paths.ts'
 
 // The user's home directory is fixed for the process lifetime, so resolve it
 // once instead of per detection probe (detection runs across every harness, and
@@ -135,18 +141,14 @@ type HarnessSkillsBridge = {
  */
 type HarnessBridges = {
   instructions: HarnessInstructionBridge[]
+  /**
+   * The instruction files a config in the home folder writes instead, with
+   * paths relative to the home folder.
+   */
+  homeInstructions: HarnessInstructionBridge[]
   skills: HarnessSkillsBridge[]
   /** How to detect this harness is installed on the system. */
   detect: () => boolean
-}
-
-/**
- * The ledger id for an instruction bridge surface. Derived from the surface's
- * own `surfaceId`, decoupled from the adapter id so one adapter can own several
- * instruction bridges.
- */
-function instructionLedgerId(surfaceId: string): string {
-  return `instructions:${surfaceId}`
 }
 
 /**
@@ -157,20 +159,27 @@ function skillsLedgerId(surfaceId: string): string {
 }
 
 /**
- * Registry of supported harness surfaces, bridge paths, and auto-detection
- * rules. Keyed by HarnessId for every harness that owns a bridge surface (an
- * instruction bridge or a skills bridge); the same key the root `harnesses` gate
- * and the MCP planner use.
+ * Each harness's instruction files and skills links, with how to detect it,
+ * keyed by HarnessId like the root `harnesses` gate and the MCP planner. Every
+ * harness has an entry; one that reads the shared AGENTS.md and the shared
+ * skills folder, such as Codex in a project, has empty `instructions` and
+ * `skills`, and Cursor also has empty `homeInstructions`.
  */
 function projectHarnessBridges(
   harnesses: readonly Harness[],
 ): Record<string, HarnessBridges> {
   return Object.fromEntries(
     harnesses.flatMap((harness) => {
-      if (!harnessNeedsBridge(harness)) {
-        return []
-      }
-
+      const homeInstructions = instructionSurfaces(harness).flatMap((surface) =>
+        surface.homePath === null
+          ? []
+          : [
+              {
+                ledgerId: homeInstructionLedgerId(surface.surfaceId),
+                path: surface.homePath,
+              },
+            ],
+      )
       const skills = skillsSurfaces(harness)
       const bridgeInstructionSurfaces = instructionSurfaces(harness).filter(
         (surface) => surface.path !== 'AGENTS.md',
@@ -184,6 +193,7 @@ function projectHarnessBridges(
               ledgerId: instructionLedgerId(surface.surfaceId),
               path: surface.path,
             })),
+            homeInstructions,
             skills: skills.map((surface) => ({
               ledgerId: skillsLedgerId(surface.surfaceId),
               path: surface.path,
@@ -218,10 +228,11 @@ function gateReason(source: GateSource): HarnessResolution['reason'] {
 }
 
 /**
- * Resolves which harness bridges are active from the unified root `harnesses`
- * gate and the detected-harness set. A bridge has no intrinsic precondition, so
- * it is active exactly when its harness's gate is enabled. An explicit `harnesses` entry reports reason "config"; a
- * harness following detection reports "detected" or "undetected".
+ * Resolves which harnesses are active from the root `harnesses` gate and the
+ * detected-harness set, one entry per registered harness. A harness is active
+ * exactly when its gate is enabled; its instruction files and skills links
+ * follow. An explicit `harnesses` entry reports reason "config"; a harness
+ * following detection reports "detected" or "undetected".
  */
 function resolveHarnesses(
   harnesses: Record<string, HarnessPreference>,
@@ -230,10 +241,6 @@ function resolveHarnesses(
   const result: Record<string, HarnessResolution> = {}
 
   for (const harness of HARNESSES) {
-    if (!harnessNeedsBridge(harness)) {
-      continue
-    }
-
     const gate = resolveHarnessGate(
       harness.id,
       harnesses,
@@ -321,43 +328,41 @@ function planHarnessArtifacts({
   const previousById = new Map(
     previousArtifacts.map((entry) => [entry.id, entry]),
   )
-
-  planInstructionCopy({
-    active: true,
-    dryRun,
-    agentsContent: canonicalContent,
-    ownership: instructionOwnership,
-    ledgerId: CANONICAL_INSTRUCTIONS_ID,
-    operations,
-    previous: previousById.get(CANONICAL_INSTRUCTIONS_ID),
-    trustsGeneratedHeader,
-    relativePath: 'AGENTS.md',
+  const instructionFiles = planInstructionFiles({
     rootDir,
-    diagnostics,
+    canonicalContent,
+    instructionContentByHarness,
+    harnesses,
   })
 
+  diagnostics.push(...instructionFiles.diagnostics)
+
+  for (const file of instructionFiles.files) {
+    planInstructionCopy({
+      active: file.active,
+      dryRun,
+      agentsContent: file.content,
+      ownership: instructionOwnership,
+      ledgerId: file.ledgerId,
+      operations,
+      previous:
+        previousById.get(file.ledgerId) ??
+        (file.bridge
+          ? harnessFileClaim(
+              previousArtifacts,
+              file.bridge,
+              isCaseInsensitiveFilesystem(rootDir),
+            )
+          : undefined),
+      trustsGeneratedHeader,
+      relativePath: file.relativePath,
+      rootDir,
+      diagnostics,
+    })
+  }
+
   for (const [name, resolution] of Object.entries(harnesses)) {
-    const surface = HARNESS_BRIDGES[name]
-
-    if (!surface) continue
-
-    for (const bridge of surface.instructions) {
-      planInstructionCopy({
-        active: resolution.active,
-        dryRun,
-        agentsContent: instructionContentByHarness[name as HarnessId],
-        ownership: instructionOwnership,
-        ledgerId: bridge.ledgerId,
-        operations,
-        previous: previousById.get(bridge.ledgerId),
-        trustsGeneratedHeader,
-        relativePath: bridge.path,
-        rootDir,
-        diagnostics,
-      })
-    }
-
-    for (const bridge of surface.skills) {
+    for (const bridge of HARNESS_BRIDGES[name].skills) {
       planSkillsBridge({
         active: resolution.active,
         ledger,
@@ -367,11 +372,316 @@ function planHarnessArtifacts({
         relativePath: bridge.path,
         rootDir,
         target: bridge.target,
+        diagnostics,
       })
     }
   }
 
   return { operations, ledger, diagnostics, instructionOwnership }
+}
+
+/**
+ * One instruction file a config plans: whether it should exist and the text it
+ * holds. `bridge` is set for a home config's own home files, which may take
+ * over a copy an old `sources.harnessFiles` entry made there.
+ */
+type InstructionFileTarget = {
+  ledgerId: string
+  relativePath: string
+  active: boolean
+  content: string
+  bridge: HarnessInstructionBridge | null
+}
+
+/**
+ * Which instruction files a config keeps and what each holds: AGENTS.md and
+ * every agent's instruction files, active or not, so inactive ones are removed.
+ * Generate writes from this and doctor checks the lock against it, so both
+ * agree on the text of a file that a home link reads.
+ *
+ * A config in the home folder writes each agent's home instruction file. No
+ * agent reads a shared home AGENTS.md, so the project files are inactive there,
+ * unless a home link reads them ({@link homeLinkedFilePlan}).
+ */
+function planInstructionFiles({
+  rootDir,
+  canonicalContent,
+  instructionContentByHarness,
+  harnesses,
+}: {
+  rootDir: string
+  canonicalContent: string
+  instructionContentByHarness: Record<HarnessId, string>
+  harnesses: Record<string, HarnessResolution>
+}): { files: InstructionFileTarget[]; diagnostics: Diagnostic[] } {
+  const diagnostics: Diagnostic[] = []
+  const atHome = isHomeFolder(rootDir)
+  const caseInsensitive = atHome && isCaseInsensitiveFilesystem(rootDir)
+  const homeReadersByTarget = atHome
+    ? homeLinkReaders(rootDir, harnesses, caseInsensitive)
+    : new Map<string, HomeLinkReader[]>()
+  // Whether to keep a file and its text. `owner` is the agent the file
+  // belongs to when that agent is active here, or null.
+  const linkedFile = (
+    relativePath: string,
+    owner: HarnessId | null,
+    ownerContent: string,
+  ): { active: boolean; content: string } => {
+    const readers = atHome
+      ? (homeReadersByTarget.get(
+          fileKey(
+            realPathOfFile(path.join(rootDir, relativePath)),
+            caseInsensitive,
+          ),
+        ) ?? [])
+      : []
+    const plan = homeLinkedFilePlan({
+      relativePath,
+      owner,
+      readers,
+      contentFor: (harnessId) => instructionContentByHarness[harnessId],
+      sharedContent: canonicalContent,
+    })
+
+    diagnostics.push(...plan.diagnostics)
+
+    return {
+      active: owner !== null || readers.length > 0,
+      content: plan.content ?? ownerContent,
+    }
+  }
+  const agentsFile = atHome
+    ? linkedFile('AGENTS.md', null, canonicalContent)
+    : { active: true, content: canonicalContent }
+  const files: InstructionFileTarget[] = [
+    {
+      ledgerId: CANONICAL_INSTRUCTIONS_ID,
+      relativePath: 'AGENTS.md',
+      ...agentsFile,
+      bridge: null,
+    },
+  ]
+
+  for (const [name, resolution] of Object.entries(harnesses)) {
+    const surface = HARNESS_BRIDGES[name]
+
+    if (atHome && resolution.active && surface.homeInstructions.length === 0) {
+      diagnostics.push(homeInstructionsNoneNotice(name))
+    }
+
+    const homeBridges = new Set(surface.homeInstructions)
+
+    for (const bridge of [...surface.instructions, ...homeBridges]) {
+      // Home files belong to a home config, the others to a project config.
+      const belongsHere = atHome === homeBridges.has(bridge)
+      const owner =
+        resolution.active && belongsHere ? (name as HarnessId) : null
+      // Another agent's link may keep the file even when its own agent is
+      // disabled or the file belongs to a project config.
+      const file = linkedFile(
+        bridge.path,
+        owner,
+        instructionContentByHarness[name as HarnessId],
+      )
+
+      files.push({
+        ledgerId: bridge.ledgerId,
+        relativePath: bridge.path,
+        ...file,
+        bridge: atHome && homeBridges.has(bridge) ? bridge : null,
+      })
+    }
+  }
+
+  return { files, diagnostics }
+}
+
+/**
+ * A `sources.harnessFiles` record for a home instruction file, recast as that
+ * file's claim. A home config may no longer copy a harness file there, so the
+ * home instruction file takes the file over in the same run instead of treating
+ * it as the user's.
+ */
+function harnessFileClaim(
+  previousArtifacts: OwnedArtifact[],
+  bridge: HarnessInstructionBridge,
+  caseInsensitive: boolean,
+): OwnedArtifact | undefined {
+  const record = previousArtifacts.find(
+    (entry) =>
+      entry.kind === 'harness-file' &&
+      homeInstructionPathOf(entry.path, caseInsensitive) === bridge.path,
+  )
+
+  if (record?.kind !== 'harness-file') return undefined
+
+  return {
+    id: bridge.ledgerId,
+    kind: 'file',
+    path: bridge.path,
+    contentHash: record.contentHash,
+  }
+}
+
+/**
+ * An active agent that reads another file through the user's own link at its
+ * home instruction path, such as Codex through ~/.codex/AGENTS.md linking to
+ * ~/AGENTS.md. `linkPath` is home-relative.
+ */
+type HomeLinkReader = { harnessId: HarnessId; linkPath: string }
+
+/**
+ * Maps each file that a user's own link at an active home instruction path
+ * points to, by its real path, to every agent reading it that way. agentplan
+ * leaves such links alone, so the files they read must be kept and filled.
+ */
+function homeLinkReaders(
+  rootDir: string,
+  harnesses: Record<string, HarnessResolution>,
+  caseInsensitive: boolean,
+): Map<string, HomeLinkReader[]> {
+  const readers = new Map<string, HomeLinkReader[]>()
+
+  for (const [name, resolution] of Object.entries(harnesses)) {
+    if (!resolution.active) continue
+
+    for (const bridge of HARNESS_BRIDGES[name].homeInstructions) {
+      const linkPath = path.join(rootDir, bridge.path)
+
+      if (readLinkTargetIfPresent(linkPath) === null) continue
+
+      const key = fileKey(linkChainEnd(linkPath), caseInsensitive)
+      const reader = { harnessId: name as HarnessId, linkPath: bridge.path }
+
+      readers.set(key, [...(readers.get(key) ?? []), reader])
+    }
+  }
+
+  return readers
+}
+
+/**
+ * Which text a file read through home links gets, and what to tell the user.
+ * The file's own active agent decides its text. Without one, the readers'
+ * text goes in when they all need the same, and only the shared text when
+ * they differ. Every reader that ends up with text other than its own gets a
+ * warning, since a link cannot give two agents different text.
+ *
+ * Example: Claude Code disabled and ~/.codex/AGENTS.md linking to
+ * ~/.claude/CLAUDE.md keeps that file with Codex's text. With Claude Code
+ * enabled the file keeps Claude Code's text, and Codex is warned when that
+ * differs from its own.
+ *
+ * `content` is null when nothing reads the file through a link, so its own
+ * agent's text applies as usual.
+ */
+function homeLinkedFilePlan({
+  relativePath,
+  owner,
+  readers,
+  contentFor,
+  sharedContent,
+}: {
+  relativePath: string
+  owner: HarnessId | null
+  readers: HomeLinkReader[]
+  contentFor: (harnessId: HarnessId) => string
+  sharedContent: string
+}): { content: string | null; diagnostics: Diagnostic[] } {
+  if (readers.length === 0) return { content: null, diagnostics: [] }
+
+  const diagnostics: Diagnostic[] = []
+  const readerContents = new Set(
+    readers.map((reader) => contentFor(reader.harnessId)),
+  )
+  let content: string
+
+  if (owner !== null) {
+    content = contentFor(owner)
+  } else {
+    // A file kept only for links: say so, since agentplan would remove it.
+    for (const reader of readers) {
+      diagnostics.push(
+        notice(
+          'home-instructions-linked',
+          `${reader.linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it. To have agentplan write ${reader.linkPath} itself, remove the link and run agentplan generate.`,
+        ),
+      )
+    }
+    content = readerContents.size === 1 ? [...readerContents][0] : sharedContent
+  }
+
+  const holder =
+    owner !== null
+      ? `${harnessLabel(owner)}'s instructions`
+      : 'only the text every agent gets'
+
+  for (const reader of readers) {
+    if (contentFor(reader.harnessId) === content) continue
+
+    diagnostics.push(
+      diagWarning(
+        'home-instructions-link-mismatch',
+        `${harnessLabel(reader.harnessId)} reads ${relativePath} through the link at ${reader.linkPath}, but that file holds ${holder}, not ${harnessLabel(reader.harnessId)}'s. To give ${harnessLabel(reader.harnessId)} its own, remove the link and run agentplan generate.`,
+      ),
+    )
+  }
+
+  return { content, diagnostics }
+}
+
+/**
+ * The file at the end of a chain of links, such as ~/.codex/AGENTS.md to
+ * ~/.agents/AGENTS.md to ~/AGENTS.md. The chain is followed even when its last
+ * file is missing; a cycle stops after a fixed number of steps.
+ */
+function linkChainEnd(linkPath: string): string {
+  try {
+    return fs.realpathSync(linkPath)
+  } catch {
+    let current = linkPath
+
+    for (let step = 0; step < 40; step += 1) {
+      const target = readLinkTargetIfPresent(current)
+
+      if (target === null) break
+      current = path.resolve(path.dirname(current), target)
+    }
+
+    return realPathOfFile(current)
+  }
+}
+
+/** A path as the file system compares it: lower case when it ignores case. */
+function fileKey(filePath: string, caseInsensitive: boolean): string {
+  return caseInsensitive ? filePath.toLowerCase() : filePath
+}
+
+/**
+ * The real path of a file whose folder exists, even when the file itself does
+ * not, so a link and the path it names compare equal.
+ */
+function realPathOfFile(filePath: string): string {
+  try {
+    return path.join(
+      fs.realpathSync(path.dirname(filePath)),
+      path.basename(filePath),
+    )
+  } catch {
+    return filePath
+  }
+}
+
+/**
+ * The notice for an enabled agent with no user-level instruction file on disk,
+ * such as Cursor, which keeps user rules in its settings screen. A config in
+ * the home folder writes no instructions for it.
+ */
+function homeInstructionsNoneNotice(harnessId: string): Diagnostic {
+  return notice(
+    'home-instructions-none',
+    `${harnessLabel(harnessId)} has no user-level instruction file on disk, so this config writes no instructions for it.`,
+  )
 }
 
 /**
@@ -545,8 +855,32 @@ function planInstructionCopy({
   })
 }
 
+/**
+ * Warns that a skills bridge path holds something agentplan did not create: a
+ * folder, a file, or a symlink it cannot prove it made. agentplan leaves it
+ * alone. The agent reads whatever is there, which may not be the generated
+ * skills.
+ */
+function occupiedSkillsBridgeWarning(
+  relativePath: string,
+  target: string,
+): Diagnostic {
+  return diagWarning(
+    'bridge-skills-occupied',
+    `${relativePath} is not agentplan's link to ${target}, so agentplan left it alone`,
+    {
+      source: relativePath,
+      fix: {
+        kind: 'note',
+        text: `For agentplan to manage this link, move anything you keep in ${relativePath} into a skill source, remove it, then run agentplan generate.`,
+      },
+    },
+  )
+}
+
 function planSkillsBridge({
   active,
+  diagnostics,
   ledger,
   ledgerId,
   operations,
@@ -556,6 +890,7 @@ function planSkillsBridge({
   target,
 }: {
   active: boolean
+  diagnostics: Diagnostic[]
   ledger: OwnedArtifact[]
   ledgerId: string
   operations: ArtifactOperations
@@ -586,11 +921,15 @@ function planSkillsBridge({
 
     if (currentTarget === null && fs.existsSync(absolutePath)) {
       // A non-symlink occupying the bridge path is the user's.
+      diagnostics.push(occupiedSkillsBridgeWarning(relativePath, target))
+
       return
     }
 
     if (currentTarget !== null && !acceptedTargets.includes(currentTarget)) {
       // A symlink the user pointed somewhere else stays theirs.
+      diagnostics.push(occupiedSkillsBridgeWarning(relativePath, target))
+
       return
     }
 
@@ -634,12 +973,16 @@ function readLinkTargetIfPresent(absolutePath: string): string | null {
 
 export {
   HARNESS_BRIDGES,
+  occupiedSkillsBridgeWarning,
+  readLinkTargetIfPresent,
   gateReason,
   type HarnessResolution,
+  type InstructionFileTarget,
   type StaleHarnessConfigPath,
   detectStaleHarnessConfigPaths,
   isHarnessInstalled,
   planHarnessArtifacts,
+  planInstructionFiles,
   preservedBridgeWarning,
   projectHarnessBridges,
   resolveHarnesses,

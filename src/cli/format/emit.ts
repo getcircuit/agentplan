@@ -22,6 +22,60 @@ import type { GenerateReportData } from '../../generate-workspace.ts'
 import type { CleanResult } from '../../clean.ts'
 
 /**
+ * What a first `generate` with no config did: the starter files it wrote, or
+ * would write on a dry run, and the facts the next-step text needs.
+ */
+export type StarterConfigReport = {
+  configPath: string
+  dryRun: boolean
+  files: string[]
+  /** The command to run after editing the config, eg. `agentplan generate`. */
+  nextCommand: string
+  /** Whether a hand-written AGENTS.md sits beside the new config. */
+  hasAgentsMd: boolean
+}
+
+/**
+ * Prints the starter report and returns exit code 0. JSON carries
+ * `starter: true` so scripts can tell this run from a full generate; text says
+ * what was written and what to do next.
+ */
+export function emitStarterConfigReport(
+  report: StarterConfigReport,
+  format: 'json' | 'text' | undefined,
+): number {
+  const { configPath, dryRun, files, nextCommand, hasAgentsMd } = report
+
+  if (format === 'json') {
+    console.log(
+      JSON.stringify({ configPath, starter: true, dryRun, files }, null, 2),
+    )
+
+    return 0
+  }
+
+  const configName = path.basename(configPath)
+  const lines = [
+    dryRun
+      ? `Would create ${configName} and its schema. No files were written.`
+      : `Created ${configName} and its schema. Nothing else was generated.`,
+    `Config: ${configPath}`,
+    '',
+    `Next: list your instruction files in sources.instructions in ${configName}, then run ${nextCommand} again.`,
+  ]
+
+  if (hasAgentsMd) {
+    lines.push(
+      "Your AGENTS.md stays as it is. To build from it, rename it (for example to rules.md) and list that name; agentplan then writes each agent's instruction file from it.",
+    )
+  }
+
+  console.log(lines.join('\n'))
+
+  return 0
+}
+
+/**
  * Resolves the effective output format: an explicit `--json`/`--text` wins,
  * otherwise text on a TTY and json when piped. This is the single auto-detect
  * rule the list and skills views share.
@@ -157,6 +211,7 @@ export function emitCleanReport(
       ),
     )
   } else {
+    console.log(`Config: ${path.resolve(configPath)}`)
     console.log(formatCleanReportText(result))
   }
 

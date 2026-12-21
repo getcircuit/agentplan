@@ -3,18 +3,57 @@ import * as v from './vendor/valibot.mjs'
 import {
   HARNESSES,
   HARNESS_IDS,
-  harnessBridgeInstructionPaths,
+  instructionFilesAt,
   isHarnessId,
+  ownInstructionFileHarnesses,
 } from './agents/index.ts'
+import type { HarnessId } from './agents/contract.ts'
 import { closedObject, selectedUnion } from './json-shapes.ts'
 import { isRecord } from './validation.ts'
 
 const instructionPatternKeys = ['include', 'exclude'] as const
 
-/** Only harnesses with a dedicated instruction file can be selected. */
-const instructionBridgeHarnesses = HARNESSES.filter(
-  (harness) => harnessBridgeInstructionPaths(harness).length > 0,
-).map((harness) => harness.id)
+/**
+ * The harnesses the schema lets a source name: those with an instruction file
+ * of their own in a project or at home. Generate then checks the config's own
+ * location, since the schema cannot see it.
+ */
+const instructionBridgeHarnesses = HARNESS_IDS.filter(
+  (harnessId) =>
+    ownInstructionFileHarnesses(false).includes(harnessId) ||
+    ownInstructionFileHarnesses(true).includes(harnessId),
+)
+
+/**
+ * Why a `harnesses` list may not name each of these harnesses for a config in
+ * a project or in the home folder, one sentence per refused harness. A harness
+ * may be named only where its own instruction file is not an AGENTS.md, which
+ * other agents share or link to. The schema cannot see the config's location,
+ * so generate, doctor and the dashboard's edit call this.
+ *
+ * Example: `["copilot"]` in a project gives "copilot reads an AGENTS.md in a
+ * project, …"; at home it gives nothing, since Copilot reads
+ * ~/.copilot/copilot-instructions.md there.
+ */
+function scopedHarnessRefusals(
+  harnesses: HarnessId[],
+  atHome: boolean,
+): string[] {
+  const allowed = ownInstructionFileHarnesses(atHome)
+  const place = atHome ? 'in the home folder' : 'in a project'
+
+  return harnesses
+    .filter((harnessId) => !allowed.includes(harnessId))
+    .map((harnessId) => {
+      const harness = HARNESSES.find((candidate) => candidate.id === harnessId)
+      const reason =
+        harness && instructionFilesAt(harness, atHome).length > 0
+          ? `reads an AGENTS.md ${place}, which other agents share or link to`
+          : `has no instruction file ${place}`
+
+      return `${harnessId} ${reason}, so text for ${harnessId} alone cannot reach it. Harnesses you can name here: ${allowed.join(', ')}.`
+    })
+}
 
 /**
  * The `expected` value of an issue for a bridge listed twice. Mappers tell it
@@ -152,5 +191,6 @@ export {
   instructionEntriesSchema,
   instructionPatterns,
   instructionBridgeHarnesses,
+  scopedHarnessRefusals,
   instructionBridgesSchema,
 }

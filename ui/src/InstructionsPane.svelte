@@ -75,7 +75,9 @@
 {#if config}
   <PaneHeader
     title="Instruction patterns"
-    description="Instruction outputs are assembled from these patterns in order. Sources without harnesses feed AGENTS.md; sources with harnesses feed only those harnesses' own instruction files."
+    description={config.atHome
+      ? "Instruction outputs are assembled from these patterns in order. Sources without harnesses feed every agent's user-level instruction file, such as ~/.codex/AGENTS.md; sources with harnesses feed only those agents' files."
+      : "Instruction outputs are assembled from these patterns in order. Sources without harnesses feed AGENTS.md; sources with harnesses feed only those harnesses' own instruction files."}
   />
 
   <MasterDetail selected={selectedSource != null} onBack={() => store.clearSelection('instructions')}>
@@ -84,7 +86,8 @@
         <div class="placeholder">
           <p>
             No instruction patterns declared. Add a glob or path to compose
-            AGENTS.md from your own markdown.
+            {config.atHome ? "each agent's user-level instruction file" : 'AGENTS.md'}
+            from your own markdown.
           </p>
         </div>
       {:else}

@@ -133,6 +133,11 @@ export function appendHarnessesSection(
     return
   }
 
+  if (result.harnesses.some((entry) => entry.homeInstructions !== null)) {
+    appendHomeHarnessLines(lines, result)
+    return
+  }
+
   lines.push(
     stdoutColor(
       'Harnesses: a bridge is a per-harness copy of AGENTS.md or link to .agents/skills; the others read AGENTS.md directly.',
@@ -146,6 +151,38 @@ export function appendHarnessesSection(
 
   if (native.length > 0) {
     lines.push(`${stdoutColor('Native:', 'bold')} ${native.join(', ')}`)
+  }
+}
+
+/**
+ * Renders the harnesses block for a config in the home folder, where each
+ * harness reads its own user-level instruction file instead of AGENTS.md.
+ */
+function appendHomeHarnessLines(lines: string[], result: ListResult): void {
+  const withFile = result.harnesses
+    .filter((entry) => entry.homeInstructions !== 'none')
+    .map(harnessEntryText)
+  const withoutFile = result.harnesses
+    .filter((entry) => entry.homeInstructions === 'none')
+    .map(harnessEntryText)
+
+  lines.push(
+    stdoutColor(
+      'Harnesses: at home each harness reads its own user-level instruction file, such as ~/.codex/AGENTS.md.',
+      'dim',
+    ),
+  )
+
+  if (withFile.length > 0) {
+    lines.push(
+      `${stdoutColor('User-level file:', 'bold')} ${withFile.join(', ')}`,
+    )
+  }
+
+  if (withoutFile.length > 0) {
+    lines.push(
+      `${stdoutColor('No file on disk:', 'bold')} ${withoutFile.join(', ')}`,
+    )
   }
 }
 

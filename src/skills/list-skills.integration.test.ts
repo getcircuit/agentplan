@@ -5,7 +5,7 @@ import realFs from 'node:fs'
 import os from 'node:os'
 import realPath from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import { listSkills } from './list-skills.ts'
 
@@ -875,4 +875,30 @@ test('reports a proxied skill whose runtime slot still holds a copied package as
   expect(result!.problems.map((problem) => problem.message)).toContain(
     `missing or stale runtime skill: .agents/skills/${runtimeName}`,
   )
+})
+
+test('a home folder config lists no unmanaged home skills, and a project config does', () => {
+  const home = makeTempWorkspace()
+  const project = realPath.join(home, 'projects', 'app')
+
+  realFs.mkdirSync(realPath.join(home, '.agents/skills/installed-elsewhere'), {
+    recursive: true,
+  })
+  realFs.mkdirSync(project, { recursive: true })
+  realFs.writeFileSync(realPath.join(project, 'agentplan.jsonc'), '{}\n')
+
+  const homedir = vi.spyOn(os, 'homedir').mockReturnValue(home)
+
+  try {
+    expect(
+      listSkills({ configPath: realPath.join(home, 'agentplan.jsonc') })
+        ?.globalSkills,
+    ).toEqual([])
+    expect(
+      listSkills({ configPath: realPath.join(project, 'agentplan.jsonc') })
+        ?.globalSkills,
+    ).toContain('installed-elsewhere')
+  } finally {
+    homedir.mockRestore()
+  }
 })

@@ -80,7 +80,13 @@
 
 <div class="body">
   {#if source.harnesses}
-    <p class="muted">Feeds only the {source.harnesses.join(', ')} instruction files, not AGENTS.md.</p>
+    <p class="muted">
+      {#if store.config?.atHome}
+        Feeds only the {source.harnesses.join(', ')} user-level instruction files.
+      {:else}
+        Feeds only the {source.harnesses.join(', ')} instruction files, not AGENTS.md.
+      {/if}
+    </p>
   {/if}
   {#if matched.length === 0}
     <p class="muted">This pattern contributes no content right now.</p>

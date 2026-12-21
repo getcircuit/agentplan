@@ -30,6 +30,7 @@ import path from 'node:path'
 import { HARNESSES, customAgentsSurfaces } from './agents/index.ts'
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
 import type { LabeledCandidate } from './source-output-guard.ts'
+import { isHomeFolder } from './paths.ts'
 import { candidateDir } from './source-output-guard.ts'
 
 /**
@@ -41,6 +42,7 @@ import { candidateDir } from './source-output-guard.ts'
  */
 function materializedOutputs(rootDir: string): LabeledCandidate[] {
   const resolvedRoot = path.resolve(rootDir)
+  const atHome = isHomeFolder(rootDir)
   const labels = new Set<string>()
   const outputs: LabeledCandidate[] = []
 
@@ -70,6 +72,8 @@ function materializedOutputs(rootDir: string): LabeledCandidate[] {
     for (const surface of harness.surfaces) {
       if (surface.kind === 'instruction') {
         add(surface.path)
+        // A config in the home folder writes the home file too.
+        if (atHome && surface.homePath !== null) add(surface.homePath)
       } else if (surface.kind === 'skills') {
         add(surface.path)
       } else if (surface.kind === 'mcp') {

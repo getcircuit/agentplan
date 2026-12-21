@@ -64,7 +64,7 @@ flowchart LR
 3. Validate into the canonical model. Errors name the path, for example `mcp["my-server"].command`.
 4. Read the prior lock. A lock with another `schemaVersion` grants no ownership, except that `generate` takes over the records of a 1.x lock.
 5. Plan each surface: instructions, skills, MCP, settings, custom agents and harness files. Planning reads the disk and writes nothing. `--dry-run`, `list` and `doctor` stop here.
-6. Apply. `apply.ts` checks that no two surfaces claim one path, then writes in fixed order: the user config (only when this run created it), MCP and settings entries (one write per file), instructions and bridge links, custom agents, harness files, the skills runtime, the lock, and `agentplan.schema.json`.
+6. Apply. `apply.ts` checks that no two surfaces claim one path, then writes in fixed order: MCP and settings entries (one write per file), instructions and bridge links, custom agents, harness files, the skills runtime, the lock, and `agentplan.schema.json`.
 
 The lock is written after every file it describes. A crash can leave a new file without a claim, but never a claim for a file that was not written.
 

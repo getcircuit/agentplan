@@ -1,6 +1,9 @@
 import path from 'node:path'
 
-import { isContainedRelativePath } from '../paths.ts'
+import {
+  canonicalizeRootRelativePath,
+  isContainedRelativePath,
+} from '../paths.ts'
 import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
 import type {
   Harness,
@@ -172,6 +175,86 @@ function harnessBridgeInstructionPaths(harness: Harness): string[] {
 }
 
 /**
+ * Every home instruction file a config in the home folder writes, relative to
+ * the home folder, such as `.codex/AGENTS.md`.
+ */
+function homeInstructionPaths(): string[] {
+  return HARNESSES.flatMap((harness) =>
+    instructionSurfaces(harness).flatMap((surface) =>
+      surface.homePath === null ? [] : [surface.homePath],
+    ),
+  )
+}
+
+/**
+ * Whether a root-relative path names a home instruction file in any spelling,
+ * such as `./.codex/agents.md` for `.codex/AGENTS.md`. Paths compare
+ * canonical and lowercased, like `reservedPathKey`: macOS and Windows volumes
+ * ignore case, and on a case-sensitive volume the fold only over-matches, which
+ * refuses a harness file there rather than touching a home instruction file.
+ */
+function isHomeInstructionPath(relativePath: string): boolean {
+  const key = (candidate: string) =>
+    canonicalizeRootRelativePath(candidate).toLowerCase()
+
+  return homeInstructionPaths().some(
+    (homePath) => key(homePath) === key(relativePath),
+  )
+}
+
+/**
+ * The home instruction path that a root-relative path names as the same file,
+ * or null. Spellings like `./.codex/AGENTS.md` match; letter case matches only
+ * on a volume that ignores it, since on a case-sensitive volume
+ * `.codex/agents.md` is a different file. Use this, not
+ * {@link isHomeInstructionPath}, where a match hands a file's ownership over.
+ */
+function homeInstructionPathOf(
+  relativePath: string,
+  caseInsensitive: boolean,
+): string | null {
+  const key = (candidate: string) => {
+    const canonical = canonicalizeRootRelativePath(candidate)
+
+    return caseInsensitive ? canonical.toLowerCase() : canonical
+  }
+
+  return (
+    homeInstructionPaths().find(
+      (homePath) => key(homePath) === key(relativePath),
+    ) ?? null
+  )
+}
+
+/**
+ * The harnesses a source may name in `harnesses` for a config in a project or
+ * in the home folder: those whose instruction file there is their own, never
+ * one named AGENTS.md, which other agents may share or link to. In a project
+ * that is Claude Code, Gemini and Junie; at home, Claude Code, Gemini and
+ * Copilot.
+ */
+function ownInstructionFileHarnesses(atHome: boolean): HarnessId[] {
+  return HARNESSES.filter((harness) =>
+    instructionFilesAt(harness, atHome).some(
+      (file) => path.basename(file) !== CANONICAL_AGENTS_FILENAME,
+    ),
+  ).map((harness) => harness.id)
+}
+
+/**
+ * The instruction files a harness reads for a config in a project or in the
+ * home folder, relative to that folder: `path` in a project, `homePath` at
+ * home. Empty for Cursor at home, which keeps user rules in its settings.
+ */
+function instructionFilesAt(harness: Harness, atHome: boolean): string[] {
+  return instructionSurfaces(harness).flatMap((surface) => {
+    const file = atHome ? surface.homePath : surface.path
+
+    return file === null ? [] : [file]
+  })
+}
+
+/**
  * True when agentplan generates a bridge for this harness: a non-canonical
  * instruction bridge, a skills bridge, or both. Harnesses without one read the
  * canonical AGENTS.md and `.agents/skills/` directly.
@@ -231,7 +314,9 @@ function surfaceWritePaths(surface: Surface): string[] {
   // eslint-disable-next-line default-case -- The return type requires every surface kind to be handled.
   switch (surface.kind) {
     case 'instruction':
-      return [surface.path]
+      return surface.homePath === null
+        ? [surface.path]
+        : [surface.path, surface.homePath]
     case 'skills':
       return [surface.path]
     case 'mcp':
@@ -255,8 +340,10 @@ function surfaceWritePaths(surface: Surface): string[] {
  * Detection only: it throws a named error the moment a surface declares an
  * absolute, home-anchored, or `..`-escaping write path, so an unvetted
  * cross-repo write target fails loudly at generate time instead of silently
- * clobbering a file in another repo. All write targets are repo-relative today;
- * a home/absolute artifact path needs the cross-repo ownership design first.
+ * clobbering a file in another repo. Every write target is relative to the
+ * config's folder, `homePath` included: it is written only when that folder is
+ * the home folder. A target outside the config's folder needs its own
+ * ownership design first.
  */
 function assertRegistryWritePathsContained(): void {
   for (const harness of HARNESSES) {
@@ -264,7 +351,7 @@ function assertRegistryWritePathsContained(): void {
       for (const writePath of surfaceWritePaths(surface)) {
         if (!isRepoContainedWritePath(writePath)) {
           throw new Error(
-            `${harness.id} surface declares write path '${writePath}' that escapes the repo root; a home/absolute artifact path needs the cross-repo ownership design before it can ship safely.`,
+            `${harness.id} surface declares write path '${writePath}' that escapes the config's folder; a target outside it needs its own ownership design before it can ship safely.`,
           )
         }
       }
@@ -279,8 +366,12 @@ export {
   assertRegistryWritePathsContained,
   isRepoContainedWritePath,
   surfaceWritePaths,
-  harnessBridgeInstructionPaths,
+  homeInstructionPathOf,
+  instructionFilesAt,
+  isHomeInstructionPath,
+  ownInstructionFileHarnesses,
   harnessLabel,
+  homeInstructionPaths,
   harnessMcpSurfaces,
   harnessNeedsBridge,
   customAgentsSurfaces,

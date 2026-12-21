@@ -46,6 +46,8 @@ type InstructionSource = {
 type InstructionExclusion = {
   pattern: string
   harnesses: HarnessId[] | null
+  /** Config layer that declared the exclusion (`self` or an extends path). */
+  layer: string
 }
 
 /** Canonicalizes an instruction bridge set into registry order. */
@@ -122,7 +124,7 @@ function instructionEntries(
 
     if ('exclude' in entry) {
       for (const pattern of instructionPatterns(entry.exclude) ?? []) {
-        instructionExclusions.push({ pattern, harnesses: bridges })
+        instructionExclusions.push({ pattern, harnesses: bridges, layer })
       }
     } else {
       for (const pattern of instructionPatterns(entry.include) ?? []) {
