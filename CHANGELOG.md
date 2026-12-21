@@ -9,6 +9,13 @@
 
 
 
+
+## 2.1.2
+<sub>2026-12-21</sub>
+
+- *(patch)*
+  `doctor` no longer warns that Codex ignores `~/.codex/config.toml` for a home config, and a settings or MCP write declined because the file is a symbolic link now names the link and its target.
+
 ## 2.1.1
 <sub>2026-12-21</sub>
 
