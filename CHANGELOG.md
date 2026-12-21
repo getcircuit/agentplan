@@ -8,6 +8,13 @@
 
 
 
+
+## 2.1.1
+<sub>2026-12-21</sub>
+
+- *(patch)*
+  TOML files that hold an array spanning several lines, such as the plugin settings the Codex app writes to `~/.codex/config.toml`, no longer block MCP and settings updates.
+
 ## 2.1.0
 <sub>2026-12-21</sub>
 
