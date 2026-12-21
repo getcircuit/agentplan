@@ -394,7 +394,11 @@ function planHarnessArtifacts({
         ownership: instructionOwnership,
         ledgerId: bridge.ledgerId,
         operations,
-        previous: previousById.get(bridge.ledgerId),
+        previous:
+          previousById.get(bridge.ledgerId) ??
+          (homeBridges.has(bridge)
+            ? harnessFileClaim(previousArtifacts, bridge)
+            : undefined),
         trustsGeneratedHeader,
         relativePath: bridge.path,
         rootDir,
@@ -418,6 +422,30 @@ function planHarnessArtifacts({
   }
 
   return { operations, ledger, diagnostics, instructionOwnership }
+}
+
+/**
+ * A `sources.harnessFiles` record for a home instruction file, recast as that
+ * file's claim. A home config may no longer copy a harness file there, so the
+ * home instruction file takes the file over in the same run instead of treating
+ * it as the user's.
+ */
+function harnessFileClaim(
+  previousArtifacts: OwnedArtifact[],
+  bridge: HarnessInstructionBridge,
+): OwnedArtifact | undefined {
+  const record = previousArtifacts.find(
+    (entry) => entry.kind === 'harness-file' && entry.path === bridge.path,
+  )
+
+  if (record?.kind !== 'harness-file') return undefined
+
+  return {
+    id: bridge.ledgerId,
+    kind: 'file',
+    path: bridge.path,
+    contentHash: record.contentHash,
+  }
 }
 
 /**

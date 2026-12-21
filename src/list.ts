@@ -16,7 +16,7 @@ import { gateReason, HARNESS_BRIDGES } from './harnesses.ts'
 import type { HarnessResolution } from './harnesses.ts'
 import { readLock } from './lock.ts'
 import type { ResolvedInstructionSource } from './lock.ts'
-import { siblingGeneratedPath } from './paths.ts'
+import { isHomeFolder, siblingGeneratedPath } from './paths.ts'
 import { listSkills } from './skills/list-skills.ts'
 import type { SkillProblem } from './skills/list-skills.ts'
 
@@ -144,15 +144,17 @@ type ListResult = {
 function buildHarnessBridges(
   artifacts: OwnedArtifact[],
   detectedHarnesses: Set<HarnessId>,
+  atHome: boolean,
 ): HarnessBridgeEntry[] {
   const recordedIds = new Set(artifacts.map((record) => record.id))
 
   return HARNESSES.map((harness) => {
     const bridges = HARNESS_BRIDGES[harness.id]
     const ledgerIds = bridges
-      ? [...bridges.instructions, ...bridges.skills].map(
-          (bridge) => bridge.ledgerId,
-        )
+      ? [
+          ...(atHome ? bridges.homeInstructions : bridges.instructions),
+          ...bridges.skills,
+        ].map((bridge) => bridge.ledgerId)
       : []
     let bridge: BridgeStatus = 'none'
 
@@ -180,16 +182,19 @@ function buildHarnessInventory(
   artifacts: OwnedArtifact[],
   detectedHarnesses: Set<HarnessId>,
   gate: Record<string, HarnessPreference>,
+  atHome: boolean,
 ): HarnessListEntry[] {
-  return buildHarnessBridges(artifacts, detectedHarnesses).map((entry) => {
-    const resolution = resolveHarnessGate(entry.id, gate, entry.detected)
+  return buildHarnessBridges(artifacts, detectedHarnesses, atHome).map(
+    (entry) => {
+      const resolution = resolveHarnessGate(entry.id, gate, entry.detected)
 
-    return {
-      ...entry,
-      enabled: resolution.value === 'enabled',
-      reason: gateReason(resolution.source),
-    }
-  })
+      return {
+        ...entry,
+        enabled: resolution.value === 'enabled',
+        reason: gateReason(resolution.source),
+      }
+    },
+  )
 }
 
 /**
@@ -351,6 +356,7 @@ function list({ configPath }: ListOptions): ListResult | null {
       lock.artifacts,
       detectedHarnesses,
       mcpPlan.harnesses,
+      isHomeFolder(path.dirname(path.resolve(configPath))),
     ),
     mcp: buildMcpListResult(configPath, mcpPlan),
     managedEntries: buildManagedEntries(lock.artifacts),

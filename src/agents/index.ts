@@ -243,7 +243,9 @@ function surfaceWritePaths(surface: Surface): string[] {
   // eslint-disable-next-line default-case -- The return type requires every surface kind to be handled.
   switch (surface.kind) {
     case 'instruction':
-      return [surface.path]
+      return surface.homePath === null
+        ? [surface.path]
+        : [surface.path, surface.homePath]
     case 'skills':
       return [surface.path]
     case 'mcp':

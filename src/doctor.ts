@@ -914,6 +914,17 @@ function validateHarnessBridges(
 
       if (linkTarget === bridge.target) continue
 
+      // A link still pointing where the lock recorded is agentplan's, and the
+      // next generate points it at the current target.
+      const isRecordedLink = ownedArtifacts?.some(
+        (record) =>
+          record.kind === 'symlink' &&
+          record.id === bridge.ledgerId &&
+          record.linkTarget === linkTarget,
+      )
+
+      if (isRecordedLink) continue
+
       if (linkTarget !== null || fs.existsSync(bridgePath)) {
         diagnostics.push(
           occupiedSkillsBridgeWarning(bridge.path, bridge.target),
@@ -1356,10 +1367,14 @@ function lockSources(lockRead: LockRead): ResolvedInstructionSource[] {
  * Each harness's live detection and bridge status from the lock's `artifacts`
  * ledger, for when the config cannot be resolved.
  */
-function lockHarnesses(lockRead: LockRead): DoctorHarnessReport[] {
+function lockHarnesses(
+  lockRead: LockRead,
+  rootDir: string,
+): DoctorHarnessReport[] {
   return buildHarnessBridges(
     lockRead.status === 'current' ? lockRead.artifacts : [],
     detectInstalledHarnesses(),
+    isHomeFolder(rootDir),
   )
 }
 
@@ -1413,14 +1428,15 @@ function buildDoctorReport(
     const listed = list({ configPath: resolved })
 
     sources = listed?.sources ?? lockSources(lockRead)
-    harnesses = listed?.harnesses ?? lockHarnesses(lockRead)
+    harnesses =
+      listed?.harnesses ?? lockHarnesses(lockRead, path.dirname(resolved))
   } catch (error) {
     // The dry-run generate that `list` runs threw (an invalid config raises a
     // UserFacingError). Fall back to the lock's own resolved sources and its
     // recorded bridges so the report stays complete, and capture the failure rather than letting
     // it escape and leave stdout empty.
     sources = lockSources(lockRead)
-    harnesses = lockHarnesses(lockRead)
+    harnesses = lockHarnesses(lockRead, path.dirname(resolved))
     reportError = error instanceof Error ? error.message : String(error)
   }
 

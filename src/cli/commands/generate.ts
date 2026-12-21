@@ -87,7 +87,7 @@ function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
 
   if (hasAgentsMd) {
     lines.push(
-      "Your AGENTS.md stays as it is. To build from it, rename it (for example to rules.md) and list that name; agentplan then writes AGENTS.md and each agent's own file from it.",
+      "Your AGENTS.md stays as it is. To build from it, rename it (for example to rules.md) and list that name; agentplan then writes each agent's instruction file from it.",
     )
   }
 

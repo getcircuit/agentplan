@@ -110,11 +110,22 @@ the link to have agentplan write the home file itself.
 | Pi          | `~/.pi/agent/AGENTS.md`                                             |
 | Cursor      | none: Cursor keeps user rules in its settings, and generate says so |
 
-Skills, MCP entries and settings land at the same paths a project's would,
-which are the home paths these agents read: `~/.agents/skills/`, the
-`~/.claude/skills` link, `~/.codex/config.toml`, `~/.gemini/settings.json` and
-so on. agentplan never writes `~/.claude.json`; add user-level Claude Code MCP
-servers with `claude mcp add --scope user`.
+These are each agent's default locations; an agent setting that moves its
+folder, such as `CODEX_HOME` or `COPILOT_HOME`, is not followed.
+
+Skills, MCP entries and settings land at the same relative paths a project's
+would. Most of those are also where the agents read user-level setup:
+`~/.agents/skills/`, the `~/.claude/skills` link, `~/.claude/settings.json`,
+`~/.codex/config.toml`, `~/.gemini/settings.json`, `~/.cursor/mcp.json` and
+`~/.junie/mcp/mcp.json`. Some are not, so their agents ignore them at home:
+
+- Claude Code MCP servers go to `~/.mcp.json`, which Claude Code reads only in
+  sessions started in your home folder. agentplan never writes
+  `~/.claude.json`; add user-level servers with `claude mcp add --scope user`.
+- OpenCode reads `~/.config/opencode/opencode.json`, not `~/opencode.json`.
+- Pi reads `~/.pi/agent/settings.json`, not `~/.pi/settings.json`.
+- Copilot's `.vscode/mcp.json` and `.vscode/settings.json` are workspace
+  files, not VS Code's or the Copilot CLI's user-level ones.
 
 In a home config, `sources.harnessFiles` cannot target a home instruction
 file, because `generate` writes it.
@@ -279,12 +290,12 @@ it, such as `.mcp.json` or `.claude/settings.json`, it owns single entries and
 keys and keeps the rest of the file as you wrote it. `agentplan clean` removes
 only what still matches the lock and never deletes `agentplan.jsonc`.
 
-| On the next run, an item that...           | agentplan...                                                     |
-| ------------------------------------------ | ---------------------------------------------------------------- |
-| matches its hash in the lock               | updates or removes it                                            |
-| is an instruction file or skill you edited | leaves it alone, and `generate` exits `1`                        |
-| is an MCP entry or settings key you edited | leaves it alone and hands it to you                              |
-| has no lock record                         | leaves it alone, unless it is already what agentplan would write |
+| On the next run, an item that...           | agentplan...                                                                                                                  |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| matches its hash in the lock               | updates or removes it                                                                                                         |
+| is an instruction file or skill you edited | leaves it alone, and `generate` exits `1`                                                                                     |
+| is an MCP entry or settings key you edited | leaves it alone and hands it to you                                                                                           |
+| has no lock record                         | leaves it alone, unless it already holds what agentplan would write or, with no lock at all, starts with the generated header |
 
 A hand-written `CLAUDE.md` or other instruction file you already have stays
 yours, and that agent keeps reading it; `generate` and `doctor` warn with

@@ -12,7 +12,7 @@ writes skills, a project has its own conventions, and you have your habits.
 Agents read that setup from several places: each repository, your home
 folder, every machine you use.
 
-Teams often pick one of two bad options. A small shared baseline leaves
+Sharing it tends to end in one of two bad places. A small shared baseline leaves
 everyone rebuilding useful workflows in private copies. An opinionated one
 pushes one person's habits onto everyone. Either way, the copies drift, and
 the symlinks and sync scripts that hold them together work on one laptop and

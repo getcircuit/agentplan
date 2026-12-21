@@ -1650,6 +1650,88 @@ describe('config discovery in real layouts', () => {
     ).toContain('Home rule.')
   })
 
+  test('a home config cannot read a home instruction file it writes as a source', () => {
+    const home = makeHome()
+
+    fs.mkdirSync(path.join(home, '.codex'))
+    fs.writeFileSync(path.join(home, '.codex', 'AGENTS.md'), 'Old notes.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['.codex/AGENTS.md'] },
+        harnesses: { codex: 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status).not.toBe(0)
+    expect(result.stdout + result.stderr).toContain('.codex/AGENTS.md')
+    expect(
+      fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+    ).toBe('Old notes.\n')
+  })
+
+  test('a home config takes over a home file it copied there through harnessFiles', () => {
+    const home = makeHome()
+    const elsewhere = path.join(path.dirname(home), 'elsewhere')
+    const writeConfig = (harnessFiles: unknown[]) => {
+      fs.writeFileSync(
+        path.join(home, 'agentplan.jsonc'),
+        JSON.stringify({
+          sources: { instructions: ['rules.md'], harnessFiles },
+          harnesses: { codex: 'enabled' },
+        }),
+      )
+    }
+
+    fs.mkdirSync(elsewhere)
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(path.join(home, 'codex-notes.md'), 'Copied notes.\n')
+    writeConfig([{ from: 'codex-notes.md', to: '.codex/AGENTS.md' }])
+    // The documented recipe before home placement existed.
+    expect(runDiscovering(['generate', '--text'], home, elsewhere).status).toBe(
+      0,
+    )
+    writeConfig([])
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(result.stdout + result.stderr).not.toContain(
+      'was not written by agentplan',
+    )
+    expect(
+      fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+    ).toContain('Home rule.')
+    expect(runDiscovering(['generate', '--text'], home, home).stdout).toContain(
+      'No changes.',
+    )
+  })
+
+  test("list reports a home config's home files as written", () => {
+    const home = makeHome()
+
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['rules.md'] },
+        harnesses: { 'claude-code': 'enabled', codex: 'enabled' },
+      }),
+    )
+    expect(runDiscovering(['generate', '--text'], home, home).status).toBe(0)
+
+    const listed = JSON.parse(
+      runDiscovering(['list', '--json'], home, home).stdout,
+    ) as { harnesses: { id: string; bridge: string }[] }
+    const bridgeOf = (id: string) =>
+      listed.harnesses.find((entry) => entry.id === id)?.bridge
+
+    expect(bridgeOf('claude-code')).toBe('written')
+    expect(bridgeOf('codex')).toBe('written')
+  })
+
   test('a home config cannot copy a harness file over a home instruction file', () => {
     const home = makeHome()
 

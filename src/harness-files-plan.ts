@@ -215,6 +215,8 @@ function planHarnessFiles({
   for (const record of priorRecords) {
     if (desiredPaths.has(record.path)) continue
     if (isOwnedEntrySurfacePath(record.path)) continue
+    // The home instruction file takes over a copy agentplan made there.
+    if (reservedHomePaths.has(record.path)) continue
 
     removals.push({
       rootRelativePath: record.path,
