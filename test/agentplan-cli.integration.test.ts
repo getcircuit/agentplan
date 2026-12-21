@@ -1537,7 +1537,7 @@ describe('config discovery in real layouts', () => {
       )
     }
     expect(result.stdout + result.stderr).toContain(
-      'Cursor reads no instruction file from the home folder',
+      'Cursor has no user-level instruction file on disk',
     )
 
     const doctor = runDiscovering(['doctor', '--text'], home, home)
@@ -1583,7 +1583,7 @@ describe('config discovery in real layouts', () => {
     ).toContain('Home rule.')
   })
 
-  test('a home config keeps writing a shared file that your own home link reads', () => {
+  test('a home config keeps a shared file that your own home link reads', () => {
     const home = makeHome()
     const elsewhere = path.join(path.dirname(home), 'elsewhere')
 
@@ -1608,7 +1608,7 @@ describe('config discovery in real layouts', () => {
 
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout + result.stderr).toContain(
-      '.claude/CLAUDE.md is your link to CLAUDE.md, so agentplan keeps writing CLAUDE.md',
+      '.claude/CLAUDE.md links to CLAUDE.md, so agentplan keeps CLAUDE.md instead of removing it',
     )
     expect(
       fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'),
@@ -1722,7 +1722,7 @@ describe('config discovery in real layouts', () => {
     expect(runDiscovering(['doctor', '--text'], home, home).status).toBe(0)
   })
 
-  test("list reports a home config's home files as written", () => {
+  test("list reports a home config's user-level instruction files apart from bridges", () => {
     const home = makeHome()
 
     fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
@@ -1737,12 +1737,22 @@ describe('config discovery in real layouts', () => {
 
     const listed = JSON.parse(
       runDiscovering(['list', '--json'], home, home).stdout,
-    ) as { harnesses: { id: string; bridge: string }[] }
-    const bridgeOf = (id: string) =>
-      listed.harnesses.find((entry) => entry.id === id)?.bridge
+    ) as {
+      harnesses: {
+        id: string
+        bridge: string
+        homeInstructions: string | null
+      }[]
+    }
+    const entryOf = (id: string) =>
+      listed.harnesses.find((entry) => entry.id === id)
 
-    expect(bridgeOf('claude-code')).toBe('written')
-    expect(bridgeOf('codex')).toBe('written')
+    expect(entryOf('claude-code')?.homeInstructions).toBe('written')
+    expect(entryOf('codex')).toMatchObject({
+      bridge: 'none',
+      homeInstructions: 'written',
+    })
+    expect(entryOf('cursor')?.homeInstructions).toBe('none')
   })
 
   test('a project may keep copying a file to a path that is a home instruction path at home', () => {

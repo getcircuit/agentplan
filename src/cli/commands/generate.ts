@@ -9,6 +9,7 @@ import {
 } from '../format/diagnostics.ts'
 import { generateWorkspace } from '../../generate-workspace.ts'
 import { writeStarterConfig } from '../../generate.ts'
+import { defaultConfigFileNames } from '../../paths.ts'
 import { emitGenerateReport } from '../format/emit.ts'
 
 /** Resolves config and materializes every managed surface. */
@@ -60,6 +61,10 @@ function run(ctx: CliContext): number {
 function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
   const files = writeStarterConfig(ctx.configPath, dryRun)
   const configName = path.basename(ctx.configPath)
+  // Discovery finds only the default names, so another name needs --config.
+  const nextCommand = defaultConfigFileNames.includes(configName)
+    ? 'agentplan generate'
+    : `agentplan generate --config ${configName}`
   const hasAgentsMd = fs.existsSync(
     path.join(path.dirname(ctx.configPath), 'AGENTS.md'),
   )
@@ -67,7 +72,7 @@ function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
   if (ctx.format === 'json') {
     console.log(
       JSON.stringify(
-        { configPath: ctx.configPath, configCreated: !dryRun, dryRun, files },
+        { configPath: ctx.configPath, starter: true, dryRun, files },
         null,
         2,
       ),
@@ -82,7 +87,7 @@ function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
       : `Created ${configName} and its schema. Nothing else was generated.`,
     `Config: ${ctx.configPath}`,
     '',
-    `Next: list your instruction files in sources.instructions in ${configName}, then run agentplan generate again.`,
+    `Next: list your instruction files in sources.instructions in ${configName}, then run ${nextCommand} again.`,
   ]
 
   if (hasAgentsMd) {

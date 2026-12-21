@@ -154,7 +154,6 @@ type GenerateResult = {
   surfacePlans: SurfacePlan[]
   /** Normalized MCP config after base/user resolution. */
   mcp: McpConfig
-  /** Whether the user config file was created because it was missing. */
   /** Harness ids whose tool was detected installed, for surfaces gated on detection. */
   detectedHarnesses: Set<HarnessId>
   /** Harness ids the root `harnesses` gate explicitly set to disabled. */
@@ -678,7 +677,10 @@ function buildUserSchema(): Record<string, unknown> {
  * keeps the committed file from depending on the next person's home directory,
  * because an omitted harness falls back to that person's detection.
  */
-function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
+function defaultUserConfigTemplate(
+  detectedHarnesses: Set<HarnessId>,
+  schemaFileName: string,
+): string {
   const harnessLines = HARNESS_IDS.map((harnessId, index) => {
     const preference = detectedHarnesses.has(harnessId) ? 'enabled' : 'disabled'
     const separator = index < HARNESS_IDS.length - 1 ? ',' : ''
@@ -688,7 +690,7 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
 
   return [
     '{',
-    '  "$schema": "./agentplan.schema.json",',
+    `  "$schema": "./${schemaFileName}",`,
     '  "sources": {',
     '    "instructions": [],',
     '    "skills": {',
@@ -728,7 +730,13 @@ function writeStarterConfig(
     // leaves no config behind, so a retry starts over instead of generating
     // from an empty starter.
     writeAtomic(schemaPath, `${JSON.stringify(buildUserSchema(), null, 2)}\n`)
-    fs.writeFileSync(configPath, defaultUserConfigTemplate(detectedHarnesses), {
+
+    const template = defaultUserConfigTemplate(
+      detectedHarnesses,
+      path.basename(schemaPath),
+    )
+
+    fs.writeFileSync(configPath, template, {
       flag: 'wx',
     })
   }
@@ -744,9 +752,8 @@ function writeStarterConfig(
  */
 function generate(options: GeneratorOptions): GenerateResult {
   // Tripwire: fail loudly before any materialization if a harness surface ever
-  // declares a write target that escapes the repo root. All targets are
-  // repo-relative today; this makes a future unsafe path a named error instead
-  // of a silent cross-repo clobber.
+  // declares a write target outside the config's folder. This makes a future
+  // unsafe path a named error instead of a silent cross-repo clobber.
   assertRegistryWritePathsContained()
 
   const ctx: GeneratorContext = {

@@ -2803,7 +2803,7 @@ test('a first generate with --json reports the starter files it wrote, or on a d
 
   expect(JSON.parse(preview.stdout)).toEqual({
     configPath: files[0],
-    configCreated: false,
+    starter: true,
     dryRun: true,
     files,
   })
@@ -2813,11 +2813,39 @@ test('a first generate with --json reports the starter files it wrote, or on a d
 
   expect(JSON.parse(written.stdout)).toEqual({
     configPath: files[0],
-    configCreated: true,
+    starter: true,
     dryRun: false,
     files,
   })
   expect(realFs.existsSync(files[1])).toBe(true)
+})
+
+test('a first generate with a custom config name points the schema and the next command at that name', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const result = childProcess.spawnSync(
+    process.execPath,
+    [cliPath, 'generate', '--config', 'personal.jsonc', '--text'],
+    {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    },
+  )
+
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain(
+    'then run agentplan generate --config personal.jsonc again',
+  )
+  expect(
+    realFs.readFileSync(realPath.join(workspaceRoot, 'personal.jsonc'), 'utf8'),
+  ).toContain('"$schema": "./personal.schema.json"')
+  expect(
+    realFs.existsSync(realPath.join(workspaceRoot, 'personal.schema.json')),
+  ).toBe(true)
 })
 
 test('a dry run without a config says it would create one and writes nothing', () => {
@@ -2999,6 +3027,7 @@ test('doctor --json still emits one JSON object when the config went invalid aft
     label: 'Claude Code',
     detected: false,
     bridge: 'written',
+    homeInstructions: null,
   })
   expect(
     report.harnesses.find((entry: { id: string }) => entry.id === 'gemini'),

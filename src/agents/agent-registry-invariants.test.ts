@@ -18,7 +18,7 @@ describe('Agentplan registry invariants', () => {
           // the ownership gap that must be closed before such a target ships.
           expect(
             isRepoContainedWritePath(writePath),
-            `${harness.id} surface declares write path '${writePath}' that escapes the repo root; a home/absolute artifact path needs the cross-repo ownership design before it can ship safely.`,
+            `${harness.id} surface declares write path '${writePath}' that escapes the config's folder; a target outside it needs its own ownership design before it can ship safely.`,
           ).toBe(true)
         }
       }

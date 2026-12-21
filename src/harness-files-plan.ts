@@ -412,7 +412,7 @@ function validateTarget(
         {
           source: from,
           detail:
-            "AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, anything under .agents/skills and, for a config in the home folder, each agent's home instruction file are reserved and cannot be targeted by a harness file.",
+            "AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, anything under .agents/skills and, for a config in the home folder, each agent's user-level instruction file are reserved and cannot be targeted by a harness file.",
         },
       ),
     )

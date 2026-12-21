@@ -269,8 +269,10 @@ function surfaceWritePaths(surface: Surface): string[] {
  * Detection only: it throws a named error the moment a surface declares an
  * absolute, home-anchored, or `..`-escaping write path, so an unvetted
  * cross-repo write target fails loudly at generate time instead of silently
- * clobbering a file in another repo. All write targets are repo-relative today;
- * a home/absolute artifact path needs the cross-repo ownership design first.
+ * clobbering a file in another repo. Every write target is relative to the
+ * config's folder, `homePath` included: it is written only when that folder is
+ * the home folder. A target outside the config's folder needs its own
+ * ownership design first.
  */
 function assertRegistryWritePathsContained(): void {
   for (const harness of HARNESSES) {
@@ -278,7 +280,7 @@ function assertRegistryWritePathsContained(): void {
       for (const writePath of surfaceWritePaths(surface)) {
         if (!isRepoContainedWritePath(writePath)) {
           throw new Error(
-            `${harness.id} surface declares write path '${writePath}' that escapes the repo root; a home/absolute artifact path needs the cross-repo ownership design before it can ship safely.`,
+            `${harness.id} surface declares write path '${writePath}' that escapes the config's folder; a target outside it needs its own ownership design before it can ship safely.`,
           )
         }
       }

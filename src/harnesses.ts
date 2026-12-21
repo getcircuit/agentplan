@@ -349,20 +349,29 @@ function planHarnessArtifacts({
   // inactive there, which removes the copies agentplan wrote and nothing else.
   const atHome = isHomeFolder(rootDir)
   const caseInsensitive = atHome && isCaseInsensitiveFilesystem(rootDir)
-  const linkedFiles = atHome
+  const homeLinksByTarget = atHome
     ? homeLinkTargets(rootDir, harnesses, caseInsensitive)
     : new Map<string, string>()
+  // Keeps a project-style file at home when a home link reads it, and reports
+  // the link. Returns whether the file is kept.
+  const keepForHomeLink = (relativePath: string): boolean => {
+    if (!atHome) return false
+
+    const linkPath = homeLinksByTarget.get(
+      fileKey(
+        realPathOfFile(path.join(rootDir, relativePath)),
+        caseInsensitive,
+      ),
+    )
+
+    if (linkPath === undefined) return false
+    diagnostics.push(homeInstructionsLinkedNotice(linkPath, relativePath))
+
+    return true
+  }
 
   planInstructionCopy({
-    active:
-      !atHome ||
-      isLinkedFrom(
-        rootDir,
-        'AGENTS.md',
-        linkedFiles,
-        caseInsensitive,
-        diagnostics,
-      ),
+    active: !atHome || keepForHomeLink('AGENTS.md'),
     dryRun,
     agentsContent: canonicalContent,
     ownership: instructionOwnership,
@@ -378,33 +387,24 @@ function planHarnessArtifacts({
   for (const [name, resolution] of Object.entries(harnesses)) {
     const surface = HARNESS_BRIDGES[name]
 
-    if (!surface) {
-      if (atHome && resolution.active) {
-        diagnostics.push(homeInstructionsUnsupportedNotice(name))
-      }
-      continue
+    if (atHome && resolution.active && !surface?.homeInstructions.length) {
+      diagnostics.push(homeInstructionsNoneNotice(name))
     }
+
+    if (!surface) continue
 
     const harnessContent = instructionContentByHarness[name as HarnessId]
     const homeBridges = new Set(surface.homeInstructions)
 
     for (const bridge of [...surface.instructions, ...homeBridges]) {
-      const placed = atHome === homeBridges.has(bridge)
-      const keptForLink =
-        atHome &&
-        !placed &&
-        isLinkedFrom(
-          rootDir,
-          bridge.path,
-          linkedFiles,
-          caseInsensitive,
-          diagnostics,
-        )
+      // Home files belong to a home config, the others to a project config.
+      const belongsHere = atHome === homeBridges.has(bridge)
+      const keptForLink = !belongsHere && keepForHomeLink(bridge.path)
 
       planInstructionCopy({
         // A kept file serves another agent's link, so its own agent being
         // disabled does not retire it.
-        active: (resolution.active && placed) || keptForLink,
+        active: (resolution.active && belongsHere) || keptForLink,
         dryRun,
         agentsContent: harnessContent,
         ownership: instructionOwnership,
@@ -491,37 +491,24 @@ function homeLinkTargets(
 }
 
 /**
- * Whether a home link reads this project-style file. If one does, the file
- * keeps being written, and a notice says how to let agentplan write the home
- * file directly.
+ * The notice for a project-style file kept at home because a home link reads
+ * it, such as ~/.codex/AGENTS.md linking to ~/AGENTS.md.
  */
-function isLinkedFrom(
-  rootDir: string,
+function homeInstructionsLinkedNotice(
+  linkPath: string,
   relativePath: string,
-  linkedFiles: Map<string, string>,
-  caseInsensitive: boolean,
-  diagnostics: Diagnostic[],
-): boolean {
-  const linkPath = linkedFiles.get(
-    fileKey(realPathOfFile(path.join(rootDir, relativePath)), caseInsensitive),
-  )
-
-  if (linkPath === undefined) return false
-  diagnostics.push(
-    notice(
-      'home-instructions-linked',
-      `${linkPath} is your link to ${relativePath}, so agentplan keeps writing ${relativePath}`,
-      {
-        source: linkPath,
-        fix: {
-          kind: 'note',
-          text: `To have agentplan write ${linkPath} itself, remove the link and run agentplan generate.`,
-        },
+): Diagnostic {
+  return notice(
+    'home-instructions-linked',
+    `${linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it`,
+    {
+      source: linkPath,
+      fix: {
+        kind: 'note',
+        text: `To have agentplan write ${linkPath} itself, remove the link and run agentplan generate.`,
       },
-    ),
+    },
   )
-
-  return true
 }
 
 /**
@@ -567,13 +554,14 @@ function realPathOfFile(filePath: string): string {
 }
 
 /**
- * The notice for an enabled agent that has no instruction file in the home
- * folder, so a config there writes no instructions for it.
+ * The notice for an enabled agent with no user-level instruction file on disk,
+ * such as Cursor, which keeps user rules in its settings screen. A config in
+ * the home folder writes no instructions for it.
  */
-function homeInstructionsUnsupportedNotice(harnessId: string): Diagnostic {
+function homeInstructionsNoneNotice(harnessId: string): Diagnostic {
   return notice(
-    'home-instructions-unsupported',
-    `${harnessLabel(harnessId)} reads no instruction file from the home folder, so this config writes no instructions for it`,
+    'home-instructions-none',
+    `${harnessLabel(harnessId)} has no user-level instruction file on disk, so this config writes no instructions for it`,
     { source: harnessId },
   )
 }

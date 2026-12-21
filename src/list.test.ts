@@ -120,18 +120,21 @@ test('list inventories every harness with live detection, gate and bridge status
     enabled: true,
     reason: 'detected',
     bridge: 'none',
+    homeInstructions: null,
   })
   expect(byId.get('codex')).toMatchObject({
     detected: false,
     enabled: false,
     reason: 'undetected',
     bridge: 'none',
+    homeInstructions: null,
   })
   expect(byId.get('junie')).toMatchObject({
     detected: false,
     enabled: false,
     reason: 'config',
     bridge: 'not-written',
+    homeInstructions: null,
   })
 })
 

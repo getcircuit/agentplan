@@ -78,6 +78,12 @@ type HarnessListEntry = {
   enabled: boolean
   reason: HarnessResolution['reason']
   bridge: BridgeStatus
+  /**
+   * Whether the harness's user-level instruction file, such as
+   * `~/.codex/AGENTS.md`, is in the lock. Null for a config outside the home
+   * folder, which writes no such file; `none` when the harness has none.
+   */
+  homeInstructions: BridgeStatus | null
 }
 
 /**
@@ -86,7 +92,7 @@ type HarnessListEntry = {
  */
 type HarnessBridgeEntry = Pick<
   HarnessListEntry,
-  'id' | 'label' | 'detected' | 'bridge'
+  'id' | 'label' | 'detected' | 'bridge' | 'homeInstructions'
 >
 
 /**
@@ -148,27 +154,32 @@ function buildHarnessBridges(
 ): HarnessBridgeEntry[] {
   const recordedIds = new Set(artifacts.map((record) => record.id))
 
+  const statusOf = (ledgerIds: string[]): BridgeStatus => {
+    if (ledgerIds.length === 0) return 'none'
+
+    return ledgerIds.every((id) => recordedIds.has(id))
+      ? 'written'
+      : 'not-written'
+  }
+
   return HARNESSES.map((harness) => {
     const bridges = HARNESS_BRIDGES[harness.id]
-    const ledgerIds = bridges
-      ? [
-          ...(atHome ? bridges.homeInstructions : bridges.instructions),
-          ...bridges.skills,
-        ].map((bridge) => bridge.ledgerId)
+    // A home config writes no project bridges, only skills links.
+    const bridgeIds = bridges
+      ? [...(atHome ? [] : bridges.instructions), ...bridges.skills].map(
+          (bridge) => bridge.ledgerId,
+        )
       : []
-    let bridge: BridgeStatus = 'none'
-
-    if (ledgerIds.length > 0) {
-      bridge = ledgerIds.every((id) => recordedIds.has(id))
-        ? 'written'
-        : 'not-written'
-    }
+    const homeIds = (bridges?.homeInstructions ?? []).map(
+      (bridge) => bridge.ledgerId,
+    )
 
     return {
       id: harness.id,
       label: harnessLabel(harness.id),
       detected: detectedHarnesses.has(harness.id),
-      bridge,
+      bridge: statusOf(bridgeIds),
+      homeInstructions: atHome ? statusOf(homeIds) : null,
     }
   })
 }

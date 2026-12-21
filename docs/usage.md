@@ -58,9 +58,10 @@ and `agentplan.schema.json` in the current directory, with every detected
 harness enabled, and stops. List your instruction files in
 `sources.instructions` before you run it again. A hand-written
 `AGENTS.md` stays untouched: rename it, for example to `rules.md`, and list
-that name. With `--json` it prints `{ configPath, configCreated, dryRun, files }`,
+that name. With `--json` it prints `{ configPath, starter: true, dryRun, files }`,
 where `files` lists the config and schema it wrote, or on a dry run would
-write, and `configCreated` is `false` on a dry run.
+write. With `--config other.jsonc`, the starter is `other.jsonc` with
+`other.schema.json`, and the next run needs the same `--config`.
 
 The config accepts these top-level keys:
 
@@ -82,8 +83,10 @@ in every `extends` base.
 
 agentplan writes `agentplan.lock.json` and `agentplan.schema.json` next to the
 config. Do not edit them, and keep the lock: it records a hash of every file,
-entry, and key agentplan wrote, and agentplan changes only what those records
-cover.
+entry, and key agentplan wrote and the target of every link it made, and
+agentplan changes only what those records cover. A file that already holds
+exactly what agentplan would write, or a link that already points where
+agentplan would point it, is taken over and recorded.
 
 ### A config in your home folder
 
@@ -91,15 +94,16 @@ A `~/agentplan.jsonc` gives you one personal setup for the whole machine, for
 example from a private repository cloned as `~/ai`. Discovery finds it only
 for commands run in your home folder.
 
-There, agentplan writes each enabled agent's own home instruction file, which
-the agent reads in every project. No single home file reaches every agent, so
+There, agentplan writes each enabled agent's user-level instruction file, the
+one the agent reads in every project. No single home file reaches every agent, so
 a home config writes no shared `~/AGENTS.md`, and it removes a `~/AGENTS.md`, `~/CLAUDE.md` or
 `~/GEMINI.md` it wrote before. A hand-written one stays. If you linked a home
 file to one of those, such as `~/.claude/CLAUDE.md` to `~/CLAUDE.md`,
-agentplan leaves the link alone and keeps writing the file it reads; remove
-the link to have agentplan write the home file itself.
+agentplan leaves the link alone and keeps the file it reads instead of removing
+it, with the usual ownership checks; remove the link to have agentplan write
+the user-level file itself.
 
-| Agent       | Home instruction file                                               |
+| Agent       | User-level instruction file                                         |
 | ----------- | ------------------------------------------------------------------- |
 | Claude Code | `~/.claude/CLAUDE.md`                                               |
 | Codex       | `~/.codex/AGENTS.md`                                                |
@@ -127,7 +131,7 @@ would. Most of those are also where the agents read user-level setup:
 - Copilot's `.vscode/mcp.json` and `.vscode/settings.json` are workspace
   files, not VS Code's or the Copilot CLI's user-level ones.
 
-In a home config, `sources.harnessFiles` cannot target a home instruction
+In a home config, `sources.harnessFiles` cannot target a user-level instruction
 file, because `generate` writes it.
 
 To pick up changes from another machine, pull the source repository and run
@@ -743,7 +747,9 @@ Prints instruction sources, every harness and whether it is on and why, MCP
 servers and the harnesses that receive them, and a skills summary. It reads
 the lock, so run `generate` first. The JSON form lists all eight harnesses
 under `harnesses`, each with `detected` (probed now), `enabled`, `reason`, and
-`bridge` (`none`, `written`, or `not-written`), plus per-server
+`bridge` (`none`, `written`, or `not-written`). For a config in the home
+folder, `homeInstructions` reports the harness's user-level instruction file the
+same way; it is `null` elsewhere. Then come per-server
 `desiredHarnesses`, `materializedHarnesses`, and `omittedHarnesses` lists and
 the managed entries.
 

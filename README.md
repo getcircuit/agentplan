@@ -117,12 +117,13 @@ clone has no agent files until you add your config and run
 [Your setup on top of the team's](docs/usage.md#your-setup-on-top-of-the-teams).
 
 For setup you want in every project, a config in your home folder writes each
-agent's own home file, such as `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`.
+agent's user-level instruction file, such as `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`.
 See [A config in your home folder](docs/usage.md#a-config-in-your-home-folder).
 
 ## What you can rely on
 
-- **Your edits are safe.** agentplan changes only what it wrote. If you edit a
+- **Your edits are safe.** agentplan changes only what its lock shows it wrote,
+  plus files that already hold exactly what it would write. If you edit a
   generated file, it keeps your edit and tells you.
 - **Sources are local files.** Git or a skill installer puts them on disk;
   agentplan reads them and fetches nothing. In an interactive terminal it

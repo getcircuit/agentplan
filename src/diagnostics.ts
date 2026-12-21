@@ -92,7 +92,7 @@ type DiagnosticCode =
   | 'bridge-user-replaced'
   | 'bridge-skills-occupied'
   | 'home-instructions-linked'
-  | 'home-instructions-unsupported'
+  | 'home-instructions-none'
   | 'bridge-skills-missing'
   // Harness detection drift (verify.ts, harnesses.ts)
   | 'harness-config-path-stale'

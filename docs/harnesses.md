@@ -79,7 +79,12 @@ harness can declare multiple entries without a single-or-array union.
 - `instructions`: native instruction locations. `AGENTS.md` is the shared
   canonical surface; every other path is a dedicated bridge. Limited
   `sources.instructions` entries may name a harness in `harnesses` only when it
-  owns at least one dedicated bridge. `ambient` defaults to `true`.
+  owns at least one dedicated bridge. `ambient` defaults to `true`. An entry
+  may add `homePath`, the agent's user-level instruction file relative to the
+  home folder, such as `.codex/AGENTS.md`. A config in the home folder writes
+  `homePath` instead of `path`; an agent with no `homePath` gets no
+  instructions there. Like `detection.globalConfigPaths`, it names the
+  agent's default location.
 - `skills`: harness skill locations. The relative link to `.agents/skills` is
   derived from the declared path.
 - `configs`: native config files, each declaring `path` and `format` once. A
