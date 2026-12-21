@@ -1486,6 +1486,126 @@ describe('config discovery in real layouts', () => {
     )
   })
 
+  test("a home config writes each agent's own home instruction file and no shared one", () => {
+    const home = makeHome()
+
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['rules.md'] },
+        harnesses: {
+          'claude-code': 'enabled',
+          codex: 'enabled',
+          gemini: 'enabled',
+          opencode: 'enabled',
+          junie: 'enabled',
+          cursor: 'enabled',
+          copilot: 'enabled',
+          pi: 'enabled',
+        },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    for (const homeFile of [
+      '.claude/CLAUDE.md',
+      '.codex/AGENTS.md',
+      '.gemini/GEMINI.md',
+      '.config/opencode/AGENTS.md',
+      '.junie/AGENTS.md',
+      '.copilot/copilot-instructions.md',
+      '.pi/agent/AGENTS.md',
+    ]) {
+      expect(
+        fs.readFileSync(path.join(home, homeFile), 'utf8'),
+        homeFile,
+      ).toContain('Home rule.')
+    }
+    for (const projectFile of [
+      'AGENTS.md',
+      'CLAUDE.md',
+      'GEMINI.md',
+      '.junie/guidelines.md',
+    ]) {
+      expect(fs.existsSync(path.join(home, projectFile)), projectFile).toBe(
+        false,
+      )
+    }
+    expect(result.stdout + result.stderr).toContain(
+      'Cursor reads no instruction file from the home folder',
+    )
+
+    const doctor = runDiscovering(['doctor', '--text'], home, home)
+
+    expect(doctor.stdout + doctor.stderr).not.toContain(
+      'bridge-instruction-missing',
+    )
+  })
+
+  test('a home config removes the shared home files agentplan wrote before and keeps a hand-written one', () => {
+    const home = makeHome()
+    const elsewhere = path.join(path.dirname(home), 'elsewhere')
+
+    fs.mkdirSync(elsewhere)
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(path.join(home, 'GEMINI.md'), 'My own Gemini notes.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['rules.md'] },
+        harnesses: { 'claude-code': 'enabled', gemini: 'enabled' },
+      }),
+    )
+
+    // With HOME pointed elsewhere, the same folder is an ordinary project, so
+    // this run writes the shared ~/AGENTS.md and ~/CLAUDE.md.
+    expect(runDiscovering(['generate', '--text'], home, elsewhere).status).toBe(
+      0,
+    )
+    expect(fs.existsSync(path.join(home, 'CLAUDE.md'))).toBe(true)
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(fs.existsSync(path.join(home, 'AGENTS.md'))).toBe(false)
+    expect(fs.existsSync(path.join(home, 'CLAUDE.md'))).toBe(false)
+    expect(fs.readFileSync(path.join(home, 'GEMINI.md'), 'utf8')).toBe(
+      'My own Gemini notes.\n',
+    )
+    expect(
+      fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'),
+    ).toContain('Home rule.')
+    expect(
+      fs.readFileSync(path.join(home, '.gemini', 'GEMINI.md'), 'utf8'),
+    ).toContain('Home rule.')
+  })
+
+  test('a home config cannot copy a harness file over a home instruction file', () => {
+    const home = makeHome()
+
+    fs.writeFileSync(path.join(home, 'codex-notes.md'), 'Notes.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: {
+          instructions: [],
+          harnessFiles: [{ from: 'codex-notes.md', to: '.codex/AGENTS.md' }],
+        },
+        harnesses: { codex: 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status).not.toBe(0)
+    expect(result.stdout + result.stderr).toContain(
+      'is a reserved agentplan output',
+    )
+  })
+
   test('clean in an unconfigured project under home leaves the home outputs alone', () => {
     const home = makeHome()
     const project = path.join(home, 'projects', 'app')
@@ -1501,7 +1621,7 @@ describe('config discovery in real layouts', () => {
     )
 
     expect(runDiscovering(['generate', '--text'], home, home).status).toBe(0)
-    expect(fs.existsSync(path.join(home, 'AGENTS.md'))).toBe(true)
+    expect(fs.existsSync(path.join(home, '.claude', 'CLAUDE.md'))).toBe(true)
 
     const result = runDiscovering(['clean', '--text'], project, home)
 
@@ -1509,7 +1629,7 @@ describe('config discovery in real layouts', () => {
     expect(result.stdout).toContain(
       `Config: ${path.join(project, 'agentplan.jsonc')}`,
     )
-    expect(fs.existsSync(path.join(home, 'AGENTS.md'))).toBe(true)
+    expect(fs.existsSync(path.join(home, '.claude', 'CLAUDE.md'))).toBe(true)
     expect(fs.existsSync(path.join(home, 'agentplan.lock.json'))).toBe(true)
   })
 })

@@ -51,12 +51,14 @@ test('the support table renders every same-kind surface instead of selecting the
         surfaceId: 'pi.instructions.one',
         path: 'ONE.md',
         ambient: false,
+        homePath: null,
       },
       {
         kind: 'instruction',
         surfaceId: 'pi.instructions.two',
         path: 'TWO.md',
         ambient: false,
+        homePath: null,
       },
       {
         kind: 'skills',

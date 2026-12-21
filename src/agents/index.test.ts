@@ -45,7 +45,15 @@ describe('Agentplan harness package registry', () => {
     const opencode = getHarness('opencode')
 
     expect(opencode.label).toBe('OpenCode')
-    expect(instructionSurfaces(opencode)).toEqual([])
+    expect(instructionSurfaces(opencode)).toEqual([
+      {
+        kind: 'instruction',
+        surfaceId: 'opencode',
+        path: 'AGENTS.md',
+        ambient: true,
+        homePath: '.config/opencode/AGENTS.md',
+      },
+    ])
     expect(skillsSurfaces(opencode)).toEqual([])
     expect(harnessNeedsBridge(opencode)).toBe(false)
     // opencode owns its server entries inside a user-owned opencode.json rather
@@ -67,6 +75,7 @@ describe('Agentplan harness package registry', () => {
         surfaceId: 'codex',
         path: 'AGENTS.md',
         ambient: true,
+        homePath: '.codex/AGENTS.md',
       },
     ])
     expect(skillsSurfaces(codex)).toEqual([])
@@ -87,6 +96,7 @@ describe('Agentplan harness package registry', () => {
         surfaceId: 'cursor',
         path: 'AGENTS.md',
         ambient: true,
+        homePath: null,
       },
     ])
     expect(skillsSurfaces(cursor)).toEqual([])
@@ -106,6 +116,7 @@ describe('Agentplan harness package registry', () => {
         surfaceId: 'claude-code',
         path: 'CLAUDE.md',
         ambient: true,
+        homePath: '.claude/CLAUDE.md',
       },
     ])
     expect(skillsSurfaces(getHarness('claude-code'))).toMatchObject([
@@ -125,6 +136,7 @@ describe('Agentplan harness package registry', () => {
         surfaceId: 'junie',
         path: '.junie/guidelines.md',
         ambient: false,
+        homePath: '.junie/AGENTS.md',
       },
     ])
     expect(skillsSurfaces(getHarness('junie'))).toMatchObject([
@@ -149,6 +161,7 @@ describe('Agentplan harness package registry', () => {
         surfaceId: 'gemini',
         path: 'GEMINI.md',
         ambient: true,
+        homePath: '.gemini/GEMINI.md',
       },
     ])
     expect(skillsSurfaces(gemini)).toEqual([])
@@ -176,6 +189,7 @@ describe('Agentplan harness package registry', () => {
         surfaceId: 'copilot',
         path: 'AGENTS.md',
         ambient: true,
+        homePath: '.copilot/copilot-instructions.md',
       },
     ])
     expect(skillsSurfaces(copilot)).toEqual([])
@@ -199,6 +213,7 @@ describe('Agentplan harness package registry', () => {
         surfaceId: 'pi',
         path: 'AGENTS.md',
         ambient: true,
+        homePath: '.pi/agent/AGENTS.md',
       },
     ])
     expect(skillsSurfaces(pi)).toEqual([])

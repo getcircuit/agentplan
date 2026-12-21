@@ -52,7 +52,7 @@ export const harness = defineHarness({
     globalConfigPaths: ['.claude', '.claude.json'],
   },
   surfaces: {
-    instructions: [{ path: 'CLAUDE.md' }],
+    instructions: [{ path: 'CLAUDE.md', homePath: '.claude/CLAUDE.md' }],
     skills: [{ path: '.claude/skills' }],
     configs: [
       {

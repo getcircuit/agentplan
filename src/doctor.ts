@@ -56,7 +56,11 @@ import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './mcp/owned-entry-targets.ts'
 import { gitTracksPath } from './git-tracked.ts'
 import type { GitTrackedProbe } from './git-tracked.ts'
 import { MCP_OWNED_ENTRIES_LEDGER_PREFIX } from './mcp/ledger-ids.ts'
-import { isContainedRelativePath, siblingGeneratedPath } from './paths.ts'
+import {
+  isContainedRelativePath,
+  isHomeFolder,
+  siblingGeneratedPath,
+} from './paths.ts'
 import { parseUserConfig } from './config-shape.ts'
 import {
   FOREIGN_LOCK_DETAIL,
@@ -305,17 +309,22 @@ function validateOwnedArtifacts(
   // Each instruction bridge has its own audience composition. A ledger hash that
   // differs from that bridge's expected content means the bridge is stale.
   const instructionEntries = entries.filter(
-    (entry) => entry.kind === 'file' && entry.id.startsWith('instructions:'),
+    (entry) =>
+      entry.kind === 'file' &&
+      (entry.id.startsWith('instructions:') ||
+        entry.id.startsWith('instructions-home:')),
   )
 
   if (instructionEntries.length > 0) {
     const expectedHashes = instructions
       ? new Map([
           ...Object.entries(HARNESS_BRIDGES).flatMap(([harnessId, harness]) =>
-            harness.instructions.map((bridge): [string, string] => [
-              bridge.ledgerId,
-              hashText(instructions.byHarness[harnessId as HarnessId]),
-            ]),
+            [...harness.instructions, ...harness.homeInstructions].map(
+              (bridge): [string, string] => [
+                bridge.ledgerId,
+                hashText(instructions.byHarness[harnessId as HarnessId]),
+              ],
+            ),
           ),
           [CANONICAL_INSTRUCTIONS_ID, hashText(instructions.canonical)],
         ])
@@ -862,7 +871,11 @@ function validateHarnessBridges(
 
     if (!surface || !resolution.active) continue
 
-    for (const bridge of surface.instructions) {
+    const placedInstructions = isHomeFolder(ctx.rootDir)
+      ? surface.homeInstructions
+      : surface.instructions
+
+    for (const bridge of placedInstructions) {
       const filePath = path.join(ctx.rootDir, bridge.path)
 
       if (!fs.existsSync(filePath)) {

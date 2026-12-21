@@ -111,9 +111,12 @@ function mcpOwnedEntryRecords(lock: {
 
 test('package registry projects to bridge keys MCP harness ids schema keys and runtime validation', () => {
   // The bridge registry keys by HarnessId for every harness owning a bridge surface
-  // (a non-canonical instruction copy or a skills bridge).
+  // (a non-canonical instruction copy or a skills bridge) or a home instruction file.
   const bridgeHarnessIds = HARNESSES.flatMap((harness) =>
-    harnessNeedsBridge(harness) ? [harness.id] : [],
+    harnessNeedsBridge(harness) ||
+    instructionSurfaces(harness).some((surface) => surface.homePath !== null)
+      ? [harness.id]
+      : [],
   )
 
   expect(Object.keys(HARNESS_BRIDGES)).toEqual(bridgeHarnessIds)
@@ -207,12 +210,14 @@ test('a synthetic adapter projects multiple instruction and skills surfaces with
         surfaceId: 'pi.instructions.one',
         path: 'ONE.md',
         ambient: false,
+        homePath: null,
       },
       {
         kind: 'instruction',
         surfaceId: 'pi.instructions.two',
         path: 'TWO.md',
         ambient: false,
+        homePath: null,
       },
       {
         kind: 'skills',

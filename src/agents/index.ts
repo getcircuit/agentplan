@@ -172,6 +172,18 @@ function harnessBridgeInstructionPaths(harness: Harness): string[] {
 }
 
 /**
+ * Every home instruction file a config in the home folder writes, relative to
+ * the home folder, such as `.codex/AGENTS.md`.
+ */
+function homeInstructionPaths(): string[] {
+  return HARNESSES.flatMap((harness) =>
+    instructionSurfaces(harness).flatMap((surface) =>
+      surface.homePath === null ? [] : [surface.homePath],
+    ),
+  )
+}
+
+/**
  * True when agentplan generates a bridge for this harness: a non-canonical
  * instruction bridge, a skills bridge, or both. Harnesses without one read the
  * canonical AGENTS.md and `.agents/skills/` directly.
@@ -281,6 +293,7 @@ export {
   surfaceWritePaths,
   harnessBridgeInstructionPaths,
   harnessLabel,
+  homeInstructionPaths,
   harnessMcpSurfaces,
   harnessNeedsBridge,
   customAgentsSurfaces,

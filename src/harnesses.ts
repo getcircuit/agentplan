@@ -5,6 +5,7 @@ import path from 'node:path'
 import { GENERATED_HEADER } from './instructions.ts'
 import {
   HARNESSES,
+  harnessLabel,
   harnessNeedsBridge,
   instructionSurfaces,
   skillsSurfaces,
@@ -15,11 +16,12 @@ import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
-import { warning as diagWarning } from './diagnostics.ts'
+import { notice, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { resolveHarnessGate } from './gate.ts'
 import type { GateSource, HarnessPreference } from './gate.ts'
 import { hashText } from './validation.ts'
+import { isHomeFolder } from './paths.ts'
 
 // The user's home directory is fixed for the process lifetime, so resolve it
 // once instead of per detection probe (detection runs across every harness, and
@@ -135,6 +137,11 @@ type HarnessSkillsBridge = {
  */
 type HarnessBridges = {
   instructions: HarnessInstructionBridge[]
+  /**
+   * The instruction files a config in the home folder writes instead, with
+   * paths relative to the home folder.
+   */
+  homeInstructions: HarnessInstructionBridge[]
   skills: HarnessSkillsBridge[]
   /** How to detect this harness is installed on the system. */
   detect: () => boolean
@@ -147,6 +154,14 @@ type HarnessBridges = {
  */
 function instructionLedgerId(surfaceId: string): string {
   return `instructions:${surfaceId}`
+}
+
+/**
+ * The ledger id for the home instruction file of a surface, kept apart from
+ * its project file so a home config never claims a project record.
+ */
+function homeInstructionLedgerId(surfaceId: string): string {
+  return `instructions-home:${surfaceId}`
 }
 
 /**
@@ -167,7 +182,18 @@ function projectHarnessBridges(
 ): Record<string, HarnessBridges> {
   return Object.fromEntries(
     harnesses.flatMap((harness) => {
-      if (!harnessNeedsBridge(harness)) {
+      const homeInstructions = instructionSurfaces(harness).flatMap((surface) =>
+        surface.homePath === null
+          ? []
+          : [
+              {
+                ledgerId: homeInstructionLedgerId(surface.surfaceId),
+                path: surface.homePath,
+              },
+            ],
+      )
+
+      if (!harnessNeedsBridge(harness) && homeInstructions.length === 0) {
         return []
       }
 
@@ -184,6 +210,7 @@ function projectHarnessBridges(
               ledgerId: instructionLedgerId(surface.surfaceId),
               path: surface.path,
             })),
+            homeInstructions,
             skills: skills.map((surface) => ({
               ledgerId: skillsLedgerId(surface.surfaceId),
               path: surface.path,
@@ -230,10 +257,6 @@ function resolveHarnesses(
   const result: Record<string, HarnessResolution> = {}
 
   for (const harness of HARNESSES) {
-    if (!harnessNeedsBridge(harness)) {
-      continue
-    }
-
     const gate = resolveHarnessGate(
       harness.id,
       harnesses,
@@ -321,9 +344,13 @@ function planHarnessArtifacts({
   const previousById = new Map(
     previousArtifacts.map((entry) => [entry.id, entry]),
   )
+  // A config in the home folder writes each agent's home instruction file. No
+  // agent reads a shared home AGENTS.md, so the project files are planned as
+  // inactive there, which removes the copies agentplan wrote and nothing else.
+  const atHome = isHomeFolder(rootDir)
 
   planInstructionCopy({
-    active: true,
+    active: !atHome,
     dryRun,
     agentsContent: canonicalContent,
     ownership: instructionOwnership,
@@ -339,13 +366,21 @@ function planHarnessArtifacts({
   for (const [name, resolution] of Object.entries(harnesses)) {
     const surface = HARNESS_BRIDGES[name]
 
-    if (!surface) continue
+    if (!surface) {
+      if (atHome && resolution.active) {
+        diagnostics.push(homeInstructionsUnsupportedNotice(name))
+      }
+      continue
+    }
 
-    for (const bridge of surface.instructions) {
+    const harnessContent = instructionContentByHarness[name as HarnessId]
+    const homeBridges = new Set(surface.homeInstructions)
+
+    for (const bridge of [...surface.instructions, ...homeBridges]) {
       planInstructionCopy({
-        active: resolution.active,
+        active: resolution.active && atHome === homeBridges.has(bridge),
         dryRun,
-        agentsContent: instructionContentByHarness[name as HarnessId],
+        agentsContent: harnessContent,
         ownership: instructionOwnership,
         ledgerId: bridge.ledgerId,
         operations,
@@ -373,6 +408,18 @@ function planHarnessArtifacts({
   }
 
   return { operations, ledger, diagnostics, instructionOwnership }
+}
+
+/**
+ * The notice for an enabled agent that has no instruction file in the home
+ * folder, so a config there writes no instructions for it.
+ */
+function homeInstructionsUnsupportedNotice(harnessId: string): Diagnostic {
+  return notice(
+    'home-instructions-unsupported',
+    `${harnessLabel(harnessId)} reads no instruction file from the home folder, so this config writes no instructions for it`,
+    { source: harnessId },
+  )
 }
 
 /**

@@ -128,6 +128,7 @@ function defineHarness<const T extends HarnessDefinition>(
       surfaceId: surfaceId(definition, instruction.id),
       path: instruction.path,
       ambient: instruction.ambient ?? true,
+      homePath: instruction.homePath ?? null,
     })),
     ...(definition.surfaces.skills ?? []).map((skills) => ({
       kind: 'skills' as const,

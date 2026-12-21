@@ -24,7 +24,13 @@ export const harness = defineHarness({
     globalConfigPaths: ['.junie'],
   },
   surfaces: {
-    instructions: [{ path: '.junie/guidelines.md', ambient: false }],
+    instructions: [
+      {
+        path: '.junie/guidelines.md',
+        ambient: false,
+        homePath: '.junie/AGENTS.md',
+      },
+    ],
     skills: [{ path: '.junie/skills' }],
     configs: [
       {

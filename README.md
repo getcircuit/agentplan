@@ -116,6 +116,10 @@ clone has no agent files until you add your config and run
 `agentplan generate`. See
 [Your setup on top of the team's](docs/usage.md#your-setup-on-top-of-the-teams).
 
+For setup you want in every project, a config in your home folder writes each
+agent's own home file, such as `~/.codex/AGENTS.md` and `~/.claude/CLAUDE.md`.
+See [A config in your home folder](docs/usage.md#a-config-in-your-home-folder).
+
 ## What you can rely on
 
 - **Your edits are safe.** agentplan changes only what it wrote. If you edit a
@@ -133,11 +137,6 @@ clone has no agent files until you add your config and run
   differ in which extra local file they read, and some replace the shared file
   with it, so no single output works for every agent. Use the setup above
   instead.
-- **Your home setup for every agent.** A config in your home folder writes
-  `~/AGENTS.md` and `~/CLAUDE.md`. Pi and Claude Code read those from projects
-  under your home folder; most other agents stop at the project's Git root and
-  read a user-level file of their own, such as `~/.codex/AGENTS.md`, which
-  agentplan does not write yet.
 
 ## Install
 

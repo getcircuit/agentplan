@@ -1095,7 +1095,6 @@ test('undetected harnesses default to inactive with reason undetected', () => {
     active: false,
     reason: 'undetected',
   })
-  expect(result.harnesses.opencode).toBeUndefined()
 })
 
 test('the lock records no harness state, only ownership', () => {

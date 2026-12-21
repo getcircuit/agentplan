@@ -89,19 +89,32 @@ cover.
 
 A `~/agentplan.jsonc` gives you one personal setup for the whole machine, for
 example from a private repository cloned as `~/ai`. Discovery finds it only
-for commands run in your home folder. Its outputs land in your home folder at the same paths a
-project's would: `~/AGENTS.md`, `~/CLAUDE.md`, `~/.agents/skills/`, the
-`~/.claude/skills` link, and entries in the MCP and settings files at those
-paths, such as `~/.codex/config.toml` or `~/.gemini/settings.json`.
+for commands run in your home folder.
 
-Whether an agent reads those files depends on the agent. Claude Code reads
-`~/CLAUDE.md`, and Pi reads `~/AGENTS.md`, from projects under your home
-folder, because both search every parent folder. Codex, Gemini and the
-Copilot CLI stop at the project's Git root. Most agents also read a
-user-level file of their own, such as `~/.codex/AGENTS.md` or
-`~/.gemini/GEMINI.md`, which agentplan does not write yet. Until it does,
-[`sources.harnessFiles`](#sourcesharnessfiles) can copy one file there
-unchanged.
+There, agentplan writes each enabled agent's own home instruction file, which
+the agent reads in every project. No single home file reaches every agent, so
+a home config writes no shared `~/AGENTS.md`, and it removes a `~/AGENTS.md`, `~/CLAUDE.md` or
+`~/GEMINI.md` it wrote before. A hand-written one stays.
+
+| Agent       | Home instruction file                                               |
+| ----------- | ------------------------------------------------------------------- |
+| Claude Code | `~/.claude/CLAUDE.md`                                               |
+| Codex       | `~/.codex/AGENTS.md`                                                |
+| Gemini      | `~/.gemini/GEMINI.md`                                               |
+| OpenCode    | `~/.config/opencode/AGENTS.md`                                      |
+| Junie       | `~/.junie/AGENTS.md` (read by the Junie CLI)                        |
+| Copilot     | `~/.copilot/copilot-instructions.md`                                |
+| Pi          | `~/.pi/agent/AGENTS.md`                                             |
+| Cursor      | none: Cursor keeps user rules in its settings, and generate says so |
+
+Skills, MCP entries and settings land at the same paths a project's would,
+which are the home paths these agents read: `~/.agents/skills/`, the
+`~/.claude/skills` link, `~/.codex/config.toml`, `~/.gemini/settings.json` and
+so on. agentplan never writes `~/.claude.json`; add user-level Claude Code MCP
+servers with `claude mcp add --scope user`.
+
+In a home config, `sources.harnessFiles` cannot target a home instruction
+file, because `generate` writes it.
 
 To pick up changes from another machine, pull the source repository and run
 `agentplan generate` in your home folder again; agentplan copies files and does

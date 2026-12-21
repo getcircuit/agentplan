@@ -194,7 +194,25 @@ function isCaseInsensitiveFilesystem(rootDir: string): boolean {
   }
 }
 
+/**
+ * Whether a folder is the user's home folder, comparing real paths so a
+ * symlinked home still matches. A path that does not exist is compared as
+ * written. A config in the home folder writes each agent's home files.
+ */
+function isHomeFolder(dir: string): boolean {
+  const real = (candidate: string) => {
+    try {
+      return fs.realpathSync(candidate)
+    } catch {
+      return path.resolve(candidate)
+    }
+  }
+
+  return real(dir) === real(os.homedir())
+}
+
 export {
+  isHomeFolder,
   canonicalizeRootRelativePath,
   defaultConfigFileNames,
   expandHome,

@@ -1,10 +1,9 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 import { createTui } from './tui/index.ts'
 import type { Tui } from './tui/index.ts'
-import { defaultConfigFileNames } from '../paths.ts'
+import { defaultConfigFileNames, isHomeFolder } from '../paths.ts'
 
 /**
  * The resolved invocation a command handler runs against. Derived from parsed
@@ -35,15 +34,6 @@ export type CliContext = {
   tui: Tui
 }
 
-/** Returns the real path of a folder, or its resolved path when it does not exist. */
-function realPathOrResolved(dir: string): string {
-  try {
-    return fs.realpathSync(dir)
-  } catch {
-    return path.resolve(dir)
-  }
-}
-
 /**
  * Walks upward from startDir to find the nearest agentplan config.
  *
@@ -55,8 +45,6 @@ function realPathOrResolved(dir: string): string {
  * real path, so a symlinked home counts.
  */
 export function findWorkspaceConfig(startDir = process.cwd()): string | null {
-  const realHome = realPathOrResolved(os.homedir())
-  const isHome = (dir: string) => realPathOrResolved(dir) === realHome
   let currentDir = path.resolve(startDir)
 
   while (true) {
@@ -70,7 +58,11 @@ export function findWorkspaceConfig(startDir = process.cwd()): string | null {
 
     const parent = path.dirname(currentDir)
 
-    if (isHome(currentDir) || isHome(parent) || parent === currentDir) {
+    if (
+      isHomeFolder(currentDir) ||
+      isHomeFolder(parent) ||
+      parent === currentDir
+    ) {
       return null
     }
 

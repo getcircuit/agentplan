@@ -9,6 +9,7 @@ import {
   normalizedRelativePath,
   resolveUserPath,
   siblingGeneratedPath,
+  isHomeFolder,
 } from '../paths.ts'
 import {
   MANAGED_MARKER,
@@ -429,11 +430,10 @@ function syncProblems(configPath: string, skills: LockSkill[]): SkillProblem[] {
  * skills already appear in the main list and none are reported here.
  */
 function readGlobalSkills(configPath: string): string[] {
-  const home = os.homedir()
-  const globalSkillsDir = path.join(home, '.agents/skills')
+  const globalSkillsDir = path.join(os.homedir(), '.agents/skills')
   const configDir = path.dirname(path.resolve(configPath))
 
-  if (!fs.existsSync(globalSkillsDir) || sameRealPath(configDir, home)) {
+  if (!fs.existsSync(globalSkillsDir) || isHomeFolder(configDir)) {
     return []
   }
 
@@ -442,19 +442,6 @@ function readGlobalSkills(configPath: string): string[] {
     .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
     .map((entry) => entry.name)
     .sort()
-}
-
-/** Whether two paths name the same folder, following symlinks where they exist. */
-function sameRealPath(left: string, right: string): boolean {
-  const real = (dir: string) => {
-    try {
-      return fs.realpathSync(dir)
-    } catch {
-      return path.resolve(dir)
-    }
-  }
-
-  return real(left) === real(right)
 }
 
 function readUnmanagedRuntimeSkills(
