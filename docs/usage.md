@@ -635,12 +635,13 @@ parts, and leaves yours in place.
 
 TOML files have limits:
 
-| TOML shape                     | Result                            | Diagnostic                                  |
-| ------------------------------ | --------------------------------- | ------------------------------------------- |
-| Datetime agentplan would write | Key left untouched                | `settings-array-merge-datetime-unsupported` |
-| `[[x]]` anywhere in file       | Whole write declined              | `settings-write-declined`                   |
-| Array of inline tables         | Whole write declined              | `settings-write-declined`                   |
-| Multi-line owned array         | Declined; put it back on one line | `settings-write-declined`                   |
+| TOML shape                                                                      | Result                                             | Diagnostic                                  |
+| ------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
+| Datetime agentplan would write                                                  | Key left untouched                                 | `settings-array-merge-datetime-unsupported` |
+| `[[x]]` anywhere in file                                                        | Whole write declined                               | `settings-write-declined`                   |
+| Array of inline tables                                                          | Whole write declined                               | `settings-write-declined`                   |
+| Owned array that spans lines                                                    | Rewritten on one line; comments inside it are lost | none                                        |
+| Array that spans lines with a nested array or inline table on a line of its own | Whole write declined                               | `settings-write-declined`                   |
 
 ### Edits, removal, and clean
 

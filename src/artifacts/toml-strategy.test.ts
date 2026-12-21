@@ -979,9 +979,63 @@ test('splice.appendArrayElementAtPath throws on a datetime element (declined ups
   ).toThrow()
 })
 
-test('splice throws on a non-confident file (a multi-line array), declining the write', () => {
-  const multiline = '[policy]\nallow = [\n  "a",\n]\n'
+test('splice rewrites a multi-line array onto one line and keeps its trailing comment', () => {
+  const multiline = '[policy]\nallow = [\n  "a", # first\n] # keep\nnext = 1\n'
+
+  expect(splice().setValueAtPath(multiline, ['policy', 'allow'], ['b'])).toBe(
+    '[policy]\nallow = ["b"] # keep\nnext = 1\n',
+  )
+})
+
+test('splice removes every line of a multi-line array', () => {
+  const multiline = '[policy]\nallow = [\n  "a",\n]\nnext = 1\n'
+
+  expect(splice().removeValueAtPath(multiline, ['policy', 'allow'])).toBe(
+    '[policy]\nnext = 1\n',
+  )
+})
+
+test('splice declines a multi-line array with a nested array on its own line', () => {
+  const nested = '[policy]\nallow = [\n  ["a"],\n]\n'
+
   expect(() =>
-    splice().setValueAtPath(multiline, ['policy', 'allow'], ['b']),
+    splice().setValueAtPath(nested, ['policy', 'allow'], ['b']),
   ).toThrow()
+})
+
+test('splicer adds a server to a Codex config that holds a multi-line array elsewhere', () => {
+  // The Codex app writes plugin settings like this one.
+  const text = [
+    '[plugins."codex-app-tools@openai-bundled".mcp_servers.codex_app]',
+    'disabled_tools = [',
+    '    "create_worktree",',
+    '    "attach_worktree",',
+    ']',
+    '',
+    '[mcp_servers.linear]',
+    'url = "u"',
+    '',
+  ].join('\n')
+
+  expect(
+    toml.applyEntries(text, [{ name: 'lean', value: { command: 'uvx' } }], []),
+  ).toBe(`${text}\n[mcp_servers."lean"]\ncommand = "uvx"\n`)
+})
+
+test('splicer removes a server whose args span several lines', () => {
+  const text = [
+    '[mcp_servers.linear]',
+    'args = [',
+    '  "a",',
+    ']',
+    '',
+    '[other]',
+    'key = "val"',
+    '',
+  ].join('\n')
+
+  // The same leading blank line as removing a one-line server.
+  expect(toml.applyEntries(text, [], ['linear'])).toBe(
+    '\n[other]\nkey = "val"\n',
+  )
 })
