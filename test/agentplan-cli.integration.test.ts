@@ -2261,10 +2261,11 @@ describe('config discovery in real layouts', () => {
 
     const result = runDiscovering(['clean', '--text'], project, home)
 
-    expect(result.stdout).toContain('Nothing to clean')
-    expect(result.stdout).toContain(
+    // Config first, like generate, list and doctor.
+    expect(result.stdout.split('\n')[0]).toBe(
       `Config: ${path.join(project, 'agentplan.jsonc')}`,
     )
+    expect(result.stdout).toContain('Nothing to clean')
     expect(fs.existsSync(path.join(home, '.claude', 'CLAUDE.md'))).toBe(true)
     expect(fs.existsSync(path.join(home, 'agentplan.lock.json'))).toBe(true)
   })

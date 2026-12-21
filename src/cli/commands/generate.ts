@@ -10,7 +10,7 @@ import {
 import { generateWorkspace } from '../../generate-workspace.ts'
 import { writeStarterConfig } from '../../generate.ts'
 import { defaultConfigFileNames, isPathInside } from '../../paths.ts'
-import { emitGenerateReport } from '../format/emit.ts'
+import { emitGenerateReport, emitStarterConfigReport } from '../format/emit.ts'
 
 /** Resolves config and materializes every managed surface. */
 function run(ctx: CliContext): number {
@@ -79,40 +79,19 @@ function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
   const nextCommand = discoverable
     ? 'agentplan generate'
     : `agentplan generate --config ${shellWord(path.relative(process.cwd(), ctx.configPath))}`
-  const hasAgentsMd = fs.existsSync(
-    path.join(path.dirname(ctx.configPath), 'AGENTS.md'),
-  )
 
-  if (ctx.format === 'json') {
-    console.log(
-      JSON.stringify(
-        { configPath: ctx.configPath, starter: true, dryRun, files },
-        null,
-        2,
+  return emitStarterConfigReport(
+    {
+      configPath: ctx.configPath,
+      dryRun,
+      files,
+      nextCommand,
+      hasAgentsMd: fs.existsSync(
+        path.join(path.dirname(ctx.configPath), 'AGENTS.md'),
       ),
-    )
-
-    return 0
-  }
-
-  const lines = [
-    dryRun
-      ? `Would create ${configName} and its schema. No files were written.`
-      : `Created ${configName} and its schema. Nothing else was generated.`,
-    `Config: ${ctx.configPath}`,
-    '',
-    `Next: list your instruction files in sources.instructions in ${configName}, then run ${nextCommand} again.`,
-  ]
-
-  if (hasAgentsMd) {
-    lines.push(
-      "Your AGENTS.md stays as it is. To build from it, rename it (for example to rules.md) and list that name; agentplan then writes each agent's instruction file from it.",
-    )
-  }
-
-  console.log(lines.join('\n'))
-
-  return 0
+    },
+    ctx.format,
+  )
 }
 
 /** The `generate` command spec. */
