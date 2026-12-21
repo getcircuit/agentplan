@@ -1617,6 +1617,39 @@ describe('config discovery in real layouts', () => {
     expect(fs.existsSync(path.join(home, 'AGENTS.md'))).toBe(false)
   })
 
+  test('a home config keeps a shared AGENTS.md that home links reach through another link', () => {
+    const home = makeHome()
+    const elsewhere = path.join(path.dirname(home), 'elsewhere')
+
+    fs.mkdirSync(elsewhere)
+    fs.mkdirSync(path.join(home, '.agents'))
+    fs.mkdirSync(path.join(home, '.codex'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['rules.md'] },
+        harnesses: { codex: 'enabled' },
+      }),
+    )
+    expect(runDiscovering(['generate', '--text'], home, elsewhere).status).toBe(
+      0,
+    )
+    // ~/.codex/AGENTS.md -> ~/.agents/AGENTS.md -> ~/AGENTS.md
+    fs.symlinkSync('../AGENTS.md', path.join(home, '.agents', 'AGENTS.md'))
+    fs.symlinkSync(
+      '../.agents/AGENTS.md',
+      path.join(home, '.codex', 'AGENTS.md'),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(
+      fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+    ).toContain('Home rule.')
+  })
+
   test('a home config cannot copy a harness file over a home instruction file', () => {
     const home = makeHome()
 

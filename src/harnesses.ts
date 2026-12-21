@@ -439,8 +439,12 @@ function homeLinkTargets(
       const target = readLinkTargetIfPresent(linkPath)
 
       if (target === null) continue
+      // Follow the whole chain, such as ~/.codex/AGENTS.md to
+      // ~/.agents/AGENTS.md to ~/AGENTS.md. A link to a missing file is
+      // resolved one step.
       targets.set(
-        realPathOfFile(path.resolve(path.dirname(linkPath), target)),
+        realPathOrNull(linkPath) ??
+          realPathOfFile(path.resolve(path.dirname(linkPath), target)),
         bridge.path,
       )
     }
@@ -480,6 +484,15 @@ function isLinkedFrom(
   )
 
   return true
+}
+
+/** The fully resolved path of an existing file, or null when it is missing. */
+function realPathOrNull(filePath: string): string | null {
+  try {
+    return fs.realpathSync(filePath)
+  } catch {
+    return null
+  }
 }
 
 /**
