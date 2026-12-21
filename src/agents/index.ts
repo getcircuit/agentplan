@@ -1,6 +1,9 @@
 import path from 'node:path'
 
-import { isContainedRelativePath } from '../paths.ts'
+import {
+  canonicalizeRootRelativePath,
+  isContainedRelativePath,
+} from '../paths.ts'
 import { CANONICAL_AGENTS_FILENAME } from './contract.ts'
 import type {
   Harness,
@@ -184,6 +187,22 @@ function homeInstructionPaths(): string[] {
 }
 
 /**
+ * Whether a root-relative path names a home instruction file in any spelling,
+ * such as `./.codex/agents.md` for `.codex/AGENTS.md`. Paths compare
+ * canonical and lowercased, like `reservedPathKey`: macOS and Windows volumes
+ * ignore case, and on a case-sensitive volume the fold only over-matches, which
+ * refuses a harness file there rather than touching a home instruction file.
+ */
+function isHomeInstructionPath(relativePath: string): boolean {
+  const key = (candidate: string) =>
+    canonicalizeRootRelativePath(candidate).toLowerCase()
+
+  return homeInstructionPaths().some(
+    (homePath) => key(homePath) === key(relativePath),
+  )
+}
+
+/**
  * The harnesses a source may name in `harnesses` for a config in a project or
  * in the home folder: those whose instruction file there is their own, never
  * one named AGENTS.md, which other agents may share or link to. In a project
@@ -192,12 +211,23 @@ function homeInstructionPaths(): string[] {
  */
 function ownInstructionFileHarnesses(atHome: boolean): HarnessId[] {
   return HARNESSES.filter((harness) =>
-    instructionSurfaces(harness).some((surface) => {
-      const file = atHome ? surface.homePath : surface.path
-
-      return file !== null && path.basename(file) !== CANONICAL_AGENTS_FILENAME
-    }),
+    instructionFilesAt(harness, atHome).some(
+      (file) => path.basename(file) !== CANONICAL_AGENTS_FILENAME,
+    ),
   ).map((harness) => harness.id)
+}
+
+/**
+ * The instruction files a harness reads for a config in a project or in the
+ * home folder, relative to that folder: `path` in a project, `homePath` at
+ * home. Empty for Cursor at home, which keeps user rules in its settings.
+ */
+function instructionFilesAt(harness: Harness, atHome: boolean): string[] {
+  return instructionSurfaces(harness).flatMap((surface) => {
+    const file = atHome ? surface.homePath : surface.path
+
+    return file === null ? [] : [file]
+  })
 }
 
 /**
@@ -313,6 +343,8 @@ export {
   isRepoContainedWritePath,
   surfaceWritePaths,
   harnessBridgeInstructionPaths,
+  instructionFilesAt,
+  isHomeInstructionPath,
   ownInstructionFileHarnesses,
   harnessLabel,
   homeInstructionPaths,

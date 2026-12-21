@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
-import { homeInstructionPaths } from './agents/index.ts'
+import { isHomeInstructionPath } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import type { ArtifactRemoval, ArtifactWrite } from './artifacts/materialize.ts'
 import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
@@ -132,12 +132,10 @@ function planHarnessFiles({
   // continue as `desiredPairs`.
   // A config in the home folder writes each agent's home instruction file
   // itself, so a harness file may not target one there.
-  const reservedHomePaths = new Set(
-    isHomeFolder(rootDir) ? homeInstructionPaths() : [],
-  )
+  const atHome = isHomeFolder(rootDir)
   const desiredPairs: ExpandedPair[] = []
   for (const pair of expandedPairs) {
-    const attribution = validateTarget(pair, reservedHomePaths, diagnostics)
+    const attribution = validateTarget(pair, atHome, diagnostics)
     if (attribution == null) continue
     if (!enabledHarnesses.has(attribution.owner)) continue
     desiredPairs.push(pair)
@@ -384,7 +382,7 @@ function expandLiteral(input: {
  */
 function validateTarget(
   pair: ExpandedPair,
-  reservedHomePaths: ReadonlySet<string>,
+  atHome: boolean,
   diagnostics: Diagnostic[],
 ): { owner: HarnessId; readers: HarnessId[] } | null {
   const { to, from } = pair
@@ -404,7 +402,7 @@ function validateTarget(
     return null
   }
 
-  if (isReservedOutput(to) || reservedHomePaths.has(to)) {
+  if (isReservedOutput(to) || (atHome && isHomeInstructionPath(to))) {
     diagnostics.push(
       diagError(
         'harness-file-target-reserved',

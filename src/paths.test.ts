@@ -1,12 +1,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 
 import {
   isPathInside,
   expandHome,
   isCaseInsensitiveFilesystem,
+  isHomeFolder,
   resolveUserPath,
 } from './paths.ts'
 
@@ -92,3 +93,24 @@ test('isPathInside compares by path segment, so a folder named ..foo is inside',
   expect(isPathInside('/repo', '/')).toBe(false)
   expect(isPathInside('/repo/a', '/repo/b/../a/c')).toBe(true)
 })
+
+test.runIf(isCaseInsensitiveFilesystem(os.tmpdir()))(
+  'a home folder spelled in other letter case is still the home folder',
+  () => {
+    const parent = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-home-')),
+    )
+    const home = path.join(parent, 'Home')
+
+    fs.mkdirSync(home)
+    vi.stubEnv('HOME', home)
+
+    try {
+      expect(isHomeFolder(path.join(parent, 'HOME'))).toBe(true)
+      expect(isHomeFolder(parent)).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+      fs.rmSync(parent, { recursive: true, force: true })
+    }
+  },
+)

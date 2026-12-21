@@ -9,7 +9,7 @@ import {
 } from '../format/diagnostics.ts'
 import { generateWorkspace } from '../../generate-workspace.ts'
 import { writeStarterConfig } from '../../generate.ts'
-import { defaultConfigFileNames } from '../../paths.ts'
+import { defaultConfigFileNames, isPathInside } from '../../paths.ts'
 import { emitGenerateReport } from '../format/emit.ts'
 
 /** Resolves config and materializes every managed surface. */
@@ -53,6 +53,16 @@ function run(ctx: CliContext): number {
 }
 
 /**
+ * A path as one shell word, eg. `'my plans/x.jsonc'` for a path with a space.
+ * Plain paths stay unquoted.
+ */
+function shellWord(value: string): string {
+  if (/^[\w./-]+$/.test(value)) return value
+
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+/**
  * Handles `generate` with no config: writes the starter config and its schema,
  * says what to do next, and generates nothing. A hand-written AGENTS.md in the
  * folder gets a hint to rename it and list it as a source, since agentplan
@@ -61,10 +71,14 @@ function run(ctx: CliContext): number {
 function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
   const files = writeStarterConfig(ctx.configPath, dryRun)
   const configName = path.basename(ctx.configPath)
-  // Discovery finds only the default names, so another name needs --config.
-  const nextCommand = defaultConfigFileNames.includes(configName)
+  // Discovery finds only a default name in this folder or above it, so a config
+  // elsewhere or under another name needs --config, eg. --config nested/x.jsonc.
+  const discoverable =
+    defaultConfigFileNames.includes(configName) &&
+    isPathInside(path.dirname(ctx.configPath), process.cwd())
+  const nextCommand = discoverable
     ? 'agentplan generate'
-    : `agentplan generate --config ${configName}`
+    : `agentplan generate --config ${shellWord(path.relative(process.cwd(), ctx.configPath))}`
   const hasAgentsMd = fs.existsSync(
     path.join(path.dirname(ctx.configPath), 'AGENTS.md'),
   )

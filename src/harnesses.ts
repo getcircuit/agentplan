@@ -22,6 +22,7 @@ import { resolveHarnessGate } from './gate.ts'
 import type { GateSource, HarnessPreference } from './gate.ts'
 import { hashText } from './validation.ts'
 import { isCaseInsensitiveFilesystem, isHomeFolder } from './paths.ts'
+import { reservedPathKey } from './owned-entry-paths.ts'
 
 // The user's home directory is fixed for the process lifetime, so resolve it
 // once instead of per detection probe (detection runs across every harness, and
@@ -451,7 +452,9 @@ function harnessFileClaim(
   bridge: HarnessInstructionBridge,
 ): OwnedArtifact | undefined {
   const record = previousArtifacts.find(
-    (entry) => entry.kind === 'harness-file' && entry.path === bridge.path,
+    (entry) =>
+      entry.kind === 'harness-file' &&
+      reservedPathKey(entry.path) === reservedPathKey(bridge.path),
   )
 
   if (record?.kind !== 'harness-file') return undefined
@@ -498,16 +501,10 @@ function homeInstructionsLinkedNotice(
   linkPath: string,
   relativePath: string,
 ): Diagnostic {
+  // A full sentence with its own remedy: notices print the summary alone.
   return notice(
     'home-instructions-linked',
-    `${linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it`,
-    {
-      source: linkPath,
-      fix: {
-        kind: 'note',
-        text: `To have agentplan write ${linkPath} itself, remove the link and run agentplan generate.`,
-      },
-    },
+    `${linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it. To have agentplan write ${linkPath} itself, remove the link and run agentplan generate.`,
   )
 }
 
@@ -561,8 +558,7 @@ function realPathOfFile(filePath: string): string {
 function homeInstructionsNoneNotice(harnessId: string): Diagnostic {
   return notice(
     'home-instructions-none',
-    `${harnessLabel(harnessId)} has no user-level instruction file on disk, so this config writes no instructions for it`,
-    { source: harnessId },
+    `${harnessLabel(harnessId)} has no user-level instruction file on disk, so this config writes no instructions for it.`,
   )
 }
 

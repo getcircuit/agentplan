@@ -2820,6 +2820,28 @@ test('a first generate with --json reports the starter files it wrote, or on a d
   expect(realFs.existsSync(files[1])).toBe(true)
 })
 
+test('a first generate for a config in another folder tells you to rerun with its path', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const result = childProcess.spawnSync(
+    process.execPath,
+    [cliPath, 'generate', '--config', 'my plans/agentplan.jsonc', '--text'],
+    {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    },
+  )
+
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain(
+    "then run agentplan generate --config 'my plans/agentplan.jsonc' again",
+  )
+})
+
 test('a first generate with a custom config name points the schema and the next command at that name', () => {
   const workspaceRoot = makeBareWorkspace()
   const result = childProcess.spawnSync(

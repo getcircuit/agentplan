@@ -2455,6 +2455,18 @@ test('the starter replaces a schema symlink instead of writing through it', () =
   ).toBe(false)
 })
 
+test('a starter config named with a double quote still parses', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+
+  writeStarterConfig('/workspace/my"plan.jsonc', false, new Set())
+
+  const starter = JSON.parse(
+    fs.readFileSync('/workspace/my"plan.jsonc', 'utf8'),
+  ) as { $schema: string }
+
+  expect(starter.$schema).toBe('./my"plan.schema.json')
+})
+
 test('a dry-run starter writes nothing', () => {
   fs.mkdirSync('/workspace', { recursive: true })
 

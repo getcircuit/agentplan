@@ -216,6 +216,7 @@ function resolveInstructions(
 function checkInstructionSourcesProduceContent(
   plan: InstructionPlan,
   sourceContents: SourceContentMap,
+  atHome: boolean,
 ): Diagnostic | null {
   if (
     plan.canonical.some((source) =>
@@ -236,14 +237,14 @@ function checkInstructionSourcesProduceContent(
     detail =
       'No instruction patterns are configured. Add files under sources.instructions in agentplan.jsonc, or set "extends" to a base config that does.'
   } else if (shared.length === 0) {
-    detail = `Every instruction source lists "harnesses", so it reaches only those harnesses and none goes to AGENTS.md: ${displayListFormatter.format(
+    detail = `Every instruction source lists "harnesses", so it reaches only those harnesses and none goes to ${atHome ? "the other agents' user-level files" : 'AGENTS.md'}: ${displayListFormatter.format(
       plan.declarations.map(({ source }) => source.pattern),
     )}`
     instruction =
       'remove "harnesses" from a source that every harness should read, or add a source without "harnesses"'
   } else if (plan.canonical.length === 0) {
     detail = shared.some(({ matches }) => matches.length > 0)
-      ? 'Instruction exclusions skipped every file matched for AGENTS.md.'
+      ? `Instruction exclusions skipped every file matched for ${atHome ? 'the shared instructions' : 'AGENTS.md'}.`
       : `Configured patterns matched no files: ${displayListFormatter.format(
           shared.map(({ source }) => source.pattern),
         )}`
@@ -253,18 +254,20 @@ function checkInstructionSourcesProduceContent(
     )}`
   }
 
-  return warning(
-    'no-instruction-sources',
-    'AGENTS.md will be empty; agents in this repo will have no instructions',
-    {
-      detail,
-      fix: {
-        kind: 'edit',
-        path: 'agentplan.jsonc',
-        instruction,
-      },
+  // A home config writes the shared text into each agent's user-level file,
+  // such as ~/.codex/AGENTS.md, and never a shared AGENTS.md.
+  const summary = atHome
+    ? 'The shared instructions will be empty; agents without a source of their own will have no user-level instructions'
+    : 'AGENTS.md will be empty; agents in this repo will have no instructions'
+
+  return warning('no-instruction-sources', summary, {
+    detail,
+    fix: {
+      kind: 'edit',
+      path: 'agentplan.jsonc',
+      instruction,
     },
-  )
+  })
 }
 
 // Content assembly
@@ -348,10 +351,17 @@ type InstructionContents = {
   diagnostics: Diagnostic[]
 }
 
-/** Reads only selected sources and renders each output from that same content. */
-function renderInstructions(plan: InstructionPlan): InstructionContents {
+/**
+ * Reads only selected sources and renders each output from that same content.
+ * `atHome` says the config is in the home folder, which only changes how the
+ * empty-instructions warning names its output.
+ */
+function renderInstructions(
+  plan: InstructionPlan,
+  atHome: boolean,
+): InstructionContents {
   const content = loadSourceContents(plan.contributors)
-  const empty = checkInstructionSourcesProduceContent(plan, content)
+  const empty = checkInstructionSourcesProduceContent(plan, content, atHome)
 
   return {
     canonical: assembleContent(plan.canonical, content),

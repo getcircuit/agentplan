@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { editConfig } from './config-edit.ts'
-import { ownInstructionFileHarnesses } from './agents/index.ts'
+import { scopedHarnessRefusals } from './instruction-config.ts'
 import type { ConfigOp } from './config-edit.ts'
 import {
   generateSkillsWorkspace,
@@ -150,19 +150,13 @@ function applyConfigEdit({
   // The edit itself cannot see where the config lives, so check here that a
   // scoped source names only harnesses with their own file at this location.
   if (op.kind === 'source.instruction.add' && op.harnesses) {
-    const allowed = ownInstructionFileHarnesses(
+    const refusals = scopedHarnessRefusals(
+      op.harnesses,
       isHomeFolder(path.dirname(resolved)),
     )
-    const refused = op.harnesses.filter(
-      (harnessId) => !allowed.includes(harnessId),
-    )
 
-    if (refused.length > 0) {
-      return {
-        ok: false,
-        status: 400,
-        error: `${refused.join(', ')} has no instruction file of its own here, only an AGENTS.md. Harnesses you can name here: ${allowed.join(', ')}.`,
-      }
+    if (refusals.length > 0) {
+      return { ok: false, status: 400, error: refusals.join(' ') }
     }
   }
 

@@ -105,17 +105,19 @@ describe('Agentplan registry invariants', () => {
 
     for (const harness of HARNESSES) {
       for (const surface of harness.surfaces) {
-        const isSharedCanonical =
-          surface.kind === 'instruction' &&
-          surface.path === CANONICAL_AGENTS_FILENAME
-
-        if (isSharedCanonical) continue
-
         const paths = byKind.get(surface.kind) ?? new Map<string, string>()
 
         byKind.set(surface.kind, paths)
 
         for (const writePath of surfaceWritePaths(surface)) {
+          // Only the shared AGENTS.md itself is skipped; a home path declared
+          // beside it, such as .codex/AGENTS.md, must still be unique.
+          const isSharedCanonical =
+            surface.kind === 'instruction' &&
+            writePath === CANONICAL_AGENTS_FILENAME
+
+          if (isSharedCanonical) continue
+
           const prior = paths.get(writePath)
 
           expect(

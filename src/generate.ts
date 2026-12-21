@@ -14,7 +14,6 @@ import {
   HARNESS_IDS,
   assertRegistryWritePathsContained,
   mcpSurfaces,
-  ownInstructionFileHarnesses,
 } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import {
@@ -30,6 +29,7 @@ import type {
 } from './declared-config.ts'
 import { renderInstructions, resolveInstructions } from './instructions.ts'
 import type { InstructionContents, InstructionMatch } from './instructions.ts'
+import { scopedHarnessRefusals } from './instruction-config.ts'
 import {
   error as diagError,
   hasErrors,
@@ -471,32 +471,43 @@ function validatedInheritedLayer(
 }
 
 /**
- * The error message for instruction entries that name a harness with no
- * instruction file of its own at this config's location, or null when none do. The schema accepts any harness with its
- * own file in a project or at home, because it cannot see where the config
- * lives. Example: `harnesses: ["copilot"]` works in a home config, which writes
- * ~/.copilot/copilot-instructions.md, and fails in a project, where Copilot
- * reads AGENTS.md.
+ * The error message for instruction entries that name a harness this config's
+ * location gives no instruction file of its own ({@link scopedHarnessRefusals}),
+ * or null when none do. Each entry is blamed on the config or extends base that
+ * declared it.
  */
 function ownInstructionFileError(
   ctx: GeneratorContext,
-  entries: { pattern: string; harnesses: HarnessId[] | null }[],
+  entries: { pattern: string; harnesses: HarnessId[] | null; layer: string }[],
 ): string | null {
   const atHome = isHomeFolder(ctx.rootDir)
-  const allowed = ownInstructionFileHarnesses(atHome)
-  const place = atHome ? 'in the home folder' : 'in a project'
-  const problems = entries.flatMap((entry) =>
-    (entry.harnesses ?? [])
-      .filter((harnessId) => !allowed.includes(harnessId))
-      .map(
-        (harnessId) =>
-          `${entry.pattern}: ${harnessId} has no instruction file of its own ${place}, only an AGENTS.md; text for ${harnessId} alone cannot reach it. Harnesses you can name here: ${allowed.join(', ')}.`,
-      ),
-  )
+  const problemsByFile = new Map<string, string[]>()
 
-  if (problems.length === 0) return null
+  for (const entry of entries) {
+    const file =
+      entry.layer === 'self'
+        ? ctx.userConfigPath
+        : resolveContextPath(ctx, entry.layer)
+    const refusals = scopedHarnessRefusals(entry.harnesses ?? [], atHome).map(
+      (refusal) => `${entry.pattern}: ${refusal}`,
+    )
 
-  return `invalid sources.instructions in ${ctx.userConfigPath}\n${problems.join('\n')}`
+    if (refusals.length > 0) {
+      problemsByFile.set(file, [
+        ...(problemsByFile.get(file) ?? []),
+        ...refusals,
+      ])
+    }
+  }
+
+  if (problemsByFile.size === 0) return null
+
+  return [...problemsByFile]
+    .map(
+      ([file, problems]) =>
+        `invalid sources.instructions in ${file}\n${problems.join('\n')}`,
+    )
+    .join('\n')
 }
 
 /**
@@ -743,7 +754,7 @@ function defaultUserConfigTemplate(
 
   return [
     '{',
-    `  "$schema": "./${schemaFileName}",`,
+    `  "$schema": ${JSON.stringify(`./${schemaFileName}`)},`,
     '  "sources": {',
     '    "instructions": [],',
     '    "skills": {',
@@ -847,7 +858,10 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolved.instructionSources,
     resolved.instructionExclusions,
   )
-  const instructions = renderInstructions(instructionPlan)
+  const instructions = renderInstructions(
+    instructionPlan,
+    isHomeFolder(ctx.rootDir),
+  )
   diagnostics.push(...instructions.diagnostics)
 
   const packagePlan = buildPackageCapabilityPlan(resolved, detectedHarnesses)
@@ -978,7 +992,7 @@ function expectedInstructionContents(configPath: string): InstructionContents {
     resolved.instructionExclusions,
   )
 
-  return renderInstructions(plan)
+  return renderInstructions(plan, isHomeFolder(ctx.rootDir))
 }
 
 function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {

@@ -594,7 +594,7 @@ test('POST /regenerate for a home config tells the dashboard which agent gets no
 
     expect(body.state.config.atHome).toBe(true)
     expect(body.warnings).toContain(
-      'Cursor has no user-level instruction file on disk, so this config writes no instructions for it',
+      'Cursor has no user-level instruction file on disk, so this config writes no instructions for it.',
     )
   } finally {
     vi.unstubAllEnvs()

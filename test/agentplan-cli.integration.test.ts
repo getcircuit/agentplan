@@ -1536,8 +1536,8 @@ describe('config discovery in real layouts', () => {
         false,
       )
     }
-    expect(result.stdout + result.stderr).toContain(
-      'Cursor has no user-level instruction file on disk',
+    expect(result.stderr).toMatch(
+      /^Note: Cursor has no user-level instruction file on disk, so this config writes no instructions for it\.$/m,
     )
 
     const doctor = runDiscovering(['doctor', '--text'], home, home)
@@ -1607,8 +1607,8 @@ describe('config discovery in real layouts', () => {
     const result = runDiscovering(['generate', '--text'], home, home)
 
     expect(result.status, result.stderr).toBe(0)
-    expect(result.stdout + result.stderr).toContain(
-      '.claude/CLAUDE.md links to CLAUDE.md, so agentplan keeps CLAUDE.md instead of removing it',
+    expect(result.stderr).toMatch(
+      /^Note: \S*\.claude\/CLAUDE\.md links to CLAUDE\.md, so agentplan keeps CLAUDE\.md instead of removing it\. To have agentplan write \S*\.claude\/CLAUDE\.md itself, remove the link and run agentplan generate\.$/m,
     )
     expect(
       fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'),
@@ -1721,6 +1721,49 @@ describe('config discovery in real layouts', () => {
     ).toEqual(['instructions-home:codex'])
     expect(runDiscovering(['doctor', '--text'], home, home).status).toBe(0)
   })
+
+  test.runIf(isCaseInsensitiveFilesystem(os.tmpdir()))(
+    'a home config takes over a copy it made under another letter case of a home file',
+    () => {
+      const home = makeHome()
+      const elsewhere = path.join(path.dirname(home), 'elsewhere')
+      const writeConfig = (harnessFiles: unknown[]) => {
+        fs.writeFileSync(
+          path.join(home, 'agentplan.jsonc'),
+          JSON.stringify({
+            sources: { instructions: ['rules.md'], harnessFiles },
+            harnesses: { codex: 'enabled' },
+          }),
+        )
+      }
+
+      fs.mkdirSync(elsewhere)
+      fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+      fs.writeFileSync(path.join(home, 'codex-notes.md'), 'Copied notes.\n')
+      writeConfig([{ from: 'codex-notes.md', to: '.codex/agents.md' }])
+      expect(
+        runDiscovering(['generate', '--text'], home, elsewhere).status,
+      ).toBe(0)
+      writeConfig([])
+
+      const result = runDiscovering(['generate', '--text'], home, home)
+
+      expect(result.status, result.stdout + result.stderr).toBe(0)
+      expect(
+        fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+      ).toContain('Home rule.')
+
+      const lock = JSON.parse(
+        fs.readFileSync(path.join(home, 'agentplan.lock.json'), 'utf8'),
+      ) as { artifacts: { id: string; path: string }[] }
+
+      expect(
+        lock.artifacts
+          .filter((record) => record.path.toLowerCase() === '.codex/agents.md')
+          .map((record) => record.id),
+      ).toEqual(['instructions-home:codex'])
+    },
+  )
 
   test("list reports a home config's user-level instruction files apart from bridges", () => {
     const home = makeHome()
@@ -1935,36 +1978,92 @@ describe('config discovery in real layouts', () => {
 
     expect(atHome.status).toBe(1)
     expect(atHome.stderr).toContain(
-      'junie has no instruction file of its own in the home folder',
+      'junie reads an AGENTS.md in the home folder, which other agents share or link to',
     )
     expect(inProject.status).toBe(1)
     expect(inProject.stderr).toContain(
-      'copilot has no instruction file of its own in a project',
+      'copilot reads an AGENTS.md in a project, which other agents share or link to',
     )
   })
 
-  test('a home config cannot copy a harness file over a home instruction file', () => {
+  test('a home config with only scoped sources warns about the shared text, not AGENTS.md', () => {
     const home = makeHome()
 
-    fs.writeFileSync(path.join(home, 'codex-notes.md'), 'Notes.\n')
+    fs.writeFileSync(path.join(home, 'claude-rules.md'), 'Claude rule.\n')
     fs.writeFileSync(
       path.join(home, 'agentplan.jsonc'),
       JSON.stringify({
         sources: {
-          instructions: [],
-          harnessFiles: [{ from: 'codex-notes.md', to: '.codex/AGENTS.md' }],
+          instructions: [
+            { include: 'claude-rules.md', harnesses: ['claude-code'] },
+          ],
         },
-        harnesses: { codex: 'enabled' },
+        harnesses: { 'claude-code': 'enabled', codex: 'enabled' },
       }),
     )
 
     const result = runDiscovering(['generate', '--text'], home, home)
 
-    expect(result.status).not.toBe(0)
-    expect(result.stdout + result.stderr).toContain(
-      'is a reserved agentplan output',
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain(
+      'The shared instructions will be empty; agents without a source of their own will have no user-level instructions',
+    )
+    expect(result.stderr).not.toContain('AGENTS.md will be empty')
+  })
+
+  test('a scoped source from an extends base is blamed on that base', () => {
+    const home = makeHome()
+
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Rule.\n')
+    fs.writeFileSync(
+      path.join(home, 'base.jsonc'),
+      JSON.stringify({
+        sources: {
+          instructions: [{ include: 'rules.md', harnesses: ['junie'] }],
+        },
+      }),
+    )
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({ extends: './base.jsonc' }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(
+      `invalid sources.instructions in ${path.join(home, 'base.jsonc')}`,
+    )
+    expect(result.stderr).toContain(
+      'rules.md: junie reads an AGENTS.md in the home folder, which other agents share or link to',
     )
   })
+
+  test.for(['.codex/AGENTS.md', './.codex/agents.md'])(
+    'a home config cannot copy a harness file over a home instruction file spelled %s',
+    (target) => {
+      const home = makeHome()
+
+      fs.writeFileSync(path.join(home, 'codex-notes.md'), 'Notes.\n')
+      fs.writeFileSync(
+        path.join(home, 'agentplan.jsonc'),
+        JSON.stringify({
+          sources: {
+            instructions: [],
+            harnessFiles: [{ from: 'codex-notes.md', to: target }],
+          },
+          harnesses: { codex: 'enabled' },
+        }),
+      )
+
+      const result = runDiscovering(['generate', '--text'], home, home)
+
+      expect(result.status).not.toBe(0)
+      expect(result.stdout + result.stderr).toContain(
+        'is a reserved agentplan output',
+      )
+    },
+  )
 
   test('clean in an unconfigured project under home leaves the home outputs alone', () => {
     const home = makeHome()
