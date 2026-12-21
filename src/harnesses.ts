@@ -6,6 +6,7 @@ import { GENERATED_HEADER } from './instructions.ts'
 import {
   HARNESSES,
   harnessLabel,
+  homeInstructionPathOf,
   instructionSurfaces,
   skillsSurfaces,
 } from './agents/index.ts'
@@ -25,7 +26,6 @@ import { resolveHarnessGate } from './gate.ts'
 import type { GateSource, HarnessPreference } from './gate.ts'
 import { hashText } from './validation.ts'
 import { isCaseInsensitiveFilesystem, isHomeFolder } from './paths.ts'
-import { reservedPathKey } from './owned-entry-paths.ts'
 
 // The user's home directory is fixed for the process lifetime, so resolve it
 // once instead of per detection probe (detection runs across every harness, and
@@ -348,7 +348,11 @@ function planHarnessArtifacts({
       previous:
         previousById.get(file.ledgerId) ??
         (file.bridge
-          ? harnessFileClaim(previousArtifacts, file.bridge)
+          ? harnessFileClaim(
+              previousArtifacts,
+              file.bridge,
+              isCaseInsensitiveFilesystem(rootDir),
+            )
           : undefined),
       trustsGeneratedHeader,
       relativePath: file.relativePath,
@@ -501,11 +505,12 @@ function planInstructionFiles({
 function harnessFileClaim(
   previousArtifacts: OwnedArtifact[],
   bridge: HarnessInstructionBridge,
+  caseInsensitive: boolean,
 ): OwnedArtifact | undefined {
   const record = previousArtifacts.find(
     (entry) =>
       entry.kind === 'harness-file' &&
-      reservedPathKey(entry.path) === reservedPathKey(bridge.path),
+      homeInstructionPathOf(entry.path, caseInsensitive) === bridge.path,
   )
 
   if (record?.kind !== 'harness-file') return undefined

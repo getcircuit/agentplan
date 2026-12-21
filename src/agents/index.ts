@@ -203,6 +203,30 @@ function isHomeInstructionPath(relativePath: string): boolean {
 }
 
 /**
+ * The home instruction path that a root-relative path names as the same file,
+ * or null. Spellings like `./.codex/AGENTS.md` match; letter case matches only
+ * on a volume that ignores it, since on a case-sensitive volume
+ * `.codex/agents.md` is a different file. Use this, not
+ * {@link isHomeInstructionPath}, where a match hands a file's ownership over.
+ */
+function homeInstructionPathOf(
+  relativePath: string,
+  caseInsensitive: boolean,
+): string | null {
+  const key = (candidate: string) => {
+    const canonical = canonicalizeRootRelativePath(candidate)
+
+    return caseInsensitive ? canonical.toLowerCase() : canonical
+  }
+
+  return (
+    homeInstructionPaths().find(
+      (homePath) => key(homePath) === key(relativePath),
+    ) ?? null
+  )
+}
+
+/**
  * The harnesses a source may name in `harnesses` for a config in a project or
  * in the home folder: those whose instruction file there is their own, never
  * one named AGENTS.md, which other agents may share or link to. In a project
@@ -342,6 +366,7 @@ export {
   assertRegistryWritePathsContained,
   isRepoContainedWritePath,
   surfaceWritePaths,
+  homeInstructionPathOf,
   instructionFilesAt,
   isHomeInstructionPath,
   ownInstructionFileHarnesses,

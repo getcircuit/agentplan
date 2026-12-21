@@ -2497,6 +2497,46 @@ test('the starter removes the config it created when the schema cannot be writte
   expect(fs.existsSync('/workspace/agentplan.jsonc')).toBe(false)
 })
 
+test('a home config on a case-sensitive volume leaves a same-bytes file in other letter case alone', () => {
+  // A project copy recorded at .codex/agents.md, moved into the home folder.
+  fs.writeFileSync('/workspace/notes.md', 'Notes.\n')
+  fs.writeFileSync(
+    '/workspace/agentplan.jsonc',
+    JSON.stringify({
+      sources: {
+        instructions: [],
+        harnessFiles: [{ from: 'notes.md', to: '.codex/agents.md' }],
+      },
+      harnesses: { codex: 'enabled' },
+    }),
+  )
+  expect(
+    generateWorkspace({ configPath: '/workspace/agentplan.jsonc' }).ok,
+  ).toBe(true)
+  fs.mkdirSync('/home/agent/.codex', { recursive: true })
+  for (const file of ['agentplan.lock.json', 'notes.md', '.codex/agents.md']) {
+    fs.copyFileSync(`/workspace/${file}`, `/home/agent/${file}`)
+  }
+  // A different file the person wrote, with the same bytes.
+  fs.writeFileSync('/home/agent/.codex/AGENTS.md', 'Notes.\n')
+  fs.writeFileSync(
+    '/home/agent/agentplan.jsonc',
+    JSON.stringify({
+      sources: { instructions: [] },
+      harnesses: { codex: 'disabled' },
+    }),
+  )
+
+  expect(
+    generateWorkspace({ configPath: '/home/agent/agentplan.jsonc' }).ok,
+  ).toBe(true)
+  expect(fs.readFileSync('/home/agent/.codex/AGENTS.md', 'utf8')).toBe(
+    'Notes.\n',
+  )
+  // The old copy keeps its own claim, so the config that dropped it removes it.
+  expect(fs.existsSync('/home/agent/.codex/agents.md')).toBe(false)
+})
+
 test('a dry-run starter writes nothing', () => {
   fs.mkdirSync('/workspace', { recursive: true })
 
