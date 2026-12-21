@@ -326,7 +326,8 @@ there when it differs only by a leading `./`, warn when another key also
 matches, and regenerate skills. `agentplan skills list` shows the key that
 decided each skill; its JSON `matchedBy` holds the key as written. Its
 `globalSkills` field lists the skills in your home directory's
-`~/.agents/skills`, which agentplan does not manage.
+`~/.agents/skills` that this config does not manage; it is empty for a config
+in your home folder, which writes that folder itself.
 
 When two skills share a public name, the first one in source order is used,
 unless it is disabled and a later copy is enabled, or a `file:<path>` value
