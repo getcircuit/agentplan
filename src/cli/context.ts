@@ -35,10 +35,29 @@ export type CliContext = {
   tui: Tui
 }
 
-/** Walks upward from startDir to find the nearest agentplan config, stopping at home or filesystem root. */
+/** Returns the real path of a folder, or its resolved path when it does not exist. */
+function realPathOrResolved(dir: string): string {
+  try {
+    return fs.realpathSync(dir)
+  } catch {
+    return path.resolve(dir)
+  }
+}
+
+/**
+ * Walks upward from startDir to find the nearest agentplan config.
+ *
+ * The home folder's config applies only to commands started in the home
+ * folder itself: the walk stops before stepping up into home, so an
+ * unconfigured project under home never picks up `~/agentplan.jsonc`. Folders
+ * between the start and home are searched, Git repos included, so a repo
+ * inside a workspace folder finds the workspace's config. Home is compared by
+ * real path, so a symlinked home counts.
+ */
 export function findWorkspaceConfig(startDir = process.cwd()): string | null {
+  const realHome = realPathOrResolved(os.homedir())
+  const isHome = (dir: string) => realPathOrResolved(dir) === realHome
   let currentDir = path.resolve(startDir)
-  const homeDir = path.resolve(os.homedir())
 
   while (true) {
     for (const configFileName of defaultConfigFileNames) {
@@ -49,11 +68,13 @@ export function findWorkspaceConfig(startDir = process.cwd()): string | null {
       }
     }
 
-    if (currentDir === homeDir || currentDir === path.dirname(currentDir)) {
+    const parent = path.dirname(currentDir)
+
+    if (isHome(currentDir) || isHome(parent) || parent === currentDir) {
       return null
     }
 
-    currentDir = path.dirname(currentDir)
+    currentDir = parent
   }
 }
 

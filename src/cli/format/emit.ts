@@ -158,6 +158,7 @@ export function emitCleanReport(
     )
   } else {
     console.log(formatCleanReportText(result))
+    console.log(`Config: ${path.resolve(configPath)}`)
   }
 
   if (

@@ -185,7 +185,8 @@ what each receives for a custom agent.
 | `update`, `uninstall` | Upgrades or removes agentplan; your projects keep their files |
 
 Commands find the nearest `agentplan.jsonc` by walking up from the current
-directory to your home directory; `--config <path>` overrides that. Run
+directory, stopping before your home directory; `--config <path>` overrides
+that. Run
 `agentplan help` for every command and flag, or `agentplan docs usage` for the
 full reference offline.
 

@@ -27,8 +27,10 @@ command. Run `agentplan docs usage` to read it offline.
 ## Config file and discovery
 
 Every command looks for `agentplan.jsonc`, then `agentplan.json`, starting in
-the current directory and walking up to your home directory, or to `/` outside
-it. Pass `--config <path>` to choose a file; to start a new project inside a
+the current directory and walking up through parent folders, Git repositories
+included. The search stops before your home directory, so a project under home
+never picks up `~/agentplan.jsonc`; only commands run in the home directory
+itself use it. Outside home, the search continues to `/`. Pass `--config <path>` to choose a file; to start a new project inside a
 folder that already has a config, run `agentplan generate --config
 ./agentplan.jsonc`. If no config exists, `agentplan generate` writes a starter
 `agentplan.jsonc` in the current directory, with every detected harness
