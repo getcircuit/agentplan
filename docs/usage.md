@@ -364,7 +364,8 @@ MCP support.
 
 Claude Code asks you to approve `.mcp.json` servers before it starts them.
 Codex reads `.codex/config.toml` only in a project you trusted in Codex, and
-`doctor` warns when it is not (`codex-project-untrusted`). Gemini CLI 0.22 and
+`doctor` warns when it is not (`codex-project-untrusted`). A home config is
+not checked, since `~/.codex/config.toml` is Codex's own config. Gemini CLI 0.22 and
 earlier reject remote entries.
 
 ### Secrets

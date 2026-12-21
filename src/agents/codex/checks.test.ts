@@ -1,3 +1,5 @@
+import os from 'node:os'
+
 import { expect, test } from 'vitest'
 
 import {
@@ -136,6 +138,20 @@ test('collectCodexSecretDiagnostics: benign args do not trip the gate', () => {
 test('collectCodexSecretDiagnostics: args are ignored when the file is untracked', () => {
   const managed = { a: { command: 'run', args: ['--api-key', 'hunter2'] } }
   expect(collectCodexSecretDiagnostics(managed, false, CONFIG_PATH)).toEqual([])
+})
+
+test('checkCodexConfig skips the project trust check for a home config', () => {
+  const diagnostics = checkCodexConfig({
+    rootDir: os.homedir(),
+    artifactPath: '.codex/config.toml',
+    managedEntries: {},
+    gitTracked: false,
+    readHomeFile: () => 'model = "x"\n',
+  })
+
+  expect(diagnostics.map((diagnostic) => diagnostic.code)).not.toContain(
+    'codex-project-untrusted',
+  )
 })
 
 test('checkCodexConfig uses the adapter-declared artifact path', () => {
