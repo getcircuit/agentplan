@@ -1,6 +1,8 @@
 import path from 'node:path'
 
+import { isHomeInstructionPath } from '../../agents/index.ts'
 import { hasErrors } from '../../diagnostics.ts'
+import { isHomeFolder } from '../../paths.ts'
 import type {
   ArtifactOperations,
   ArtifactOutcome,
@@ -396,7 +398,22 @@ export function formatGenerateReportText(report: GenerateReport): string {
     lines.push('', 'AGENTS.md preserved (ownership could not be verified)')
   }
 
-  appendSurfaceSection(lines, 'Bridges:', report.bridgeArtifacts)
+  // At home, each agent's own user-level file is listed apart from bridges and
+  // skills links, as `list` does.
+  const atHome = isHomeFolder(path.dirname(report.configPath))
+  const isUserLevel = (row: GenerateSurfaceRow): boolean =>
+    atHome && isHomeInstructionPath(row.artifactPath)
+
+  appendSurfaceSection(
+    lines,
+    'User-level instruction files:',
+    report.bridgeArtifacts.filter(isUserLevel),
+  )
+  appendSurfaceSection(
+    lines,
+    'Bridges:',
+    report.bridgeArtifacts.filter((row) => !isUserLevel(row)),
+  )
   appendSurfaceSection(lines, 'Skills runtime:', report.skillArtifacts)
   appendSurfaceSection(lines, 'Custom agents:', report.customAgentArtifacts)
   appendSurfaceSection(lines, 'Harness files:', report.harnessFileArtifacts)

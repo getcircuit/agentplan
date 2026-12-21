@@ -1511,8 +1511,15 @@ describe('config discovery in real layouts', () => {
     )
 
     const result = runDiscovering(['generate', '--text'], home, home)
+    const userLevelSection = result.stdout
+      .split('User-level instruction files:')[1]
+      ?.split('\n\n')[0]
 
     expect(result.status, result.stderr).toBe(0)
+    expect(userLevelSection).toContain('.codex/AGENTS.md')
+    expect(result.stdout.split('Bridges:')[1] ?? '').not.toContain(
+      '.codex/AGENTS.md',
+    )
     for (const homeFile of [
       '.claude/CLAUDE.md',
       '.codex/AGENTS.md',
