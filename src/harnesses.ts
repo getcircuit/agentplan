@@ -21,7 +21,7 @@ import type { Diagnostic } from './diagnostics.ts'
 import { resolveHarnessGate } from './gate.ts'
 import type { GateSource, HarnessPreference } from './gate.ts'
 import { hashText } from './validation.ts'
-import { isHomeFolder } from './paths.ts'
+import { isCaseInsensitiveFilesystem, isHomeFolder } from './paths.ts'
 
 // The user's home directory is fixed for the process lifetime, so resolve it
 // once instead of per detection probe (detection runs across every harness, and
@@ -348,13 +348,21 @@ function planHarnessArtifacts({
   // agent reads a shared home AGENTS.md, so the project files are planned as
   // inactive there, which removes the copies agentplan wrote and nothing else.
   const atHome = isHomeFolder(rootDir)
+  const caseInsensitive = atHome && isCaseInsensitiveFilesystem(rootDir)
   const linkedFiles = atHome
-    ? homeLinkTargets(rootDir, harnesses)
+    ? homeLinkTargets(rootDir, harnesses, caseInsensitive)
     : new Map<string, string>()
 
   planInstructionCopy({
     active:
-      !atHome || isLinkedFrom(rootDir, 'AGENTS.md', linkedFiles, diagnostics),
+      !atHome ||
+      isLinkedFrom(
+        rootDir,
+        'AGENTS.md',
+        linkedFiles,
+        caseInsensitive,
+        diagnostics,
+      ),
     dryRun,
     agentsContent: canonicalContent,
     ownership: instructionOwnership,
@@ -385,10 +393,18 @@ function planHarnessArtifacts({
       const keptForLink =
         atHome &&
         !placed &&
-        isLinkedFrom(rootDir, bridge.path, linkedFiles, diagnostics)
+        isLinkedFrom(
+          rootDir,
+          bridge.path,
+          linkedFiles,
+          caseInsensitive,
+          diagnostics,
+        )
 
       planInstructionCopy({
-        active: resolution.active && (placed || keptForLink),
+        // A kept file serves another agent's link, so its own agent being
+        // disabled does not retire it.
+        active: (resolution.active && placed) || keptForLink,
         dryRun,
         agentsContent: harnessContent,
         ownership: instructionOwnership,
@@ -396,7 +412,7 @@ function planHarnessArtifacts({
         operations,
         previous:
           previousById.get(bridge.ledgerId) ??
-          (homeBridges.has(bridge)
+          (atHome && homeBridges.has(bridge)
             ? harnessFileClaim(previousArtifacts, bridge)
             : undefined),
         trustsGeneratedHeader,
@@ -456,6 +472,7 @@ function harnessFileClaim(
 function homeLinkTargets(
   rootDir: string,
   harnesses: Record<string, HarnessResolution>,
+  caseInsensitive: boolean,
 ): Map<string, string> {
   const targets = new Map<string, string>()
 
@@ -464,17 +481,9 @@ function homeLinkTargets(
 
     for (const bridge of HARNESS_BRIDGES[name]?.homeInstructions ?? []) {
       const linkPath = path.join(rootDir, bridge.path)
-      const target = readLinkTargetIfPresent(linkPath)
 
-      if (target === null) continue
-      // Follow the whole chain, such as ~/.codex/AGENTS.md to
-      // ~/.agents/AGENTS.md to ~/AGENTS.md. A link to a missing file is
-      // resolved one step.
-      targets.set(
-        realPathOrNull(linkPath) ??
-          realPathOfFile(path.resolve(path.dirname(linkPath), target)),
-        bridge.path,
-      )
+      if (readLinkTargetIfPresent(linkPath) === null) continue
+      targets.set(fileKey(linkChainEnd(linkPath), caseInsensitive), bridge.path)
     }
   }
 
@@ -490,10 +499,11 @@ function isLinkedFrom(
   rootDir: string,
   relativePath: string,
   linkedFiles: Map<string, string>,
+  caseInsensitive: boolean,
   diagnostics: Diagnostic[],
 ): boolean {
   const linkPath = linkedFiles.get(
-    realPathOfFile(path.join(rootDir, relativePath)),
+    fileKey(realPathOfFile(path.join(rootDir, relativePath)), caseInsensitive),
   )
 
   if (linkPath === undefined) return false
@@ -514,13 +524,31 @@ function isLinkedFrom(
   return true
 }
 
-/** The fully resolved path of an existing file, or null when it is missing. */
-function realPathOrNull(filePath: string): string | null {
+/**
+ * The file at the end of a chain of links, such as ~/.codex/AGENTS.md to
+ * ~/.agents/AGENTS.md to ~/AGENTS.md. The chain is followed even when its last
+ * file is missing; a cycle stops after a fixed number of steps.
+ */
+function linkChainEnd(linkPath: string): string {
   try {
-    return fs.realpathSync(filePath)
+    return fs.realpathSync(linkPath)
   } catch {
-    return null
+    let current = linkPath
+
+    for (let step = 0; step < 40; step += 1) {
+      const target = readLinkTargetIfPresent(current)
+
+      if (target === null) break
+      current = path.resolve(path.dirname(current), target)
+    }
+
+    return realPathOfFile(current)
   }
+}
+
+/** A path as the file system compares it: lower case when it ignores case. */
+function fileKey(filePath: string, caseInsensitive: boolean): string {
+  return caseInsensitive ? filePath.toLowerCase() : filePath
 }
 
 /**

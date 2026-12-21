@@ -5,6 +5,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import { isCaseInsensitiveFilesystem } from '../src/paths.ts'
+
 const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
 const agentplanCliPath = path.join(workspaceRoot, 'cli.ts')
 const tempRoots: string[] = []
@@ -1707,6 +1709,17 @@ describe('config discovery in real layouts', () => {
     expect(runDiscovering(['generate', '--text'], home, home).stdout).toContain(
       'No changes.',
     )
+
+    const lock = JSON.parse(
+      fs.readFileSync(path.join(home, 'agentplan.lock.json'), 'utf8'),
+    ) as { artifacts: { id: string; path: string }[] }
+
+    expect(
+      lock.artifacts
+        .filter((record) => record.path === '.codex/AGENTS.md')
+        .map((record) => record.id),
+    ).toEqual(['instructions-home:codex'])
+    expect(runDiscovering(['doctor', '--text'], home, home).status).toBe(0)
   })
 
   test("list reports a home config's home files as written", () => {
@@ -1731,6 +1744,130 @@ describe('config discovery in real layouts', () => {
     expect(bridgeOf('claude-code')).toBe('written')
     expect(bridgeOf('codex')).toBe('written')
   })
+
+  test('a project may keep copying a file to a path that is a home instruction path at home', () => {
+    const home = makeHome()
+    const project = path.join(home, 'projects', 'app')
+
+    fs.mkdirSync(project, { recursive: true })
+    fs.writeFileSync(path.join(project, 'rules.md'), 'Project rule.\n')
+    fs.writeFileSync(path.join(project, 'codex-notes.md'), 'Codex notes.\n')
+    fs.writeFileSync(
+      path.join(project, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: {
+          instructions: ['rules.md'],
+          harnessFiles: [{ from: 'codex-notes.md', to: '.codex/AGENTS.md' }],
+        },
+        harnesses: { codex: 'enabled' },
+      }),
+    )
+
+    expect(runDiscovering(['generate', '--text'], project, home).status).toBe(0)
+
+    const second = runDiscovering(['generate', '--text'], project, home)
+
+    expect(second.status, second.stdout + second.stderr).toBe(0)
+    expect(second.stdout).toContain('No changes.')
+    expect(
+      fs.readFileSync(path.join(project, '.codex', 'AGENTS.md'), 'utf8'),
+    ).toBe('Codex notes.\n')
+  })
+
+  test("a home config keeps a disabled agent's shared file that an enabled agent's link reads", () => {
+    const home = makeHome()
+    const elsewhere = path.join(path.dirname(home), 'elsewhere')
+    const writeConfig = (claude: string) => {
+      fs.writeFileSync(
+        path.join(home, 'agentplan.jsonc'),
+        JSON.stringify({
+          sources: { instructions: ['rules.md'] },
+          harnesses: { 'claude-code': claude, codex: 'enabled' },
+        }),
+      )
+    }
+
+    fs.mkdirSync(elsewhere)
+    fs.mkdirSync(path.join(home, '.codex'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    writeConfig('enabled')
+    expect(runDiscovering(['generate', '--text'], home, elsewhere).status).toBe(
+      0,
+    )
+    fs.symlinkSync('../CLAUDE.md', path.join(home, '.codex', 'AGENTS.md'))
+    writeConfig('disabled')
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Updated rule.\n')
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(
+      fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+    ).toContain('Updated rule.')
+  })
+
+  test('a home config recreates a shared file that a home link chain reads after it went missing', () => {
+    const home = makeHome()
+    const elsewhere = path.join(path.dirname(home), 'elsewhere')
+
+    fs.mkdirSync(elsewhere)
+    fs.mkdirSync(path.join(home, '.agents'))
+    fs.mkdirSync(path.join(home, '.codex'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['rules.md'] },
+        harnesses: { codex: 'enabled' },
+      }),
+    )
+    expect(runDiscovering(['generate', '--text'], home, elsewhere).status).toBe(
+      0,
+    )
+    fs.symlinkSync('../AGENTS.md', path.join(home, '.agents', 'AGENTS.md'))
+    fs.symlinkSync(
+      '../.agents/AGENTS.md',
+      path.join(home, '.codex', 'AGENTS.md'),
+    )
+    fs.rmSync(path.join(home, 'AGENTS.md'))
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(
+      fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+    ).toContain('Home rule.')
+  })
+
+  test.runIf(isCaseInsensitiveFilesystem(os.tmpdir()))(
+    'a home link that spells the shared file in other letter case still keeps it',
+    () => {
+      const home = makeHome()
+      const elsewhere = path.join(path.dirname(home), 'elsewhere')
+
+      fs.mkdirSync(elsewhere)
+      fs.mkdirSync(path.join(home, '.codex'))
+      fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+      fs.writeFileSync(
+        path.join(home, 'agentplan.jsonc'),
+        JSON.stringify({
+          sources: { instructions: ['rules.md'] },
+          harnesses: { codex: 'enabled' },
+        }),
+      )
+      expect(
+        runDiscovering(['generate', '--text'], home, elsewhere).status,
+      ).toBe(0)
+      fs.symlinkSync('../agents.md', path.join(home, '.codex', 'AGENTS.md'))
+
+      const result = runDiscovering(['generate', '--text'], home, home)
+
+      expect(result.status, result.stderr).toBe(0)
+      expect(
+        fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+      ).toContain('Home rule.')
+    },
+  )
 
   test('a home config cannot copy a harness file over a home instruction file', () => {
     const home = makeHome()

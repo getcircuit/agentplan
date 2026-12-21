@@ -19,6 +19,8 @@ import type { UserConfig } from './user-config-contract.ts'
 import { resolveHarnessFiles } from './harness-files-resolve.ts'
 import type { ResolvedHarnessFile } from './harness-files-resolve.ts'
 import { planHarnessFiles } from './harness-files-plan.ts'
+import { homeInstructionPaths } from './agents/index.ts'
+import { isHomeFolder } from './paths.ts'
 import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
@@ -126,7 +128,12 @@ function buildHarnessFilesOutputs({
     resolveEffectiveHarnessFiles(
       mergeLayers(inherited, configLayer(userConfig)),
     )
-  const prior = harnessFilePriorRecords(previousArtifacts)
+  // At home, a copy agentplan made at a home instruction path now belongs to
+  // that home instruction file, which takes over its claim.
+  const homePaths = new Set(isHomeFolder(rootDir) ? homeInstructionPaths() : [])
+  const prior = harnessFilePriorRecords(previousArtifacts).filter(
+    (record) => !homePaths.has(record.path),
+  )
 
   if (hasErrors(foldDiagnostics)) {
     return {
