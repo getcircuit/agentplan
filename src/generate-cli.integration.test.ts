@@ -2746,7 +2746,7 @@ test('a first generate without a config writes only the starter config and its s
 
   expect(result.status).toBe(0)
   expect(result.stdout).toContain(
-    'Created agentplan.jsonc. Nothing else was generated.',
+    'Created agentplan.jsonc and its schema. Nothing else was generated.',
   )
   expect(realFs.readdirSync(workspaceRoot).sort()).toEqual(
     expect.arrayContaining(['agentplan.jsonc', 'agentplan.schema.json']),
@@ -2797,7 +2797,9 @@ test('a dry run without a config says it would create one and writes nothing', (
   const result = runGenerate(workspaceRoot, ['--dry-run', '--text'])
 
   expect(result.status).toBe(0)
-  expect(result.stdout).toContain('Would create agentplan.jsonc')
+  expect(result.stdout).toContain(
+    'Would create agentplan.jsonc and its schema. No files were written.',
+  )
   expect(realFs.readdirSync(workspaceRoot)).not.toContain('agentplan.jsonc')
   expect(realFs.readdirSync(workspaceRoot)).not.toContain(
     'agentplan.schema.json',

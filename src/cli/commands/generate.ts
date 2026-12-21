@@ -77,7 +77,9 @@ function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
   }
 
   const lines = [
-    `${dryRun ? 'Would create' : 'Created'} ${configName}. Nothing else was generated.`,
+    dryRun
+      ? `Would create ${configName} and its schema. No files were written.`
+      : `Created ${configName} and its schema. Nothing else was generated.`,
     `Config: ${ctx.configPath}`,
     '',
     `Next: list your instruction files in sources.instructions in ${configName}, then run agentplan generate again.`,
