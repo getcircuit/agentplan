@@ -1879,6 +1879,70 @@ describe('config discovery in real layouts', () => {
     },
   )
 
+  test('a home config sends a scoped source only to the agents with their own user-level file', () => {
+    const home = makeHome()
+
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Shared rule.\n')
+    fs.writeFileSync(path.join(home, 'copilot.md'), 'Copilot only.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: {
+          instructions: [
+            'rules.md',
+            { include: 'copilot.md', harnesses: ['copilot'] },
+          ],
+        },
+        harnesses: { copilot: 'enabled', codex: 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(
+      fs.readFileSync(
+        path.join(home, '.copilot', 'copilot-instructions.md'),
+        'utf8',
+      ),
+    ).toContain('Copilot only.')
+    expect(
+      fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8'),
+    ).not.toContain('Copilot only.')
+  })
+
+  test('a scoped source for an agent whose file is an AGENTS.md fails at home and in a project', () => {
+    const home = makeHome()
+    const project = path.join(home, 'projects', 'app')
+    const writeConfig = (dir: string, harnessId: string) => {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'rules.md'), 'Rule.\n')
+      fs.writeFileSync(
+        path.join(dir, 'agentplan.jsonc'),
+        JSON.stringify({
+          sources: {
+            instructions: [{ include: 'rules.md', harnesses: [harnessId] }],
+          },
+        }),
+      )
+    }
+
+    writeConfig(home, 'junie')
+    writeConfig(project, 'copilot')
+
+    const atHome = runDiscovering(['generate', '--text'], home, home)
+    const inProject = runDiscovering(['generate', '--text'], project, home)
+
+    expect(atHome.status).toBe(1)
+    expect(atHome.stderr).toContain(
+      'junie has no instruction file of its own in the home folder',
+    )
+    expect(inProject.status).toBe(1)
+    expect(inProject.stderr).toContain(
+      'copilot has no instruction file of its own in a project',
+    )
+  })
+
   test('a home config cannot copy a harness file over a home instruction file', () => {
     const home = makeHome()
 

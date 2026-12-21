@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { editConfig } from './config-edit.ts'
+import { ownInstructionFileHarnesses } from './agents/index.ts'
 import type { ConfigOp } from './config-edit.ts'
 import {
   generateSkillsWorkspace,
@@ -18,7 +19,7 @@ import {
   readLock,
   unreadableLockRefusal,
 } from './lock.ts'
-import { siblingGeneratedPath } from './paths.ts'
+import { isHomeFolder, siblingGeneratedPath } from './paths.ts'
 import { UPGRADE_GUIDE_POINTER } from './upgrade-from-1x/index.ts'
 import { isLock1x } from './upgrade-from-1x/lock-1x.ts'
 import { isRecord, parseJsonc } from './validation.ts'
@@ -144,6 +145,25 @@ function applyConfigEdit({
 
   if (!fs.existsSync(resolved)) {
     return { ok: false, status: 400, error: 'No project config found.' }
+  }
+
+  // The edit itself cannot see where the config lives, so check here that a
+  // scoped source names only harnesses with their own file at this location.
+  if (op.kind === 'source.instruction.add' && op.harnesses) {
+    const allowed = ownInstructionFileHarnesses(
+      isHomeFolder(path.dirname(resolved)),
+    )
+    const refused = op.harnesses.filter(
+      (harnessId) => !allowed.includes(harnessId),
+    )
+
+    if (refused.length > 0) {
+      return {
+        ok: false,
+        status: 400,
+        error: `${refused.join(', ')} has no instruction file of its own here, only an AGENTS.md. Harnesses you can name here: ${allowed.join(', ')}.`,
+      }
+    }
   }
 
   const configText = fs.readFileSync(resolved, 'utf8')

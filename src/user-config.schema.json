@@ -68,7 +68,7 @@
                   "harnesses": {
                     "type": "array",
                     "items": {
-                      "enum": ["claude-code", "junie", "gemini"]
+                      "enum": ["claude-code", "junie", "gemini", "copilot"]
                     },
                     "minItems": 1,
                     "uniqueItems": true

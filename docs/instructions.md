@@ -38,12 +38,19 @@ An entry without `harnesses` reaches every harness. To give text to some
 harnesses only, set `harnesses` to their ids. The text then goes into their own
 instruction files and not into `AGENTS.md`.
 
-Only a harness with its own instruction file can be listed: `claude-code`
-(`CLAUDE.md`), `gemini` (`GEMINI.md`) or `junie`. agentplan writes that file,
-called a bridge, from the same sources as `AGENTS.md` plus the entries listed
-for it. A
-harness that reads `AGENTS.md` itself shares it with every other harness, so
-it cannot get text of its own.
+Only a harness with its own instruction file where the config lives can be
+listed. A file named `AGENTS.md` never counts, because other harnesses share it
+or link to it:
+
+| Config in        | Harnesses you can list                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| a project        | `claude-code` (`CLAUDE.md`), `gemini` (`GEMINI.md`), `junie` (`.junie/guidelines.md`)                                     |
+| your home folder | `claude-code` (`~/.claude/CLAUDE.md`), `gemini` (`~/.gemini/GEMINI.md`), `copilot` (`~/.copilot/copilot-instructions.md`) |
+
+agentplan writes each of those files from the same sources as every other
+instruction file plus the entries listed for it. Listing another harness fails
+`generate` and `doctor`, so an `extends` base shared by home and project
+configs should list only `claude-code` or `gemini`.
 
 The root `harnesses` map, by contrast, turns a whole harness on or off.
 

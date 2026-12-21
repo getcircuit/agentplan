@@ -184,6 +184,23 @@ function homeInstructionPaths(): string[] {
 }
 
 /**
+ * The harnesses a source may name in `harnesses` for a config in a project or
+ * in the home folder: those whose instruction file there is their own, never
+ * one named AGENTS.md, which other agents may share or link to. In a project
+ * that is Claude Code, Gemini and Junie; at home, Claude Code, Gemini and
+ * Copilot.
+ */
+function ownInstructionFileHarnesses(atHome: boolean): HarnessId[] {
+  return HARNESSES.filter((harness) =>
+    instructionSurfaces(harness).some((surface) => {
+      const file = atHome ? surface.homePath : surface.path
+
+      return file !== null && path.basename(file) !== CANONICAL_AGENTS_FILENAME
+    }),
+  ).map((harness) => harness.id)
+}
+
+/**
  * True when agentplan generates a bridge for this harness: a non-canonical
  * instruction bridge, a skills bridge, or both. Harnesses without one read the
  * canonical AGENTS.md and `.agents/skills/` directly.
@@ -296,6 +313,7 @@ export {
   isRepoContainedWritePath,
   surfaceWritePaths,
   harnessBridgeInstructionPaths,
+  ownInstructionFileHarnesses,
   harnessLabel,
   homeInstructionPaths,
   harnessMcpSurfaces,

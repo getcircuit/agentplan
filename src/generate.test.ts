@@ -374,7 +374,7 @@ test('generates schema file', () => {
   expect(instructionItems.oneOf[1].properties.harnesses).toMatchObject({
     minItems: 1,
     uniqueItems: true,
-    items: { enum: ['claude-code', 'junie', 'gemini'] },
+    items: { enum: ['claude-code', 'junie', 'gemini', 'copilot'] },
   })
 })
 

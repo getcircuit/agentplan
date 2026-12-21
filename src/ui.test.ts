@@ -600,3 +600,21 @@ test('POST /regenerate for a home config tells the dashboard which agent gets no
     vi.unstubAllEnvs()
   }
 })
+
+test('POST /config-edit refuses a scoped source for an agent whose project file is an AGENTS.md', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentplan-ui-scope-'))
+  const configPath = path.join(dir, 'agentplan.jsonc')
+  const original = '{\n  "skills": {}\n}\n'
+
+  fs.writeFileSync(configPath, original)
+  const port = await listen(createUiServer({ configPath, token: TOKEN }))
+
+  const res = await postConfigEdit(port, {
+    kind: 'source.instruction.add',
+    pattern: 'rules.md',
+    harnesses: ['copilot'],
+  })
+
+  expect(res.status).toBe(400)
+  expect(fs.readFileSync(configPath, 'utf8')).toBe(original)
+})

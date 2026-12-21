@@ -14,6 +14,7 @@ import {
   HARNESS_IDS,
   assertRegistryWritePathsContained,
   mcpSurfaces,
+  ownInstructionFileHarnesses,
 } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import {
@@ -49,7 +50,7 @@ import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { SurfacePlan } from './surface-plan.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import type { McpConfig } from './mcp/validator.ts'
-import { resolveUserPath, siblingGeneratedPath } from './paths.ts'
+import { isHomeFolder, resolveUserPath, siblingGeneratedPath } from './paths.ts'
 import {
   FOREIGN_LOCK_DETAIL,
   foreignLockVersionText,
@@ -275,12 +276,22 @@ function resolveConfig(
     )
   }
 
+  const instructionSources = [...inherited.instructions, ...user.instructions]
+  const instructionExclusions = [
+    ...inherited.instructionExclusions,
+    ...user.instructionExclusions,
+  ]
+
+  const scopeError = ownInstructionFileError(ctx, [
+    ...instructionSources,
+    ...instructionExclusions,
+  ])
+
+  if (scopeError !== null) throw new UserFacingError(scopeError)
+
   return {
-    instructionSources: [...inherited.instructions, ...user.instructions],
-    instructionExclusions: [
-      ...inherited.instructionExclusions,
-      ...user.instructionExclusions,
-    ],
+    instructionSources,
+    instructionExclusions,
     harnesses: harnessesResult.value,
     mcp: mcpResult.value,
   }
@@ -376,13 +387,26 @@ function resolvedConfigDiagnostics(
     diagnostics.push(diagError('mcp-config-invalid', message))
   }
 
+  const user = configLayer(userConfig)
+  const scopeError = ownInstructionFileError(ctx, [
+    ...inherited.instructions,
+    ...user.instructions,
+    ...inherited.instructionExclusions,
+    ...user.instructionExclusions,
+  ])
+
+  if (scopeError !== null) {
+    diagnostics.push(diagError('config-shape-sources-instructions', scopeError))
+  }
+
   return diagnostics
 }
 
 /**
  * Returns every reason generate would reject a config before planning: its
  * extends bases ({@link readInheritedConfig}), then, when they load,
- * its `harnesses` and `mcp` sections ({@link resolvedConfigDiagnostics}).
+ * its `harnesses` and `mcp` sections and the harnesses its instruction
+ * entries name ({@link resolvedConfigDiagnostics}).
  * Returns nothing when the config itself cannot be read.
  */
 function configContractDiagnostics(configPath: string): Diagnostic[] {
@@ -444,6 +468,35 @@ function validatedInheritedLayer(
   }
 
   return inherited.layer
+}
+
+/**
+ * The error message for instruction entries that name a harness with no
+ * instruction file of its own at this config's location, or null when none do. The schema accepts any harness with its
+ * own file in a project or at home, because it cannot see where the config
+ * lives. Example: `harnesses: ["copilot"]` works in a home config, which writes
+ * ~/.copilot/copilot-instructions.md, and fails in a project, where Copilot
+ * reads AGENTS.md.
+ */
+function ownInstructionFileError(
+  ctx: GeneratorContext,
+  entries: { pattern: string; harnesses: HarnessId[] | null }[],
+): string | null {
+  const atHome = isHomeFolder(ctx.rootDir)
+  const allowed = ownInstructionFileHarnesses(atHome)
+  const place = atHome ? 'in the home folder' : 'in a project'
+  const problems = entries.flatMap((entry) =>
+    (entry.harnesses ?? [])
+      .filter((harnessId) => !allowed.includes(harnessId))
+      .map(
+        (harnessId) =>
+          `${entry.pattern}: ${harnessId} has no instruction file of its own ${place}, only an AGENTS.md; text for ${harnessId} alone cannot reach it. Harnesses you can name here: ${allowed.join(', ')}.`,
+      ),
+  )
+
+  if (problems.length === 0) return null
+
+  return `invalid sources.instructions in ${ctx.userConfigPath}\n${problems.join('\n')}`
 }
 
 /**

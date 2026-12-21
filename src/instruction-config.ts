@@ -1,20 +1,25 @@
 import * as v from './vendor/valibot.mjs'
 
 import {
-  HARNESSES,
   HARNESS_IDS,
-  harnessBridgeInstructionPaths,
   isHarnessId,
+  ownInstructionFileHarnesses,
 } from './agents/index.ts'
 import { closedObject, selectedUnion } from './json-shapes.ts'
 import { isRecord } from './validation.ts'
 
 const instructionPatternKeys = ['include', 'exclude'] as const
 
-/** Only harnesses with a dedicated instruction file can be selected. */
-const instructionBridgeHarnesses = HARNESSES.filter(
-  (harness) => harnessBridgeInstructionPaths(harness).length > 0,
-).map((harness) => harness.id)
+/**
+ * The harnesses the schema lets a source name: those with an instruction file
+ * of their own in a project or at home. Generate then checks the config's own
+ * location, since the schema cannot see it.
+ */
+const instructionBridgeHarnesses = HARNESS_IDS.filter(
+  (harnessId) =>
+    ownInstructionFileHarnesses(false).includes(harnessId) ||
+    ownInstructionFileHarnesses(true).includes(harnessId),
+)
 
 /**
  * The `expected` value of an issue for a bridge listed twice. Mappers tell it
