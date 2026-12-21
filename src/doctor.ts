@@ -11,10 +11,12 @@ import {
   HARNESS_BRIDGES,
   detectStaleHarnessConfigPaths,
   occupiedSkillsBridgeWarning,
+  planInstructionFiles,
   preservedBridgeWarning,
   readLinkTargetIfPresent,
   unownedBridgeWarning,
 } from './harnesses.ts'
+import type { InstructionFileTarget } from './harnesses.ts'
 import type { HarnessId } from './agents/contract.ts'
 import { harnessPreferencesForReading } from './gate-config.ts'
 import type { HarnessPreference } from './gate.ts'
@@ -223,7 +225,7 @@ function validateOwnedArtifacts(
   ctx: DoctorContext,
   parsed: OwnedArtifact[],
   diagnostics: Diagnostic[],
-  instructions: InstructionContents | null,
+  instructionFiles: InstructionFileTarget[] | null,
   resolveOwnedEntryStrategy: OwnedEntryStrategyResolver,
   gitTracks: GitTrackedProbe,
 ): void {
@@ -316,18 +318,15 @@ function validateOwnedArtifacts(
   )
 
   if (instructionEntries.length > 0) {
-    const expectedHashes = instructions
-      ? new Map([
-          ...Object.entries(HARNESS_BRIDGES).flatMap(([harnessId, harness]) =>
-            [...harness.instructions, ...harness.homeInstructions].map(
-              (bridge): [string, string] => [
-                bridge.ledgerId,
-                hashText(instructions.byHarness[harnessId as HarnessId]),
-              ],
-            ),
-          ),
-          [CANONICAL_INSTRUCTIONS_ID, hashText(instructions.canonical)],
-        ])
+    // The same plan generate writes from, so a file a home link keeps is
+    // expected to hold its reader's text.
+    const expectedHashes = instructionFiles
+      ? new Map(
+          instructionFiles.map((file) => [
+            file.ledgerId,
+            hashText(file.content),
+          ]),
+        )
       : null
 
     if (expectedHashes !== null) {
@@ -1150,6 +1149,23 @@ function doctor(options: ValidatorOptions): DoctorResult {
     }
   }
 
+  // Probe host detection once, then thread it through the instruction plan,
+  // the bridge check and the MCP plan so none re-walks the filesystem.
+  const detectedHarnesses = userConfig
+    ? detectInstalledHarnesses()
+    : new Set<HarnessId>()
+  const instructionFiles = expected
+    ? planInstructionFiles({
+        rootDir: ctx.rootDir,
+        canonicalContent: expected.canonical,
+        instructionContentByHarness: expected.byHarness,
+        harnesses: resolveHarnesses(
+          userConfig ? resolveHarnessesConfig(ctx, userConfig) : {},
+          detectedHarnesses,
+        ),
+      }).files
+    : null
+
   // Only a lock this version wrote carries ownership records to check.
   const ownedArtifacts = lockOwnedArtifacts(lockFile?.value)
 
@@ -1159,7 +1175,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
       ctx,
       ownedArtifacts,
       diagnostics,
-      expected,
+      instructionFiles,
       resolveStrategy,
       gitTracks,
     )
@@ -1200,14 +1216,21 @@ function doctor(options: ValidatorOptions): DoctorResult {
 
   // Only a generated AGENTS.md, one that starts with the generated header, is
   // compared with the rendered output; a file without the header is the user's.
+  // The text comes from the plan generate writes from: a home config writes no
+  // AGENTS.md unless a home link reads it, and then fills it with that
+  // reader's text.
+  const agentsFile = instructionFiles?.find(
+    (file) => file.ledgerId === CANONICAL_INSTRUCTIONS_ID,
+  )
+
   if (
-    expected &&
+    agentsFile?.active &&
     isRegularFile(ctx.agentsPath) &&
     !diagnostics.some((d) => d.severity === 'error')
   ) {
     const actual = fs.readFileSync(ctx.agentsPath, 'utf8')
 
-    if (actual.startsWith(GENERATED_HEADER) && actual !== expected.canonical) {
+    if (actual.startsWith(GENERATED_HEADER) && actual !== agentsFile.content) {
       diagnostics.push(
         diagError(
           'agents-md-stale',
@@ -1218,11 +1241,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
     }
   }
 
-  // Probe host detection once, then thread it through the bridge check and the
-  // MCP plan so neither re-walks the filesystem per harness.
   if (userConfig) {
-    const detectedHarnesses = detectInstalledHarnesses()
-
     validateHarnessBridges(
       ctx,
       userConfig,

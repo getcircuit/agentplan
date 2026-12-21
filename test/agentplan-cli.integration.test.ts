@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, test } from 'vitest'
 
+import { GENERATED_HEADER } from '../src/instructions.ts'
 import { isCaseInsensitiveFilesystem } from '../src/paths.ts'
 
 const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -1665,6 +1666,65 @@ describe('config discovery in real layouts', () => {
     expect(codexReads).toContain('Home rule.')
     expect(codexReads).not.toContain('Claude-only rule.')
     expect(codexOnly.stderr).not.toContain('Codex reads')
+  })
+
+  test('doctor at home does not call an AGENTS.md stale that generate leaves alone', () => {
+    const home = makeHome()
+
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['rules.md'] },
+        harnesses: { codex: 'enabled' },
+      }),
+    )
+    expect(runDiscovering(['generate', '--text'], home, home).status).toBe(0)
+    // Left from another setup: generated-looking, but this lock has no claim.
+    fs.writeFileSync(
+      path.join(home, 'AGENTS.md'),
+      `${GENERATED_HEADER}\n\nOld rule.\n`,
+    )
+
+    const generate = runDiscovering(['generate', '--text'], home, home)
+    const doctor = runDiscovering(['doctor', '--text'], home, home)
+
+    expect(generate.status, generate.stderr).toBe(0)
+    expect(fs.readFileSync(path.join(home, 'AGENTS.md'), 'utf8')).toContain(
+      'Old rule.',
+    )
+    expect(doctor.stdout + doctor.stderr).not.toContain('out of sync')
+    expect(doctor.status, doctor.stdout + doctor.stderr).toBe(0)
+  })
+
+  test('doctor at home accepts an AGENTS.md that a link keeps with its reader text', () => {
+    const home = makeHome()
+
+    fs.mkdirSync(path.join(home, '.copilot'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(path.join(home, 'copilot-rules.md'), 'Copilot rule.\n')
+    fs.symlinkSync(
+      '../AGENTS.md',
+      path.join(home, '.copilot', 'copilot-instructions.md'),
+    )
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: {
+          instructions: [
+            'rules.md',
+            { include: 'copilot-rules.md', harnesses: ['copilot'] },
+          ],
+        },
+        harnesses: { copilot: 'enabled' },
+      }),
+    )
+    expect(runDiscovering(['generate', '--text'], home, home).status).toBe(0)
+
+    const doctor = runDiscovering(['doctor', '--text'], home, home)
+
+    expect(doctor.stdout + doctor.stderr).not.toContain('out of sync')
+    expect(doctor.status, doctor.stdout + doctor.stderr).toBe(0)
   })
 
   test('a home file linked to the shared AGENTS.md gets the text meant for its agent', () => {
