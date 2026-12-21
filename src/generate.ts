@@ -707,6 +707,35 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
   ].join('\n')
 }
 
+/**
+ * Writes the starter `agentplan.jsonc` and its editor schema, and nothing else.
+ *
+ * `generate` calls this when no config exists, then stops: generating from an
+ * empty starter would write instruction files with no instructions, which hide
+ * a hand-written AGENTS.md from every agent that reads its own file
+ * (CLAUDE.md, GEMINI.md, .junie/guidelines.md). The person adds sources and
+ * reruns instead. With `dryRun` it writes nothing. Returns the paths it wrote,
+ * or would write.
+ */
+function writeStarterConfig(configPath: string, dryRun: boolean): string[] {
+  const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
+
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true })
+    fs.writeFileSync(
+      configPath,
+      defaultUserConfigTemplate(detectInstalledHarnesses()),
+      { flag: 'wx' },
+    )
+    fs.writeFileSync(
+      schemaPath,
+      `${JSON.stringify(buildUserSchema(), null, 2)}\n`,
+    )
+  }
+
+  return [configPath, schemaPath]
+}
+
 // Main
 
 /**
@@ -936,6 +965,7 @@ export {
   inheritedConfigWarnings,
   planMcpCapabilities,
   resolvedConfigDiagnostics,
+  writeStarterConfig,
   type GenerateResult,
   type McpCapabilityPlan,
   type UserConfigSnapshot,

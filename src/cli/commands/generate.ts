@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 
 import type { CommandSpec } from '../command-spec.ts'
@@ -7,16 +8,23 @@ import {
   formatUserFacingError,
 } from '../format/diagnostics.ts'
 import { generateWorkspace } from '../../generate-workspace.ts'
+import { writeStarterConfig } from '../../generate.ts'
 import { emitGenerateReport } from '../format/emit.ts'
 
 /** Resolves config and materializes every managed surface. */
 function run(ctx: CliContext): number {
+  const dryRun = Boolean(ctx.flags['dry-run'])
+
+  if (!fs.existsSync(ctx.configPath)) {
+    return createStarterConfig(ctx, dryRun)
+  }
+
   // The engine assembles every surface, enforces the custom-agent abort, and
   // applies (or, on a dry run, plans) the writes. The CLI only emits the
   // diagnostics it returns, sets the exit code, and formats the report.
   const generated = generateWorkspace({
     configPath: ctx.configPath,
-    dryRun: Boolean(ctx.flags['dry-run']),
+    dryRun,
   })
 
   if (!generated.ok) {
@@ -40,19 +48,50 @@ function run(ctx: CliContext): number {
   // code from the structured items.
   emitDiagnostics(generated.report.diagnostics)
 
-  // A first run with no config writes a default agentplan.jsonc silently. Tell
-  // the operator it happened so they edit it instead of wondering why AGENTS.md
-  // is empty. Routed through the TUI status sink (stderr), never stdout, so the
-  // --json payload and piped text stay clean.
-  if (generated.report.result.configCreated) {
-    const verb = ctx.flags['dry-run'] ? 'Would create' : 'Created'
+  return emitGenerateReport(ctx.configPath, generated.report, ctx.format)
+}
 
-    ctx.tui.log(
-      `${verb} ${path.basename(ctx.configPath)} — add instruction sources, then rerun.`,
+/**
+ * Handles `generate` with no config: writes the starter config and its schema,
+ * says what to do next, and generates nothing. A hand-written AGENTS.md in the
+ * folder gets a hint to rename it and list it as a source, since agentplan
+ * cannot own a file it did not write.
+ */
+function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
+  const written = writeStarterConfig(ctx.configPath, dryRun)
+  const configName = path.basename(ctx.configPath)
+  const hasAgentsMd = fs.existsSync(
+    path.join(path.dirname(ctx.configPath), 'AGENTS.md'),
+  )
+
+  if (ctx.format === 'json') {
+    console.log(
+      JSON.stringify(
+        { configPath: ctx.configPath, configCreated: !dryRun, dryRun, written },
+        null,
+        2,
+      ),
+    )
+
+    return 0
+  }
+
+  const lines = [
+    `${dryRun ? 'Would create' : 'Created'} ${configName}. Nothing else was generated.`,
+    `Config: ${ctx.configPath}`,
+    '',
+    `Next: list your instruction files in sources.instructions in ${configName}, then run agentplan generate again.`,
+  ]
+
+  if (hasAgentsMd) {
+    lines.push(
+      "Your AGENTS.md stays as it is. To build from it, rename it (for example to rules.md) and list that name; agentplan then writes AGENTS.md and each agent's own file from it.",
     )
   }
 
-  return emitGenerateReport(ctx.configPath, generated.report, ctx.format)
+  console.log(lines.join('\n'))
+
+  return 0
 }
 
 /** The `generate` command spec. */

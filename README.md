@@ -76,7 +76,9 @@ leaves startup files alone, and `--bin-dir <dir>` installs elsewhere. Run
 ## Quick start
 
 Running `agentplan generate` without an `agentplan.jsonc` creates a starter
-config. To write one yourself, create an instruction file, `AGENTS.base.md`,
+config and stops, so you can list your instruction files first. If you already
+have a hand-written `AGENTS.md`, rename it to `AGENTS.base.md` and list it as
+below. To write one yourself, create an instruction file, `AGENTS.base.md`,
 and this `agentplan.jsonc` next to it:
 
 ```jsonc
