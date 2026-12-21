@@ -3,7 +3,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
+import {
+  CANONICAL_INSTRUCTIONS_ID,
+  isInstructionLedgerId,
+} from './artifacts/instruction-ledger.ts'
 import { GENERATED_HEADER } from './instructions.ts'
 import type { InstructionContents } from './instructions.ts'
 import {
@@ -311,10 +314,7 @@ function validateOwnedArtifacts(
   // Each instruction bridge has its own audience composition. A ledger hash that
   // differs from that bridge's expected content means the bridge is stale.
   const instructionEntries = entries.filter(
-    (entry) =>
-      entry.kind === 'file' &&
-      (entry.id.startsWith('instructions:') ||
-        entry.id.startsWith('instructions-home:')),
+    (entry) => entry.kind === 'file' && isInstructionLedgerId(entry.id),
   )
 
   if (instructionEntries.length > 0) {

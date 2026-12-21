@@ -13,7 +13,11 @@ import type { Harness, HarnessDetection, HarnessId } from './agents/contract.ts'
 import { emptyOperations } from './artifacts/materialize.ts'
 import type { ArtifactOperations } from './artifacts/materialize.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
-import { CANONICAL_INSTRUCTIONS_ID } from './artifacts/instruction-ledger.ts'
+import {
+  CANONICAL_INSTRUCTIONS_ID,
+  homeInstructionLedgerId,
+  instructionLedgerId,
+} from './artifacts/instruction-ledger.ts'
 import type { InstructionOwnership } from './artifacts/instruction-ledger.ts'
 import { notice, warning as diagWarning } from './diagnostics.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -145,23 +149,6 @@ type HarnessBridges = {
   skills: HarnessSkillsBridge[]
   /** How to detect this harness is installed on the system. */
   detect: () => boolean
-}
-
-/**
- * The ledger id for an instruction bridge surface. Derived from the surface's
- * own `surfaceId`, decoupled from the adapter id so one adapter can own several
- * instruction bridges.
- */
-function instructionLedgerId(surfaceId: string): string {
-  return `instructions:${surfaceId}`
-}
-
-/**
- * The ledger id for the home instruction file of a surface, kept apart from
- * its project file so a home config never claims a project record.
- */
-function homeInstructionLedgerId(surfaceId: string): string {
-  return `instructions-home:${surfaceId}`
 }
 
 /**

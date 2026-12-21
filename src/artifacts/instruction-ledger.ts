@@ -4,6 +4,29 @@ import type { ArtifactOutcome } from './materialize.ts'
 /** Canonical instructions share the same file ownership as harness bridges. */
 export const CANONICAL_INSTRUCTIONS_ID = 'instructions:canonical'
 
+/**
+ * The lock id for a project instruction file, such as `instructions:claude-code`
+ * for CLAUDE.md. Derived from the surface's own `surfaceId`, not the adapter
+ * id, so one adapter can own several instruction files.
+ */
+export function instructionLedgerId(surfaceId: string): string {
+  return `instructions:${surfaceId}`
+}
+
+/**
+ * The lock id for a surface's user-level instruction file, such as
+ * `instructions-home:codex` for ~/.codex/AGENTS.md. Kept apart from the
+ * project id so a home config never claims a project record.
+ */
+export function homeInstructionLedgerId(surfaceId: string): string {
+  return `instructions-home:${surfaceId}`
+}
+
+/** Whether a lock id names an instruction file, in a project or at home. */
+export function isInstructionLedgerId(id: string): boolean {
+  return id.startsWith('instructions:') || id.startsWith('instructions-home:')
+}
+
 /** Historical and desired file claims for one instruction generation. */
 export type InstructionOwnership = {
   prior: Extract<OwnedArtifact, { kind: 'file' }>[]
