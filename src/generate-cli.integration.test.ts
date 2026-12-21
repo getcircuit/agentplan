@@ -2792,6 +2792,34 @@ test('a first generate next to a hand-written AGENTS.md leaves every agent file 
   }
 })
 
+test('a first generate with --json reports the starter files it wrote, or on a dry run would write', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const files = [
+    realPath.join(workspaceRoot, 'agentplan.jsonc'),
+    realPath.join(workspaceRoot, 'agentplan.schema.json'),
+  ]
+
+  const preview = runGenerate(workspaceRoot, ['--dry-run', '--json'])
+
+  expect(JSON.parse(preview.stdout)).toEqual({
+    configPath: files[0],
+    configCreated: false,
+    dryRun: true,
+    files,
+  })
+  expect(realFs.existsSync(files[0])).toBe(false)
+
+  const written = runGenerate(workspaceRoot, ['--json'])
+
+  expect(JSON.parse(written.stdout)).toEqual({
+    configPath: files[0],
+    configCreated: true,
+    dryRun: false,
+    files,
+  })
+  expect(realFs.existsSync(files[1])).toBe(true)
+})
+
 test('a dry run without a config says it would create one and writes nothing', () => {
   const workspaceRoot = makeBareWorkspace()
   const result = runGenerate(workspaceRoot, ['--dry-run', '--text'])

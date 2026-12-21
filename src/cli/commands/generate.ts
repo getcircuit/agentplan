@@ -58,7 +58,7 @@ function run(ctx: CliContext): number {
  * cannot own a file it did not write.
  */
 function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
-  const written = writeStarterConfig(ctx.configPath, dryRun)
+  const files = writeStarterConfig(ctx.configPath, dryRun)
   const configName = path.basename(ctx.configPath)
   const hasAgentsMd = fs.existsSync(
     path.join(path.dirname(ctx.configPath), 'AGENTS.md'),
@@ -67,7 +67,7 @@ function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
   if (ctx.format === 'json') {
     console.log(
       JSON.stringify(
-        { configPath: ctx.configPath, configCreated: !dryRun, dryRun, written },
+        { configPath: ctx.configPath, configCreated: !dryRun, dryRun, files },
         null,
         2,
       ),

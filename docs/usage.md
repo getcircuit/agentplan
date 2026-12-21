@@ -57,7 +57,9 @@ and `agentplan.schema.json` in the current directory, with every detected
 harness enabled, and stops. It generates nothing else until you list your
 instruction files in `sources.instructions` and run it again. A hand-written
 `AGENTS.md` stays untouched: rename it, for example to `rules.md`, and list
-that name.
+that name. With `--json` it prints `{ configPath, configCreated, dryRun, files }`,
+where `files` lists the config and schema it wrote, or on a dry run would
+write, and `configCreated` is `false` on a dry run.
 
 The config accepts these top-level keys:
 

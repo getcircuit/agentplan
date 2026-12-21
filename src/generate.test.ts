@@ -2369,6 +2369,14 @@ test("an unclaimed absolute skills bridge link is the user's", () => {
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
     'skills-bridge:claude-code',
   )
+  // The link may well work, so the warning says only that agentplan left it.
+  expect(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'bridge-skills-occupied',
+    )?.summary,
+  ).toBe(
+    ".claude/skills is not agentplan's link to ../.agents/skills, so agentplan left it alone",
+  )
 })
 
 // Dry run

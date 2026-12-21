@@ -548,8 +548,9 @@ function planInstructionCopy({
 
 /**
  * Warns that a skills bridge path holds something agentplan did not create: a
- * folder, a file, or a symlink pointing elsewhere. agentplan leaves it alone,
- * so the agent that reads this path does not see the generated skills.
+ * folder, a file, or a symlink it cannot prove it made. agentplan leaves it
+ * alone. The agent reads whatever is there, which may not be the generated
+ * skills.
  */
 function occupiedSkillsBridgeWarning(
   relativePath: string,
@@ -557,12 +558,12 @@ function occupiedSkillsBridgeWarning(
 ): Diagnostic {
   return diagWarning(
     'bridge-skills-occupied',
-    `${relativePath} is not a link to ${target}, so this agent does not see the generated skills`,
+    `${relativePath} is not agentplan's link to ${target}, so agentplan left it alone`,
     {
       source: relativePath,
       fix: {
         kind: 'note',
-        text: `Move any skills you keep in ${relativePath} into a skill source, remove it, then run agentplan generate.`,
+        text: `For this agent to read the generated skills, move what you keep in ${relativePath} into a skill source, remove it, then run agentplan generate.`,
       },
     },
   )
