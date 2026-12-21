@@ -31,7 +31,7 @@ beforeEach(() => {
   fs.mkdirSync('/home/agent/.config/opencode', { recursive: true })
 })
 
-import { generate } from './generate.ts'
+import { generate, writeStarterConfig } from './generate.ts'
 import { generateWorkspace } from './generate-workspace.ts'
 import { HARNESS_IDS } from './agents/index.ts'
 import {
@@ -2397,44 +2397,56 @@ test('dry run does not write any files', () => {
 
 // User config creation
 
-test('returns default user config content if missing', () => {
-  const rootDir = '/workspace'
-  const configPath = '/workspace/agentplan.jsonc'
-
-  fs.mkdirSync(rootDir, { recursive: true })
-
-  const result = generate({ configPath })
-
-  expect(result.configCreated).toBe(true)
-  expect(result.defaultConfigContent).toContain('"instructions"')
-  expect(result.defaultConfigContent).toContain('"skills"')
-
-  executeGenerateResult(configPath, result)
-
-  expect(fs.existsSync(configPath)).toBe(true)
-  const content = fs.readFileSync(configPath, 'utf8')
-
-  expect(content).toContain('"instructions"')
-  expect(content).toContain('"skills"')
-})
-
-test('starter config lists every registered harness, enabled only when detected', () => {
+test('generate refuses a missing config instead of inventing one', () => {
   fs.mkdirSync('/workspace', { recursive: true })
 
-  const result = generate({
-    configPath: '/workspace/agentplan.jsonc',
-    detectedHarnesses: new Set(['claude-code']),
-  })
-  const starter = JSON.parse(result.defaultConfigContent ?? '') as {
+  expect(() => generate({ configPath: '/workspace/agentplan.jsonc' })).toThrow(
+    /Config not found/,
+  )
+  expect(fs.existsSync('/workspace/agentplan.jsonc')).toBe(false)
+})
+
+test('the starter config lists every registered harness, enabled only when detected, beside its schema', () => {
+  const configPath = '/workspace/agentplan.jsonc'
+
+  writeStarterConfig(configPath, false, new Set(['claude-code']))
+
+  const starter = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+    sources: { instructions: string[] }
     harnesses: Record<string, string>
   }
 
+  expect(starter.sources.instructions).toEqual([])
   expect(Object.keys(starter.harnesses)).toEqual(HARNESS_IDS)
   for (const harnessId of HARNESS_IDS) {
     const expected = harnessId === 'claude-code' ? 'enabled' : 'disabled'
 
     expect(starter.harnesses[harnessId]).toBe(expected)
   }
+  expect(fs.existsSync('/workspace/agentplan.schema.json')).toBe(true)
+})
+
+test('the starter replaces a schema symlink instead of writing through it', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  fs.writeFileSync('/workspace/shared-schema.json', 'keep me\n')
+  fs.symlinkSync('shared-schema.json', '/workspace/agentplan.schema.json')
+
+  writeStarterConfig('/workspace/agentplan.jsonc', false, new Set())
+
+  expect(fs.readFileSync('/workspace/shared-schema.json', 'utf8')).toBe(
+    'keep me\n',
+  )
+  expect(
+    fs.lstatSync('/workspace/agentplan.schema.json').isSymbolicLink(),
+  ).toBe(false)
+})
+
+test('a dry-run starter writes nothing', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+
+  writeStarterConfig('/workspace/agentplan.jsonc', true, new Set())
+
+  expect(fs.readdirSync('/workspace')).toEqual([])
 })
 
 // Parse-boundary validation

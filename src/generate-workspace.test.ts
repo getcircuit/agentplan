@@ -86,21 +86,16 @@ function writeSkill(workspaceRoot: string, relativeDir: string, name: string) {
   )
 }
 
-test('a missing config flows through the single snapshot and creates the default config', () => {
-  // .37: generateWorkspace reads the user config once and threads it. A MISSING
-  // agentplan.jsonc must flow as the {exists:false} snapshot into generate and
-  // still trigger default-config creation, not error or skip it.
+test('the engine reports a missing config instead of creating one', () => {
   const root = tempWorkspace()
   const configPath = path.join(root, 'agentplan.jsonc')
-
-  expect(fs.existsSync(configPath)).toBe(false)
-
   const result = generateWorkspace({ configPath })
 
-  expect(result.ok).toBe(true)
-  // The default config was written by the configCreated path.
-  expect(fs.existsSync(configPath)).toBe(true)
-  expect(fs.readFileSync(configPath, 'utf8')).toContain('"instructions"')
+  expect(result.ok).toBe(false)
+  if (result.ok) return
+  expect(result.error).toContain('Config not found')
+  expect(fs.existsSync(configPath)).toBe(false)
+  expect(fs.existsSync(path.join(root, 'CLAUDE.md'))).toBe(false)
 })
 
 test('the UI generate path surfaces a custom-agent error and applies nothing', () => {

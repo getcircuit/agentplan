@@ -1,4 +1,5 @@
 import { UserFacingError } from './user-facing-error.ts'
+import { writeAtomic } from './write-atomic.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -154,9 +155,6 @@ type GenerateResult = {
   /** Normalized MCP config after base/user resolution. */
   mcp: McpConfig
   /** Whether the user config file was created because it was missing. */
-  configCreated: boolean
-  /** Default config content when configCreated is true. */
-  defaultConfigContent: string | null
   /** Harness ids whose tool was detected installed, for surfaces gated on detection. */
   detectedHarnesses: Set<HarnessId>
   /** Harness ids the root `harnesses` gate explicitly set to disabled. */
@@ -717,20 +715,22 @@ function defaultUserConfigTemplate(detectedHarnesses: Set<HarnessId>): string {
  * reruns instead. With `dryRun` it writes nothing. Returns the paths it wrote,
  * or would write.
  */
-function writeStarterConfig(configPath: string, dryRun: boolean): string[] {
+function writeStarterConfig(
+  configPath: string,
+  dryRun: boolean,
+  detectedHarnesses = detectInstalledHarnesses(),
+): string[] {
   const schemaPath = siblingGeneratedPath(configPath, 'schema.json')
 
   if (!dryRun) {
     fs.mkdirSync(path.dirname(configPath), { recursive: true })
-    fs.writeFileSync(
-      configPath,
-      defaultUserConfigTemplate(detectInstalledHarnesses()),
-      { flag: 'wx' },
-    )
-    fs.writeFileSync(
-      schemaPath,
-      `${JSON.stringify(buildUserSchema(), null, 2)}\n`,
-    )
+    // Schema first, replaced by rename like every generated file: a failure
+    // leaves no config behind, so a retry starts over instead of generating
+    // from an empty starter.
+    writeAtomic(schemaPath, `${JSON.stringify(buildUserSchema(), null, 2)}\n`)
+    fs.writeFileSync(configPath, defaultUserConfigTemplate(detectedHarnesses), {
+      flag: 'wx',
+    })
   }
 
   return [configPath, schemaPath]
@@ -757,7 +757,6 @@ function generate(options: GeneratorOptions): GenerateResult {
   const diagnostics: Diagnostic[] = []
   const detectedHarnesses =
     options.detectedHarnesses ?? detectInstalledHarnesses()
-  const defaultConfigContent = defaultUserConfigTemplate(detectedHarnesses)
   // When generateWorkspace already read + validated the file, reuse that single
   // snapshot; otherwise read it here so direct callers stay self-sufficient.
   const existingConfig = resolveExistingUserConfig(
@@ -765,10 +764,15 @@ function generate(options: GeneratorOptions): GenerateResult {
     options.userConfigSnapshot,
   )
 
-  const configCreated = !existingConfig
-  const userConfig =
-    existingConfig ??
-    userConfigFromText(defaultConfigContent, ctx.userConfigPath)
+  if (!existingConfig) {
+    // Only the CLI creates a starter config, and then stops: generating from
+    // an empty starter would write instruction files with no instructions.
+    throw new UserFacingError(
+      `Config not found: ${ctx.userConfigPath}. Run agentplan generate in that folder to create a starter config.`,
+    )
+  }
+
+  const userConfig = existingConfig
 
   const inherited = validatedInheritedLayer(
     options.userConfigSnapshot?.exists
@@ -866,8 +870,6 @@ function generate(options: GeneratorOptions): GenerateResult {
       harnesses,
       surfacePlans,
       mcp: resolved.mcp,
-      configCreated,
-      defaultConfigContent: configCreated ? defaultConfigContent : null,
       detectedHarnesses: packagePlan.detectedHarnesses,
       disabledHarnesses,
       enabledHarnesses: enabled,
@@ -884,8 +886,6 @@ function generate(options: GeneratorOptions): GenerateResult {
     harnesses,
     surfacePlans,
     mcp: resolved.mcp,
-    configCreated,
-    defaultConfigContent: configCreated ? defaultConfigContent : null,
     detectedHarnesses: packagePlan.detectedHarnesses,
     disabledHarnesses,
     enabledHarnesses: enabled,

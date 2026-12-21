@@ -237,11 +237,6 @@ function applyGenerateOutputs({
 
   const rootDir = path.dirname(path.resolve(configPath))
 
-  if (result.configCreated && result.defaultConfigContent) {
-    fs.mkdirSync(path.dirname(configPath), { recursive: true })
-    writeAtomic(configPath, result.defaultConfigContent)
-  }
-
   // The pre-lock materialized surfaces, in fixed write order: the surface plans
   // from generate (mcp, then harness) followed by custom agents, then native
   // files. Each surface runs through its own executor pass, so the operation

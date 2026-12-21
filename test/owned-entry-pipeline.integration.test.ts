@@ -154,8 +154,6 @@ function generateResultWith(
     harnesses: {},
     surfacePlans,
     mcp: { servers: {} },
-    configCreated: false,
-    defaultConfigContent: null,
     detectedHarnesses: new Set(),
     disabledHarnesses: new Set(),
     enabledHarnesses: new Set(),
