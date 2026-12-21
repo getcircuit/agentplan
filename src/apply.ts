@@ -66,7 +66,7 @@ import type { Diagnostic } from './diagnostics.ts'
 import { parseOwnedArtifacts } from './artifacts/ledger.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import { isRecord } from './validation.ts'
-import { writeAtomic, writeIfChanged } from './write-atomic.ts'
+import { writeIfChanged } from './write-atomic.ts'
 
 /**
  * The slice of a skills generation result the transaction needs. Structural
