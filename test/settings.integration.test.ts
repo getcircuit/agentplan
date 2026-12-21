@@ -3252,9 +3252,9 @@ test('LIVE array-merge: a datetime added next to an owned array is preserved and
   )
 })
 
-test('LIVE array-merge TOML: reformatting an owned array to multi-line declines the edit but RETAINS the ownership record', () => {
-  // The conservative TOML splicer cannot edit a multi-line array, so a merge that
-  // needs to touch one declines the WHOLE operation. Dropping the `settings-array:`
+test('LIVE array-merge TOML: an array of tables added to the file declines the edit but RETAINS the ownership record', () => {
+  // The conservative TOML splicer cannot edit a file holding an array of tables,
+  // so a merge that needs to touch it declines the WHOLE operation. Dropping the `settings-array:`
   // record while agentplan's owned element is still on disk would orphan it, so the
   // decline must RETAIN the prior ownership record.
   const root = makeTempWorkspace()
@@ -3282,13 +3282,18 @@ test('LIVE array-merge TOML: reformatting an owned array to multi-line declines 
   expect(owned).toHaveLength(1)
   expect(owned[0].paths).toHaveProperty('["policy","allow"]')
 
-  // The user reformats the owned array to a multi-line shape the splicer refuses.
-  const multiLine = ['[policy]', 'allow = [', '  "BaseRule",', ']', ''].join(
-    '\n',
-  )
-  writeFile(root, '.codex/config.toml', multiLine)
+  // The user adds an array of tables, a shape the splicer refuses.
+  const userFile = [
+    '[policy]',
+    'allow = ["BaseRule"]',
+    '',
+    '[[profiles]]',
+    'name = "fast"',
+    '',
+  ].join('\n')
+  writeFile(root, '.codex/config.toml', userFile)
   // The base now also ships a second element, so the merge must APPEND to the
-  // (unspliceable) multi-line array — which declines the whole operation.
+  // array in an unspliceable file, which declines the whole operation.
   writeFile(
     root,
     'base/codex.keys.toml',
@@ -3300,11 +3305,11 @@ test('LIVE array-merge TOML: reformatting an owned array to multi-line declines 
   expect(regen.status).not.toBe(0)
   expect(regen.stdout + regen.stderr).toContain('settings-write-declined')
 
-  // The file is untouched: the exact multi-line reformat survives, `SecondRule`
+  // The file is untouched: the user's array of tables survives, `SecondRule`
   // never landed, and `BaseRule` is still on disk.
-  expect(read(root, '.codex/config.toml')).toBe(multiLine)
+  expect(read(root, '.codex/config.toml')).toBe(userFile)
   expect(
-    (parseToml(multiLine) as { policy: { allow: string[] } }).policy.allow,
+    (parseToml(userFile) as { policy: { allow: string[] } }).policy.allow,
   ).toEqual(['BaseRule'])
 
   // The decline RETAINS ownership: the `settings-array:` record still proves
@@ -3857,8 +3862,8 @@ test('LIVE array-merge TOML: a datetime-decline RE-PROVES a datetime-declined ke
 
 test('LIVE array-merge TOML: a clean that declines a parsed strip re-proves and keeps only the surviving element, so a later clean never deletes a user re-added element', () => {
   // clean data-loss, under the three-phase clean model. agentplan owns
-  // `policy.allow: ["A"]` AND `policy.deny: ["B"]`. The user removes `B` and reformats
-  // `allow` multi-line (unspliceable). The strip cannot remove the owned `allow`
+  // `policy.allow: ["A"]` AND `policy.deny: ["B"]`. The user removes `B` and adds an
+  // array of tables, which makes the file unspliceable. The strip cannot remove the owned `allow`
   // element, so the WHOLE strip DECLINES against a PARSED file. clean RE-PROVES its
   // prior ownership against the live document and REWRITES the lock keeping only what
   // still proves out: `allow`'s `A` is still on disk (exactly once), so its claim is
@@ -3880,18 +3885,19 @@ test('LIVE array-merge TOML: a clean that declines a parsed strip re-proves and 
   expect(afterRun1).toHaveProperty('["policy","allow"]')
   expect(afterRun1).toHaveProperty('["policy","deny"]')
 
-  // The user removes `B` (deny empty) and reformats `allow` multi-line (unspliceable).
+  // The user removes `B` (deny empty) and adds an array of tables (unspliceable).
   const reformatted = [
     '[policy]',
-    'allow = [',
-    '  "A",',
-    ']',
+    'allow = ["A"]',
     'deny = []',
+    '',
+    '[[profiles]]',
+    'name = "fast"',
     '',
   ].join('\n')
   writeFile(root, '.codex/config.toml', reformatted)
 
-  // First clean: the strip declines on the multi-line `allow` (a parsed decline). clean
+  // First clean: the strip declines on the unspliceable file (a parsed decline). clean
   // re-proves and rewrites the lock, so it is RETAINED (exit 1) and the file is left
   // untouched (agentplan's `A` orphaned in place, still claimed).
   expect(runAgentplan(root, ['clean']).status).toBe(1)
@@ -3907,14 +3913,14 @@ test('LIVE array-merge TOML: a clean that declines a parsed strip re-proves and 
     true,
   )
 
-  // The user restores a single-line `allow` and re-adds their OWN `deny: ["B"]`.
+  // The user removes the array of tables and re-adds their OWN `deny: ["B"]`.
   writeFile(
     root,
     '.codex/config.toml',
     '[policy]\nallow = ["A"]\ndeny = ["B"]\n',
   )
 
-  // Second clean: `allow` is spliceable now, so agentplan's `A` is finally stripped and
+  // Second clean: the file is spliceable now, so agentplan's `A` is finally stripped and
   // the lock is deleted with nothing else owned. `deny: ["B"]` was never claimed after
   // the re-prove, so the user's re-added element survives untouched.
   expect(runAgentplan(root, ['clean']).status).toBe(0)
@@ -4358,7 +4364,7 @@ test('LIVE clean: a fully-understood lock strips the array element and drops the
   // drops the record by DELETING the lock. No stale authority can survive, because the
   // whole lock is gone. (A parsed-decline relinquish on this same delete path — element
   // left, record dropped with the lock, later clean never deletes a user re-add — is
-  // covered by the multi-line TOML relinquish test above.)
+  // covered by the array-of-tables clean test above.)
   const root = makeTempWorkspace()
 
   writeFile(root, '.codex/config.toml', '[policy]\nallow = []\n')

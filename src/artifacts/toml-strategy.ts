@@ -348,12 +348,13 @@ type TableHeader = {
  * Confident-span rules — the scanner proceeds only when the WHOLE file is a
  * sequence of simple lines it can classify with a line-oriented pass:
  *
- *  - Every non-blank, non-comment line is either a `[table.header]` on its own
- *    line or a `key = value` assignment on its own line.
- *  - No multi-line construct: no multi-line (triple-quoted) string anywhere, no
- *    inline-table or array VALUE that spans lines, no line continuation. A
- *    multi-line string can contain a line that LOOKS like a `[header]`, which
- *    would fool a line scanner into splicing inside a string literal.
+ *  - Every non-blank, non-comment line is a `[table.header]` on its own line,
+ *    a `key = value` assignment, or a continuation line of a value that spans
+ *    lines (see {@link valueEndLine}).
+ *  - No multi-line (triple-quoted) string anywhere, and no continuation line
+ *    that reads like a header or an assignment on its own. A multi-line string
+ *    can contain a line that LOOKS like a `[header]`, which would fool a line
+ *    scanner into splicing inside a string literal.
  *  - `mcp_servers` appears ONLY as table headers (`[mcp_servers.<name>]` and
  *    their `.env`/sub sub-tables), never as: a plain `[mcp_servers]` table with
  *    inline `foo = ...` entries, a dotted assignment `mcp_servers.name.key = ...`
@@ -402,20 +403,14 @@ function lineHasNoOpenMultilineString(line: string): boolean {
 }
 
 /**
- * True when a value's text spans no lines and opens no multi-line construct we
- * cannot span: it rejects an assignment whose value starts an inline
- * table/array but does not close it on the same line. A single-line inline table
- * or array is allowed as an opaque value (it is not `mcp_servers` storage), but
- * an UNCLOSED opener means the value continues onto later lines, which would
- * desynchronize the line scanner.
+ * The change in bracket and brace depth across one line of value text, eg. 1
+ * for `allow = [` and -1 for `]`, or null when a string is left open at the
+ * end of the line. Brackets inside strings and after a `#` comment do not
+ * count; triple-quoted strings are rejected before this is called, and other
+ * TOML strings never span lines.
  */
-function assignmentValueIsSingleLine(valueText: string): boolean {
-  const trimmed = valueText.trim()
-  if (trimmed === '') return false
-  // Bracket/brace balance on this one line. If an opener is not matched by a
-  // closer on the same line, the value continues onto the next line: decline.
-  // Counted OUTSIDE of strings so a bracket inside a quoted value does not skew
-  // the balance; a triple-quote would already have been rejected upstream.
+function bracketDepthChange(text: string): number | null {
+  const trimmed = text.trim()
   let depth = 0
   let inString: '"' | "'" | null = null
   for (let i = 0; i < trimmed.length; i++) {
@@ -436,8 +431,54 @@ function assignmentValueIsSingleLine(valueText: string): boolean {
     if (ch === '[' || ch === '{') depth++
     else if (ch === ']' || ch === '}') depth--
   }
-  // A still-open string or bracket means the value did not close on this line.
-  return inString === null && depth === 0
+  return inString === null ? depth : null
+}
+
+/**
+ * The index of the line where the value that starts on line `start` ends, or
+ * -1 when the scanner cannot span it. `valueText` is the part of line
+ * `start` after `=`. A one-line value ends on `start`. A value that opens an
+ * array or inline table without closing it continues onto the next lines, eg.
+ *
+ *   disabled_tools = [
+ *       "create_worktree",
+ *   ]
+ *
+ * ends on the `]` line. Each continuation line must not read like a header
+ * (`[...]`) or an assignment on its own, since the line-by-line readers here
+ * look at one line at a time; a nested array on its own line is therefore not
+ * spanned.
+ */
+function valueEndLine(
+  lines: string[],
+  start: number,
+  valueText: string,
+): number {
+  if (valueText.trim() === '') return -1
+
+  let depth = bracketDepthChange(valueText)
+  let index = start
+
+  while (depth !== null && depth > 0) {
+    index++
+    if (index >= lines.length) return -1
+
+    const line = lines[index]
+
+    if (
+      line.trim().startsWith('[') ||
+      indexOfTopLevelEquals(line) !== -1 ||
+      !lineHasNoOpenMultilineString(line)
+    ) {
+      return -1
+    }
+
+    const change = bracketDepthChange(line)
+
+    depth = change === null ? null : depth + change
+  }
+
+  return depth === 0 ? index : -1
 }
 
 /**
@@ -635,13 +676,18 @@ function scanDocument(text: string, containerPath: string[]): ScanResult {
       return { ok: false }
     }
 
-    if (!assignmentValueIsSingleLine(valueText)) return { ok: false }
+    const start = index
+    const end = valueEndLine(lines, start, valueText)
+
+    if (end === -1) return { ok: false }
+    // The value's continuation lines belong to this assignment; resume after them.
+    index = end
 
     // TOML assignments always belong to the most recent table, so an assignment
     // encountered while an entry is open is inside that entry: extend its span to
-    // include this line.
+    // include this assignment's lines.
     if (openServer !== null) {
-      extendSpanTo(spans, openServer, index + 1)
+      extendSpanTo(spans, openServer, end + 1)
       continue
     }
 
@@ -663,7 +709,7 @@ function scanDocument(text: string, containerPath: string[]): ScanResult {
       }
       const scalarName = keyHeader.segments[0]
       if (spans.has(scalarName)) return { ok: false }
-      spans.set(scalarName, { start: index, end: index + 1 })
+      spans.set(scalarName, { start, end: end + 1 })
     }
   }
 
@@ -780,9 +826,16 @@ function commentStartIndex(text: string): number {
  * {@link scanDocument} does, so an assignment's FULL path is the current table path
  * plus its own (possibly dotted) key segments. Only called after `scanDocument`
  * proves the file is line-classifiable, so every non-blank/comment line is a
- * `[header]` or a single-line `key = value`.
+ * `[header]`, a `key = value`, or a continuation line that reads as neither.
+ * A value that spans lines starts on `lineIndex` at `valueStart` and ends on
+ * `endLineIndex` at `valueEnd`; a one-line value has both on the same line.
  */
-type LeafLocation = { lineIndex: number; valueStart: number; valueEnd: number }
+type LeafLocation = {
+  lineIndex: number
+  endLineIndex: number
+  valueStart: number
+  valueEnd: number
+}
 
 function locateLeaf(lines: string[], path: string[]): LeafLocation | null {
   let tablePath: string[] = []
@@ -806,26 +859,32 @@ function locateLeaf(lines: string[], path: string[]): LeafLocation | null {
     if (keyHeader === null) continue
     if (!pathsEqual([...tablePath, ...keyHeader.segments], path)) continue
 
-    // The value span: from just after `=`, skip leading whitespace and stop before
-    // a trailing comment, right-trimming whitespace so only the value is replaced.
+    // The value span: from just after `=`, skip leading whitespace, and end on
+    // the value's last line before a trailing comment, right-trimming whitespace
+    // so only the value is replaced.
     const afterEq = eq + 1
-    const rest = raw.slice(afterEq)
-    const commentAt = commentStartIndex(rest)
-    let start = 0
-    while (start < commentAt && (rest[start] === ' ' || rest[start] === '\t')) {
+    const endLineIndex = valueEndLine(lines, index, raw.slice(afterEq))
+    if (endLineIndex === -1) {
+      spliceUneditable('the value at the path cannot be spanned')
+    }
+    let start = afterEq
+    while (start < raw.length && (raw[start] === ' ' || raw[start] === '\t')) {
       start++
     }
-    let stop = commentAt
+    const endLine = lines[endLineIndex]
+    const tailFrom = endLineIndex === index ? afterEq : 0
+    let stop = tailFrom + commentStartIndex(endLine.slice(tailFrom))
     while (
-      stop > start &&
-      (rest[stop - 1] === ' ' || rest[stop - 1] === '\t')
+      stop > tailFrom &&
+      (endLine[stop - 1] === ' ' || endLine[stop - 1] === '\t')
     ) {
       stop--
     }
     return {
       lineIndex: index,
-      valueStart: afterEq + start,
-      valueEnd: afterEq + stop,
+      endLineIndex,
+      valueStart: start,
+      valueEnd: stop,
     }
   }
   return null
@@ -889,9 +948,16 @@ function setValueAtPath(text: string, path: string[], value: unknown): string {
   const { lines } = scannedLines(text)
   const located = locateLeaf(lines, path)
   if (located !== null) {
-    const raw = lines[located.lineIndex]
-    lines[located.lineIndex] =
-      raw.slice(0, located.valueStart) + rendered + raw.slice(located.valueEnd)
+    // A value that spans lines is rewritten onto its first line.
+    const replaced =
+      lines[located.lineIndex].slice(0, located.valueStart) +
+      rendered +
+      lines[located.endLineIndex].slice(located.valueEnd)
+    lines.splice(
+      located.lineIndex,
+      located.endLineIndex - located.lineIndex + 1,
+      replaced,
+    )
     return joinLines(lines)
   }
   return insertAssignment(lines, path, rendered)
@@ -937,7 +1003,8 @@ function joinLines(lines: string[]): string {
 }
 
 /**
- * Removes ONLY the assignment line at `path`, preserving siblings, comments, and
+ * Removes ONLY the assignment at `path` (all its lines, when its value spans
+ * lines), preserving siblings, comments, and
  * the containing table header. A no-op (input returned unchanged) when no
  * assignment matches, so a removal for an already-absent leaf never disturbs the
  * file. Never removes a `[table]` header — only an assignment line.
@@ -947,7 +1014,7 @@ function removeValueAtPath(text: string, path: string[]): string {
   const located = locateLeaf(lines, path)
   if (located === null) return text
   const out = [...lines]
-  out.splice(located.lineIndex, 1)
+  out.splice(located.lineIndex, located.endLineIndex - located.lineIndex + 1)
   return joinLines(out)
 }
 

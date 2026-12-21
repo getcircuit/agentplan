@@ -160,7 +160,7 @@ A settings key can hold arrays the user extends, such as Claude's `permissions.a
 - Three cases are declined with `settings-array-merge-declined`: the user wrote an identical element (`user-squatter-collision`), the user removed an owned element (`owned-element-removed`, not re-added), or an owned hash appears twice (`owned-duplicate-ambiguous`).
 - Edits touch exact paths only, and a container such as `permissions` is never deleted, even when empty.
 
-Known limits, each declining the write: multi-line TOML arrays, TOML arrays of tables, and TOML arrays of inline tables. A comment inside a single-line TOML array is lost when the array is rewritten. agentplan never writes a TOML datetime it would own (`settings-array-merge-datetime-unsupported`). Placement is append-only.
+Known limits, each declining the write: TOML arrays of tables, TOML arrays of inline tables, and an array that spans lines with a nested array or inline table on a line of its own. A comment inside a TOML array is lost when the array is rewritten, and an owned array that spanned lines is rewritten on one line. agentplan never writes a TOML datetime it would own (`settings-array-merge-datetime-unsupported`). Placement is append-only.
 
 ## Adapters
 
