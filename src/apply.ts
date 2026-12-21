@@ -352,7 +352,11 @@ function applyGenerateOutputs({
         outcome.fileResult === 'declined'
       ) {
         settingsDeclinedDiagnostics.push(
-          settingsWriteDeclinedDiagnostic(operation.rootRelativePath, outcome),
+          settingsWriteDeclinedDiagnostic(
+            rootDir,
+            operation.rootRelativePath,
+            outcome,
+          ),
         )
       }
 
@@ -381,6 +385,7 @@ function applyGenerateOutputs({
       if (edit.outcome.fileResult === 'declined') {
         settingsDeclinedDiagnostics.push(
           settingsWriteDeclinedDiagnostic(
+            rootDir,
             operation.rootRelativePath,
             edit.outcome,
           ),
@@ -537,7 +542,7 @@ function applyGenerateOutputs({
             outcome.surfaceId === 'mcp' && outcome.fileResult === 'declined',
         )
         .map(({ rootRelativePath }) =>
-          mcpOwnedEntryWriteDeclinedDiagnostic(rootRelativePath),
+          mcpOwnedEntryWriteDeclinedDiagnostic(rootDir, rootRelativePath),
         ),
       ...ownedEntryOutcomes.flatMap((outcome) =>
         outcome.entries
@@ -571,6 +576,7 @@ function applyGenerateOutputs({
  * Existing ownership proofs are kept, so the next generate can retry.
  */
 function mcpOwnedEntryWriteDeclinedDiagnostic(
+  rootDir: string,
   rootRelativePath: string,
 ): Diagnostic {
   return warning(
@@ -579,8 +585,35 @@ function mcpOwnedEntryWriteDeclinedDiagnostic(
     {
       source: rootRelativePath,
       detail:
+        linkNote(rootDir, rootRelativePath, 'these MCP entries') ??
         'agentplan kept the file and any existing ownership proofs. Check that the file is readable and its MCP server container is an object, then run generate again.',
     },
+  )
+}
+
+/**
+ * The reason a write was declined when the target is a symbolic link, such as
+ * one a dotfile manager created, or null when it is not a link. agentplan never
+ * edits a file through a link, eg. "`.codex/config.toml` is a link to
+ * `../dotfiles/config.toml`, and agentplan does not edit a file through a
+ * link. ..."
+ */
+function linkNote(
+  rootDir: string,
+  rootRelativePath: string,
+  what: string,
+): string | null {
+  let target: string
+
+  try {
+    target = fs.readlinkSync(path.join(rootDir, rootRelativePath))
+  } catch {
+    return null
+  }
+
+  return (
+    `${rootRelativePath} is a link to ${target}, and agentplan does not edit a file through a link. ` +
+    `Replace the link with the file it points to, or add ${what} to that file yourself, then run generate again.`
   )
 }
 
@@ -758,11 +791,24 @@ function executeOwnedEntryOperationsByFile(
  * are unwritten).
  */
 function settingsWriteDeclinedDiagnostic(
+  rootDir: string,
   rootRelativePath: string,
   outcome: OwnedEntryOutcome,
 ): Diagnostic {
   const keys = outcome.entries.map((entry) => entry.name)
   const keyList = keys.length > 0 ? keys.join(', ') : '(none)'
+  const link = linkNote(rootDir, rootRelativePath, 'these keys')
+
+  if (link !== null) {
+    return error(
+      'settings-write-declined',
+      `settings keys could not be written to "${rootRelativePath}"`,
+      {
+        source: rootRelativePath,
+        detail: `agentplan left these keys unwritten: ${keyList}. ${link}`,
+      },
+    )
+  }
 
   return error(
     'settings-write-declined',

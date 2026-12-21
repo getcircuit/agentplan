@@ -719,6 +719,42 @@ test('LIVE co-hosted TOML: a nested Codex feature table lands beside MCP and use
   expect(runAgentplan(root, ['doctor']).status).toBe(0)
 })
 
+test('a linked settings file is left alone, and the error names the link and its target', () => {
+  const root = makeTempWorkspace()
+  writeFile(root, 'dotfiles/config.toml', 'approval_policy = "never"\n')
+  realFs.mkdirSync(realPath.join(root, '.codex'))
+  realFs.symlinkSync(
+    '../dotfiles/config.toml',
+    realPath.join(root, '.codex', 'config.toml'),
+  )
+  writeFile(root, 'base/codex.keys.toml', 'model = "gpt-5"\n')
+  writeConfig(root, {
+    sources: {
+      instructions: [],
+      settings: [
+        {
+          from: 'base/codex.keys.toml',
+          to: '.codex/config.toml',
+          keys: ['model'],
+        },
+      ],
+    },
+    harnesses: { codex: 'enabled' },
+    skills: {},
+  })
+
+  const result = runGenerate(root, ['--text'])
+
+  expect(result.status).not.toBe(0)
+  expect(result.stderr).toContain('settings-write-declined')
+  expect(result.stderr).toContain(
+    '.codex/config.toml is a link to ../dotfiles/config.toml',
+  )
+  expect(
+    realFs.readFileSync(realPath.join(root, 'dotfiles/config.toml'), 'utf8'),
+  ).toBe('approval_policy = "never"\n')
+})
+
 test('LIVE: a declined settings write is surfaced LOUDLY, never silent', () => {
   const root = makeTempWorkspace()
 

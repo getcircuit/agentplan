@@ -496,6 +496,28 @@ test('leaves a V1 server named servers untouched when its name overlaps the V2 m
   expect(ownedEntryRecord('opencode')).toBeUndefined()
 })
 
+test('a linked MCP file is left alone, and the warning names the link and its target', () => {
+  fs.mkdirSync(path.join(rootDir, 'dotfiles'))
+  const linked = path.join(rootDir, 'dotfiles', 'opencode.json')
+  fs.writeFileSync(linked, '{}\n')
+  fs.symlinkSync(path.join('dotfiles', 'opencode.json'), opencodePath())
+  writeConfig({ docs: { command: 'node' } })
+
+  const generated = generateWorkspace({ configPath: configPath() })
+  if (!generated.ok) throw new Error('expected generate to succeed')
+
+  expect(generated.report.diagnostics).toContainEqual(
+    expect.objectContaining({
+      code: 'mcp-owned-entry-write-declined',
+      source: 'opencode.json',
+      detail: expect.stringContaining(
+        `opencode.json is a link to ${path.join('dotfiles', 'opencode.json')}`,
+      ),
+    }),
+  )
+  expect(fs.readFileSync(linked, 'utf8')).toBe('{}\n')
+})
+
 test.each([null, [], 'invalid', { servers: false }])(
   'preserves malformed MCP containers and the last known proof (%j)',
   (mcp) => {
