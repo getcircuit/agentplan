@@ -790,19 +790,22 @@ function writeStarterConfig(
 
   if (!dryRun) {
     fs.mkdirSync(path.dirname(configPath), { recursive: true })
-    // Schema first, replaced by rename like every generated file: a failure
-    // leaves no config behind, so a retry starts over instead of generating
-    // from an empty starter.
-    writeAtomic(schemaPath, `${JSON.stringify(buildUserSchema(), null, 2)}\n`)
-
-    const template = defaultUserConfigTemplate(
-      detectedHarnesses,
-      path.basename(schemaPath),
+    // The config first, only if none exists, so a config that appeared since
+    // the caller looked stops the run before the schema is touched.
+    fs.writeFileSync(
+      configPath,
+      defaultUserConfigTemplate(detectedHarnesses, path.basename(schemaPath)),
+      { flag: 'wx' },
     )
 
-    fs.writeFileSync(configPath, template, {
-      flag: 'wx',
-    })
+    try {
+      writeAtomic(schemaPath, `${JSON.stringify(buildUserSchema(), null, 2)}\n`)
+    } catch (error) {
+      // Take back the config this run created, so a retry starts over instead
+      // of generating from a starter the user never saw.
+      fs.rmSync(configPath, { force: true })
+      throw error
+    }
   }
 
   return [configPath, schemaPath]

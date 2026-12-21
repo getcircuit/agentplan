@@ -2467,6 +2467,36 @@ test('a starter config named with a double quote still parses', () => {
   expect(starter.$schema).toBe('./my"plan.schema.json')
 })
 
+test('the starter leaves the schema alone when a config already exists', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  fs.writeFileSync('/workspace/agentplan.jsonc', '{}\n')
+  fs.writeFileSync('/workspace/agentplan.schema.json', 'keep me\n')
+
+  expect(() =>
+    writeStarterConfig('/workspace/agentplan.jsonc', false, new Set()),
+  ).toThrow()
+  expect(fs.readFileSync('/workspace/agentplan.jsonc', 'utf8')).toBe('{}\n')
+  expect(fs.readFileSync('/workspace/agentplan.schema.json', 'utf8')).toBe(
+    'keep me\n',
+  )
+})
+
+test('the starter removes the config it created when the schema cannot be written', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+    throw new Error('disk full')
+  })
+
+  try {
+    expect(() =>
+      writeStarterConfig('/workspace/agentplan.jsonc', false, new Set()),
+    ).toThrow('disk full')
+  } finally {
+    rename.mockRestore()
+  }
+  expect(fs.existsSync('/workspace/agentplan.jsonc')).toBe(false)
+})
+
 test('a dry-run starter writes nothing', () => {
   fs.mkdirSync('/workspace', { recursive: true })
 
