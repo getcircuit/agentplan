@@ -1540,9 +1540,7 @@ describe('config discovery in real layouts', () => {
 
     const doctor = runDiscovering(['doctor', '--text'], home, home)
 
-    expect(doctor.stdout + doctor.stderr).not.toContain(
-      'bridge-instruction-missing',
-    )
+    expect(doctor.status, doctor.stdout + doctor.stderr).toBe(0)
   })
 
   test('a home config removes the shared home files agentplan wrote before and keeps a hand-written one', () => {
@@ -1581,6 +1579,42 @@ describe('config discovery in real layouts', () => {
     expect(
       fs.readFileSync(path.join(home, '.gemini', 'GEMINI.md'), 'utf8'),
     ).toContain('Home rule.')
+  })
+
+  test('a home config keeps writing a shared file that your own home link reads', () => {
+    const home = makeHome()
+    const elsewhere = path.join(path.dirname(home), 'elsewhere')
+
+    fs.mkdirSync(elsewhere)
+    fs.mkdirSync(path.join(home, '.claude'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: { instructions: ['rules.md'] },
+        harnesses: { 'claude-code': 'enabled' },
+      }),
+    )
+    // An earlier setup: agentplan wrote ~/CLAUDE.md, and the user linked
+    // ~/.claude/CLAUDE.md to it.
+    expect(runDiscovering(['generate', '--text'], home, elsewhere).status).toBe(
+      0,
+    )
+    fs.symlinkSync('../CLAUDE.md', path.join(home, '.claude', 'CLAUDE.md'))
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout + result.stderr).toContain(
+      '.claude/CLAUDE.md is your link to CLAUDE.md, so agentplan keeps writing CLAUDE.md',
+    )
+    expect(
+      fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8'),
+    ).toContain('Home rule.')
+    expect(
+      fs.lstatSync(path.join(home, '.claude', 'CLAUDE.md')).isSymbolicLink(),
+    ).toBe(true)
+    expect(fs.existsSync(path.join(home, 'AGENTS.md'))).toBe(false)
   })
 
   test('a home config cannot copy a harness file over a home instruction file', () => {

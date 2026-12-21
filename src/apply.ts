@@ -425,8 +425,11 @@ function applyGenerateOutputs({
 
   const mcpOutcomes = outcomesBySurface.get('mcp') ?? []
   const instructionAndHarnessOutcomes = outcomesBySurface.get('harness') ?? []
+  // A config in the home folder removes AGENTS.md instead of writing it; that
+  // removal is reported with the other bridges.
   const canonicalOutcome = instructionAndHarnessOutcomes.find(
-    (outcome) => outcome.rootRelativePath === 'AGENTS.md',
+    (outcome) =>
+      outcome.rootRelativePath === 'AGENTS.md' && outcome.operation === 'write',
   )
   let agentsOutcome: ApplyResult['agentsOutcome'] = null
   if (canonicalOutcome) {
@@ -435,7 +438,7 @@ function applyGenerateOutputs({
     if (canonicalOutcome.result === 'unchanged') agentsOutcome = 'unchanged'
   }
   const harnessOutcomes = instructionAndHarnessOutcomes.filter(
-    (outcome) => outcome.rootRelativePath !== 'AGENTS.md',
+    (outcome) => outcome !== canonicalOutcome,
   )
   const instructionLedger = deriveInstructionLedger(
     result.instructionOwnership,

@@ -94,7 +94,10 @@ for commands run in your home folder.
 There, agentplan writes each enabled agent's own home instruction file, which
 the agent reads in every project. No single home file reaches every agent, so
 a home config writes no shared `~/AGENTS.md`, and it removes a `~/AGENTS.md`, `~/CLAUDE.md` or
-`~/GEMINI.md` it wrote before. A hand-written one stays.
+`~/GEMINI.md` it wrote before. A hand-written one stays. If you linked a home
+file to one of those, such as `~/.claude/CLAUDE.md` to `~/CLAUDE.md`,
+agentplan leaves the link alone and keeps writing the file it reads; remove
+the link to have agentplan write the home file itself.
 
 | Agent       | Home instruction file                                               |
 | ----------- | ------------------------------------------------------------------- |

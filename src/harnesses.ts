@@ -348,9 +348,13 @@ function planHarnessArtifacts({
   // agent reads a shared home AGENTS.md, so the project files are planned as
   // inactive there, which removes the copies agentplan wrote and nothing else.
   const atHome = isHomeFolder(rootDir)
+  const linkedFiles = atHome
+    ? homeLinkTargets(rootDir, harnesses)
+    : new Map<string, string>()
 
   planInstructionCopy({
-    active: !atHome,
+    active:
+      !atHome || isLinkedFrom(rootDir, 'AGENTS.md', linkedFiles, diagnostics),
     dryRun,
     agentsContent: canonicalContent,
     ownership: instructionOwnership,
@@ -377,8 +381,14 @@ function planHarnessArtifacts({
     const homeBridges = new Set(surface.homeInstructions)
 
     for (const bridge of [...surface.instructions, ...homeBridges]) {
+      const placed = atHome === homeBridges.has(bridge)
+      const keptForLink =
+        atHome &&
+        !placed &&
+        isLinkedFrom(rootDir, bridge.path, linkedFiles, diagnostics)
+
       planInstructionCopy({
-        active: resolution.active && atHome === homeBridges.has(bridge),
+        active: resolution.active && (placed || keptForLink),
         dryRun,
         agentsContent: harnessContent,
         ownership: instructionOwnership,
@@ -408,6 +418,83 @@ function planHarnessArtifacts({
   }
 
   return { operations, ledger, diagnostics, instructionOwnership }
+}
+
+/**
+ * Maps each file that a user's own link at an active home instruction path
+ * points to, by its real path, to that link's home-relative path. agentplan
+ * leaves such a link alone, so the file it reads must not be removed.
+ */
+function homeLinkTargets(
+  rootDir: string,
+  harnesses: Record<string, HarnessResolution>,
+): Map<string, string> {
+  const targets = new Map<string, string>()
+
+  for (const [name, resolution] of Object.entries(harnesses)) {
+    if (!resolution.active) continue
+
+    for (const bridge of HARNESS_BRIDGES[name]?.homeInstructions ?? []) {
+      const linkPath = path.join(rootDir, bridge.path)
+      const target = readLinkTargetIfPresent(linkPath)
+
+      if (target === null) continue
+      targets.set(
+        realPathOfFile(path.resolve(path.dirname(linkPath), target)),
+        bridge.path,
+      )
+    }
+  }
+
+  return targets
+}
+
+/**
+ * Whether a home link reads this project-style file. If one does, the file
+ * keeps being written, and a notice says how to let agentplan write the home
+ * file directly.
+ */
+function isLinkedFrom(
+  rootDir: string,
+  relativePath: string,
+  linkedFiles: Map<string, string>,
+  diagnostics: Diagnostic[],
+): boolean {
+  const linkPath = linkedFiles.get(
+    realPathOfFile(path.join(rootDir, relativePath)),
+  )
+
+  if (linkPath === undefined) return false
+  diagnostics.push(
+    notice(
+      'home-instructions-linked',
+      `${linkPath} is your link to ${relativePath}, so agentplan keeps writing ${relativePath}`,
+      {
+        source: linkPath,
+        fix: {
+          kind: 'note',
+          text: `To have agentplan write ${linkPath} itself, remove the link and run agentplan generate.`,
+        },
+      },
+    ),
+  )
+
+  return true
+}
+
+/**
+ * The real path of a file whose folder exists, even when the file itself does
+ * not, so a link and the path it names compare equal.
+ */
+function realPathOfFile(filePath: string): string {
+  try {
+    return path.join(
+      fs.realpathSync(path.dirname(filePath)),
+      path.basename(filePath),
+    )
+  } catch {
+    return filePath
+  }
 }
 
 /**

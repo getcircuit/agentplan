@@ -725,7 +725,8 @@ function validateAgentsFile(
   const isRecorded = ownedArtifacts.some(
     (record) => record.id === CANONICAL_INSTRUCTIONS_ID,
   )
-  if (isRecorded) return
+  // A config in the home folder writes each agent's home file, not AGENTS.md.
+  if (isRecorded || isHomeFolder(ctx.rootDir)) return
 
   if (!fs.existsSync(ctx.agentsPath)) {
     diagnostics.push(
