@@ -7,7 +7,9 @@ import {
   USAGE_PATH,
   markedBlock,
   markedCustomAgentSupportBlock,
+  markedHomeInstructionsBlock,
   renderCustomAgentSupportTable,
+  renderHomeInstructionsTable,
   renderSupportTable,
 } from './gen-support-table.ts'
 
@@ -38,6 +40,11 @@ test("the guides' support tables match the registry-rendered tables", () => {
     customAgentBlock,
     'Custom-agent support table is out of date; run `yarn gen:support-table`.',
   ).toBe(renderCustomAgentSupportTable())
+
+  expect(
+    markedHomeInstructionsBlock(readFileSync(USAGE_PATH, 'utf8')),
+    'User-level instruction file table is out of date; run `yarn gen:support-table`.',
+  ).toBe(renderHomeInstructionsTable())
 })
 
 test('the support table renders every same-kind surface instead of selecting the first', () => {

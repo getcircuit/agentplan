@@ -1,6 +1,7 @@
 /**
- * Generates the "Supported harnesses" table in docs/usage.md and the custom-agent
- * support table in docs/custom-agents.md FROM the `HARNESSES` registry so
+ * Generates the "Supported harnesses" and user-level instruction file tables in
+ * docs/usage.md and the custom-agent support table in docs/custom-agents.md
+ * FROM the `HARNESSES` registry so
  * it can never silently go stale as harness surfaces change. Every cell derives
  * from a harness's declared surfaces:
  *   - Bridge: `yes` when agentplan writes an instruction or skills bridge for
@@ -30,6 +31,7 @@ import { fileURLToPath } from 'node:url'
 import {
   HARNESSES,
   harnessMcpSurfaces,
+  instructionSurfaces,
   harnessNeedsBridge,
   customAgentsSurfaces,
   skillsSurfaces,
@@ -51,6 +53,9 @@ const EMPTY_CELL = '—'
 const BEGIN_MARKER =
   '<!-- BEGIN GENERATED support-table (yarn gen:support-table) -->'
 const END_MARKER = '<!-- END GENERATED support-table -->'
+const HOME_BEGIN_MARKER =
+  '<!-- BEGIN GENERATED home-instructions-table (yarn gen:support-table) -->'
+const HOME_END_MARKER = '<!-- END GENERATED home-instructions-table -->'
 const CUSTOM_AGENTS_BEGIN_MARKER =
   '<!-- BEGIN GENERATED custom-agent-support-table (yarn gen:support-table) -->'
 const CUSTOM_AGENTS_END_MARKER =
@@ -71,8 +76,8 @@ function valuesCell(values: string[]): string {
 }
 
 /**
- * The instruction-file cell. A harness with no instruction surface (opencode)
- * reads the canonical root file natively with no bridge, so it renders the same
+ * The instruction-file cell. A harness with no instruction surface reads the
+ * canonical root file natively with no bridge, so it renders the same
  * `native `AGENTS.md`` as a harness whose instruction surface IS the canonical
  * file; only a non-canonical bridge path (`CLAUDE.md`, `GEMINI.md`,
  * `.junie/guidelines.md`) shows the bridge.
@@ -165,6 +170,29 @@ export function renderSupportTable(
   harnesses: readonly Harness[] = HARNESSES,
 ): string {
   return renderTable(HEADER, harnesses.map(harnessRow))
+}
+
+/**
+ * The table of each agent's user-level instruction file, the `homePath` a
+ * config in the home folder writes, such as `~/.codex/AGENTS.md`. An agent
+ * without one shows `none`.
+ */
+export function renderHomeInstructionsTable(
+  harnesses: readonly Harness[] = HARNESSES,
+): string {
+  return renderTable(
+    ['Agent', 'User-level instruction file'],
+    harnesses.map((harness) => {
+      const homePaths = instructionSurfaces(harness).flatMap((surface) =>
+        surface.homePath === null ? [] : [code(`~/${surface.homePath}`)],
+      )
+
+      return [
+        harness.label,
+        homePaths.length === 0 ? 'none' : homePaths.join('<br>'),
+      ]
+    }),
+  )
 }
 
 /** A readable rendering of one adapter binding for the support matrix. */
@@ -289,6 +317,10 @@ function markedBlock(document: string): string | null {
   return markedBlockBetween(document, BEGIN_MARKER, END_MARKER)
 }
 
+function markedHomeInstructionsBlock(document: string): string | null {
+  return markedBlockBetween(document, HOME_BEGIN_MARKER, HOME_END_MARKER)
+}
+
 function markedCustomAgentSupportBlock(document: string): string | null {
   return markedBlockBetween(
     document,
@@ -326,6 +358,12 @@ const TARGETS = [
     render: () => renderSupportTable(),
   },
   {
+    filePath: USAGE_PATH,
+    beginMarker: HOME_BEGIN_MARKER,
+    endMarker: HOME_END_MARKER,
+    render: () => renderHomeInstructionsTable(),
+  },
+  {
     filePath: CUSTOM_AGENTS_PATH,
     beginMarker: CUSTOM_AGENTS_BEGIN_MARKER,
     endMarker: CUSTOM_AGENTS_END_MARKER,
@@ -334,20 +372,27 @@ const TARGETS = [
 ]
 
 function writeTable(): void {
-  // Render every guide before writing any, so a missing marker leaves both
-  // guides untouched.
-  const updates = TARGETS.map((target) => ({
-    filePath: target.filePath,
-    content: replaceMarkedBlock(
-      readFileSync(target.filePath, 'utf8'),
-      target.beginMarker,
-      target.endMarker,
-      target.render(),
-    ),
-  }))
+  // Render every guide before writing any, so a missing marker leaves every
+  // guide untouched. Tables sharing a guide apply in turn to the same text.
+  const contents = new Map<string, string>()
 
-  for (const update of updates) {
-    writeFileSync(update.filePath, update.content)
+  for (const target of TARGETS) {
+    const current =
+      contents.get(target.filePath) ?? readFileSync(target.filePath, 'utf8')
+
+    contents.set(
+      target.filePath,
+      replaceMarkedBlock(
+        current,
+        target.beginMarker,
+        target.endMarker,
+        target.render(),
+      ),
+    )
+  }
+
+  for (const [filePath, content] of contents) {
+    writeFileSync(filePath, content)
   }
   process.stdout.write('Wrote generated support tables into docs/\n')
 }
@@ -387,4 +432,5 @@ export {
   USAGE_PATH,
   markedBlock,
   markedCustomAgentSupportBlock,
+  markedHomeInstructionsBlock,
 }

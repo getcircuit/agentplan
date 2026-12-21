@@ -106,19 +106,25 @@ agent reading it. When it cannot give a reader that reader's own text, such as
 Claude-only text in `~/.claude/CLAUDE.md` read by Codex, generate warns; remove
 the link to have agentplan write the user-level file itself.
 
-| Agent       | User-level instruction file                                         |
-| ----------- | ------------------------------------------------------------------- |
-| Claude Code | `~/.claude/CLAUDE.md`                                               |
-| Codex       | `~/.codex/AGENTS.md`                                                |
-| Gemini      | `~/.gemini/GEMINI.md`                                               |
-| OpenCode    | `~/.config/opencode/AGENTS.md`                                      |
-| Junie       | `~/.junie/AGENTS.md` (read by the Junie CLI)                        |
-| Copilot     | `~/.copilot/copilot-instructions.md`                                |
-| Pi          | `~/.pi/agent/AGENTS.md`                                             |
-| Cursor      | none: Cursor keeps user rules in its settings, and generate says so |
+<!-- BEGIN GENERATED home-instructions-table (yarn gen:support-table) -->
+
+| Agent          | User-level instruction file          |
+| -------------- | ------------------------------------ |
+| OpenCode       | `~/.config/opencode/AGENTS.md`       |
+| Claude Code    | `~/.claude/CLAUDE.md`                |
+| Codex          | `~/.codex/AGENTS.md`                 |
+| Cursor         | none                                 |
+| Junie          | `~/.junie/AGENTS.md`                 |
+| Gemini         | `~/.gemini/GEMINI.md`                |
+| GitHub Copilot | `~/.copilot/copilot-instructions.md` |
+| Pi             | `~/.pi/agent/AGENTS.md`              |
+
+<!-- END GENERATED home-instructions-table -->
 
 These are each agent's default locations; an agent setting that moves its
-folder, such as `CODEX_HOME` or `COPILOT_HOME`, is not followed.
+folder, such as `CODEX_HOME` or `COPILOT_HOME`, is not followed. The Junie
+CLI reads `~/.junie/AGENTS.md`. Cursor keeps user rules in its settings, so
+a home config writes no instructions for it, and generate says so.
 
 Skills, MCP entries and settings land at the same relative paths a project's
 would. Most of those are also where the agents read user-level setup:
