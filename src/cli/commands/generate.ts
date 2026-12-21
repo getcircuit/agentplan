@@ -63,6 +63,17 @@ function shellWord(value: string): string {
 }
 
 /**
+ * The `--config` value that names a config from the current folder, eg.
+ * `../agentplan.jsonc`. A name starting with a dash gets `./` in front, so
+ * `-team.jsonc` reads as `./-team.jsonc` rather than as another option.
+ */
+function configArgument(configPath: string): string {
+  const relative = path.relative(process.cwd(), configPath)
+
+  return relative.startsWith('-') ? `./${relative}` : relative
+}
+
+/**
  * Handles `generate` with no config: writes the starter config and its schema,
  * says what to do next, and generates nothing. A hand-written AGENTS.md in the
  * folder gets a hint to rename it and list it as a source, since agentplan
@@ -78,7 +89,7 @@ function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
     path.resolve(process.cwd(), defaultConfigFileNames[0])
   const nextCommand = discoverable
     ? 'agentplan generate'
-    : `agentplan generate --config ${shellWord(path.relative(process.cwd(), ctx.configPath))}`
+    : `agentplan generate --config ${shellWord(configArgument(ctx.configPath))}`
 
   return emitStarterConfigReport(
     {

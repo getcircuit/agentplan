@@ -2897,6 +2897,31 @@ test('a first generate with a custom config name points the schema and the next 
   ).toBe(true)
 })
 
+test('a first generate for a config named with a leading dash prints a next command that works', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const run = (args: string[]) =>
+    childProcess.spawnSync(process.execPath, [cliPath, ...args, '--text'], {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    })
+
+  const starter = run(['generate', '--config=-team.jsonc'])
+
+  expect(starter.status, starter.stderr).toBe(0)
+  expect(starter.stdout).toContain(
+    'then run agentplan generate --config ./-team.jsonc again',
+  )
+
+  const next = run(['generate', '--config', './-team.jsonc', '--dry-run'])
+
+  expect(next.status, next.stderr).toBe(0)
+})
+
 test('a dry run without a config says it would create one and writes nothing', () => {
   const workspaceRoot = makeBareWorkspace()
   const result = runGenerate(workspaceRoot, ['--dry-run', '--text'])

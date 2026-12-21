@@ -804,7 +804,8 @@ function writeStarterConfig(
     } catch (error) {
       // Take back the config this run created, so a retry starts over instead
       // of generating from a starter the user never saw. A file someone wrote
-      // there since is theirs and stays.
+      // there since is theirs and stays. Node has no compare-and-delete, so a
+      // write landing between this read and the removal is still lost.
       let current: string | null = null
 
       try {
