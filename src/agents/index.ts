@@ -342,7 +342,6 @@ export {
   assertRegistryWritePathsContained,
   isRepoContainedWritePath,
   surfaceWritePaths,
-  harnessBridgeInstructionPaths,
   instructionFilesAt,
   isHomeInstructionPath,
   ownInstructionFileHarnesses,

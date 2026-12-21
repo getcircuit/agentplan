@@ -110,10 +110,8 @@ own notes, for example from a private repository cloned as `~/ai`:
 }
 ```
 
-Each agent's generated instruction file holds the team's rules followed by
-yours, and you clone the same `~/ai` repository on every machine. A fresh
-clone has no agent files until you add your config and run
-`agentplan generate`. See
+Each agent's instruction file then holds the team's rules followed by yours.
+What to ignore and what a fresh clone needs:
 [Your setup on top of the team's](docs/usage.md#your-setup-on-top-of-the-teams).
 
 For setup you want in every project, a config in your home folder writes each
@@ -134,10 +132,8 @@ See [A config in your home folder](docs/usage.md#a-config-in-your-home-folder).
 
 ## Not yet
 
-- **Personal notes in a repository that commits its generated files.** Agents
-  differ in which extra local file they read, and some replace the shared file
-  with it, so no single output works for every agent. Use the setup above
-  instead.
+- **Personal notes in a repository that commits its generated files.** Use
+  the setup above instead; [why](docs/usage.md#your-setup-on-top-of-the-teams).
 
 ## Install
 

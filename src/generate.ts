@@ -833,20 +833,15 @@ function generate(options: GeneratorOptions): GenerateResult {
     options.detectedHarnesses ?? detectInstalledHarnesses()
   // When generateWorkspace already read + validated the file, reuse that single
   // snapshot; otherwise read it here so direct callers stay self-sufficient.
-  const existingConfig = resolveExistingUserConfig(
-    ctx,
-    options.userConfigSnapshot,
-  )
+  const userConfig = resolveExistingUserConfig(ctx, options.userConfigSnapshot)
 
-  if (!existingConfig) {
+  if (!userConfig) {
     // Only the CLI creates a starter config, and then stops: generating from
     // an empty starter would write instruction files with no instructions.
     throw new UserFacingError(
       `Config not found: ${ctx.userConfigPath}. Run agentplan generate in that folder to create a starter config.`,
     )
   }
-
-  const userConfig = existingConfig
 
   const inherited = validatedInheritedLayer(
     options.userConfigSnapshot?.exists
