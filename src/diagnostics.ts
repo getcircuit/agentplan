@@ -90,6 +90,7 @@ type DiagnosticCode =
   | 'bridge-preserve-drifted'
   | 'bridge-unowned'
   | 'bridge-user-replaced'
+  | 'bridge-skills-occupied'
   | 'bridge-skills-missing'
   // Harness detection drift (verify.ts, harnesses.ts)
   | 'harness-config-path-stale'

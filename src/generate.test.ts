@@ -2316,6 +2316,37 @@ test('a bridge symlink the user pointed elsewhere stays theirs', () => {
   expect((result.lock?.artifacts ?? []).map((entry) => entry.id)).not.toContain(
     'skills-bridge:claude-code',
   )
+  expect(
+    result.diagnostics.find(
+      (diagnostic) =>
+        diagnostic.code === 'bridge-skills-occupied' &&
+        diagnostic.source === '.claude/skills',
+    ),
+  ).toBeDefined()
+})
+
+test('a real skills folder at a bridge path is kept and reported for every agent that needs a bridge', () => {
+  const { configPath } = createAgentplanWorkspace({
+    userConfig: {
+      $schema: './agentplan.schema.json',
+      sources: { instructions: [] },
+      harnesses: { 'claude-code': 'enabled', junie: 'enabled' },
+    },
+  })
+
+  for (const bridge of ['.claude/skills', '.junie/skills']) {
+    fs.mkdirSync(`/workspace/${bridge}/installed-skill`, { recursive: true })
+  }
+
+  const result = generateToFs(configPath)
+  const occupied = result.diagnostics
+    .filter((diagnostic) => diagnostic.code === 'bridge-skills-occupied')
+    .map((diagnostic) => diagnostic.source)
+    .sort()
+
+  expect(occupied).toEqual(['.claude/skills', '.junie/skills'])
+  expect(fs.existsSync('/workspace/.claude/skills/installed-skill')).toBe(true)
+  expect(fs.existsSync('/workspace/.junie/skills/installed-skill')).toBe(true)
 })
 
 test("an unclaimed absolute skills bridge link is the user's", () => {

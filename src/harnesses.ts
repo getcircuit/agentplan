@@ -367,6 +367,7 @@ function planHarnessArtifacts({
         relativePath: bridge.path,
         rootDir,
         target: bridge.target,
+        diagnostics,
       })
     }
   }
@@ -545,8 +546,31 @@ function planInstructionCopy({
   })
 }
 
+/**
+ * Warns that a skills bridge path holds something agentplan did not create: a
+ * folder, a file, or a symlink pointing elsewhere. agentplan leaves it alone,
+ * so the agent that reads this path does not see the generated skills.
+ */
+function occupiedSkillsBridgeWarning(
+  relativePath: string,
+  target: string,
+): Diagnostic {
+  return diagWarning(
+    'bridge-skills-occupied',
+    `${relativePath} is not a link to ${target}, so this agent does not see the generated skills`,
+    {
+      source: relativePath,
+      fix: {
+        kind: 'note',
+        text: `Move any skills you keep in ${relativePath} into a skill source, remove it, then run agentplan generate.`,
+      },
+    },
+  )
+}
+
 function planSkillsBridge({
   active,
+  diagnostics,
   ledger,
   ledgerId,
   operations,
@@ -556,6 +580,7 @@ function planSkillsBridge({
   target,
 }: {
   active: boolean
+  diagnostics: Diagnostic[]
   ledger: OwnedArtifact[]
   ledgerId: string
   operations: ArtifactOperations
@@ -586,11 +611,15 @@ function planSkillsBridge({
 
     if (currentTarget === null && fs.existsSync(absolutePath)) {
       // A non-symlink occupying the bridge path is the user's.
+      diagnostics.push(occupiedSkillsBridgeWarning(relativePath, target))
+
       return
     }
 
     if (currentTarget !== null && !acceptedTargets.includes(currentTarget)) {
       // A symlink the user pointed somewhere else stays theirs.
+      diagnostics.push(occupiedSkillsBridgeWarning(relativePath, target))
+
       return
     }
 
@@ -634,6 +663,8 @@ function readLinkTargetIfPresent(absolutePath: string): string | null {
 
 export {
   HARNESS_BRIDGES,
+  occupiedSkillsBridgeWarning,
+  readLinkTargetIfPresent,
   gateReason,
   type HarnessResolution,
   type StaleHarnessConfigPath,

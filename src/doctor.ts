@@ -10,7 +10,9 @@ import {
   resolveHarnesses,
   HARNESS_BRIDGES,
   detectStaleHarnessConfigPaths,
+  occupiedSkillsBridgeWarning,
   preservedBridgeWarning,
+  readLinkTargetIfPresent,
   unownedBridgeWarning,
 } from './harnesses.ts'
 import type { HarnessId } from './agents/contract.ts'
@@ -894,19 +896,22 @@ function validateHarnessBridges(
 
     for (const bridge of surface.skills) {
       const bridgePath = path.join(ctx.rootDir, bridge.path)
+      const linkTarget = readLinkTargetIfPresent(bridgePath)
 
-      try {
-        fs.readlinkSync(bridgePath)
-      } catch {
-        if (fs.existsSync(path.dirname(bridgePath))) {
-          diagnostics.push(
-            diagWarning(
-              'bridge-skills-missing',
-              `active harness ${name} is missing skills bridge`,
-              { source: bridge.path, fix: RUN_GENERATE },
-            ),
-          )
-        }
+      if (linkTarget === bridge.target) continue
+
+      if (linkTarget !== null || fs.existsSync(bridgePath)) {
+        diagnostics.push(
+          occupiedSkillsBridgeWarning(bridge.path, bridge.target),
+        )
+      } else if (fs.existsSync(path.dirname(bridgePath))) {
+        diagnostics.push(
+          diagWarning(
+            'bridge-skills-missing',
+            `active harness ${name} is missing skills bridge`,
+            { source: bridge.path, fix: RUN_GENERATE },
+          ),
+        )
       }
     }
   }
