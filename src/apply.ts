@@ -592,11 +592,13 @@ function mcpOwnedEntryWriteDeclinedDiagnostic(
 }
 
 /**
- * The reason a write was declined when the target is a symbolic link, such as
- * one a dotfile manager created, or null when it is not a link. agentplan never
- * edits a file through a link, eg. "`.codex/config.toml` is a link to
- * `../dotfiles/config.toml`, and agentplan does not edit a file through a
- * link. ..."
+ * The reason a write was declined when the target file is itself a symbolic
+ * link, such as one a dotfile manager created, or null when it is not. The
+ * executor declines every write to a linked file, whatever it holds, so the
+ * only ways out are to replace the link or to stop declaring the entries, eg.
+ * '".codex/config.toml" is a link to "../dotfiles/config.toml", and agentplan
+ * does not edit a file through a link. ...'. A linked parent folder is not
+ * named here: only the file's own link is read.
  */
 function linkNote(
   rootDir: string,
@@ -612,8 +614,8 @@ function linkNote(
   }
 
   return (
-    `${rootRelativePath} is a link to ${target}, and agentplan does not edit a file through a link. ` +
-    `Replace the link with the file it points to, or add ${what} to that file yourself, then run generate again.`
+    `"${rootRelativePath}" is a link to "${target}", and agentplan does not edit a file through a link. ` +
+    `Replace the link with the file it points to, or remove ${what} from agentplan.jsonc and keep them in the linked file yourself, then run generate again.`
   )
 }
 
@@ -798,29 +800,18 @@ function settingsWriteDeclinedDiagnostic(
   const keys = outcome.entries.map((entry) => entry.name)
   const keyList = keys.length > 0 ? keys.join(', ') : '(none)'
   const link = linkNote(rootDir, rootRelativePath, 'these keys')
-
-  if (link !== null) {
-    return error(
-      'settings-write-declined',
-      `settings keys could not be written to "${rootRelativePath}"`,
-      {
-        source: rootRelativePath,
-        detail: `agentplan left these keys unwritten: ${keyList}. ${link}`,
-      },
-    )
-  }
+  const detail =
+    link === null
+      ? `agentplan owns these keys there but the write was declined, so they were left unwritten: ${keyList}. ` +
+        'The target could not be parsed, or its layout prevents a clean per-key splice ' +
+        '(for example an owned object key whose sub-table is split across other tables in the file). ' +
+        'Consolidate the affected table(s) into one contiguous block, then re-run generate.'
+      : `agentplan left these keys unwritten: ${keyList}. ${link}`
 
   return error(
     'settings-write-declined',
     `settings keys could not be written to "${rootRelativePath}"`,
-    {
-      source: rootRelativePath,
-      detail:
-        `agentplan owns these keys there but the write was declined, so they were left unwritten: ${keyList}. ` +
-        'The target could not be parsed, or its layout prevents a clean per-key splice ' +
-        '(for example an owned object key whose sub-table is split across other tables in the file). ' +
-        'Consolidate the affected table(s) into one contiguous block, then re-run generate.',
-    },
+    { source: rootRelativePath, detail },
   )
 }
 

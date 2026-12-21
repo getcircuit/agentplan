@@ -511,7 +511,7 @@ test('a linked MCP file is left alone, and the warning names the link and its ta
       code: 'mcp-owned-entry-write-declined',
       source: 'opencode.json',
       detail: expect.stringContaining(
-        `opencode.json is a link to ${path.join('dotfiles', 'opencode.json')}`,
+        `"opencode.json" is a link to "${path.join('dotfiles', 'opencode.json')}"`,
       ),
     }),
   )

@@ -644,9 +644,9 @@ TOML files have limits:
 | Owned array that spans lines                                                    | Rewritten on one line; comments inside it are lost | none                                        |
 | Array that spans lines with a nested array or inline table on a line of its own | Whole write declined                               | `settings-write-declined`                   |
 
-agentplan never edits a settings or MCP file through a symbolic link, such as
-one a dotfile manager created. It leaves the file as it is and names the link
-and its target in `settings-write-declined` or
+agentplan never edits a settings or MCP file that is itself a symbolic link,
+such as one a dotfile manager created. It leaves the file as it is and names
+the link and its target in `settings-write-declined` or
 `mcp-owned-entry-write-declined`.
 
 ### Edits, removal, and clean

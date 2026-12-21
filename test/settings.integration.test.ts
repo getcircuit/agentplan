@@ -748,7 +748,7 @@ test('a linked settings file is left alone, and the error names the link and its
   expect(result.status).not.toBe(0)
   expect(result.stderr).toContain('settings-write-declined')
   expect(result.stderr).toContain(
-    '.codex/config.toml is a link to ../dotfiles/config.toml',
+    `".codex/config.toml" is a link to "${realPath.join('..', 'dotfiles', 'config.toml')}"`,
   )
   expect(
     realFs.readFileSync(realPath.join(root, 'dotfiles/config.toml'), 'utf8'),
