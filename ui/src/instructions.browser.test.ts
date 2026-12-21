@@ -415,3 +415,41 @@ test('a covered glob detail shows its matched files as covered', async () => {
 
   expect(coveredFiles.length).toBe(2)
 })
+
+test('a home config describes user-level instruction files instead of AGENTS.md', async () => {
+  const state = seedState()
+
+  state.config.atHome = true
+  state.config.sources.instructions = [
+    {
+      path: 'rules.md',
+      provenance: 'user',
+      harnesses: ['codex'],
+      match: {
+        files: ['rules.md'],
+        isGlob: false,
+        covered: false,
+        matched: ['rules.md'],
+        resolution: 'files',
+        contents: {},
+      },
+    },
+  ]
+  store.state = state
+  store.section = 'instructions'
+  store.selected = {}
+
+  const InstructionsPane = (await import('./InstructionsPane.svelte')).default
+  const { container } = render(InstructionsPane)
+
+  await expect
+    .element(page.getByText(/feed every agent's user-level instruction file/))
+    .toBeInTheDocument()
+  container
+    .querySelector<HTMLElement>('[role="button"][aria-label^="Select pattern"]')
+    ?.click()
+  await expect
+    .element(page.getByText('Feeds only the codex user-level instruction files.'))
+    .toBeInTheDocument()
+  expect(page.getByText(/not AGENTS\.md/).elements()).toHaveLength(0)
+})

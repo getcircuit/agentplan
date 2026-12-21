@@ -17,6 +17,7 @@ function stateWithIssues(issues: ProjectedIssue[]): ResolvedState {
   return {
     config: {
       path: '/x/agentplan.jsonc',
+      atHome: false,
       skills: [],
       harnesses: [],
       skillsets: [],

@@ -9,6 +9,7 @@ export function seedState(): ResolvedState {
   return {
     config: {
       path: '/ws/agentplan.jsonc',
+      atHome: false,
       skills: [],
       harnesses: [],
       skillsets: [],

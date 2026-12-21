@@ -217,6 +217,9 @@ export type CustomAgent = {
 export type ResolvedState = {
   config: {
     path: string
+    // Whether the config lives in the home folder, where agentplan writes each
+    // agent's user-level instruction file instead of AGENTS.md.
+    atHome: boolean
     skills: Skill[]
     harnesses: Harness[]
     skillsets: Skillset[]
