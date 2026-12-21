@@ -2377,6 +2377,13 @@ test("an unclaimed absolute skills bridge link is the user's", () => {
   ).toBe(
     ".claude/skills is not agentplan's link to ../.agents/skills, so agentplan left it alone",
   )
+  expect(
+    result.diagnostics.find(
+      (diagnostic) => diagnostic.code === 'bridge-skills-occupied',
+    )?.fix,
+  ).toMatchObject({
+    text: expect.stringMatching(/^For agentplan to manage this link,/),
+  })
 })
 
 // Dry run

@@ -1449,6 +1449,43 @@ describe('config discovery in real layouts', () => {
     )
   })
 
+  test('the README recipe puts the team rules, then personal notes, into every enabled agent file', () => {
+    const home = makeHome()
+    const project = path.join(home, 'projects', 'app')
+
+    fs.mkdirSync(path.join(project, 'team'), { recursive: true })
+    fs.mkdirSync(path.join(project, '.git'))
+    fs.mkdirSync(path.join(home, 'ai'))
+    fs.writeFileSync(path.join(project, 'team', 'rules.md'), 'Team rule.\n')
+    fs.writeFileSync(path.join(home, 'ai', 'this-project.md'), 'My note.\n')
+    fs.writeFileSync(
+      path.join(project, 'team', 'agentplan.base.jsonc'),
+      JSON.stringify({ sources: { instructions: ['team/rules.md'] } }),
+    )
+    fs.writeFileSync(
+      path.join(project, 'agentplan.jsonc'),
+      JSON.stringify({
+        extends: 'team/agentplan.base.jsonc',
+        sources: { instructions: ['~/ai/this-project.md'] },
+        harnesses: { 'claude-code': 'enabled', codex: 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], project, home)
+
+    expect(result.status, result.stderr).toBe(0)
+
+    const agentsMd = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8')
+
+    expect(agentsMd.indexOf('Team rule.')).toBeGreaterThan(-1)
+    expect(agentsMd.indexOf('My note.')).toBeGreaterThan(
+      agentsMd.indexOf('Team rule.'),
+    )
+    expect(fs.readFileSync(path.join(project, 'CLAUDE.md'), 'utf8')).toBe(
+      agentsMd,
+    )
+  })
+
   test('clean in an unconfigured project under home leaves the home outputs alone', () => {
     const home = makeHome()
     const project = path.join(home, 'projects', 'app')

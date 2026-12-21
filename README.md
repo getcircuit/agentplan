@@ -12,7 +12,7 @@ writes skills, a project has its own conventions, and you have your habits.
 Agents read that setup from several places: each repository, your home
 folder, every machine you use.
 
-Teams usually pick one of two bad options. A small shared baseline leaves
+Teams often pick one of two bad options. A small shared baseline leaves
 everyone rebuilding useful workflows in private copies. An opinionated one
 pushes one person's habits onto everyone. Either way, the copies drift, and
 the symlinks and sync scripts that hold them together work on one laptop and
@@ -89,7 +89,15 @@ which ones it uses.
 
 ### Your setup on top of the team's
 
-The team commits its rules and a base config instead of the generated files.
+The team commits its rules and a base config instead of the generated files:
+
+```jsonc
+// team/agentplan.base.jsonc, committed
+{
+  "sources": { "instructions": ["team/rules.md"] },
+}
+```
+
 Each person keeps an uncommitted config that extends the base and adds their
 own notes, for example from a private repository cloned as `~/ai`:
 
@@ -102,9 +110,10 @@ own notes, for example from a private repository cloned as `~/ai`:
 }
 ```
 
-Every agent reads one generated file with the team's rules and yours, and the
-same `~/ai` repository follows you to every machine. A fresh clone has no
-agent files until you run `agentplan generate`. See
+Each agent's generated instruction file holds the team's rules followed by
+yours, and you clone the same `~/ai` repository on every machine. A fresh
+clone has no agent files until you add your config and run
+`agentplan generate`. See
 [Your setup on top of the team's](docs/usage.md#your-setup-on-top-of-the-teams).
 
 ## What you can rely on
@@ -113,20 +122,22 @@ agent files until you run `agentplan generate`. See
   generated file, it keeps your edit and tells you.
 - **Sources are local files.** Git or a skill installer puts them on disk;
   agentplan reads them and fetches nothing. In an interactive terminal it
-  checks once a day for a new release of itself, which
+  checks at most once a day for a new release of itself, which
   `AGENTPLAN_NO_UPDATE_NOTIFIER=1` turns off.
 - **It works with the agents your people use:** Claude Code, Codex, Cursor,
   Junie, Gemini, GitHub Copilot, OpenCode and Pi. Each gets the files it reads.
 
 ## Not yet
 
-- **Personal notes in a repository that commits its generated files.** Each
-  agent reads a different extra file for that, and Codex reads none, so no
-  single output covers every agent. Use the setup above instead.
+- **Personal notes in a repository that commits its generated files.** Agents
+  differ in which extra local file they read, and some replace the shared file
+  with it, so no single output works for every agent. Use the setup above
+  instead.
 - **Your home setup for every agent.** A config in your home folder writes
-  `~/AGENTS.md` and `~/CLAUDE.md`, which Claude Code reads in every project
-  under your home folder. Most other agents keep their user-level instructions
-  elsewhere, such as `~/.codex/AGENTS.md`, which agentplan does not write yet.
+  `~/AGENTS.md` and `~/CLAUDE.md`. Pi and Claude Code read those from projects
+  under your home folder; most other agents stop at the project's Git root and
+  read a user-level file of their own, such as `~/.codex/AGENTS.md`, which
+  agentplan does not write yet.
 
 ## Install
 

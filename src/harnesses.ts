@@ -563,7 +563,7 @@ function occupiedSkillsBridgeWarning(
       source: relativePath,
       fix: {
         kind: 'note',
-        text: `For this agent to read the generated skills, move what you keep in ${relativePath} into a skill source, remove it, then run agentplan generate.`,
+        text: `For agentplan to manage this link, move anything you keep in ${relativePath} into a skill source, remove it, then run agentplan generate.`,
       },
     },
   )

@@ -37,7 +37,8 @@ curl -fsSL https://github.com/getcircuit/agentplan/releases/latest/download/inst
 ```
 
 The script checks the download against the release's published hashes and, if
-needed, adds its bin directory to your `PATH` in your shell startup file. Pass
+needed, adds its bin directory to your `PATH` in your shell startup file, or
+prints the line to add when it cannot. Pass
 options after `sh -s --`: `--version 2.0.0` pins a version, `--no-modify-path`
 leaves startup files alone, and `--bin-dir <dir>` installs elsewhere. Run
 `agentplan update` to upgrade later.
@@ -47,15 +48,15 @@ leaves startup files alone, and `--bin-dir <dir>` installs elsewhere. Run
 Every command looks for `agentplan.jsonc`, then `agentplan.json`, starting in
 the current directory and walking up through parent folders, Git repositories
 included. The search stops before your home directory, so a project under home
-never picks up `~/agentplan.jsonc`; only commands run in the home directory
-itself use it. Outside home, the search continues to `/`. Pass
+never picks up `~/agentplan.jsonc`; discovery finds it only for commands run
+in the home directory itself, though `--config` can name it from anywhere. Outside home, the search continues to `/`. Pass
 `--config <path>` to choose a file; to start a new project inside a folder that
 already has a config, run `agentplan generate --config ./agentplan.jsonc`.
 
 If no config exists, `agentplan generate` writes a starter `agentplan.jsonc`
 and `agentplan.schema.json` in the current directory, with every detected
-harness enabled, and stops. It generates nothing else until you list your
-instruction files in `sources.instructions` and run it again. A hand-written
+harness enabled, and stops. List your instruction files in
+`sources.instructions` before you run it again. A hand-written
 `AGENTS.md` stays untouched: rename it, for example to `rules.md`, and list
 that name. With `--json` it prints `{ configPath, configCreated, dryRun, files }`,
 where `files` lists the config and schema it wrote, or on a dry run would
@@ -87,16 +88,20 @@ cover.
 ### A config in your home folder
 
 A `~/agentplan.jsonc` gives you one personal setup for the whole machine, for
-example from a private repository cloned as `~/ai`. Only commands run in your
-home folder use it. Its outputs land in your home folder at the same paths a
+example from a private repository cloned as `~/ai`. Discovery finds it only
+for commands run in your home folder. Its outputs land in your home folder at the same paths a
 project's would: `~/AGENTS.md`, `~/CLAUDE.md`, `~/.agents/skills/`, the
 `~/.claude/skills` link, and entries in the MCP and settings files at those
 paths, such as `~/.codex/config.toml` or `~/.gemini/settings.json`.
 
 Whether an agent reads those files depends on the agent. Claude Code reads
-`~/CLAUDE.md` in every project under your home folder. Most other agents keep
-their user-level instructions somewhere else, such as `~/.codex/AGENTS.md` or
-`~/.gemini/GEMINI.md`, and agentplan does not write those yet.
+`~/CLAUDE.md`, and Pi reads `~/AGENTS.md`, from projects under your home
+folder, because both search every parent folder. Codex, Gemini and the
+Copilot CLI stop at the project's Git root. Most agents also read a
+user-level file of their own, such as `~/.codex/AGENTS.md` or
+`~/.gemini/GEMINI.md`, which agentplan does not write yet. Until it does,
+[`sources.harnessFiles`](#sourcesharnessfiles) can copy one file there
+unchanged.
 
 To pick up changes from another machine, pull the source repository and run
 `agentplan generate` in your home folder again; agentplan copies files and does
@@ -114,9 +119,8 @@ directory of your `agentplan.jsonc`; absolute paths and `~/` work too.
 ```
 
 Every base must exist for everyone who runs `generate`, so do not list a
-personal base in a shared config. Put personal files in `sources.instructions`
-instead: a missing instruction file is only a notice, so teammates without it
-are not affected.
+personal base in a shared config. A missing instruction file, by contrast, is
+only a notice and does not stop `generate`.
 
 Paths inside a base resolve from your config's folder too, not from the
 base's. A base shared from another repository therefore writes its paths the
@@ -221,8 +225,8 @@ person's home directory, so the settings file it lands in differs per person.
 
 ### Your setup on top of the team's
 
-When generated files are committed, every source a project config reads ends
-up in them, so personal notes would reach the whole team. To combine the
+When generated files are committed, the instructions they were built from are
+committed with them, so personal notes would reach the whole team. To combine the
 team's setup with each person's own, commit sources instead of outputs:
 
 - The team commits its instruction files and a base config, for example in
@@ -242,13 +246,15 @@ team's setup with each person's own, commit sources instead of outputs:
 }
 ```
 
-Every agent then reads one generated file with both the team's rules and
-yours. The cost: a fresh clone has no agent files until its owner runs
-`agentplan generate`, and CI cannot run `agentplan doctor` against them.
+Each agent's generated instruction file then holds the team's rules followed
+by yours. The cost: a fresh clone has no agent files until its owner adds a
+root config and runs `agentplan generate`; without that config, the first run
+only writes a starter.
 
 A repository that commits its generated files has no place for one person's
-notes yet. Each agent reads a different extra file, and Codex reads none, so
-no single output covers every agent.
+notes yet. Agents differ in which extra local file they read, and some replace
+the shared file with it instead of adding to it, so no single output works for
+every agent.
 
 ## What agentplan changes
 
