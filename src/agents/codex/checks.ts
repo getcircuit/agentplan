@@ -22,6 +22,7 @@ import {
 import type { Diagnostic } from '../../diagnostics.ts'
 import type { ConfigDoctorHook } from '../contract.ts'
 import { parse } from '../../vendor/smol-toml.mjs'
+import { isHomeFolder } from '../../paths.ts'
 import { isRecord } from '../../validation.ts'
 
 /**
@@ -301,16 +302,23 @@ function collectCodexSecretDiagnostics(
   return diagnostics
 }
 
-/** Codex's adapter-owned checks over its managed project config. */
+/**
+ * Codex's adapter-owned checks over its managed config. In the home folder
+ * that config is Codex's own `~/.codex/config.toml`, which Codex always reads,
+ * so the project trust check applies only to a project.
+ */
 const checkCodexConfig: ConfigDoctorHook = (input) => {
   const diagnostics: Diagnostic[] = []
-  const trust = resolveCodexProjectTrust(
-    input.readHomeFile(input.artifactPath),
-    input.rootDir,
-  )
-  const untrusted = codexUntrustedDiagnostic(trust, input.artifactPath)
 
-  if (untrusted) diagnostics.push(untrusted)
+  if (!isHomeFolder(input.rootDir)) {
+    const trust = resolveCodexProjectTrust(
+      input.readHomeFile(input.artifactPath),
+      input.rootDir,
+    )
+    const untrusted = codexUntrustedDiagnostic(trust, input.artifactPath)
+
+    if (untrusted) diagnostics.push(untrusted)
+  }
   diagnostics.push(
     ...collectCodexSecretDiagnostics(
       input.managedEntries,
