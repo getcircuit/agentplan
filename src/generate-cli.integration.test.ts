@@ -2842,6 +2842,33 @@ test('a first generate for a config in another folder tells you to rerun with it
   )
 })
 
+test('a first generate for a config in a parent folder names it, since discovery would pick a nearer one', () => {
+  const workspaceRoot = makeBareWorkspace()
+  const child = realPath.join(workspaceRoot, 'child')
+
+  realFs.mkdirSync(child)
+  realFs.writeFileSync(realPath.join(child, 'agentplan.jsonc'), '{}\n')
+
+  const result = childProcess.spawnSync(
+    process.execPath,
+    [cliPath, 'generate', '--config', '../agentplan.jsonc', '--text'],
+    {
+      cwd: child,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NO_COLOR: '1',
+        HOME: fakeHomePath(workspaceRoot),
+      },
+    },
+  )
+
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain(
+    'then run agentplan generate --config ../agentplan.jsonc again',
+  )
+})
+
 test('a first generate with a custom config name points the schema and the next command at that name', () => {
   const workspaceRoot = makeBareWorkspace()
   const result = childProcess.spawnSync(

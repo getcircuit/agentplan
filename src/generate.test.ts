@@ -2537,6 +2537,26 @@ test('a home config on a case-sensitive volume leaves a same-bytes file in other
   expect(fs.existsSync('/home/agent/.codex/agents.md')).toBe(false)
 })
 
+test('the starter keeps a config someone wrote while its schema write failed', () => {
+  fs.mkdirSync('/workspace', { recursive: true })
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+    // Another writer replaces the new config just before the schema fails.
+    fs.writeFileSync('/workspace/agentplan.jsonc', '{ "mine": true }\n')
+    throw new Error('disk full')
+  })
+
+  try {
+    expect(() =>
+      writeStarterConfig('/workspace/agentplan.jsonc', false, new Set()),
+    ).toThrow('disk full')
+  } finally {
+    rename.mockRestore()
+  }
+  expect(fs.readFileSync('/workspace/agentplan.jsonc', 'utf8')).toBe(
+    '{ "mine": true }\n',
+  )
+})
+
 test('a dry-run starter writes nothing', () => {
   fs.mkdirSync('/workspace', { recursive: true })
 

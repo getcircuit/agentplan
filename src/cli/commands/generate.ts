@@ -9,7 +9,7 @@ import {
 } from '../format/diagnostics.ts'
 import { generateWorkspace } from '../../generate-workspace.ts'
 import { writeStarterConfig } from '../../generate.ts'
-import { defaultConfigFileNames, isPathInside } from '../../paths.ts'
+import { defaultConfigFileNames } from '../../paths.ts'
 import { emitGenerateReport, emitStarterConfigReport } from '../format/emit.ts'
 
 /** Resolves config and materializes every managed surface. */
@@ -70,12 +70,12 @@ function shellWord(value: string): string {
  */
 function createStarterConfig(ctx: CliContext, dryRun: boolean): number {
   const files = writeStarterConfig(ctx.configPath, dryRun)
-  const configName = path.basename(ctx.configPath)
-  // Discovery finds only a default name in this folder or above it, so a config
-  // elsewhere or under another name needs --config, eg. --config nested/x.jsonc.
+  // Discovery picks agentplan.jsonc in this folder before anything else. A
+  // config anywhere else may lose to a nearer one, or sit in the home folder
+  // discovery stops before, so the hint names it, eg. --config ../agentplan.jsonc.
   const discoverable =
-    defaultConfigFileNames.includes(configName) &&
-    isPathInside(path.dirname(ctx.configPath), process.cwd())
+    path.resolve(ctx.configPath) ===
+    path.resolve(process.cwd(), defaultConfigFileNames[0])
   const nextCommand = discoverable
     ? 'agentplan generate'
     : `agentplan generate --config ${shellWord(path.relative(process.cwd(), ctx.configPath))}`

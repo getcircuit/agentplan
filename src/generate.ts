@@ -792,18 +792,27 @@ function writeStarterConfig(
     fs.mkdirSync(path.dirname(configPath), { recursive: true })
     // The config first, only if none exists, so a config that appeared since
     // the caller looked stops the run before the schema is touched.
-    fs.writeFileSync(
-      configPath,
-      defaultUserConfigTemplate(detectedHarnesses, path.basename(schemaPath)),
-      { flag: 'wx' },
+    const template = defaultUserConfigTemplate(
+      detectedHarnesses,
+      path.basename(schemaPath),
     )
+
+    fs.writeFileSync(configPath, template, { flag: 'wx' })
 
     try {
       writeAtomic(schemaPath, `${JSON.stringify(buildUserSchema(), null, 2)}\n`)
     } catch (error) {
       // Take back the config this run created, so a retry starts over instead
-      // of generating from a starter the user never saw.
-      fs.rmSync(configPath, { force: true })
+      // of generating from a starter the user never saw. A file someone wrote
+      // there since is theirs and stays.
+      let current: string | null = null
+
+      try {
+        current = fs.readFileSync(configPath, 'utf8')
+      } catch {
+        // Already gone: nothing to take back.
+      }
+      if (current === template) fs.rmSync(configPath, { force: true })
       throw error
     }
   }
