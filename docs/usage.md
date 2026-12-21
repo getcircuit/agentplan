@@ -99,9 +99,12 @@ one the agent reads in every project. No single home file reaches every agent, s
 a home config writes no shared `~/AGENTS.md`, and it removes a `~/AGENTS.md`, `~/CLAUDE.md` or
 `~/GEMINI.md` it wrote before. A hand-written one stays. If you linked a home
 file to one of those, such as `~/.claude/CLAUDE.md` to `~/CLAUDE.md`,
-agentplan leaves the link alone and keeps the file it reads instead of removing
-it, with the usual ownership checks; remove the link to have agentplan write
-the user-level file itself.
+agentplan leaves the link alone and keeps the file it reads, with the usual
+ownership checks, even when that file's own agent is disabled. The file gets
+its own agent's text when that agent is enabled, otherwise the text of the
+agent reading it. When it cannot give a reader that reader's own text, such as
+Claude-only text in `~/.claude/CLAUDE.md` read by Codex, generate warns; remove
+the link to have agentplan write the user-level file itself.
 
 | Agent       | User-level instruction file                                         |
 | ----------- | ------------------------------------------------------------------- |

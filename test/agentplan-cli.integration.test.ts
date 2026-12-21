@@ -1619,6 +1619,123 @@ describe('config discovery in real layouts', () => {
     expect(fs.existsSync(path.join(home, 'AGENTS.md'))).toBe(false)
   })
 
+  test("a home config keeps another agent's file that a link reads, and warns when its text differs", () => {
+    const home = makeHome()
+    const writeConfig = (claude: string) => {
+      fs.writeFileSync(
+        path.join(home, 'agentplan.jsonc'),
+        JSON.stringify({
+          sources: {
+            instructions: [
+              'rules.md',
+              { include: 'claude-rules.md', harnesses: ['claude-code'] },
+            ],
+          },
+          harnesses: { 'claude-code': claude, codex: 'enabled' },
+        }),
+      )
+    }
+
+    fs.mkdirSync(path.join(home, '.claude'))
+    fs.mkdirSync(path.join(home, '.codex'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(path.join(home, 'claude-rules.md'), 'Claude-only rule.\n')
+    fs.symlinkSync(
+      '../.claude/CLAUDE.md',
+      path.join(home, '.codex', 'AGENTS.md'),
+    )
+    writeConfig('enabled')
+
+    const shared = runDiscovering(['generate', '--text'], home, home)
+
+    expect(shared.status, shared.stderr).toBe(0)
+    expect(shared.stderr).toContain(
+      "Codex reads .claude/CLAUDE.md through the link at .codex/AGENTS.md, but that file holds Claude Code's instructions, not Codex's.",
+    )
+
+    writeConfig('disabled')
+
+    const codexOnly = runDiscovering(['generate', '--text'], home, home)
+    const codexReads = fs.readFileSync(
+      path.join(home, '.codex', 'AGENTS.md'),
+      'utf8',
+    )
+
+    expect(codexOnly.status, codexOnly.stderr).toBe(0)
+    expect(codexReads).toContain('Home rule.')
+    expect(codexReads).not.toContain('Claude-only rule.')
+    expect(codexOnly.stderr).not.toContain('Codex reads')
+  })
+
+  test('a home file linked to the shared AGENTS.md gets the text meant for its agent', () => {
+    const home = makeHome()
+
+    fs.mkdirSync(path.join(home, '.copilot'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(path.join(home, 'copilot-rules.md'), 'Copilot rule.\n')
+    fs.symlinkSync(
+      '../AGENTS.md',
+      path.join(home, '.copilot', 'copilot-instructions.md'),
+    )
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: {
+          instructions: [
+            'rules.md',
+            { include: 'copilot-rules.md', harnesses: ['copilot'] },
+          ],
+        },
+        harnesses: { copilot: 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(fs.readFileSync(path.join(home, 'AGENTS.md'), 'utf8')).toContain(
+      'Copilot rule.',
+    )
+    expect(result.stderr).not.toContain('Copilot reads')
+  })
+
+  test('two agents linked to one home file with different text get only the shared text and a warning', () => {
+    const home = makeHome()
+
+    fs.mkdirSync(path.join(home, '.copilot'))
+    fs.mkdirSync(path.join(home, '.codex'))
+    fs.writeFileSync(path.join(home, 'rules.md'), 'Home rule.\n')
+    fs.writeFileSync(path.join(home, 'copilot-rules.md'), 'Copilot rule.\n')
+    fs.symlinkSync(
+      '../AGENTS.md',
+      path.join(home, '.copilot', 'copilot-instructions.md'),
+    )
+    fs.symlinkSync('../AGENTS.md', path.join(home, '.codex', 'AGENTS.md'))
+    fs.writeFileSync(
+      path.join(home, 'agentplan.jsonc'),
+      JSON.stringify({
+        sources: {
+          instructions: [
+            'rules.md',
+            { include: 'copilot-rules.md', harnesses: ['copilot'] },
+          ],
+        },
+        harnesses: { copilot: 'enabled', codex: 'enabled' },
+      }),
+    )
+
+    const result = runDiscovering(['generate', '--text'], home, home)
+    const agentsMd = fs.readFileSync(path.join(home, 'AGENTS.md'), 'utf8')
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(agentsMd).toContain('Home rule.')
+    expect(agentsMd).not.toContain('Copilot rule.')
+    expect(result.stderr).toContain(
+      "GitHub Copilot reads AGENTS.md through the link at .copilot/copilot-instructions.md, but that file holds only the text every agent gets, not GitHub Copilot's.",
+    )
+    expect(result.stderr).not.toContain('Codex reads')
+  })
+
   test('a home config keeps a shared AGENTS.md that home links reach through another link', () => {
     const home = makeHome()
     const elsewhere = path.join(path.dirname(home), 'elsewhere')

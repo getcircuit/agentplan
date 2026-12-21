@@ -350,31 +350,48 @@ function planHarnessArtifacts({
   // inactive there, which removes the copies agentplan wrote and nothing else.
   const atHome = isHomeFolder(rootDir)
   const caseInsensitive = atHome && isCaseInsensitiveFilesystem(rootDir)
-  const homeLinksByTarget = atHome
-    ? homeLinkTargets(rootDir, harnesses, caseInsensitive)
-    : new Map<string, string>()
-  // Keeps a project-style file at home when a home link reads it, and reports
-  // the link. Returns whether the file is kept.
-  const keepForHomeLink = (relativePath: string): boolean => {
-    if (!atHome) return false
+  const homeReadersByTarget = atHome
+    ? homeLinkReaders(rootDir, harnesses, caseInsensitive)
+    : new Map<string, HomeLinkReader[]>()
+  // What to write into a file that home links may read: whether to keep it and
+  // its text. `owner` is the agent the file belongs to when that agent is
+  // active here, or null.
+  const linkedFile = (
+    relativePath: string,
+    owner: HarnessId | null,
+    ownerContent: string,
+  ): { active: boolean; content: string } => {
+    const readers = atHome
+      ? (homeReadersByTarget.get(
+          fileKey(
+            realPathOfFile(path.join(rootDir, relativePath)),
+            caseInsensitive,
+          ),
+        ) ?? [])
+      : []
+    const plan = homeLinkedFilePlan({
+      relativePath,
+      owner,
+      readers,
+      contentFor: (harnessId) => instructionContentByHarness[harnessId],
+      sharedContent: canonicalContent,
+    })
 
-    const linkPath = homeLinksByTarget.get(
-      fileKey(
-        realPathOfFile(path.join(rootDir, relativePath)),
-        caseInsensitive,
-      ),
-    )
+    diagnostics.push(...plan.diagnostics)
 
-    if (linkPath === undefined) return false
-    diagnostics.push(homeInstructionsLinkedNotice(linkPath, relativePath))
-
-    return true
+    return {
+      active: owner !== null || readers.length > 0,
+      content: plan.content ?? ownerContent,
+    }
   }
+  const agentsFile = atHome
+    ? linkedFile('AGENTS.md', null, canonicalContent)
+    : { active: true, content: canonicalContent }
 
   planInstructionCopy({
-    active: !atHome || keepForHomeLink('AGENTS.md'),
+    active: agentsFile.active,
     dryRun,
-    agentsContent: canonicalContent,
+    agentsContent: agentsFile.content,
     ownership: instructionOwnership,
     ledgerId: CANONICAL_INSTRUCTIONS_ID,
     operations,
@@ -400,14 +417,16 @@ function planHarnessArtifacts({
     for (const bridge of [...surface.instructions, ...homeBridges]) {
       // Home files belong to a home config, the others to a project config.
       const belongsHere = atHome === homeBridges.has(bridge)
-      const keptForLink = !belongsHere && keepForHomeLink(bridge.path)
+      const owner =
+        resolution.active && belongsHere ? (name as HarnessId) : null
+      // Another agent's link may keep the file even when its own agent is
+      // disabled or the file belongs to a project config.
+      const file = linkedFile(bridge.path, owner, harnessContent)
 
       planInstructionCopy({
-        // A kept file serves another agent's link, so its own agent being
-        // disabled does not retire it.
-        active: (resolution.active && belongsHere) || keptForLink,
+        active: file.active,
         dryRun,
-        agentsContent: harnessContent,
+        agentsContent: file.content,
         ownership: instructionOwnership,
         ledgerId: bridge.ledgerId,
         operations,
@@ -468,16 +487,23 @@ function harnessFileClaim(
 }
 
 /**
- * Maps each file that a user's own link at an active home instruction path
- * points to, by its real path, to that link's home-relative path. agentplan
- * leaves such a link alone, so the file it reads must not be removed.
+ * An active agent that reads another file through the user's own link at its
+ * home instruction path, such as Codex through ~/.codex/AGENTS.md linking to
+ * ~/AGENTS.md. `linkPath` is home-relative.
  */
-function homeLinkTargets(
+type HomeLinkReader = { harnessId: HarnessId; linkPath: string }
+
+/**
+ * Maps each file that a user's own link at an active home instruction path
+ * points to, by its real path, to every agent reading it that way. agentplan
+ * leaves such links alone, so the files they read must be kept and filled.
+ */
+function homeLinkReaders(
   rootDir: string,
   harnesses: Record<string, HarnessResolution>,
   caseInsensitive: boolean,
-): Map<string, string> {
-  const targets = new Map<string, string>()
+): Map<string, HomeLinkReader[]> {
+  const readers = new Map<string, HomeLinkReader[]>()
 
   for (const [name, resolution] of Object.entries(harnesses)) {
     if (!resolution.active) continue
@@ -486,26 +512,85 @@ function homeLinkTargets(
       const linkPath = path.join(rootDir, bridge.path)
 
       if (readLinkTargetIfPresent(linkPath) === null) continue
-      targets.set(fileKey(linkChainEnd(linkPath), caseInsensitive), bridge.path)
+
+      const key = fileKey(linkChainEnd(linkPath), caseInsensitive)
+      const reader = { harnessId: name as HarnessId, linkPath: bridge.path }
+
+      readers.set(key, [...(readers.get(key) ?? []), reader])
     }
   }
 
-  return targets
+  return readers
 }
 
 /**
- * The notice for a project-style file kept at home because a home link reads
- * it, such as ~/.codex/AGENTS.md linking to ~/AGENTS.md.
+ * Which text a file read through home links gets, and what to tell the user.
+ * The file's own active agent decides its text. Without one, the readers'
+ * text goes in when they all need the same, and only the shared text when
+ * they differ. Every reader that ends up with text other than its own gets a
+ * warning, since a link cannot give two agents different text.
+ *
+ * Example: Claude Code disabled and ~/.codex/AGENTS.md linking to
+ * ~/.claude/CLAUDE.md keeps that file with Codex's text. With Claude Code
+ * enabled the file keeps Claude Code's text, and Codex is warned when that
+ * differs from its own.
+ *
+ * `content` is null when nothing reads the file through a link, so its own
+ * agent's text applies as usual.
  */
-function homeInstructionsLinkedNotice(
-  linkPath: string,
-  relativePath: string,
-): Diagnostic {
-  // A full sentence with its own remedy: notices print the summary alone.
-  return notice(
-    'home-instructions-linked',
-    `${linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it. To have agentplan write ${linkPath} itself, remove the link and run agentplan generate.`,
+function homeLinkedFilePlan({
+  relativePath,
+  owner,
+  readers,
+  contentFor,
+  sharedContent,
+}: {
+  relativePath: string
+  owner: HarnessId | null
+  readers: HomeLinkReader[]
+  contentFor: (harnessId: HarnessId) => string
+  sharedContent: string
+}): { content: string | null; diagnostics: Diagnostic[] } {
+  if (readers.length === 0) return { content: null, diagnostics: [] }
+
+  const diagnostics: Diagnostic[] = []
+  const readerContents = new Set(
+    readers.map((reader) => contentFor(reader.harnessId)),
   )
+  let content: string
+
+  if (owner !== null) {
+    content = contentFor(owner)
+  } else {
+    // A file kept only for links: say so, since agentplan would remove it.
+    for (const reader of readers) {
+      diagnostics.push(
+        notice(
+          'home-instructions-linked',
+          `${reader.linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it. To have agentplan write ${reader.linkPath} itself, remove the link and run agentplan generate.`,
+        ),
+      )
+    }
+    content = readerContents.size === 1 ? [...readerContents][0] : sharedContent
+  }
+
+  const holder =
+    owner !== null
+      ? `${harnessLabel(owner)}'s instructions`
+      : 'only the text every agent gets'
+
+  for (const reader of readers) {
+    if (contentFor(reader.harnessId) === content) continue
+
+    diagnostics.push(
+      diagWarning(
+        'home-instructions-link-mismatch',
+        `${harnessLabel(reader.harnessId)} reads ${relativePath} through the link at ${reader.linkPath}, but that file holds ${holder}, not ${harnessLabel(reader.harnessId)}'s. To give ${harnessLabel(reader.harnessId)} its own, remove the link and run agentplan generate.`,
+      ),
+    )
+  }
+
+  return { content, diagnostics }
 }
 
 /**

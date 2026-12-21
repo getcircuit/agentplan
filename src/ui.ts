@@ -400,6 +400,7 @@ function applyConfigOp({
  */
 const homeNoticeCodes = new Set<DiagnosticCode>([
   'home-instructions-linked',
+  'home-instructions-link-mismatch',
   'home-instructions-none',
 ])
 
