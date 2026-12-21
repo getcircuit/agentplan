@@ -869,7 +869,7 @@ function validateHarnessBridges(
   for (const [name, resolution] of Object.entries(resolved)) {
     const surface = HARNESS_BRIDGES[name]
 
-    if (!surface || !resolution.active) continue
+    if (!resolution.active) continue
 
     const placedInstructions = isHomeFolder(ctx.rootDir)
       ? surface.homeInstructions

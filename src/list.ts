@@ -165,14 +165,11 @@ function buildHarnessBridges(
   return HARNESSES.map((harness) => {
     const bridges = HARNESS_BRIDGES[harness.id]
     // A home config writes no project bridges, only skills links.
-    const bridgeIds = bridges
-      ? [...(atHome ? [] : bridges.instructions), ...bridges.skills].map(
-          (bridge) => bridge.ledgerId,
-        )
-      : []
-    const homeIds = (bridges?.homeInstructions ?? []).map(
-      (bridge) => bridge.ledgerId,
-    )
+    const bridgeIds = [
+      ...(atHome ? [] : bridges.instructions),
+      ...bridges.skills,
+    ].map((bridge) => bridge.ledgerId)
+    const homeIds = bridges.homeInstructions.map((bridge) => bridge.ledgerId)
 
     return {
       id: harness.id,

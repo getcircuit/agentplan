@@ -29,7 +29,6 @@ import {
   HARNESSES,
   HARNESS_IDS,
   MCP_HARNESS_IDS,
-  harnessNeedsBridge,
   customAgentsSurfaces,
   instructionSurfaces,
   mcpSurfaces,
@@ -110,16 +109,8 @@ function mcpOwnedEntryRecords(lock: {
 }
 
 test('package registry projects to bridge keys MCP harness ids schema keys and runtime validation', () => {
-  // The bridge registry keys by HarnessId for every harness owning a bridge surface
-  // (a non-canonical instruction copy or a skills bridge) or a home instruction file.
-  const bridgeHarnessIds = HARNESSES.flatMap((harness) =>
-    harnessNeedsBridge(harness) ||
-    instructionSurfaces(harness).some((surface) => surface.homePath !== null)
-      ? [harness.id]
-      : [],
-  )
-
-  expect(Object.keys(HARNESS_BRIDGES)).toEqual(bridgeHarnessIds)
+  // The bridge registry keys by HarnessId for every harness, in registry order.
+  expect(Object.keys(HARNESS_BRIDGES)).toEqual(HARNESS_IDS)
   // Every MCP surface is owned-entry: each is registered in the
   // owned-entry surface registry that drives materialization, and none owns a
   // whole file.
@@ -181,21 +172,14 @@ test('every surface of a kind projects into that kind consumer view', () => {
       .filter((surface) => surface.path !== 'AGENTS.md')
       .map((surface) => surface.path)
 
-    if (bridgePaths.length === 0) {
-      if (bridges) expect(bridges.instructions).toEqual([])
-    } else {
-      expect(bridges).toBeDefined()
-      expect(bridges?.instructions.map((bridge) => bridge.path)).toEqual(
-        bridgePaths,
-      )
-    }
+    expect(bridges.instructions.map((bridge) => bridge.path)).toEqual(
+      bridgePaths,
+    )
 
     // Every skills surface becomes one bridge row, in declaration order.
     const skillPaths = skillsSurfaces(harness).map((surface) => surface.path)
 
-    expect(bridges?.skills.map((bridge) => bridge.path) ?? []).toEqual(
-      skillPaths,
-    )
+    expect(bridges.skills.map((bridge) => bridge.path)).toEqual(skillPaths)
   }
 })
 

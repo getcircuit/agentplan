@@ -6,7 +6,6 @@ import { GENERATED_HEADER } from './instructions.ts'
 import {
   HARNESSES,
   harnessLabel,
-  harnessNeedsBridge,
   instructionSurfaces,
   skillsSurfaces,
 } from './agents/index.ts'
@@ -173,10 +172,11 @@ function skillsLedgerId(surfaceId: string): string {
 }
 
 /**
- * Registry of supported harness surfaces, bridge paths, and auto-detection
- * rules. Keyed by HarnessId for every harness that owns a bridge surface (an
- * instruction bridge or a skills bridge); the same key the root `harnesses` gate
- * and the MCP planner use.
+ * Each harness's instruction files and skills links, with how to detect it,
+ * keyed by HarnessId like the root `harnesses` gate and the MCP planner. Every
+ * harness has an entry; one that reads the shared AGENTS.md and the shared
+ * skills folder, such as Codex in a project, has empty `instructions` and
+ * `skills`, and Cursor also has empty `homeInstructions`.
  */
 function projectHarnessBridges(
   harnesses: readonly Harness[],
@@ -193,11 +193,6 @@ function projectHarnessBridges(
               },
             ],
       )
-
-      if (!harnessNeedsBridge(harness) && homeInstructions.length === 0) {
-        return []
-      }
-
       const skills = skillsSurfaces(harness)
       const bridgeInstructionSurfaces = instructionSurfaces(harness).filter(
         (surface) => surface.path !== 'AGENTS.md',
@@ -246,10 +241,11 @@ function gateReason(source: GateSource): HarnessResolution['reason'] {
 }
 
 /**
- * Resolves which harness bridges are active from the unified root `harnesses`
- * gate and the detected-harness set. A bridge has no intrinsic precondition, so
- * it is active exactly when its harness's gate is enabled. An explicit `harnesses` entry reports reason "config"; a
- * harness following detection reports "detected" or "undetected".
+ * Resolves which harnesses are active from the root `harnesses` gate and the
+ * detected-harness set, one entry per registered harness. A harness is active
+ * exactly when its gate is enabled; its instruction files and skills links
+ * follow. An explicit `harnesses` entry reports reason "config"; a harness
+ * following detection reports "detected" or "undetected".
  */
 function resolveHarnesses(
   harnesses: Record<string, HarnessPreference>,
@@ -375,7 +371,7 @@ function planHarnessArtifacts({
   }
 
   for (const [name, resolution] of Object.entries(harnesses)) {
-    for (const bridge of HARNESS_BRIDGES[name]?.skills ?? []) {
+    for (const bridge of HARNESS_BRIDGES[name].skills) {
       planSkillsBridge({
         active: resolution.active,
         ledger,
@@ -478,11 +474,9 @@ function planInstructionFiles({
   for (const [name, resolution] of Object.entries(harnesses)) {
     const surface = HARNESS_BRIDGES[name]
 
-    if (atHome && resolution.active && !surface?.homeInstructions.length) {
+    if (atHome && resolution.active && surface.homeInstructions.length === 0) {
       diagnostics.push(homeInstructionsNoneNotice(name))
     }
-
-    if (!surface) continue
 
     const homeBridges = new Set(surface.homeInstructions)
 
@@ -559,7 +553,7 @@ function homeLinkReaders(
   for (const [name, resolution] of Object.entries(harnesses)) {
     if (!resolution.active) continue
 
-    for (const bridge of HARNESS_BRIDGES[name]?.homeInstructions ?? []) {
+    for (const bridge of HARNESS_BRIDGES[name].homeInstructions) {
       const linkPath = path.join(rootDir, bridge.path)
 
       if (readLinkTargetIfPresent(linkPath) === null) continue
