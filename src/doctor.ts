@@ -1154,7 +1154,7 @@ function doctor(options: ValidatorOptions): DoctorResult {
   const detectedHarnesses = userConfig
     ? detectInstalledHarnesses()
     : new Set<HarnessId>()
-  const instructionFiles = expected
+  const instructionPlan = expected
     ? planInstructionFiles({
         rootDir: ctx.rootDir,
         canonicalContent: expected.canonical,
@@ -1163,8 +1163,18 @@ function doctor(options: ValidatorOptions): DoctorResult {
           userConfig ? resolveHarnessesConfig(ctx, userConfig) : {},
           detectedHarnesses,
         ),
-      }).files
+      })
     : null
+  const instructionFiles = instructionPlan?.files ?? null
+
+  // The plan's warnings, such as an agent reading another agent's text through
+  // a home link, are problems doctor reports too; its notices only describe
+  // what generate writes.
+  diagnostics.push(
+    ...(instructionPlan?.diagnostics ?? []).filter(
+      (diagnostic) => diagnostic.severity !== 'notice',
+    ),
+  )
 
   // Only a lock this version wrote carries ownership records to check.
   const ownedArtifacts = lockOwnedArtifacts(lockFile?.value)

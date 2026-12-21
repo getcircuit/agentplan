@@ -174,6 +174,14 @@ describe('home placement', () => {
       "Codex reads .claude/CLAUDE.md through the link at .codex/AGENTS.md, but that file holds Claude Code's instructions, not Codex's.",
     )
 
+    const doctor = runDiscovering(['doctor', '--json'], home, home)
+
+    expect(
+      (
+        JSON.parse(doctor.stdout) as { diagnostics: { code: string }[] }
+      ).diagnostics.map((diagnostic) => diagnostic.code),
+    ).toContain('home-instructions-link-mismatch')
+
     writeConfig('disabled')
 
     const codexOnly = runDiscovering(['generate', '--text'], home, home)
