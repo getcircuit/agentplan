@@ -10,6 +10,13 @@
 
 
 
+
+## 2.1.3
+<sub>2026-12-22</sub>
+
+- *(patch)*
+  An exact skill name in `skills` now beats a `skillset:<name>` key, so `"team-ask": "enabled"` turns on one skill of a disabled skillset. A name with `*`, such as `team-*`, still ranks below a skillset.
+
 ## 2.1.2
 <sub>2026-12-21</sub>
 

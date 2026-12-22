@@ -1,6 +1,6 @@
 {
   "name": "agentplan",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "private": true,
   "description": "Generate AGENTS.md, harness bridges, skills, and MCP config for every coding agent from one agentplan.jsonc.",
   "keywords": [
