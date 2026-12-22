@@ -71,8 +71,8 @@ function lastSegment(key: string): string {
 /**
  * Whether two preference keys can select the same skill, judged from the keys
  * alone. `skillset:` keys overlap only with themselves and the universal
- * default, because their reach depends on the skill inventory. A name and a
- * path overlap when the name matches the path's last folder.
+ * default, because their reach depends on the skill inventory. A name or name
+ * glob overlaps a path when it matches the path's last folder.
  */
 function preferenceMatches(targetKey: string, candidateKey: string): boolean {
   if (candidateKey === targetKey) return true
@@ -83,8 +83,9 @@ function preferenceMatches(targetKey: string, candidateKey: string): boolean {
   if (candidateKind === 'default' || targetKind === 'default') return true
   if (candidateKind === 'skillset' || targetKind === 'skillset') return false
 
-  const candidateIsName = candidateKind === 'name'
-  const targetIsName = targetKind === 'name'
+  const candidateIsName =
+    candidateKind === 'name' || candidateKind === 'name-glob'
+  const targetIsName = targetKind === 'name' || targetKind === 'name-glob'
 
   if (candidateIsName && targetIsName) {
     return segmentsOverlap(candidateKey, targetKey)

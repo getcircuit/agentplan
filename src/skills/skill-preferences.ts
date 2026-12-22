@@ -85,7 +85,7 @@ const skillPreferencesSchema = v.pipe(
 
     for (const [key, value] of Object.entries(preferences)) {
       if (typeof value !== 'string' || !value.startsWith('file:')) continue
-      if (classifyPreferenceKey(key) === 'name' && !key.includes('*')) continue
+      if (classifyPreferenceKey(key) === 'name') continue
 
       addIssue({
         expected: FILE_PIN_SELECTOR,

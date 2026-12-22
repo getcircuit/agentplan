@@ -556,6 +556,75 @@ test('an exact path key beats a skillset key', () => {
   ])
 })
 
+test('an exact name sets one skill apart from its skillset, which a name glob cannot', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: {
+      'project-coding': 'enabled',
+      'skillset:mobile': 'disabled',
+      'project-*': 'enabled',
+      'skillset:web': 'enabled',
+      'site-*': 'disabled',
+      'site-pr': 'disabled',
+    },
+  })
+
+  for (const [name, skillset] of [
+    ['project-coding', 'mobile'],
+    ['project-pr', 'mobile'],
+    ['site-coding', 'web'],
+    ['site-pr', 'web'],
+  ]) {
+    writeSkill({
+      name,
+      relativePath: `skills/${name}`,
+      root: repoRoot,
+      options: { skillsets: [skillset] },
+    })
+  }
+
+  const result = generateWithInventory(options)
+
+  executePlans(result)
+  expect(
+    result.lock.map((skill: SkillLockEntry) => [
+      skill.name,
+      skill.enabled,
+      skill.matchedBy,
+    ]),
+  ).toEqual([
+    ['project-coding', true, 'project-coding'],
+    ['project-pr', false, 'skillset:mobile'],
+    ['site-coding', true, 'skillset:web'],
+    ['site-pr', false, 'site-pr'],
+  ])
+  expect(
+    fs.existsSync(path.join(repoRoot, '.agents/skills/project-coding')),
+  ).toBe(true)
+  expect(fs.existsSync(path.join(repoRoot, '.agents/skills/project-pr'))).toBe(
+    false,
+  )
+})
+
+test('a file: pin enables a skill whose skillset is disabled', () => {
+  const { options, repoRoot } = createSkillWorkspace({
+    userSkills: {
+      'skillset:mobile': 'disabled',
+      'project-coding': 'file:skills/project-coding',
+    },
+  })
+
+  writeSkill({
+    name: 'project-coding',
+    relativePath: 'skills/project-coding',
+    root: repoRoot,
+    options: { skillsets: ['mobile'] },
+  })
+
+  expect(
+    computeResolvedSkills(options).map((skill) => [skill.name, skill.enabled]),
+  ).toEqual([['project-coding', true]])
+})
+
 test('a skillset key beats a path glob', () => {
   const { options, repoRoot } = createSkillWorkspace({
     userSkills: { 'skills/**': 'disabled', 'skillset:product-web': 'enabled' },

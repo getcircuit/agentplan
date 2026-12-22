@@ -113,6 +113,56 @@ test('an exact name outranks a name glob of the same length', () => {
   ).toBe('frontend-pr')
 })
 
+test('an exact name wins over an existing name glob that matches it', () => {
+  const warnings = skillPreferenceConflicts({
+    configText: JSON.stringify({ skills: { 'frontend-*': 'disabled' } }),
+    key: 'frontend-pr',
+    state: 'enabled',
+  })
+
+  expect(warnings[0]).toContain(
+    'frontend-*: disabled (less specific; frontend-pr wins)',
+  )
+})
+
+test('a name glob beats a path glob whose last folder it matches', () => {
+  const preferences = { 'frontend/*/skills/pr': 'disabled', 'pr*': 'enabled' }
+  const warnings = skillPreferenceConflicts({
+    configText: JSON.stringify({
+      skills: { 'frontend/*/skills/pr': 'disabled' },
+    }),
+    key: 'pr*',
+    state: 'enabled',
+  })
+
+  expect(warnings[0]).toContain(
+    'frontend/*/skills/pr: disabled (less specific; pr* wins)',
+  )
+  expect(
+    bestPolicyMatch(preferences, { ...frontendPr, name: 'pr' })?.pattern,
+  ).toBe('pr*')
+})
+
+test('an existing name glob still wins over a path glob set later', () => {
+  const warnings = skillPreferenceConflicts({
+    configText: JSON.stringify({ skills: { 'pr*': 'disabled' } }),
+    key: 'frontend/**',
+    state: 'enabled',
+  })
+
+  expect(warnings[0]).toContain('pr*: disabled (more specific; it still wins)')
+})
+
+test('no warnings when a name glob cannot match the exact name or path', () => {
+  const configText = JSON.stringify({
+    skills: { review: 'disabled', 'libraries/review': 'disabled' },
+  })
+
+  expect(
+    skillPreferenceConflicts({ configText, key: 'pr*', state: 'enabled' }),
+  ).toEqual([])
+})
+
 test('on a tie the warning names the key declared first, as generate resolves it', () => {
   const warnings = skillPreferenceConflicts({
     configText: JSON.stringify({ skills: { '*rontend-pr': 'disabled' } }),

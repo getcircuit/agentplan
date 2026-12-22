@@ -209,12 +209,13 @@ describe('isMoreSpecific', () => {
     expect(isMoreSpecific(pathGlob, name)).toBe(false)
   })
 
-  test('the cascade orders the layers: path > skillset > name > path glob > *', () => {
+  test('the cascade orders the layers: path > name > skillset > name glob > path glob > *', () => {
     const ascending = [
       '*',
       'skills/skills/**',
-      'team-ask',
+      'team-*',
       'skillset:product-web',
+      'team-ask',
       'skills/skills/team-ask',
     ]
 
@@ -237,7 +238,8 @@ describe('classifyPreferenceKey', () => {
     expect(classifyPreferenceKey('**')).toBe('path-glob')
     expect(classifyPreferenceKey('*/.agents/skills/pr')).toBe('path-glob')
     expect(classifyPreferenceKey('team-ask')).toBe('name')
-    expect(classifyPreferenceKey('team-*')).toBe('name')
+    expect(classifyPreferenceKey('team-*')).toBe('name-glob')
+    expect(classifyPreferenceKey('*-ask')).toBe('name-glob')
     expect(classifyPreferenceKey('skillset:x')).toBe('skillset')
     expect(classifyPreferenceKey('skills/skills/team-ask')).toBe('path')
   })
@@ -359,6 +361,38 @@ describe('bestPolicyMatch', () => {
         enabled: 'enabled',
       })
     }
+  })
+
+  describe('for a skill in a skillset', () => {
+    const ask = {
+      name: 'team-ask',
+      sourcePath: 'shared/team-ask',
+      skillsets: ['mobile'],
+    }
+
+    test.each([
+      { winner: 'team-ask', loser: 'skillset:mobile' },
+      { winner: 'skillset:mobile', loser: 'team-*' },
+      { winner: 'shared/team-ask', loser: 'team-ask' },
+    ])(
+      '$winner beats $loser for either state and declaration order',
+      ({ winner, loser }) => {
+        for (const [winnerState, loserState] of [
+          ['enabled', 'disabled'],
+          ['disabled', 'enabled'],
+        ]) {
+          for (const preferences of [
+            { [loser]: loserState, [winner]: winnerState },
+            { [winner]: winnerState, [loser]: loserState },
+          ]) {
+            expect(bestPolicyMatch(preferences, ask)).toEqual({
+              pattern: winner,
+              enabled: winnerState,
+            })
+          }
+        }
+      },
+    )
   })
 
   test('a one-folder path glob beats a ** glob with the same prefix in either order', () => {
