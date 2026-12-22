@@ -5,7 +5,7 @@ import {
   HARNESS_IDS,
   MCP_HARNESS_IDS,
   harnessMcpSurfaces,
-  harnessNeedsBridge,
+  harnessBridgeScope,
   getHarness,
   homeInstructionPaths,
   ownInstructionFileHarnesses,
@@ -58,7 +58,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(opencode)).toEqual([])
-    expect(harnessNeedsBridge(opencode)).toBe(false)
+    expect(harnessBridgeScope(opencode)).toBe('none')
     // opencode owns its server entries inside a user-owned opencode.json rather
     // than generating the whole file; the owned-entry planner drives
     // it via the owned-entry surface registry.
@@ -82,7 +82,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(codex)).toEqual([])
-    expect(harnessNeedsBridge(codex)).toBe(false)
+    expect(harnessBridgeScope(codex)).toBe('none')
     // Codex owns its `[mcp_servers.<name>]` tables inside the user's file;
     // its own owned-entry planner drives the surface.
     expect(mcpSurface('codex')).toMatchObject({
@@ -103,7 +103,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(cursor)).toEqual([])
-    expect(harnessNeedsBridge(cursor)).toBe(false)
+    expect(harnessBridgeScope(cursor)).toBe('none')
     // Cursor owns its server entries inside a user-owned .cursor/mcp.json rather
     // than generating the whole file; the owned-entry planner drives it.
     expect(mcpSurface('cursor')).toMatchObject({
@@ -131,7 +131,7 @@ describe('Agentplan harness package registry', () => {
       surfaceId: 'claude-code',
       artifactPath: '.mcp.json',
     })
-    expect(harnessNeedsBridge(getHarness('claude-code'))).toBe(true)
+    expect(harnessBridgeScope(getHarness('claude-code'))).toBe('project')
 
     expect(instructionSurfaces(getHarness('junie'))).toEqual([
       {
@@ -152,10 +152,11 @@ describe('Agentplan harness package registry', () => {
       surfaceId: 'junie',
       artifactPath: '.junie/mcp/mcp.json',
     })
-    expect(harnessNeedsBridge(getHarness('junie'))).toBe(true)
+    expect(harnessBridgeScope(getHarness('junie'))).toBe('project')
   })
 
   test('Gemini has its own project file and shares its home file with Antigravity', () => {
+    expect(harnessBridgeScope(getHarness('antigravity'))).toBe('home-only')
     expect(getHarness('antigravity').detection?.globalConfigPaths).toEqual([
       '.gemini/config',
       '.gemini/antigravity',
@@ -166,6 +167,22 @@ describe('Agentplan harness package registry', () => {
     expect(ownInstructionFileHarnesses(false)).toContain('gemini')
     expect(ownInstructionFileHarnesses(true)).not.toContain('gemini')
     expect(ownInstructionFileHarnesses(true)).not.toContain('antigravity')
+  })
+
+  test('a private file cannot make shared home instructions eligible for scoped sources', () => {
+    const gemini = getHarness('gemini')
+    const privateFile = {
+      ...instructionSurfaces(gemini)[0],
+      surfaceId: 'private',
+      path: 'PRIVATE.md',
+      homePath: '.gemini/PRIVATE.md',
+    }
+    const harnesses = [
+      { ...gemini, surfaces: [...gemini.surfaces, privateFile] },
+      getHarness('antigravity'),
+    ]
+    expect(ownInstructionFileHarnesses(true, harnesses)).not.toContain('gemini')
+    expect(ownInstructionFileHarnesses(false, harnesses)).toContain('gemini')
   })
 
   test('Gemini reads a GEMINI.md bridge and owns its .gemini/settings.json MCP entries', () => {
@@ -182,7 +199,7 @@ describe('Agentplan harness package registry', () => {
     ])
     expect(skillsSurfaces(gemini)).toEqual([])
     // GEMINI.md is not the canonical file, so Gemini gets an instruction bridge.
-    expect(harnessNeedsBridge(gemini)).toBe(true)
+    expect(harnessBridgeScope(gemini)).toBe('project')
     // Gemini owns its server entries inside the user's .gemini/settings.json
     // rather than generating the whole file; the owned-entry planner
     // drives it.
@@ -208,7 +225,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(copilot)).toEqual([])
-    expect(harnessNeedsBridge(copilot)).toBe(false)
+    expect(harnessBridgeScope(copilot)).toBe('none')
     expect(copilot.detection).toEqual({ globalConfigPaths: ['.copilot'] })
     // Copilot/VS Code owns its server entries inside a user-owned .vscode/mcp.json
     // rather than generating the whole file; the owned-entry planner
@@ -232,7 +249,7 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(pi)).toEqual([])
-    expect(harnessNeedsBridge(pi)).toBe(false)
+    expect(harnessBridgeScope(pi)).toBe('none')
     expect(pi.detection).toEqual({ globalConfigPaths: ['.pi/agent'] })
     // Pi has no core MCP support, so it materializes no MCP artifact in v1.
     expect(harnessMcpSurfaces(pi)).toEqual([])

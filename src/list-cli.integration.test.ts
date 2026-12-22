@@ -113,6 +113,17 @@ function runAgentplan(
   )
 }
 
+test('list names a missing detection path only for a single or preferred path', () => {
+  const workspaceRoot = makeTempWorkspace()
+  expect(runAgentplan(workspaceRoot, ['generate', '--text']).status).toBe(0)
+  const result = runAgentplan(workspaceRoot, ['list', '--text'])
+  expect(result.status).toBe(0)
+  expect(result.stdout).toContain('gemini (not detected)')
+  expect(result.stdout).toContain('antigravity (not detected)')
+  expect(result.stdout).toContain('codex (no ~/.codex)')
+  expect(result.stdout).toContain('claude-code (no ~/.claude)')
+})
+
 test('list collapses a healthy workspace to summary lines with no inactive rows', () => {
   const workspaceRoot = makeTempWorkspace()
 

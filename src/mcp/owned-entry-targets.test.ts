@@ -71,12 +71,13 @@ test('only surfaces with documented JSONC secret references declare a pattern an
     expect(reference?.pattern).toBeInstanceOf(RegExp)
     expect(reference?.example).toMatch(/TOKEN/)
   }
-  expect(
-    OWNED_ENTRY_MCP_TARGET_BY_ID.get('antigravity')?.secretReference,
-  ).toBeUndefined()
-  expect(
-    OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')?.secretReference,
-  ).toBeUndefined()
+  const antigravity = OWNED_ENTRY_MCP_TARGET_BY_ID.get('antigravity')
+  expect(antigravity).toBeDefined()
+  expect(antigravity?.secretReference).toBeUndefined()
+  expect(antigravity?.doctor).toBeUndefined()
+  const codex = OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')
+  expect(codex?.secretReference).toBeUndefined()
+  expect(codex?.doctor).toBeTypeOf('function')
 })
 
 // The derived OWNED_ENTRY_MCP_TARGETS is now a projection of the

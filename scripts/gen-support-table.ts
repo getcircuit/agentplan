@@ -33,7 +33,7 @@ import {
   HARNESSES,
   harnessMcpSurfaces,
   instructionSurfaces,
-  harnessNeedsBridge,
+  harnessBridgeScope,
   customAgentsSurfaces,
   skillsSurfaces,
 } from '../src/agents/index.ts'
@@ -106,18 +106,9 @@ function surfacePath(relativePath: string, homeOnly: boolean): string {
 
 /** Whether agentplan writes bridges for a harness, and if only a home config does. */
 function bridgeCell(harness: Harness): string {
-  if (!harnessNeedsBridge(harness)) return 'no'
-
-  const hasProjectInstructionBridge = instructionSurfaces(harness).some(
-    (surface) => surface.path !== CANONICAL_AGENTS_FILENAME,
-  )
-  const hasProjectSkillsBridge = skillsSurfaces(harness).some(
-    (surface) => !surface.homeOnly,
-  )
-
-  return hasProjectInstructionBridge || hasProjectSkillsBridge
-    ? 'yes'
-    : 'home only'
+  return { none: 'no', 'home-only': 'home only', project: 'yes' }[
+    harnessBridgeScope(harness)
+  ]
 }
 
 /** The cells for one harness row, in column order. */

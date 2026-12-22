@@ -272,11 +272,13 @@ test('secrets: doctor errors on a secret literal inside a managed, git-tracked e
     readHomeFile: trusting,
     gitTracks: (_root, p) => p === '.codex/config.toml',
   })
-  const secretDiag = tracked.diagnostics.find(
-    (d) => d.code === 'codex-secret-literal',
+  const findings = tracked.diagnostics.filter(
+    (d) =>
+      d.code === 'codex-secret-literal' ||
+      d.code === 'mcp-owned-entry-secret-literal',
   )
-  expect(secretDiag).toBeDefined()
-  expect(JSON.stringify(secretDiag)).not.toContain('ghp_')
+  expect(findings.map((d) => d.code)).toEqual(['codex-secret-literal'])
+  expect(JSON.stringify(findings)).not.toContain('ghp_')
 })
 
 test('clean splices managed codex entries out with the production resolver, keeps the file', () => {

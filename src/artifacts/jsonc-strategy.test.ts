@@ -321,6 +321,20 @@ test('updating an entry preserves comments inside its old value', () => {
   )
 })
 
+test('only an opted-in harness initializes a blank file with its first entry', () => {
+  const strategy = createJsoncOwnedEntryStrategy({
+    containerPath: ['mcpServers'],
+    birth: { treatBlankFileAsNew: true },
+  })
+  const blank = ' \n'
+  const entries = [{ name: 'docs', value: { command: 'docs' } }]
+  expect(gemini.parse(blank)).toBeUndefined()
+  expect(strategy.parse(blank)).toBeDefined()
+  expect(strategy.applyEntries(blank, entries, [])).toBe(
+    strategy.birthDocument(entries),
+  )
+})
+
 test('birthDocument writes $schema for opencode and only the managed container', () => {
   const text = opencode.birthDocument([{ name: 'linear', value: { url: 'u' } }])
   const doc = opencode.parse(text)

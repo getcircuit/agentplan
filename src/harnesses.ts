@@ -5,6 +5,7 @@ import path from 'node:path'
 import { GENERATED_HEADER } from './instructions.ts'
 import {
   HARNESSES,
+  appliesAtLocation,
   harnessLabel,
   homeInstructionPathOf,
   instructionSurfaces,
@@ -104,9 +105,9 @@ function detectStaleHarnessConfigPaths(
  * tools that read from different paths.
  */
 
-/** One managed instruction bridge an harness owns. */
+/** An instruction file this harness reads when active. */
 type HarnessInstructionBridge = {
-  /** Shared home files use the first declaration's ledger ID. */
+  /** The first harness to declare a shared file owns its ledger ID even when inactive. */
   ledgerId: string
   /** File path for the instruction bridge, relative to repo root. */
   path: string
@@ -137,8 +138,6 @@ type HarnessBridges = {
    */
   homeInstructions: HarnessInstructionBridge[]
   skills: HarnessSkillsBridge[]
-  /** How to detect this harness is installed on the system. */
-  detect: () => boolean
 }
 
 /**
@@ -149,7 +148,7 @@ function skillsLedgerId(surfaceId: string): string {
 }
 
 /**
- * Each harness's instruction files and skills links, with how to detect it,
+ * Each harness's instruction files and skills links,
  * keyed by HarnessId like the root `harnesses` gate and the MCP planner. Every
  * harness has an entry; one that reads the shared AGENTS.md and the shared
  * skills folder, such as Codex in a project, has empty `instructions` and
@@ -197,7 +196,6 @@ function projectHarnessBridges(
               path: surface.path,
               target: surface.target,
             })),
-            detect: () => isHarnessInstalled(harness.detection),
           },
         ],
       ]
@@ -362,16 +360,12 @@ function planHarnessArtifacts({
   const atHome = isHomeFolder(rootDir)
   for (const [name, resolution] of Object.entries(harnesses)) {
     for (const bridge of HARNESS_BRIDGES[name].skills) {
-      // An unrecorded project link at a home-only path belongs to the user.
-      const previous = previousById.get(bridge.ledgerId)
-      if (bridge.homeOnly && !atHome && !previous) continue
-
       planSkillsBridge({
-        active: resolution.active && (atHome || !bridge.homeOnly),
+        active: resolution.active && appliesAtLocation(bridge, atHome),
         ledger,
         ledgerId: bridge.ledgerId,
         operations,
-        previous,
+        previous: previousById.get(bridge.ledgerId),
         relativePath: bridge.path,
         rootDir,
         target: bridge.target,
@@ -466,8 +460,8 @@ function planInstructionFiles({
     },
   ]
 
-  // A shared file stays active while any harness reads it. Choose the owner
-  // before resolving links so each file produces just one plan and diagnosis.
+  // The first active reader supplies the text for a shared file. All readers
+  // get identical text because scoped sources require exclusive files.
   const bridges = new Map<
     string,
     { bridge: HarnessInstructionBridge; owner: HarnessId | null; home: boolean }
@@ -912,9 +906,11 @@ function planSkillsBridge({
   target: string
 }): void {
   const absolutePath = path.join(rootDir, relativePath)
-  // Only the recorded target proves a link is agentplan's.
-  const acceptedTargets =
-    previous?.kind === 'symlink' ? [previous.linkTarget] : []
+  const claim =
+    previous?.kind === 'symlink' && previous.path === relativePath
+      ? previous
+      : undefined
+  const acceptedTargets = claim ? [claim.linkTarget] : []
 
   const currentTarget = readLinkTargetIfPresent(absolutePath)
   const ownedEntry: OwnedArtifact = {
@@ -956,8 +952,7 @@ function planSkillsBridge({
   }
 
   // Without a claim on this path, a link with the expected target is the user's.
-  if (previous?.kind !== 'symlink' || previous.path !== relativePath) return
-  if (currentTarget !== previous.linkTarget) return
+  if (!claim || currentTarget !== claim.linkTarget) return
 
   operations.linkRemovals.push({
     rootRelativePath: relativePath,

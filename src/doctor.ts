@@ -20,6 +20,7 @@ import {
   unownedBridgeWarning,
 } from './harnesses.ts'
 import type { InstructionFileTarget } from './harnesses.ts'
+import { appliesAtLocation } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import { harnessPreferencesForReading } from './gate-config.ts'
 import type { HarnessPreference } from './gate.ts'
@@ -395,16 +396,8 @@ function validateOwnedEntries(
 }
 
 /**
- * The secrets gate over owned-entry records. For every
- * record whose target file is tracked by git and whose format strategy resolves,
- * each MANAGED entry currently on disk is scanned for secret-looking literals; a
- * finding is an error naming the value path, with the env-indirection fix. Only
- * managed entries are scanned — a user's own cohabiting server is never inspected.
- *
- * The on-disk value is used (not the lock hash) so the check sees exactly what is
- * committed. A drifted entry is skipped: it is the user's now, no longer a managed
- * entry agentplan is responsible for. A non-git-tracked file is skipped: a secret
- * there cannot leak into history, so the gate stays quiet.
+ * Checks managed MCP entries in Git-tracked files for literal credentials.
+ * Only entries whose on-disk value still matches the lock are in scope.
  */
 function checkOwnedEntrySecrets(
   ctx: DoctorContext,
@@ -432,12 +425,9 @@ function checkOwnedEntrySecrets(
     const surface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(
       record.id.slice(MCP_OWNED_ENTRIES_LEDGER_PREFIX.length),
     )
-    if (!surface) continue
-    // Only surfaces with documented string-reference syntax run the generic
-    // scanner. A surface with structurally different indirection can attach an
-    // adapter doctor hook instead.
+    // Codex checks its own credential fields in its doctor hook.
+    if (!surface || (surface.doctor && !surface.secretReference)) continue
     const { secretReference } = surface
-    if (!secretReference) continue
 
     let doc: unknown
     try {
@@ -459,14 +449,14 @@ function checkOwnedEntrySecrets(
 
       for (const finding of scanManagedEntryForSecrets(
         value,
-        secretReference.pattern,
+        secretReference?.pattern,
       )) {
         diagnostics.push(
           ownedEntrySecretDiagnostic(
             record.path,
             name,
             finding,
-            secretReference.example,
+            secretReference?.example,
           ),
         )
       }
@@ -479,13 +469,9 @@ function ownedEntrySecretDiagnostic(
   filePath: string,
   serverName: string,
   finding: { valuePath: string; reason: 'key-name' | 'high-entropy' },
-  referenceExample: string,
+  referenceExample: string | undefined,
 ): Diagnostic {
   const location = `${filePath} :: ${serverName}.${finding.valuePath}`
-  const why =
-    finding.reason === 'key-name'
-      ? 'its key names a credential slot'
-      : 'the value looks like a raw credential'
 
   return diagError(
     'mcp-owned-entry-secret-literal',
@@ -493,12 +479,14 @@ function ownedEntrySecretDiagnostic(
     {
       source: filePath,
       detail:
-        `agentplan manages this MCP server entry inside ${filePath}, a git-tracked file, ` +
-        `and ${why}. A literal secret committed here leaks into your git history. ` +
-        `Move it to an environment variable and reference it as ${referenceExample}.`,
+        finding.reason === 'key-name'
+          ? `The key suggests this field contains a credential. Committing ${filePath} would expose it in Git history.`
+          : `This value looks like a raw credential. Committing ${filePath} would expose it in Git history.`,
       fix: {
         kind: 'note',
-        text: `Use ${referenceExample} for this harness, or move the server to the harness's user-level config: agentplan writes one value to every harness, and each reads a different reference syntax.`,
+        text: referenceExample
+          ? `Move the credential to an environment variable and reference it as ${referenceExample} for this harness, or move the server to the harness's user-level config. Each harness reads a different reference syntax.`
+          : 'Remove the credential from the managed entry. Do not commit literal credentials to Git-tracked files.',
       },
     },
   )
@@ -913,7 +901,7 @@ function validateHarnessBridges(
     }
 
     for (const bridge of surface.skills) {
-      if (bridge.homeOnly && !atHome) continue
+      if (!appliesAtLocation(bridge, atHome)) continue
       const bridgePath = path.join(ctx.rootDir, bridge.path)
       const linkTarget = readLinkTargetIfPresent(bridgePath)
 
@@ -925,6 +913,7 @@ function validateHarnessBridges(
         (record) =>
           record.kind === 'symlink' &&
           record.id === bridge.ledgerId &&
+          record.path === bridge.path &&
           record.linkTarget === linkTarget,
       )
 

@@ -34,10 +34,13 @@ type JsoncDocument = Record<string, unknown>
 
 /** Options for creating a JSON document with its first managed entries. */
 type JsoncBirthOptions = {
-  /** Include this $schema in new documents without claiming ownership of it. */
+  /**
+   * Include this $schema in new documents. A named field prevents adapters
+   * from adding arbitrary unowned content that bypasses residue checks.
+   */
   schema?: string
-  /** The harness may leave an empty or whitespace-only placeholder file. */
-  initializeEmptyFile?: true
+  /** Initialize a blank file when adding the first managed entry. */
+  treatBlankFileAsNew?: true
 }
 
 /**
@@ -373,12 +376,12 @@ function createJsoncOwnedEntryStrategy(
 
   const formattingOptions = { tabSize: 2, insertSpaces: true, eol: '\n' }
 
-  function isPlaceholder(text: string): boolean {
-    return birth?.initializeEmptyFile === true && text.trim() === ''
+  function isBlank(text: string): boolean {
+    return birth?.treatBlankFileAsNew === true && text.trim() === ''
   }
 
   function parse(text: string): JsoncDocument | undefined {
-    if (isPlaceholder(text)) return emptyDocument()
+    if (isBlank(text)) return emptyDocument()
 
     const errors: ParseError[] = []
     // Tolerate comments (default) and trailing commas: these files are
@@ -416,7 +419,7 @@ function createJsoncOwnedEntryStrategy(
     upserts: { name: string; value: unknown }[],
     removals: string[],
   ): string {
-    if (upserts.length > 0 && isPlaceholder(text)) return birthDocument(upserts)
+    if (upserts.length > 0 && isBlank(text)) return birthDocument(upserts)
 
     let output = text
     for (const { name, value } of upserts) {

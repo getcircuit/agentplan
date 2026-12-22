@@ -27,7 +27,11 @@
 
 import path from 'node:path'
 
-import { HARNESSES, customAgentsSurfaces } from './agents/index.ts'
+import {
+  HARNESSES,
+  appliesAtLocation,
+  customAgentsSurfaces,
+} from './agents/index.ts'
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
 import type { LabeledCandidate } from './source-output-guard.ts'
 import { isHomeFolder } from './paths.ts'
@@ -70,7 +74,8 @@ function materializedOutputs(rootDir: string): LabeledCandidate[] {
 
   for (const harness of HARNESSES) {
     for (const surface of harness.surfaces) {
-      if ('homeOnly' in surface && surface.homeOnly && !atHome) continue
+      // Enablement can change, but a project folder never writes home-only surfaces.
+      if ('homeOnly' in surface && !appliesAtLocation(surface, atHome)) continue
       if (surface.kind === 'instruction') {
         add(surface.path)
         // A config in the home folder writes the home file too.

@@ -229,22 +229,30 @@ function homeInstructionPathOf(
 }
 
 /**
- * The harnesses a source may name in `harnesses` for a config in a project or
- * in the home folder: those whose instruction file there is their own, never
- * one named AGENTS.md or a file shared by multiple harnesses.
+ * A source can target a harness only if it reads at least one instruction
+ * file here and every file is exclusive to it. AGENTS.md is always shared.
  */
-function ownInstructionFileHarnesses(atHome: boolean): HarnessId[] {
-  return HARNESSES.filter((harness) =>
-    instructionFilesAt(harness, atHome).some(
-      (file) =>
-        path.basename(file) !== CANONICAL_AGENTS_FILENAME &&
-        !HARNESSES.some(
-          (other) =>
-            other !== harness &&
-            instructionFilesAt(other, atHome).includes(file),
-        ),
-    ),
-  ).map((harness) => harness.id)
+function ownInstructionFileHarnesses(
+  atHome: boolean,
+  harnesses: readonly Harness[] = HARNESSES,
+): HarnessId[] {
+  return harnesses
+    .filter((harness) => {
+      const files = instructionFilesAt(harness, atHome)
+      return (
+        files.length > 0 &&
+        files.every(
+          (file) =>
+            path.basename(file) !== CANONICAL_AGENTS_FILENAME &&
+            !harnesses.some(
+              (other) =>
+                other !== harness &&
+                instructionFilesAt(other, atHome).includes(file),
+            ),
+        )
+      )
+    })
+    .map((harness) => harness.id)
 }
 
 /**
@@ -261,15 +269,29 @@ function instructionFilesAt(harness: Harness, atHome: boolean): string[] {
 }
 
 /**
- * True when agentplan generates a bridge for this harness: a non-canonical
- * instruction bridge, a skills bridge, or both. Harnesses without one read the
- * canonical AGENTS.md and `.agents/skills/` directly.
+ * Whether a config in this folder can write the surface.
  */
-function harnessNeedsBridge(harness: Harness): boolean {
-  return (
-    skillsSurfaces(harness).length > 0 ||
-    harnessBridgeInstructionPaths(harness).length > 0
-  )
+function appliesAtLocation(
+  surface: { homeOnly: boolean },
+  atHome: boolean,
+): boolean {
+  return atHome || !surface.homeOnly
+}
+
+/**
+ * Where the harness needs an instruction or skills bridge.
+ */
+function harnessBridgeScope(
+  harness: Harness,
+): 'none' | 'home-only' | 'project' {
+  const skills = skillsSurfaces(harness)
+  if (
+    harnessBridgeInstructionPaths(harness).length > 0 ||
+    skills.some((surface) => appliesAtLocation(surface, false))
+  ) {
+    return 'project'
+  }
+  return skills.length > 0 ? 'home-only' : 'none'
 }
 
 /**
@@ -379,7 +401,8 @@ export {
   harnessLabel,
   homeInstructionPaths,
   harnessMcpSurfaces,
-  harnessNeedsBridge,
+  appliesAtLocation,
+  harnessBridgeScope,
   customAgentsSurfaces,
   getHarness,
   getMcpSurface,

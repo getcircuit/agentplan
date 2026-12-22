@@ -95,7 +95,7 @@ harness can declare multiple entries without a single-or-array union.
   inside `mcp` to write servers only from a home config. MCP declares its
   container key, mapper, disabled-server policy, optional JSON birth scaffold or
   TOML field order, diagnostics, safe secret-reference syntax, and optional
-  provider-owned doctor hook. Set `mcp.birth.initializeEmptyFile` only for
+  provider-owned doctor hook. Set `mcp.birth.treatBlankFileAsNew` only for
   harnesses that leave blank JSON files for the first server to initialize.
   `settingsTarget` authorizes `sources.settings` to
   target that file; normalization derives the settings ownership strategy.

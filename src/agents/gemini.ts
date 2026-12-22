@@ -32,6 +32,8 @@ export const harness = defineHarness({
   id: 'gemini',
   label: 'Gemini',
   detection: {
+    // Only CLI files identify Gemini because Antigravity also creates
+    // ~/.gemini/config and ~/.gemini/antigravity.
     globalConfigPaths: [
       '.gemini/settings.json',
       '.gemini/oauth_creds.json',

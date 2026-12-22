@@ -392,9 +392,9 @@ and never resolves them. Each harness expands its own environment reference,
 listed in the [support table](#supported-harnesses)'s Secret reference column
 (Junie reads `$TOKEN` in `env` and `${env:TOKEN}` in `headers`), and Codex
 expands none. Antigravity has no documented expansion syntax. Treat its
-values as literals. `doctor` skips the secret scan for Antigravity.
+values as literals.
 
-For other harnesses, `doctor` reports a value that looks like a literal
+`doctor` reports a value that looks like a literal
 credential in a managed entry of a git-tracked file as
 `mcp-owned-entry-secret-literal` (`codex-secret-literal` for Codex).
 
@@ -595,6 +595,8 @@ the file and the claim.
 
 Its own files (`AGENTS.md`, `agentplan.jsonc`, the lock, the schema,
 `.gitignore`, `.agents/skills`) are `harness-file-target-reserved`.
+This includes skills links and everything under them, such as `.claude/skills`
+everywhere and `.gemini/config/skills` only at home.
 
 ### Override and drop under extends
 

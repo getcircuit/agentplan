@@ -12,6 +12,7 @@ import type { HarnessResolution } from './harnesses.ts'
 import {
   HARNESSES,
   HARNESS_IDS,
+  appliesAtLocation,
   assertRegistryWritePathsContained,
   mcpSurfaces,
 } from './agents/index.ts'
@@ -699,7 +700,7 @@ function collectHarnessMcpDiagnostics(
   const diagnostics: Diagnostic[] = []
 
   for (const { harness, surface } of mcpSurfaces()) {
-    if (surface.homeOnly && !atHome) continue
+    if (!appliesAtLocation(surface, atHome)) continue
     if (!surface.collectDiagnostics) continue
 
     const gate = resolveHarnessGate(

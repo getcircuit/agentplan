@@ -21,7 +21,7 @@ export const harness = defineHarness({
         format: 'json',
         mcp: {
           homeOnly: true,
-          birth: { initializeEmptyFile: true },
+          birth: { treatBlankFileAsNew: true },
           containerKey: MCP_SERVERS_CONTAINER_KEY,
           mapServer: (server) => mapMcpServersEntry(server, {}),
         },

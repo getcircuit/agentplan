@@ -23,7 +23,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { CANONICAL_AGENTS_FILENAME } from './agents/contract.ts'
-import { isHomeInstructionPath } from './agents/index.ts'
+import {
+  HARNESSES,
+  appliesAtLocation,
+  isHomeInstructionPath,
+  skillsSurfaces,
+} from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import type { ArtifactRemoval, ArtifactWrite } from './artifacts/materialize.ts'
 import type { HarnessFileArtifact } from './artifacts/harness-file-ledger.ts'
@@ -32,7 +37,10 @@ import type { Diagnostic } from './diagnostics.ts'
 import type { ResolvedHarnessFile } from './harness-files-resolve.ts'
 import { readNativeSource, resolveNativeSourceFiles } from './native-source.ts'
 import { attributeNativeTarget, crossReadAgentDirs } from './native-target.ts'
-import { isOwnedEntrySurfacePath } from './owned-entry-paths.ts'
+import {
+  isOwnedEntrySurfacePath,
+  reservedPathKey,
+} from './owned-entry-paths.ts'
 import { isGlobPattern } from './source-glob.ts'
 import {
   canonicalizeRootRelativePath,
@@ -87,6 +95,7 @@ const RESERVED_OUTPUT_FILES = new Set<string>([
 
 /** The managed skills runtime root; every path under it is a reserved output. */
 const RESERVED_OUTPUT_ROOT = '.agents/skills'
+const SKILLS_BRIDGES = HARNESSES.flatMap(skillsSurfaces)
 
 /**
  * Plans the harnessFiles surface from the fold-resolved entry list.
@@ -402,7 +411,7 @@ function validateTarget(
     return null
   }
 
-  if (isReservedOutput(to) || (atHome && isHomeInstructionPath(to))) {
+  if (isReservedOutput(to, atHome)) {
     diagnostics.push(
       diagError(
         'harness-file-target-reserved',
@@ -410,7 +419,7 @@ function validateTarget(
         {
           source: from,
           detail:
-            "AGENTS.md, the lock (agentplan.lock.json), the schema (agentplan.schema.json), .gitignore, anything under .agents/skills and, for a config in the home folder, each agent's user-level instruction file are reserved and cannot be targeted by a harness file.",
+            'agentplan reserves AGENTS.md, its config, lock and schema, .gitignore, .agents/skills and all skills links, including their contents. At home it also reserves user-level instruction files.',
         },
       ),
     )
@@ -558,8 +567,20 @@ function joinTarget(toDir: string, relative: string): string {
 }
 
 /** Whether a normalized `to` targets a reserved agentplan output. */
-function isReservedOutput(to: string): boolean {
-  return RESERVED_OUTPUT_FILES.has(to) || isUnderDir(to, RESERVED_OUTPUT_ROOT)
+function isReservedOutput(to: string, atHome: boolean): boolean {
+  if (RESERVED_OUTPUT_FILES.has(to) || (atHome && isHomeInstructionPath(to))) {
+    return true
+  }
+
+  const key = reservedPathKey(to)
+  return (
+    isUnderDir(key, RESERVED_OUTPUT_ROOT) ||
+    SKILLS_BRIDGES.some(
+      (bridge) =>
+        appliesAtLocation(bridge, atHome) &&
+        isUnderDir(key, reservedPathKey(bridge.path)),
+    )
+  )
 }
 
 /** Human-readable reason text for each attribution rejection. */

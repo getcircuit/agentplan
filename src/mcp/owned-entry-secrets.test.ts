@@ -6,8 +6,6 @@ import { OWNED_ENTRY_MCP_TARGET_BY_ID } from './owned-entry-targets.ts'
 /** The production per-surface env-reference patterns the doctor gate uses. */
 function envReference(surfaceId: string): RegExp {
   const surface = OWNED_ENTRY_MCP_TARGET_BY_ID.get(surfaceId)
-  // Every JSONC surface carries an env-reference pattern (its generic secrets
-  // gate needs it); only Codex omits it, and it is not tested here.
   if (!surface?.secretReference) {
     throw new Error(`surface has no env reference pattern: ${surfaceId}`)
   }
@@ -16,6 +14,15 @@ function envReference(surfaceId: string): RegExp {
 
 const opencodeEnv = envReference('opencode')
 const geminiEnv = envReference('gemini')
+
+test('without a reference syntax even a reference-shaped credential is literal', () => {
+  expect(
+    scanManagedEntryForSecrets(
+      { headers: { Authorization: 'Bearer ${TOKEN}' } },
+      undefined,
+    ),
+  ).toEqual([{ valuePath: 'headers.Authorization', reason: 'key-name' }])
+})
 
 test('flags a literal under a credential-named key', () => {
   const findings = scanManagedEntryForSecrets(
