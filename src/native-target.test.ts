@@ -100,6 +100,9 @@ test('.github is shared infra, not a harness root: a workflow rejects as not-a-h
 })
 
 test('entry-owned MCP config files are rejected as owned-entry', () => {
+  expect(attributeNativeTarget('.gemini/config/mcp_config.json')).toEqual({
+    rejected: 'owned-entry',
+  })
   expect(attributeNativeTarget('.mcp.json')).toEqual({
     rejected: 'owned-entry',
   })

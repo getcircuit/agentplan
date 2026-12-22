@@ -32,22 +32,12 @@ import type { OwnedEntryFormatStrategy } from './owned-entry.ts'
  */
 type JsoncDocument = Record<string, unknown>
 
-/**
- * Birth scaffolding written once, only when the strategy composes a brand-new
- * file, and never owned or updated afterward. opencode passes its
- * `$schema` URL here so a newborn `opencode.json` gets editor autocomplete;
- * Gemini passes nothing. Anything here is residue-free by construction: it is
- * excluded from every managed-entry proof and from the residue the post-edit
- * invariant compares, because it is not a managed entry and the birth baseline
- * (`emptyDocument`) already accounts for it (see `residueWithoutEntries`).
- *
- * `schema` is the sole scaffolding shape any JSONC harness needs today; it lands
- * as a top-level `$schema` string. Kept a narrow named field rather than an
- * open object so a surface cannot smuggle arbitrary managed-looking content into
- * a birth document past the executor's residue check.
- */
-type JsoncBirthScaffolding = {
+/** Options for creating a JSON document with its first managed entries. */
+type JsoncBirthOptions = {
+  /** Include this $schema in new documents without claiming ownership of it. */
   schema?: string
+  /** The harness may leave an empty or whitespace-only placeholder file. */
+  initializeEmptyFile?: true
 }
 
 /**
@@ -58,12 +48,10 @@ type JsoncBirthScaffolding = {
  *   jsonc path `[...containerPath, name]`. `[]` means the DOCUMENT ROOT: the
  *   managed entries are top-level keys of the file itself (an entry lives at
  *   `[name]`), which is how a settings surface owns declared keys like `model`.
- * - `birth` is the optional birth scaffolding (see {@link JsoncBirthScaffolding}).
- *   opencode passes `{ schema }`; Gemini omits it.
  */
 type JsoncStrategyConfig = {
   containerPath: string[]
-  birth?: JsoncBirthScaffolding
+  birth?: JsoncBirthOptions
 }
 
 /**
@@ -385,7 +373,13 @@ function createJsoncOwnedEntryStrategy(
 
   const formattingOptions = { tabSize: 2, insertSpaces: true, eol: '\n' }
 
+  function isPlaceholder(text: string): boolean {
+    return birth?.initializeEmptyFile === true && text.trim() === ''
+  }
+
   function parse(text: string): JsoncDocument | undefined {
+    if (isPlaceholder(text)) return emptyDocument()
+
     const errors: ParseError[] = []
     // Tolerate comments (default) and trailing commas: these files are
     // hand-edited. Fail closed on any structural error.
@@ -422,6 +416,8 @@ function createJsoncOwnedEntryStrategy(
     upserts: { name: string; value: unknown }[],
     removals: string[],
   ): string {
+    if (upserts.length > 0 && isPlaceholder(text)) return birthDocument(upserts)
+
     let output = text
     for (const { name, value } of upserts) {
       const path = [...containerPath, name]
@@ -726,4 +722,4 @@ function createJsoncOwnedEntryStrategy(
 }
 
 export { createJsoncOwnedEntryStrategy }
-export type { JsoncBirthScaffolding, JsoncStrategyConfig }
+export type { JsoncBirthOptions, JsoncStrategyConfig }

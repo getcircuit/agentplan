@@ -73,6 +73,7 @@ function buildMcpStrategy(loc: McpEntryLocation): OwnedEntryFormatStrategy {
  * a reference through the gate.
  */
 type OwnedEntryMcpTarget = {
+  homeOnly: boolean
   surfaceId: string
   /**
    * The harness id whose `harnesses.<harnessId>` entry gates this surface. Decoupled
@@ -109,6 +110,7 @@ const OWNED_ENTRY_MCP_TARGETS: OwnedEntryMcpTarget[] = mcpSurfaces()
       surfaceId: surface.surfaceId,
       targetId: harness.id,
       artifactPath: surface.artifactPath,
+      homeOnly: surface.homeOnly,
       mcpContainerKey: surface.entryLocation.containerPath[0],
       createStrategy: () => buildMcpStrategy(surface.entryLocation),
       mapServer: surface.mapServer,

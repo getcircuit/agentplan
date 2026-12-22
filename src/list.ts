@@ -167,7 +167,7 @@ function buildHarnessBridges(
     // A home config writes no project bridges, only skills links.
     const bridgeIds = [
       ...(atHome ? [] : bridges.instructions),
-      ...bridges.skills,
+      ...bridges.skills.filter((bridge) => atHome || !bridge.homeOnly),
     ].map((bridge) => bridge.ledgerId)
     const homeIds = bridges.homeInstructions.map((bridge) => bridge.ledgerId)
 

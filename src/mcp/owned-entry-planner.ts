@@ -38,6 +38,7 @@ type OwnedEntryMcpPlan = {
 }
 
 type OwnedEntryMcpPlanInput = {
+  atHome: boolean
   mcp: McpConfig
   harnesses: Record<string, HarnessPreference>
   detectedHarnesses: Set<HarnessId>
@@ -151,7 +152,9 @@ function buildOwnedEntryMcpPlan(
     // A disabled surface upserts nothing; an enabled one upserts every desired
     // server. Either way, every previously-claimed entry NOT in the upsert set
     // becomes a removal.
-    const upserts = gate.value === 'enabled' ? desiredUpserts(surface, mcp) : []
+    const active =
+      gate.value === 'enabled' && (input.atHome || !surface.homeOnly)
+    const upserts = active ? desiredUpserts(surface, mcp) : []
     const upsertNames = new Set(upserts.map((entry) => entry.name))
 
     const removals = Object.keys(previousHashes)
@@ -203,8 +206,11 @@ type OwnedEntryTargetProjection = {
 function projectOwnedEntryMcpTargets(
   mcp: McpConfig,
   enabledHarnesses: Set<HarnessId>,
+  atHome: boolean,
 ): OwnedEntryTargetProjection[] {
-  return OWNED_ENTRY_MCP_TARGETS.map((surface) => {
+  return OWNED_ENTRY_MCP_TARGETS.filter(
+    (surface) => atHome || !surface.homeOnly,
+  ).map((surface) => {
     const emittedServers: string[] = []
     const omittedServers: string[] = []
 

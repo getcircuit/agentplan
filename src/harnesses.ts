@@ -59,29 +59,18 @@ type StaleHarnessConfigPath = {
   presentPaths: string[]
 }
 
-/**
- * Flags detected harnesses whose PRIMARY hardcoded config location has gone
- * absent. Detection fires when ANY declared `globalConfigPaths` entry exists, so
- * a harness can register as installed through a secondary signal while the first
- * (primary) path the adapter assumes is the config home has been moved or
- * renamed by the vendor. That mismatch is the staleness signal: the adapter's
- * hardcoded external path no longer matches reality.
- *
- * Deliberately conservative. It only reports a harness that is BOTH detected AND
- * missing its first declared path while at least one other declared path is
- * present, so a harness detected purely through its (present) primary path never
- * fires, and an undetected harness (nothing on disk) never fires. Today only
- * Claude Code declares more than one path (`.claude`, `.claude.json`), so this
- * is the sole harness that can go stale; single-path harnesses are detected
- * exactly when their expected path exists and so are never flagged.
- */
+/** Checks only adapters that expect their first path to exist on every installation. */
 function detectStaleHarnessConfigPaths(
   detectedHarnesses: Set<HarnessId>,
 ): StaleHarnessConfigPath[] {
   const stale: StaleHarnessConfigPath[] = []
 
   for (const harness of HARNESSES) {
-    if (!harness.detection || !detectedHarnesses.has(harness.id)) continue
+    if (
+      !harness.detection?.expectFirstPath ||
+      !detectedHarnesses.has(harness.id)
+    )
+      continue
 
     const [expectedPath, ...secondaryPaths] =
       harness.detection.globalConfigPaths
@@ -93,8 +82,8 @@ function detectStaleHarnessConfigPaths(
 
     if (fs.existsSync(path.join(HOME_DIR, expectedPath))) continue
 
-    const presentPaths = harness.detection.globalConfigPaths.filter(
-      (relative) => fs.existsSync(path.join(HOME_DIR, relative)),
+    const presentPaths = secondaryPaths.filter((relative) =>
+      fs.existsSync(path.join(HOME_DIR, relative)),
     )
 
     stale.push({
@@ -117,7 +106,7 @@ function detectStaleHarnessConfigPaths(
 
 /** One managed instruction bridge an harness owns. */
 type HarnessInstructionBridge = {
-  /** Ledger id embedding this bridge's independent surface id. */
+  /** Shared home files use the first declaration's ledger ID. */
   ledgerId: string
   /** File path for the instruction bridge, relative to repo root. */
   path: string
@@ -125,6 +114,7 @@ type HarnessInstructionBridge = {
 
 /** One managed skills-symlink bridge an harness owns. */
 type HarnessSkillsBridge = {
+  homeOnly: boolean
   /** Ledger id embedding this bridge's independent surface id. */
   ledgerId: string
   /** Symlink path for the skills bridge, relative to repo root. */
@@ -168,17 +158,24 @@ function skillsLedgerId(surfaceId: string): string {
 function projectHarnessBridges(
   harnesses: readonly Harness[],
 ): Record<string, HarnessBridges> {
+  // The first declaration owns the ledger ID for every reader of a home file.
+  const homeFiles = new Map<string, HarnessInstructionBridge>()
+
   return Object.fromEntries(
     harnesses.flatMap((harness) => {
-      const homeInstructions = instructionSurfaces(harness).flatMap((surface) =>
-        surface.homePath === null
-          ? []
-          : [
-              {
-                ledgerId: homeInstructionLedgerId(surface.surfaceId),
-                path: surface.homePath,
-              },
-            ],
+      const homeInstructions = instructionSurfaces(harness).flatMap(
+        (surface) => {
+          if (surface.homePath === null) return []
+          const existing = homeFiles.get(surface.homePath)
+          if (existing) return [existing]
+
+          const bridge = {
+            ledgerId: homeInstructionLedgerId(surface.surfaceId),
+            path: surface.homePath,
+          }
+          homeFiles.set(surface.homePath, bridge)
+          return [bridge]
+        },
       )
       const skills = skillsSurfaces(harness)
       const bridgeInstructionSurfaces = instructionSurfaces(harness).filter(
@@ -196,6 +193,7 @@ function projectHarnessBridges(
             homeInstructions,
             skills: skills.map((surface) => ({
               ledgerId: skillsLedgerId(surface.surfaceId),
+              homeOnly: surface.homeOnly,
               path: surface.path,
               target: surface.target,
             })),
@@ -361,14 +359,19 @@ function planHarnessArtifacts({
     })
   }
 
+  const atHome = isHomeFolder(rootDir)
   for (const [name, resolution] of Object.entries(harnesses)) {
     for (const bridge of HARNESS_BRIDGES[name].skills) {
+      // An unrecorded project link at a home-only path belongs to the user.
+      const previous = previousById.get(bridge.ledgerId)
+      if (bridge.homeOnly && !atHome && !previous) continue
+
       planSkillsBridge({
-        active: resolution.active,
+        active: resolution.active && (atHome || !bridge.homeOnly),
         ledger,
         ledgerId: bridge.ledgerId,
         operations,
-        previous: previousById.get(bridge.ledgerId),
+        previous,
         relativePath: bridge.path,
         rootDir,
         target: bridge.target,
@@ -425,7 +428,6 @@ function planInstructionFiles({
   const linkedFile = (
     relativePath: string,
     owner: HarnessId | null,
-    ownerContent: string,
   ): { active: boolean; content: string } => {
     const readers = atHome
       ? (homeReadersByTarget.get(
@@ -447,11 +449,13 @@ function planInstructionFiles({
 
     return {
       active: owner !== null || readers.length > 0,
-      content: plan.content ?? ownerContent,
+      content:
+        plan.content ??
+        (owner ? instructionContentByHarness[owner] : canonicalContent),
     }
   }
   const agentsFile = atHome
-    ? linkedFile('AGENTS.md', null, canonicalContent)
+    ? linkedFile('AGENTS.md', null)
     : { active: true, content: canonicalContent }
   const files: InstructionFileTarget[] = [
     {
@@ -462,6 +466,12 @@ function planInstructionFiles({
     },
   ]
 
+  // A shared file stays active while any harness reads it. Choose the owner
+  // before resolving links so each file produces just one plan and diagnosis.
+  const bridges = new Map<
+    string,
+    { bridge: HarnessInstructionBridge; owner: HarnessId | null; home: boolean }
+  >()
   for (const [name, resolution] of Object.entries(harnesses)) {
     const surface = HARNESS_BRIDGES[name]
 
@@ -469,28 +479,29 @@ function planInstructionFiles({
       diagnostics.push(homeInstructionsNoneNotice(name))
     }
 
-    const homeBridges = new Set(surface.homeInstructions)
-
-    for (const bridge of [...surface.instructions, ...homeBridges]) {
-      // Home files belong to a home config, the others to a project config.
-      const belongsHere = atHome === homeBridges.has(bridge)
-      const owner =
-        resolution.active && belongsHere ? (name as HarnessId) : null
-      // Another agent's link may keep the file even when its own agent is
-      // disabled or the file belongs to a project config.
-      const file = linkedFile(
-        bridge.path,
-        owner,
-        instructionContentByHarness[name as HarnessId],
-      )
-
-      files.push({
-        ledgerId: bridge.ledgerId,
-        relativePath: bridge.path,
-        ...file,
-        bridge: atHome && homeBridges.has(bridge) ? bridge : null,
-      })
+    for (const bridge of [
+      ...surface.instructions,
+      ...surface.homeInstructions,
+    ]) {
+      const home = surface.homeInstructions.includes(bridge)
+      const active = resolution.active && home === atHome
+      if (!bridges.get(bridge.ledgerId)?.owner) {
+        bridges.set(bridge.ledgerId, {
+          bridge,
+          owner: active ? (name as HarnessId) : null,
+          home,
+        })
+      }
     }
+  }
+
+  for (const { bridge, owner, home } of bridges.values()) {
+    files.push({
+      ledgerId: bridge.ledgerId,
+      relativePath: bridge.path,
+      ...linkedFile(bridge.path, owner),
+      bridge: atHome && home ? bridge : null,
+    })
   }
 
   return { files, diagnostics }
@@ -600,11 +611,12 @@ function homeLinkedFilePlan({
     content = contentFor(owner)
   } else {
     // A file kept only for links: say so, since agentplan would remove it.
-    for (const reader of readers) {
+    // Harnesses that share a home file also share its link, so name it once.
+    for (const linkPath of new Set(readers.map((reader) => reader.linkPath))) {
       diagnostics.push(
         notice(
           'home-instructions-linked',
-          `${reader.linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it. To have agentplan write ${reader.linkPath} itself, remove the link and run agentplan generate.`,
+          `${linkPath} links to ${relativePath}, so agentplan keeps ${relativePath} instead of removing it. To have agentplan write ${linkPath} itself, remove the link and run agentplan generate.`,
         ),
       )
     }
@@ -943,15 +955,14 @@ function planSkillsBridge({
     return
   }
 
-  if (currentTarget === null) return
-  const removableTargets = [target, ...acceptedTargets]
+  // Without a claim on this path, a link with the expected target is the user's.
+  if (previous?.kind !== 'symlink' || previous.path !== relativePath) return
+  if (currentTarget !== previous.linkTarget) return
 
-  if (removableTargets.includes(currentTarget)) {
-    operations.linkRemovals.push({
-      rootRelativePath: relativePath,
-      acceptedTargets: removableTargets,
-    })
-  }
+  operations.linkRemovals.push({
+    rootRelativePath: relativePath,
+    acceptedTargets,
+  })
 }
 
 function readFileIfPresent(absolutePath: string): string | null {

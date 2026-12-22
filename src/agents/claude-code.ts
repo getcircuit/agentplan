@@ -50,6 +50,7 @@ export const harness = defineHarness({
   label: 'Claude Code',
   detection: {
     globalConfigPaths: ['.claude', '.claude.json'],
+    expectFirstPath: true,
   },
   surfaces: {
     instructions: [{ path: 'CLAUDE.md', homePath: '.claude/CLAUDE.md' }],

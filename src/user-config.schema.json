@@ -255,6 +255,9 @@
         },
         "pi": {
           "enum": ["enabled", "disabled"]
+        },
+        "antigravity": {
+          "enum": ["enabled", "disabled"]
         }
       }
     },

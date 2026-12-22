@@ -518,6 +518,30 @@ test('clean preserves a managed file replaced by a symlink, even at matching byt
   expect(fs.existsSync(path.join(root, 'agentplan.lock.json'))).toBe(true)
 })
 
+test('clean preserves a project harness-file claim on the home-only Antigravity MCP path', () => {
+  const { configPath, root } = generatedWorkspace()
+  const lockPath = path.join(root, 'agentplan.lock.json')
+  const lock = readMutableLock(lockPath)
+  const relativePath = '.gemini/config/mcp_config.json'
+  const file = path.join(root, relativePath)
+  const content = '{"mcpServers":{"mine":{"command":"local"}}}\n'
+  const claim = {
+    id: 'harness-file:' + relativePath,
+    path: relativePath,
+    kind: 'harness-file',
+    contentHash: hashText(content),
+    executable: false,
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, content)
+  lock.artifacts.push(claim)
+  fs.writeFileSync(lockPath, JSON.stringify(lock))
+
+  expect(cleanWorkspace({ configPath }).status).toBe('cleaned')
+  expect(fs.readFileSync(file, 'utf8')).toBe(content)
+  expect(readMutableLock(lockPath).artifacts).toContainEqual(claim)
+})
+
 test('clean never whole-file-removes a settings surface path, for file OR harness-file records', () => {
   // The never-whole-file-delete guard is the
   // SHARED union of MCP surface paths AND settings surface paths, and it covers

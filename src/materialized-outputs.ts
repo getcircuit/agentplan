@@ -70,6 +70,7 @@ function materializedOutputs(rootDir: string): LabeledCandidate[] {
 
   for (const harness of HARNESSES) {
     for (const surface of harness.surfaces) {
+      if ('homeOnly' in surface && surface.homeOnly && !atHome) continue
       if (surface.kind === 'instruction') {
         add(surface.path)
         // A config in the home folder writes the home file too.

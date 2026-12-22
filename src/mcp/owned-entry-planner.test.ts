@@ -26,6 +26,7 @@ function opencodeOp(
   lock: { artifacts: unknown[] } | null = null,
 ) {
   const plan = buildOwnedEntryMcpPlan({
+    atHome: false,
     mcp,
     harnesses: bothEnabled,
     detectedHarnesses: detected,
@@ -97,6 +98,7 @@ test('a disabled surface removes its previously-claimed entries and upserts none
     ],
   }
   const plan = buildOwnedEntryMcpPlan({
+    atHome: false,
     mcp: config({ linear: { url: 'https://x' } }),
     harnesses: { opencode: 'disabled', gemini: 'enabled' },
     detectedHarnesses: detected,
@@ -143,6 +145,7 @@ test('Gemini omits a disabled server while opencode persists it as an entry', ()
     off: { enabled: false, command: 'node', args: [] },
   })
   const plan = buildOwnedEntryMcpPlan({
+    atHome: false,
     mcp,
     harnesses: bothEnabled,
     detectedHarnesses: detected,
@@ -171,6 +174,7 @@ test('Gemini omits a disabled server while opencode persists it as an entry', ()
 // wrong key. This synthetic surface has `surfaceId !== targetId` to lock the
 // decoupling in.
 const decoupledSurface: OwnedEntryMcpTarget = {
+  homeOnly: false,
   surfaceId: 'lockRecordId',
   // Gate on opencode; the surface's identity ('lockRecordId') is deliberately
   // NOT an agent id.
@@ -186,6 +190,7 @@ test('gate keys on targetId: targets[targetId] enables a surface whose surfaceId
   // targetId enabled, surfaceId explicitly "disabled". Gating on targetId means
   // ENABLED, so the desired server is upserted; the surfaceId key is ignored.
   const plan = buildOwnedEntryMcpPlan({
+    atHome: false,
     mcp: config({ linear: { url: 'https://x' } }),
     harnesses: { opencode: 'enabled', lockRecordId: 'disabled' },
     detectedHarnesses: new Set<HarnessId>(),
@@ -218,6 +223,7 @@ test('gate ignores surfaceId: targets[surfaceId] does NOT control the surface', 
     ],
   }
   const plan = buildOwnedEntryMcpPlan({
+    atHome: false,
     mcp: config({ linear: { url: 'https://x' } }),
     harnesses: { opencode: 'disabled', lockRecordId: 'enabled' },
     detectedHarnesses: new Set<HarnessId>(),

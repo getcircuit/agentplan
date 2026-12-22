@@ -866,16 +866,21 @@ function validateHarnessBridges(
   const harnesses = config ? resolveHarnessesConfig(ctx, config) : {}
   const resolved = resolveHarnesses(harnesses, detectedHarnesses)
 
+  const atHome = isHomeFolder(ctx.rootDir)
+  const checkedInstructions = new Set<string>()
+
   for (const [name, resolution] of Object.entries(resolved)) {
     const surface = HARNESS_BRIDGES[name]
 
     if (!resolution.active) continue
 
-    const placedInstructions = isHomeFolder(ctx.rootDir)
+    const placedInstructions = atHome
       ? surface.homeInstructions
       : surface.instructions
 
     for (const bridge of placedInstructions) {
+      if (checkedInstructions.has(bridge.ledgerId)) continue
+      checkedInstructions.add(bridge.ledgerId)
       const filePath = path.join(ctx.rootDir, bridge.path)
 
       if (!fs.existsSync(filePath)) {
@@ -908,6 +913,7 @@ function validateHarnessBridges(
     }
 
     for (const bridge of surface.skills) {
+      if (bridge.homeOnly && !atHome) continue
       const bridgePath = path.join(ctx.rootDir, bridge.path)
       const linkTarget = readLinkTargetIfPresent(bridgePath)
 

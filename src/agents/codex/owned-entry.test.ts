@@ -11,6 +11,7 @@ function planCodex(
   enabled: boolean,
 ) {
   const plan = buildOwnedEntryMcpPlan({
+    atHome: false,
     mcp,
     previousArtifacts: parseOwnedArtifacts(lock?.artifacts),
     harnesses: { codex: enabled ? 'enabled' : 'disabled' },

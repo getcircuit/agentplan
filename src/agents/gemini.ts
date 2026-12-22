@@ -32,7 +32,13 @@ export const harness = defineHarness({
   id: 'gemini',
   label: 'Gemini',
   detection: {
-    globalConfigPaths: ['.gemini'],
+    globalConfigPaths: [
+      '.gemini/settings.json',
+      '.gemini/oauth_creds.json',
+      '.gemini/google_accounts.json',
+      '.gemini/projects.json',
+      '.gemini/trustedFolders.json',
+    ],
   },
   surfaces: {
     instructions: [{ path: 'GEMINI.md', homePath: '.gemini/GEMINI.md' }],

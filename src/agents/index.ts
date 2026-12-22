@@ -25,6 +25,7 @@ import { harness as junieHarness } from './junie.ts'
 import { harness as geminiHarness } from './gemini.ts'
 import { harness as copilotHarness } from './copilot.ts'
 import { harness as piHarness } from './pi.ts'
+import { harness as antigravityHarness } from './antigravity.ts'
 
 const HARNESSES: Harness[] = [
   opencodeHarness,
@@ -35,6 +36,7 @@ const HARNESSES: Harness[] = [
   geminiHarness,
   copilotHarness,
   piHarness,
+  antigravityHarness,
 ]
 
 /**
@@ -179,11 +181,11 @@ function harnessBridgeInstructionPaths(harness: Harness): string[] {
  * the home folder, such as `.codex/AGENTS.md`.
  */
 function homeInstructionPaths(): string[] {
-  return HARNESSES.flatMap((harness) =>
-    instructionSurfaces(harness).flatMap((surface) =>
-      surface.homePath === null ? [] : [surface.homePath],
+  return [
+    ...new Set(
+      HARNESSES.flatMap((harness) => instructionFilesAt(harness, true)),
     ),
-  )
+  ]
 }
 
 /**
@@ -229,14 +231,18 @@ function homeInstructionPathOf(
 /**
  * The harnesses a source may name in `harnesses` for a config in a project or
  * in the home folder: those whose instruction file there is their own, never
- * one named AGENTS.md, which other agents may share or link to. In a project
- * that is Claude Code, Gemini and Junie; at home, Claude Code, Gemini and
- * Copilot.
+ * one named AGENTS.md or a file shared by multiple harnesses.
  */
 function ownInstructionFileHarnesses(atHome: boolean): HarnessId[] {
   return HARNESSES.filter((harness) =>
     instructionFilesAt(harness, atHome).some(
-      (file) => path.basename(file) !== CANONICAL_AGENTS_FILENAME,
+      (file) =>
+        path.basename(file) !== CANONICAL_AGENTS_FILENAME &&
+        !HARNESSES.some(
+          (other) =>
+            other !== harness &&
+            instructionFilesAt(other, atHome).includes(file),
+        ),
     ),
   ).map((harness) => harness.id)
 }

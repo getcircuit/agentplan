@@ -118,6 +118,7 @@ the link to have agentplan write the user-level file itself.
 | Gemini         | `~/.gemini/GEMINI.md`                |
 | GitHub Copilot | `~/.copilot/copilot-instructions.md` |
 | Pi             | `~/.pi/agent/AGENTS.md`              |
+| Antigravity    | `~/.gemini/GEMINI.md`                |
 
 <!-- END GENERATED home-instructions-table -->
 
@@ -126,8 +127,16 @@ folder, such as `CODEX_HOME` or `COPILOT_HOME`, is not followed. The Junie
 CLI reads `~/.junie/AGENTS.md`. Cursor keeps user rules in its settings, so
 a home config writes no instructions for it, and generate says so.
 
-Skills, MCP entries and settings land at the same relative paths a project's
-would. Most of those are also where the agents read user-level setup:
+Gemini CLI and Antigravity share `~/.gemini/GEMINI.md`. Either harness can
+keep the file active. Only a home config links `~/.gemini/config/skills` to
+`~/.agents/skills` and writes Antigravity servers to `~/.gemini/config/mcp_config.json`.
+When adding a server, agentplan initializes a missing or blank Antigravity
+file and leaves malformed JSON untouched. For existing Gemini-only sources,
+see [Migrating Gemini-only home instructions](instructions.md#migrating-gemini-only-home-instructions).
+In projects Antigravity reads `AGENTS.md` and `.agents/skills/` directly.
+
+Other skills, MCP entries and settings use the same relative paths as in a
+project. Most of those are also where the agents read user-level setup:
 `~/.agents/skills/`, the `~/.claude/skills` link, `~/.claude/settings.json`,
 `~/.codex/config.toml`, `~/.gemini/settings.json`, `~/.cursor/mcp.json` and
 `~/.junie/mcp/mcp.json`. Some are not, so their agents ignore them at home:
@@ -199,16 +208,22 @@ subagents, harness files, settings, and MCP entries. Values are `"enabled"` or
 `"disabled"`. A harness you leave out is enabled when its config folder or file
 exists under `$HOME`:
 
-| `HarnessId`   | Detected by                     |
-| ------------- | ------------------------------- |
-| `claude-code` | `~/.claude` or `~/.claude.json` |
-| `codex`       | `~/.codex`                      |
-| `copilot`     | `~/.copilot`                    |
-| `cursor`      | `~/.cursor`                     |
-| `gemini`      | `~/.gemini`                     |
-| `junie`       | `~/.junie`                      |
-| `opencode`    | `~/.config/opencode`            |
-| `pi`          | `~/.pi/agent`                   |
+| `HarnessId`   | Detected by                                   |
+| ------------- | --------------------------------------------- |
+| `antigravity` | `~/.gemini/config` or `~/.gemini/antigravity` |
+| `claude-code` | `~/.claude` or `~/.claude.json`               |
+| `codex`       | `~/.codex`                                    |
+| `copilot`     | `~/.copilot`                                  |
+| `cursor`      | `~/.cursor`                                   |
+| `gemini`      | A Gemini CLI file under `~/.gemini` (below)   |
+| `junie`       | `~/.junie`                                    |
+| `opencode`    | `~/.config/opencode`                          |
+| `pi`          | `~/.pi/agent`                                 |
+
+Gemini CLI detection requires at least one of `settings.json`, `oauth_creds.json`,
+`google_accounts.json`, `projects.json` or `trustedFolders.json` under `~/.gemini`.
+The folder itself and the shared `GEMINI.md` do not count. If you use Gemini
+CLI without those files, set `"gemini": "enabled"` in `harnesses`.
 
 Detection depends on the home directory of whoever runs `generate`, so two
 people can get different files from the same config. In a shared repository,
@@ -217,21 +232,23 @@ list every harness in `harnesses`; the starter config already does.
 ### Supported harnesses
 
 The Bridge column says whether agentplan writes a bridge for the harness; the
-others read `AGENTS.md` and `.agents/skills/` themselves. Secret reference is
+others read `AGENTS.md` and `.agents/skills/` themselves. Paths starting with
+`~/` apply only to home configs. Secret reference is
 the environment reference each MCP file expands; see [Secrets](#secrets).
 
 <!-- BEGIN GENERATED support-table (yarn gen:support-table) -->
 
-| Harness       | Bridge | Instruction file       | Skills           | MCP artifact            | Secret reference | Settings                |
-| ------------- | ------ | ---------------------- | ---------------- | ----------------------- | ---------------- | ----------------------- |
-| `opencode`    | no     | native `AGENTS.md`     | —                | `opencode.json`         | `{env:TOKEN}`    | `opencode.json`         |
-| `claude-code` | yes    | `CLAUDE.md`            | `.claude/skills` | `.mcp.json`             | `${TOKEN}`       | `.claude/settings.json` |
-| `codex`       | no     | native `AGENTS.md`     | —                | `.codex/config.toml`    | none             | `.codex/config.toml`    |
-| `cursor`      | no     | native `AGENTS.md`     | —                | `.cursor/mcp.json`      | `${env:TOKEN}`   | —                       |
-| `junie`       | yes    | `.junie/guidelines.md` | `.junie/skills`  | `.junie/mcp/mcp.json`   | `${env:TOKEN}`   | —                       |
-| `gemini`      | yes    | `GEMINI.md`            | —                | `.gemini/settings.json` | `${TOKEN}`       | `.gemini/settings.json` |
-| `copilot`     | no     | native `AGENTS.md`     | —                | `.vscode/mcp.json`      | `${env:TOKEN}`   | `.vscode/settings.json` |
-| `pi`          | no     | native `AGENTS.md`     | —                | —                       | —                | `.pi/settings.json`     |
+| Harness       | Bridge    | Instruction file       | Skills                    | MCP artifact                       | Secret reference | Settings                |
+| ------------- | --------- | ---------------------- | ------------------------- | ---------------------------------- | ---------------- | ----------------------- |
+| `opencode`    | no        | native `AGENTS.md`     | —                         | `opencode.json`                    | `{env:TOKEN}`    | `opencode.json`         |
+| `claude-code` | yes       | `CLAUDE.md`            | `.claude/skills`          | `.mcp.json`                        | `${TOKEN}`       | `.claude/settings.json` |
+| `codex`       | no        | native `AGENTS.md`     | —                         | `.codex/config.toml`               | none             | `.codex/config.toml`    |
+| `cursor`      | no        | native `AGENTS.md`     | —                         | `.cursor/mcp.json`                 | `${env:TOKEN}`   | —                       |
+| `junie`       | yes       | `.junie/guidelines.md` | `.junie/skills`           | `.junie/mcp/mcp.json`              | `${env:TOKEN}`   | —                       |
+| `gemini`      | yes       | `GEMINI.md`            | —                         | `.gemini/settings.json`            | `${TOKEN}`       | `.gemini/settings.json` |
+| `copilot`     | no        | native `AGENTS.md`     | —                         | `.vscode/mcp.json`                 | `${env:TOKEN}`   | `.vscode/settings.json` |
+| `pi`          | no        | native `AGENTS.md`     | —                         | —                                  | —                | `.pi/settings.json`     |
+| `antigravity` | home only | native `AGENTS.md`     | `~/.gemini/config/skills` | `~/.gemini/config/mcp_config.json` | none             | —                       |
 
 <!-- END GENERATED support-table -->
 
@@ -358,9 +375,9 @@ Not every harness has every field. OpenCode keeps `cwd`, sets its startup, catal
 and execution timeouts from `timeoutMs`, and maps OAuth scopes to `oauth.scope`.
 Codex keeps `cwd`, `timeoutMs` (as
 `startup_timeout_ms`), and `oauth.scopes` and `oauth.resource`. Claude Code,
-Cursor, Junie, Gemini, and Copilot drop `cwd`, `timeoutMs`, and `oauth`; those
-tools ask you to authorize a remote server when they first use it. Pi has no
-MCP support.
+Cursor, Junie, Gemini CLI, and Copilot drop `cwd`, `timeoutMs`, and `oauth`.
+Those tools ask you to authorize a remote server when they first use it.
+Antigravity also drops those fields. Pi has no MCP support.
 
 Claude Code asks you to approve `.mcp.json` servers before it starts them.
 Codex reads `.codex/config.toml` only in a project you trusted in Codex, and
@@ -374,9 +391,12 @@ agentplan copies `env` and `headers` values into each file exactly as written
 and never resolves them. Each harness expands its own environment reference,
 listed in the [support table](#supported-harnesses)'s Secret reference column
 (Junie reads `$TOKEN` in `env` and `${env:TOKEN}` in `headers`), and Codex
-expands none. So one value cannot reach a secret in every harness: `doctor`
-reports a value that looks like a credential its harness reads as a literal, inside a managed entry of a git-tracked file,
-as `mcp-owned-entry-secret-literal` (`codex-secret-literal` for Codex).
+expands none. Antigravity has no documented expansion syntax. Treat its
+values as literals. `doctor` skips the secret scan for Antigravity.
+
+For other harnesses, `doctor` reports a value that looks like a literal
+credential in a managed entry of a git-tracked file as
+`mcp-owned-entry-secret-literal` (`codex-secret-literal` for Codex).
 
 For a server that needs a credential, prefer one the harnesses sign in to with
 OAuth, or declare it in each tool's own user-level config instead of
@@ -567,6 +587,11 @@ matches nothing is a `harness-file-source-empty-match` warning.
   [support table](#supported-harnesses)
 - `.claude/agents` and `.codex/agents`, because Cursor reads them too
 - anything under `.github` or `.vscode`, or outside a harness directory
+
+agentplan reserves `.gemini/config/mcp_config.json` even in projects, where
+it writes no Antigravity servers. A whole-file copy cannot target that path.
+If an existing project lock claims it as a harness file, `clean` keeps both
+the file and the claim.
 
 Its own files (`AGENTS.md`, `agentplan.jsonc`, the lock, the schema,
 `.gitignore`, `.agents/skills`) are `harness-file-target-reserved`.

@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import * as v from './vendor/valibot.mjs'
 
 import {
@@ -7,7 +8,7 @@ import {
   isHarnessId,
   ownInstructionFileHarnesses,
 } from './agents/index.ts'
-import type { HarnessId } from './agents/contract.ts'
+import { CANONICAL_AGENTS_FILENAME, type HarnessId } from './agents/contract.ts'
 import { closedObject, selectedUnion } from './json-shapes.ts'
 import { isRecord } from './validation.ts'
 
@@ -27,8 +28,8 @@ const instructionBridgeHarnesses = HARNESS_IDS.filter(
 /**
  * Why a `harnesses` list may not name each of these harnesses for a config in
  * a project or in the home folder, one sentence per refused harness. A harness
- * may be named only where its own instruction file is not an AGENTS.md, which
- * other agents share or link to. The schema cannot see the config's location,
+ * needs a dedicated file there. Other agents may share or link to any
+ * AGENTS.md. The schema cannot see the config's location,
  * so generate, doctor and the dashboard's edit call this.
  *
  * Example: `["copilot"]` in a project gives "copilot reads an AGENTS.md in a
@@ -46,12 +47,16 @@ function scopedHarnessRefusals(
     .filter((harnessId) => !allowed.includes(harnessId))
     .map((harnessId) => {
       const harness = HARNESSES.find((candidate) => candidate.id === harnessId)
-      const reason =
-        harness && instructionFilesAt(harness, atHome).length > 0
-          ? `reads an AGENTS.md ${place}, which other agents share or link to`
-          : `has no instruction file ${place}`
+      const file = harness && instructionFilesAt(harness, atHome)[0]
+      let reason = `reads an AGENTS.md ${place}, which other agents share or link to, so text for ${harnessId} alone cannot reach it`
 
-      return `${harnessId} ${reason}, so text for ${harnessId} alone cannot reach it. Harnesses you can name here: ${allowed.join(', ')}.`
+      if (!file) {
+        reason = `has no instruction file ${place}, so it cannot receive separate instructions`
+      } else if (basename(file) !== CANONICAL_AGENTS_FILENAME) {
+        reason = `shares ${file} with another harness, so this config cannot give ${harnessId} separate instructions`
+      }
+
+      return `${harnessId} ${reason}. Harnesses you can name here: ${allowed.join(', ')}.`
     })
 }
 

@@ -7,6 +7,8 @@ import {
   harnessMcpSurfaces,
   harnessNeedsBridge,
   getHarness,
+  homeInstructionPaths,
+  ownInstructionFileHarnesses,
   instructionSurfaces,
   skillsSurfaces,
 } from './index.ts'
@@ -27,6 +29,7 @@ describe('Agentplan harness package registry', () => {
       'gemini',
       'copilot',
       'pi',
+      'antigravity',
     ])
 
     expect(HARNESS_IDS).toEqual(HARNESSES.map((harness) => harness.id))
@@ -152,6 +155,19 @@ describe('Agentplan harness package registry', () => {
     expect(harnessNeedsBridge(getHarness('junie'))).toBe(true)
   })
 
+  test('Gemini has its own project file and shares its home file with Antigravity', () => {
+    expect(getHarness('antigravity').detection?.globalConfigPaths).toEqual([
+      '.gemini/config',
+      '.gemini/antigravity',
+    ])
+    expect(
+      homeInstructionPaths().filter((file) => file === '.gemini/GEMINI.md'),
+    ).toHaveLength(1)
+    expect(ownInstructionFileHarnesses(false)).toContain('gemini')
+    expect(ownInstructionFileHarnesses(true)).not.toContain('gemini')
+    expect(ownInstructionFileHarnesses(true)).not.toContain('antigravity')
+  })
+
   test('Gemini reads a GEMINI.md bridge and owns its .gemini/settings.json MCP entries', () => {
     const gemini = getHarness('gemini')
 
@@ -165,7 +181,6 @@ describe('Agentplan harness package registry', () => {
       },
     ])
     expect(skillsSurfaces(gemini)).toEqual([])
-    expect(gemini.detection).toEqual({ globalConfigPaths: ['.gemini'] })
     // GEMINI.md is not the canonical file, so Gemini gets an instruction bridge.
     expect(harnessNeedsBridge(gemini)).toBe(true)
     // Gemini owns its server entries inside the user's .gemini/settings.json
@@ -223,12 +238,13 @@ describe('Agentplan harness package registry', () => {
     expect(harnessMcpSurfaces(pi)).toEqual([])
   })
 
-  test('every harness package declares its global config dir for detection', () => {
+  test('every harness declares its global detection paths', () => {
     expect(getHarness('opencode').detection).toEqual({
       globalConfigPaths: ['.config/opencode'],
     })
     expect(getHarness('claude-code').detection).toEqual({
       globalConfigPaths: ['.claude', '.claude.json'],
+      expectFirstPath: true,
     })
     expect(getHarness('codex').detection).toEqual({
       globalConfigPaths: ['.codex'],
@@ -240,7 +256,13 @@ describe('Agentplan harness package registry', () => {
       globalConfigPaths: ['.junie'],
     })
     expect(getHarness('gemini').detection).toEqual({
-      globalConfigPaths: ['.gemini'],
+      globalConfigPaths: [
+        '.gemini/settings.json',
+        '.gemini/oauth_creds.json',
+        '.gemini/google_accounts.json',
+        '.gemini/projects.json',
+        '.gemini/trustedFolders.json',
+      ],
     })
     expect(getHarness('copilot').detection).toEqual({
       globalConfigPaths: ['.copilot'],

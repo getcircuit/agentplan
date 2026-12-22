@@ -84,15 +84,20 @@ harness can declare multiple entries without a single-or-array union.
   with no `homePath` gets no instructions there. Like
   `detection.globalConfigPaths`, it names the agent's default location. A
   `sources.instructions` entry may name a harness in `harnesses` only where
-  its file for that location (`path` in a project, `homePath` at home) is not
-  named `AGENTS.md`, since other agents share or link to those.
+  it alone reads the file and its name differs from `AGENTS.md`. When several
+  harnesses declare the same `homePath`, agentplan writes it once if any of them
+  is active or a home link reads it. The first declaration supplies the lock ID.
 - `skills`: harness skill locations. The relative link to `.agents/skills` is
-  derived from the declared path.
+  derived from the declared path. Set `homeOnly: true` for a link that belongs
+  only in the home folder.
 - `configs`: native config files, each declaring `path` and `format` once. A
-  config may declare `mcp`, `settingsTarget: true`, or both. MCP declares its
+  config may declare `mcp`, `settingsTarget: true`, or both. Set `homeOnly: true`
+  inside `mcp` to write servers only from a home config. MCP declares its
   container key, mapper, disabled-server policy, optional JSON birth scaffold or
   TOML field order, diagnostics, safe secret-reference syntax, and optional
-  provider-owned doctor hook. `settingsTarget` authorizes `sources.settings` to
+  provider-owned doctor hook. Set `mcp.birth.initializeEmptyFile` only for
+  harnesses that leave blank JSON files for the first server to initialize.
+  `settingsTarget` authorizes `sources.settings` to
   target that file; normalization derives the settings ownership strategy.
 - `customAgents`: native agent directories and portable trait bindings. A new
   portable field is one row in `src/custom-agents/renderers/traits.ts` and one
@@ -136,18 +141,18 @@ The important rules are:
 ## MCP entry shapes
 
 Each adapter maps a canonical `mcp` server to its harness's entry shape. Four
-mappers cover the seven harnesses that support MCP; Pi has none.
+mappers cover the eight harnesses that support MCP. Pi has none.
 
-| Canonical        | `mcpServers` (Claude Code, Gemini, Cursor, Junie)         | `vscodeServers` (Copilot)         | `opencode`                                                | `codexToml`                  |
-| ---------------- | --------------------------------------------------------- | --------------------------------- | --------------------------------------------------------- | ---------------------------- |
-| container        | `mcpServers`                                              | `servers`                         | `mcp.servers`                                             | `[mcp_servers."<name>"]`     |
-| `command`+`args` | `command`, `args`                                         | `type:"stdio"`, `command`, `args` | `type:"local"`, `command:[cmd,...args]`                   | `command`, `args`            |
-| `env`            | `env`                                                     | `env`                             | `environment`                                             | `.env` table                 |
-| `url`+`headers`  | `url`, `headers`; `type:"http"` on Claude Code and Gemini | `type:"http"`, `url`, `headers`   | `type:"remote"`, `url`, `headers`                         | `url`, `.http_headers` table |
-| `cwd`            | dropped                                                   | dropped                           | `cwd`                                                     | `cwd`                        |
-| `timeoutMs`      | dropped                                                   | dropped                           | `timeout.startup`, `timeout.catalog`, `timeout.execution` | `startup_timeout_ms`         |
-| `oauth`          | dropped                                                   | dropped                           | `false` or a space-separated `scope`                      | `scopes`, `oauth_resource`   |
-| disabled server  | omitted                                                   | omitted                           | full entry with `disabled: true`                          | `enabled = false`            |
+| Canonical        | `mcpServers` (Claude Code, Gemini CLI, Cursor, Junie, Antigravity) | `vscodeServers` (Copilot)         | `opencode`                                                | `codexToml`                  |
+| ---------------- | ------------------------------------------------------------------ | --------------------------------- | --------------------------------------------------------- | ---------------------------- |
+| container        | `mcpServers`                                                       | `servers`                         | `mcp.servers`                                             | `[mcp_servers."<name>"]`     |
+| `command`+`args` | `command`, `args`                                                  | `type:"stdio"`, `command`, `args` | `type:"local"`, `command:[cmd,...args]`                   | `command`, `args`            |
+| `env`            | `env`                                                              | `env`                             | `environment`                                             | `.env` table                 |
+| `url`+`headers`  | `url`, `headers`; `type:"http"` on Claude Code and Gemini CLI      | `type:"http"`, `url`, `headers`   | `type:"remote"`, `url`, `headers`                         | `url`, `.http_headers` table |
+| `cwd`            | dropped                                                            | dropped                           | `cwd`                                                     | `cwd`                        |
+| `timeoutMs`      | dropped                                                            | dropped                           | `timeout.startup`, `timeout.catalog`, `timeout.execution` | `startup_timeout_ms`         |
+| `oauth`          | dropped                                                            | dropped                           | `false` or a space-separated `scope`                      | `scopes`, `oauth_resource`   |
+| disabled server  | omitted                                                            | omitted                           | full entry with `disabled: true`                          | `enabled = false`            |
 
 Harnesses that drop `oauth` authorize remote servers interactively at runtime.
 Codex drops a boolean `oauth`, which has nothing to map.
@@ -159,7 +164,11 @@ How agentplan owns these entries inside user files is in
 
 If `harnesses.<harnessId>` is explicit, it wins (reason `config`). Otherwise,
 Agentplan checks the adapter's `detection.globalConfigPaths` under the user's
-home directory. A detected harness is enabled by default (reason `detected`);
+home directory. Any listed path suffices. Set `expectFirstPath: true` in
+`detection` when the first path should always exist. For example, `doctor`
+warns if it finds `~/.claude.json` without `~/.claude`. Antigravity and Gemini
+CLI each accept any of their paths without a warning.
+A detected harness is enabled by default (reason `detected`);
 an undetected one is disabled (reason `undetected`).
 
 The same result gates every surface the adapter owns. An enabled adapter with no
