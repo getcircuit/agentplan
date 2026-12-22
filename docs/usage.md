@@ -449,13 +449,28 @@ as `web/skills/deploy` (a source outside the project starts with `../`). A
 skill that no key matches is off. When several keys match, the most specific
 kind wins, from lowest to highest:
 
-| Kind      | Key form                        | Selects                                       |
-| --------- | ------------------------------- | --------------------------------------------- |
-| default   | `*`                             | every skill                                   |
-| path glob | a path with `*`, `web/**`, `**` | skill folders whose path matches the glob     |
-| name      | `web-deploy`, `web-*`           | skills with that public name; `*` globs in it |
-| skillset  | `skillset:<name>`               | skills that list `<name>` under `skillsets:`  |
-| path      | a path without `*`              | one skill folder                              |
+| Kind      | Key form                         | Selects                                      |
+| --------- | -------------------------------- | -------------------------------------------- |
+| default   | `*`                              | every skill                                  |
+| path glob | a path with `*`, `web/**`, `**`  | skill folders whose path matches the glob    |
+| name glob | a name with `*`, `web-*`         | skills whose public name matches the glob    |
+| skillset  | `skillset:<name>`                | skills that list `<name>` under `skillsets:` |
+| name      | a name without `*`, `web-deploy` | the skill with that public name              |
+| path      | a path without `*`               | one skill folder                             |
+
+An exact name beats a skillset, so you can turn one skill of a set on or off by
+name. A name glob does not, so `mobile-*` never overrides a skillset. Here
+`mobile-docs` is on and every other skill in the `mobile` skillset is off:
+
+```jsonc
+{
+  "skills": {
+    "mobile-*": "enabled",
+    "skillset:mobile": "disabled",
+    "mobile-docs": "enabled",
+  },
+}
+```
 
 Path globs work like instruction source globs: `*` matches within one folder
 name and `**` matches across folders, so `web/skills/*` selects the skills
@@ -468,8 +483,8 @@ the same key, so your config's `web/**` replaces a base's `./web/**`, and
 as `web:*`, is an error that names the key to use instead.
 
 Within one kind, the key with more non-wildcard characters wins, then the key
-with fewer `*`, then the first in file order. So the exact name `review` beats
-`review*`, and `web/*` beats `web/**`. `agentplan skills enable <key>` and
+with fewer `*`, then the first in file order. So `web-deploy-*` beats `web-*`,
+and `web/*` beats `web/**`. `agentplan skills enable <key>` and
 `agentplan skills disable <key>` edit this map, updating the key already
 there when it differs only by a leading `./`, warn when another key also
 matches, and regenerate skills. `agentplan skills list` shows the key that

@@ -445,7 +445,7 @@ test('projects each skill reason with the rule kind and label classified in core
   // Real on-disk scoped sources: the skills plan is recomputed from them, and
   // each entry's `matchedBy` carries the winning preference key that
   // resolve-state classifies (no UI re-parsing).
-  for (const skillName of ['coding', 'pr']) {
+  for (const skillName of ['coding', 'pr', 'test-unit']) {
     const skillDir = path.join(dir, 'frontend/.agents/skills', skillName)
 
     fs.mkdirSync(skillDir, { recursive: true })
@@ -461,14 +461,18 @@ test('projects each skill reason with the rule kind and label classified in core
       sources: { skills: { scoped: ['frontend/.agents/skills'] } },
       // `frontend/**` is a path glob; `frontend-pr` is a more-specific name
       // rule, so `pr` resolves disabled and `matchedBy: frontend-pr`.
-      skills: { 'frontend/**': 'enabled', 'frontend-pr': 'disabled' },
+      skills: {
+        'frontend/**': 'enabled',
+        'frontend-pr': 'disabled',
+        'frontend-test-*': 'disabled',
+      },
     })}\n`,
   )
 
   const { skills } = resolveState({ configPath }).config
   const byName = new Map(skills.map((skill) => [skill.name, skill]))
 
-  // A path glob and a name rule, classified and labeled once in core so the
+  // A path glob, a name and a name glob, classified and labeled once in core so the
   // UI only renders them.
   expect(byName.get('frontend-coding')?.reason).toMatchObject({
     kind: 'path-glob',
@@ -477,6 +481,10 @@ test('projects each skill reason with the rule kind and label classified in core
   expect(byName.get('frontend-pr')?.reason).toMatchObject({
     kind: 'name',
     label: 'frontend-pr',
+  })
+  expect(byName.get('frontend-test-unit')?.reason).toMatchObject({
+    kind: 'name-glob',
+    label: 'frontend-test-*',
   })
 })
 

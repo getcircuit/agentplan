@@ -31,6 +31,7 @@ export function ruleChip(
   if (!reason) return null
   switch (reason.kind) {
     case 'name':
+    case 'name-glob':
       return `name: ${reason.label}`
     case 'skillset':
       return `skillset: ${reason.label}`
@@ -61,6 +62,7 @@ export function whyText(
     case 'path-glob':
       return `${state} by the ${reason.label} path rule.`
     case 'name':
+    case 'name-glob':
       return `${state} by the ${reason.label} name rule, which applies wherever the skill lives.`
     case 'skillset':
       return `${state} by the ${reason.label} skillset.`

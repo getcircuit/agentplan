@@ -299,27 +299,44 @@ type SkillIdentity = {
  * explanation share.
  *   default    `*`                               every skill
  *   path-glob  `**`, or a path with `/` and `*`   skill folders matching the glob
- *   name       a name without `/` or `**`         the public name; `*` globs within it
+ *   name-glob  a name with `*`, eg. `team-*`     public names matching the glob
  *   skillset   `skillset:<name>`                 skills declaring that skillset
+ *   name       a name without `*`                the skill with that public name
  *   path       a path with `/` and no `*`        one skill folder
+ *
+ * A name key has neither `/` nor `**`. An exact name ranks above a skillset so
+ * it can set one member apart, eg. `team-ask` over `skillset:mobile`. A name
+ * glob ranks below, so `team-*` never overrides a skillset.
  */
-type RuleKind = 'default' | 'path-glob' | 'name' | 'skillset' | 'path'
+type RuleKind =
+  | 'default'
+  | 'path-glob'
+  | 'name-glob'
+  | 'skillset'
+  | 'name'
+  | 'path'
 
 const RULE_KIND_TIER: Record<RuleKind, number> = {
   default: 0,
   'path-glob': 1,
-  name: 2,
+  'name-glob': 2,
   skillset: 3,
-  path: 4,
+  name: 4,
+  path: 5,
 }
 
 /** Names the cascade layer of a preference key from its text alone. */
 function classifyPreferenceKey(key: string): RuleKind {
   if (key === '*') return 'default'
   if (key.startsWith('skillset:')) return 'skillset'
+  const hasWildcard = key.includes('*')
+
   // `**` crosses folders, so a key with it is a path glob even without `/`.
-  if (!key.includes('/') && !key.includes('**')) return 'name'
-  return key.includes('*') ? 'path-glob' : 'path'
+  if (!key.includes('/') && !key.includes('**')) {
+    return hasWildcard ? 'name-glob' : 'name'
+  }
+
+  return hasWildcard ? 'path-glob' : 'path'
 }
 
 /**
@@ -360,9 +377,9 @@ function literalCount(key: string): number {
 /**
  * Returns true if candidate is a better (more specific) match than current.
  * Compares the cascade layer first. Within a layer, the key with more non-`*`
- * characters wins, then the key with fewer `*` characters, so `review` beats
- * `review*` and `shared/*` beats `shared/**`. Equal keys return false, which
- * leaves the first declared key in place.
+ * characters wins, then the key with fewer `*` characters, so `team-ask-*`
+ * beats `team-*` and `shared/*` beats `shared/**`. Equal keys return false,
+ * which leaves the first declared key in place.
  */
 function isMoreSpecific(candidate: string, current: string | null): boolean {
   if (!current) return true
@@ -398,8 +415,8 @@ function pathKeyMatches(pathKey: string, sourcePath: string): boolean {
 /**
  * Whether a preference key selects a skill. Path keys match the skill's
  * folder from the project root (see {@link pathKeyMatches}), ignoring a
- * leading `./`. Name keys match the public name, where `*` globs within the
- * name.
+ * leading `./`. Name and name glob keys match the public name, where `*` globs
+ * within the name.
  */
 function preferenceKeyMatches(key: string, skill: SkillIdentity): boolean {
   const kind = classifyPreferenceKey(key)
@@ -409,7 +426,9 @@ function preferenceKeyMatches(key: string, skill: SkillIdentity): boolean {
     return skill.skillsets.includes(key.slice('skillset:'.length))
   }
 
-  if (kind === 'name') return compilePathMatcher(key)(skill.name)
+  if (kind === 'name' || kind === 'name-glob') {
+    return compilePathMatcher(key)(skill.name)
+  }
 
   return pathKeyMatches(withoutLeadingDotSlash(key), skill.sourcePath)
 }

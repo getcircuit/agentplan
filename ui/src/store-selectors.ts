@@ -374,8 +374,9 @@ export function groupExceptions(
 /**
  * How a skillset member's state is currently decided, for the expanded set row:
  * - `via-set`        this set's rule is what resolved the member.
- * - `your-override`  the user's own exact rule wins over the set.
- * - `more-specific`  some other, more specific rule wins over the set.
+ * - `your-override`  the user's own exact-path rule wins over the set.
+ * - `more-specific`  some other, more specific rule wins over the set, eg. an
+ *                    exact name rule.
  */
 export function skillsetMemberStatus(
   skill: Skill,

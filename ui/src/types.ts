@@ -10,7 +10,7 @@ export type Exposure = 'global' | 'scoped'
 
 // The cascade layer a preference rule belongs to. Classified once in core
 // (resolve-state.ts), carried on /state, and only rendered here.
-export type RuleKind = 'default' | 'path-glob' | 'name' | 'skillset' | 'path'
+export type RuleKind = 'default' | 'path-glob' | 'name-glob' | 'skillset' | 'name' | 'path'
 
 export type SkillReason = {
   pattern: string
@@ -59,9 +59,9 @@ export type Skillset = {
 }
 
 // One merged skill preference rule. `key` is the raw preference key: `*`
-// (global), a path glob (eg. `skills/**`, a whole source root), a skill name,
-// `skillset:<name>`, or an exact skill path. The UI reads
-// this to show group-rule state and the user's override set, and to drive bulk
+// (global), a path glob (eg. `skills/**`, a whole source root), a name
+// glob (eg. `team-*`), `skillset:<name>`, a skill name, or an exact skill path.
+// The UI reads this to show group-rule state and the user's override set, and to drive bulk
 // enable/disable (write a wildcard rule) and reset-to-default (unset a rule).
 export type Preference = {
   key: string

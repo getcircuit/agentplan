@@ -217,7 +217,7 @@ type ResolvedSkillset = {
 
 /**
  * One merged skill preference rule. `key` is the raw preference key (`*`,
- * `skills/**`, `team-ask`, `skillset:x`, or an exact skill path). A
+ * `skills/**`, `team-*`, `skillset:x`, `team-ask`, or an exact skill path). A
  * `file:` pin reads as `enabled`. `provenance` is `user` when the key is in this
  * workspace's own file.
  */
@@ -771,9 +771,9 @@ function resolvePreferences(
  * rule for that key removed, so the UI can write group rules minimally
  * without re-deriving the cascade. The user rule goes in either `./` spelling;
  * what remains is an inherited rule for the same key (in either spelling),
- * else the merged default `*`, else `'disabled'`. Names, skillsets and exact
- * paths rank above a group key and are member-level, so they are not part of
- * a group's ambient.
+ * else the merged default `*`, else `'disabled'`. Name globs, skillsets, names
+ * and exact paths rank above a group key and are member-level, so they are not
+ * part of a group's ambient.
  */
 function groupAmbients(
   inheritedSkills: Record<string, unknown>,

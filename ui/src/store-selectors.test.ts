@@ -6,6 +6,7 @@ import {
   sectionHasIssue,
   harnessReallyOn,
   skillGroups,
+  skillsetMemberStatus,
 } from './store-selectors'
 import { seedSkill, seedState, skillRoots } from './test-fixtures'
 import type { ProjectedIssue, ResolvedState, Harness } from './types'
@@ -144,4 +145,11 @@ test('the Unmaterialized facet keeps only skills with no runtime entry on disk',
   const groups = skillGroups(state, '', { on: false, off: false, mine: false, unmaterialized: true }, new Map())
 
   expect(groups.flatMap((group) => group.skills.map((skill) => skill.name)).sort()).toEqual(['off', 'pending'])
+})
+
+test('a skillset member held by an exact name rule reads as more specific, not as a resettable override', () => {
+  const reason = { pattern: 'ask', kind: 'name' as const, label: 'ask' }
+
+  expect(skillsetMemberStatus(seedSkill({ reason, provenance: 'user' }), 'mobile')).toBe('more-specific')
+  expect(skillsetMemberStatus(seedSkill({ provenance: 'user' }), 'mobile')).toBe('your-override')
 })
