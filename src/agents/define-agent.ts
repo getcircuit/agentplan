@@ -85,6 +85,7 @@ function configSurfaces(
       kind: 'mcp',
       surfaceId: id,
       artifactPath: config.path,
+      homeOnly: mcp.homeOnly ?? false,
       entryLocation,
       mapServer,
     }
@@ -134,6 +135,7 @@ function defineHarness<const T extends HarnessDefinition>(
       kind: 'skills' as const,
       surfaceId: surfaceId(definition, skills.id),
       path: skills.path,
+      homeOnly: skills.homeOnly ?? false,
       target: path.posix.relative(
         path.posix.dirname(skills.path),
         CANONICAL_SKILLS_DIRECTORY,

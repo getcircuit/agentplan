@@ -57,6 +57,53 @@ function generateToFs(configPath: string): void {
   executeGenerateResult(configPath, generate({ configPath }))
 }
 
+test('doctor reports only managed Antigravity credentials in a tracked file and redacts their values', () => {
+  const configPath = '/home/agent/agentplan.jsonc'
+  const mcpPath = '.gemini/config/mcp_config.json'
+  const remote = {
+    url: 'https://example.org/mcp',
+    headers: { Authorization: 'synthetic-credential' },
+  }
+  writeJson({
+    filePath: configPath,
+    data: {
+      sources: { instructions: [] },
+      harnesses: { antigravity: 'enabled' },
+      mcp: { managed: remote },
+    },
+  })
+  writeJson({
+    filePath: path.join('/home/agent', mcpPath),
+    data: { mcpServers: { mine: remote } },
+  })
+  generateToFs(configPath)
+
+  const untracked = doctor({ configPath, gitTracks: () => false })
+  expect(
+    untracked.diagnostics.some(
+      (d) => d.code === 'mcp-owned-entry-secret-literal',
+    ),
+  ).toBe(false)
+
+  const tracked = doctor({
+    configPath,
+    gitTracks: (_, file) => file === mcpPath,
+  })
+  const findings = tracked.diagnostics.filter(
+    (d) => d.code === 'mcp-owned-entry-secret-literal',
+  )
+  expect(findings).toHaveLength(1)
+  expect(findings[0]).toMatchObject({
+    source: mcpPath,
+    severity: 'error',
+    summary: expect.stringContaining('managed.headers.Authorization'),
+    fix: { text: expect.stringContaining('Do not commit literal credentials') },
+  })
+  expect(JSON.stringify(tracked.diagnostics)).not.toContain(
+    'synthetic-credential',
+  )
+})
+
 test('doctor passes after a clean generate', () => {
   const { configPath } = createAgentplanWorkspace({
     userConfig: {
@@ -933,6 +980,48 @@ test('doctor accepts valid user-owned remote mcpServers URL and header shapes', 
   expect(status).toBe(0)
   expect(text).not.toContain('malformed user-owned MCP artifact .mcp.json')
 })
+
+test.each(['enabled', 'disabled'])(
+  'a claim at another path leaves the %s Claude skills link alone',
+  (preference) => {
+    const { configPath } = createAgentplanWorkspace({
+      userConfig: {
+        sources: { instructions: [] },
+        harnesses: { 'claude-code': preference },
+      },
+    })
+    const link = '/workspace/.claude/skills'
+    const linkTarget = '../my-skills'
+    fs.mkdirSync(path.dirname(link), { recursive: true })
+    fs.symlinkSync(linkTarget, link)
+    generateToFs(configPath)
+
+    const lockPath = '/workspace/agentplan.lock.json'
+    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
+    lock.artifacts.push({
+      id: 'skills-bridge:claude-code',
+      kind: 'symlink',
+      path: '.other/skills',
+      linkTarget,
+    })
+    writeJson({ filePath: lockPath, data: lock })
+
+    if (preference === 'enabled') {
+      expect(runVerify(configPath).diagnostics).toContainEqual(
+        expect.objectContaining({
+          code: 'bridge-skills-occupied',
+          source: '.claude/skills',
+        }),
+      )
+    }
+    const result = generate({ configPath })
+    expect(
+      result.diagnostics.some((d) => d.code === 'bridge-skills-occupied'),
+    ).toBe(preference === 'enabled')
+    executeGenerateResult(configPath, result)
+    expect(fs.readlinkSync(link)).toBe(linkTarget)
+  },
+)
 
 test('doctor reports a skills folder occupying the bridge path instead of calling it missing', () => {
   const { configPath } = createAgentplanWorkspace({

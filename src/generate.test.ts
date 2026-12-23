@@ -1168,14 +1168,20 @@ test('harness auto-detection works when tool directory exists', () => {
   })
 })
 
-test('a detected harness activates its instruction bridge end to end', () => {
-  // Gemini's bridge must activate purely from detecting `.gemini`, with no MCP
-  // servers configured. This guards `detectInstalledHarnesses`, which keys
-  // detection on the agent id rather than on whether the agent owns an MCP
-  // surface. (That distinction only changes behavior for an instruction-only
-  // agent; every current agent also has an MCP surface, so this is end-to-end
-  // coverage of the detection -> bridge path rather than an isolating pin.)
+test('the shared home instruction file alone does not activate Gemini CLI', () => {
   fs.mkdirSync('/home/agent/.gemini', { recursive: true })
+  fs.writeFileSync('/home/agent/.gemini/GEMINI.md', 'Shared rule.')
+  const { configPath } = createAgentplanWorkspace()
+
+  expect(generateToFs(configPath).harnesses.gemini).toEqual({
+    active: false,
+    reason: 'undetected',
+  })
+})
+
+test('a detected harness activates its instruction bridge end to end', () => {
+  fs.mkdirSync('/home/agent/.gemini', { recursive: true })
+  fs.writeFileSync('/home/agent/.gemini/projects.json', '{}')
 
   const { configPath } = createAgentplanWorkspace()
 
@@ -1186,10 +1192,8 @@ test('a detected harness activates its instruction bridge end to end', () => {
 })
 
 test('explicit disabled gate suppresses both the Gemini bridge and its MCP artifact', () => {
-  // `.gemini` is present (detection would enable) but the explicit gate wins,
-  // so neither the GEMINI.md bridge nor the .gemini/settings.json MCP artifact
-  // is written even though a server is declared.
   fs.mkdirSync('/home/agent/.gemini', { recursive: true })
+  fs.writeFileSync('/home/agent/.gemini/settings.json', '{}')
 
   const { configPath } = createAgentplanWorkspace({
     userConfig: {

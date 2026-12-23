@@ -4,6 +4,7 @@ import type {
 } from '../custom-agents/trait-bindings.ts'
 import type { HarnessMcpDiagnosticCollector } from './mcp-diagnostics.ts'
 import type { McpServer } from '../mcp/validator.ts'
+import type { JsoncBirthOptions } from '../artifacts/jsonc-strategy.ts'
 import type { CanonicalAgent } from '../custom-agents/parse.ts'
 import type { Diagnostic } from '../diagnostics.ts'
 
@@ -17,12 +18,15 @@ type HarnessId =
   | 'gemini'
   | 'copilot'
   | 'pi'
+  | 'antigravity'
 
 /** The shared root instruction filename read by AGENTS-convention harnesses. */
 const CANONICAL_AGENTS_FILENAME = 'AGENTS.md'
 
 type HarnessDetection = {
   globalConfigPaths: string[]
+  /** Warn when another path exists but the first path is missing. */
+  expectFirstPath?: true
 }
 
 type OwnedEntryServerMapper = (server: McpServer, name: string) => unknown
@@ -46,7 +50,7 @@ type McpEntryLocation =
   | {
       containerPath: [string, ...string[]]
       format: 'json'
-      birth?: { schema: string }
+      birth?: JsoncBirthOptions
       migrateEntries?: McpDefinition['migrateEntries']
     }
   | {
@@ -65,6 +69,7 @@ type InstructionSurface = {
 }
 
 type SkillsSurface = {
+  homeOnly: boolean
   kind: 'skills'
   surfaceId: string
   path: string
@@ -119,6 +124,7 @@ type CustomAgentRenderer = {
 }
 
 type McpSurface = {
+  homeOnly: boolean
   kind: 'mcp'
   surfaceId: string
   artifactPath: string
@@ -166,10 +172,14 @@ type InstructionDefinition = SurfaceDefinitionBase & {
 }
 
 type SkillsDefinition = SurfaceDefinitionBase & {
+  /** Only a config in the home folder can write this path. */
+  homeOnly?: true
   path: string
 }
 
 type McpDefinition = {
+  /** Only a config in the home folder can write these servers. */
+  homeOnly?: true
   /** Top-level JSON object key or TOML table key containing server entries. */
   containerKey: string
   /** Additional object keys below the top-level key in a JSON document. */
@@ -181,7 +191,7 @@ type McpDefinition = {
   mapServer: OwnedEntryServerMapper
   disabled?: 'omit' | 'map'
   fieldOrder?: string[]
-  birth?: { schema: string }
+  birth?: JsoncBirthOptions
   diagnostics?: HarnessMcpDiagnosticCollector
   secrets?: McpSecretReference
   doctor?: ConfigDoctorHook

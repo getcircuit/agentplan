@@ -57,11 +57,7 @@ test('Copilot/VS Code recognizes ${input:id} and ${env:VAR}, rejects ${VAR}', ()
   expect(p.test('${GH_TOKEN}')).toBe(false)
 })
 
-test('every JSONC owned-entry surface declares its secret-reference pattern and remediation example', () => {
-  // Codex runs its own TOML secrets gate, so it omits the pattern. Every other
-  // owned-entry surface goes through the generic JSONC
-  // secrets scan, which requires envReference — a missing one would silently
-  // skip secret scanning for that file.
+test('only surfaces with documented JSONC secret references declare a pattern and example', () => {
   for (const surfaceId of [
     'opencode',
     'gemini',
@@ -75,10 +71,13 @@ test('every JSONC owned-entry surface declares its secret-reference pattern and 
     expect(reference?.pattern).toBeInstanceOf(RegExp)
     expect(reference?.example).toMatch(/TOKEN/)
   }
-  // Codex intentionally has none.
-  expect(
-    OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')?.secretReference,
-  ).toBeUndefined()
+  const antigravity = OWNED_ENTRY_MCP_TARGET_BY_ID.get('antigravity')
+  expect(antigravity).toBeDefined()
+  expect(antigravity?.secretReference).toBeUndefined()
+  expect(antigravity?.doctor).toBeUndefined()
+  const codex = OWNED_ENTRY_MCP_TARGET_BY_ID.get('codex')
+  expect(codex?.secretReference).toBeUndefined()
+  expect(codex?.doctor).toBeTypeOf('function')
 })
 
 // The derived OWNED_ENTRY_MCP_TARGETS is now a projection of the
@@ -107,6 +106,7 @@ test('derived owned-entry targets preserve their adapter surface contract', () =
     expect(row, `surface ${target.surfaceId} is registered`).toBeDefined()
     if (!row) continue
     const { harness, surface } = row
+    expect(target.homeOnly).toBe(surface.homeOnly)
 
     expect(target.targetId).toBe(harness.id)
     expect(target.artifactPath).toBe(surface.artifactPath)

@@ -95,12 +95,8 @@ describe('Agentplan registry invariants', () => {
     }
   })
 
-  test('no two surfaces of the same kind materialize to the same path', () => {
-    // Two harnesses writing the same file (a bridge copy, a skills symlink, an mcp
-    // artifact, a custom-agents dir) would clobber each other and corrupt the
-    // ownership ledger. The one legitimate shared target is the canonical
-    // AGENTS.md instruction pointer: the base generator writes it once and every
-    // AGENTS-convention harness merely reads it, so it is excluded here.
+  test('only canonical and home instruction files may have multiple readers of the same kind', () => {
+    const homePaths = new Set<string>()
     const byKind = new Map<string, Map<string, string>>()
 
     for (const harness of HARNESSES) {
@@ -110,13 +106,13 @@ describe('Agentplan registry invariants', () => {
         byKind.set(surface.kind, paths)
 
         for (const writePath of surfaceWritePaths(surface)) {
-          // Only the shared AGENTS.md itself is skipped; a home path declared
-          // beside it, such as .codex/AGENTS.md, must still be unique.
-          const isSharedCanonical =
-            surface.kind === 'instruction' &&
-            writePath === CANONICAL_AGENTS_FILENAME
-
-          if (isSharedCanonical) continue
+          if (surface.kind === 'instruction') {
+            if (writePath === CANONICAL_AGENTS_FILENAME) continue
+            if (writePath === surface.homePath) {
+              if (homePaths.has(writePath)) continue
+              homePaths.add(writePath)
+            }
+          }
 
           const prior = paths.get(writePath)
 

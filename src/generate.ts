@@ -12,6 +12,7 @@ import type { HarnessResolution } from './harnesses.ts'
 import {
   HARNESSES,
   HARNESS_IDS,
+  appliesAtLocation,
   assertRegistryWritePathsContained,
   mcpSurfaces,
 } from './agents/index.ts'
@@ -694,10 +695,12 @@ function collectHarnessMcpDiagnostics(
   mcp: McpConfig,
   harnesses: Record<string, HarnessPreference>,
   detectedHarnesses: Set<HarnessId>,
+  atHome: boolean,
 ): Diagnostic[] {
   const diagnostics: Diagnostic[] = []
 
   for (const { harness, surface } of mcpSurfaces()) {
+    if (!appliesAtLocation(surface, atHome)) continue
     if (!surface.collectDiagnostics) continue
 
     const gate = resolveHarnessGate(
@@ -866,10 +869,8 @@ function generate(options: GeneratorOptions): GenerateResult {
     resolved.instructionSources,
     resolved.instructionExclusions,
   )
-  const instructions = renderInstructions(
-    instructionPlan,
-    isHomeFolder(ctx.rootDir),
-  )
+  const atHome = isHomeFolder(ctx.rootDir)
+  const instructions = renderInstructions(instructionPlan, atHome)
   diagnostics.push(...instructions.diagnostics)
 
   const packagePlan = buildPackageCapabilityPlan(resolved, detectedHarnesses)
@@ -882,12 +883,14 @@ function generate(options: GeneratorOptions): GenerateResult {
       resolved.mcp,
       resolved.harnesses,
       packagePlan.detectedHarnesses,
+      atHome,
     ),
   )
 
   // Owned-entry MCP surfaces (every MCP surface): one grouped
   // per-entry operation per surface.
   const ownedEntryMcpPlan = buildOwnedEntryMcpPlan({
+    atHome,
     mcp: resolved.mcp,
     harnesses: resolved.harnesses,
     detectedHarnesses: packagePlan.detectedHarnesses,
@@ -1018,11 +1021,13 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
   const resolved = resolveConfig(ctx, userConfig, inherited)
   const detectedHarnesses =
     options.detectedHarnesses ?? detectInstalledHarnesses()
+  const atHome = isHomeFolder(ctx.rootDir)
   diagnostics.push(
     ...collectHarnessMcpDiagnostics(
       resolved.mcp,
       resolved.harnesses,
       detectedHarnesses,
+      atHome,
     ),
   )
 
@@ -1033,6 +1038,7 @@ function planMcpCapabilities(options: GeneratorOptions): McpCapabilityPlan {
     ownedEntryTargets: projectOwnedEntryMcpTargets(
       resolved.mcp,
       enabledHarnesses(resolved.harnesses, detectedHarnesses),
+      atHome,
     ),
     diagnostics,
   }

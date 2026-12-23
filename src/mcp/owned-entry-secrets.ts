@@ -140,7 +140,8 @@ function isBenignGlueToken(token: string): boolean {
  * arrays to any depth so a nested `headers`/`env`/`oauth` credential is found.
  *
  * `envReference` is the TARGET HARNESS's own env-reference pattern (from the
- * owned-entry surface registry). A string leaf containing NO reference is
+ * owned-entry surface registry). Without a pattern, every string is literal.
+ * A string leaf containing NO reference is
  * judged whole: flagged when its own key names a credential slot, or the string
  * itself looks like a raw credential. A leaf containing a reference has every
  * reference STRIPPED first and only the residual literal text is judged — a
@@ -153,25 +154,22 @@ function isBenignGlueToken(token: string): boolean {
  */
 function scanManagedEntryForSecrets(
   entryValue: unknown,
-  envReference: RegExp,
+  envReference: RegExp | undefined,
 ): SecretFinding[] {
   const findings: SecretFinding[] = []
 
   // A fresh global instance for stripping: `g` is required to remove EVERY
   // reference, and building it here keeps a caller's non-global regex free of
   // lastIndex state.
-  const globalReference = new RegExp(
-    envReference.source,
-    envReference.flags.includes('g')
-      ? envReference.flags
-      : `${envReference.flags}g`,
-  )
+  const globalReference =
+    envReference &&
+    new RegExp(envReference.source, envReference.flags.replace('g', '') + 'g')
 
   const walk = (value: unknown, valuePath: string, key: string): void => {
     if (typeof value === 'string') {
       // `String.prototype.match` with a global regex is stateless (no
       // lastIndex dependence), unlike `RegExp.prototype.test`.
-      if (value.match(globalReference) !== null) {
+      if (globalReference && value.match(globalReference) !== null) {
         // The value carries at least one reference. Strip them all and judge
         // only the residual literal text: references are replaced with spaces
         // (so adjacent literals never merge into one token) and benign glue

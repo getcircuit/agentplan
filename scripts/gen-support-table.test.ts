@@ -69,18 +69,21 @@ test('the support table renders every same-kind surface instead of selecting the
       },
       {
         kind: 'skills',
+        homeOnly: false,
         surfaceId: 'pi.skills.one',
         path: '.pi/skills-one',
         target: '../.agents/skills',
       },
       {
         kind: 'skills',
+        homeOnly: false,
         surfaceId: 'pi.skills.two',
         path: '.pi/skills-two',
         target: '../.agents/skills',
       },
       {
         kind: 'mcp',
+        homeOnly: false,
         surfaceId: 'pi.mcp.one',
         artifactPath: '.pi/mcp-one.json',
         entryLocation: { containerPath: ['mcp'], format: 'json' },
@@ -88,6 +91,7 @@ test('the support table renders every same-kind surface instead of selecting the
       },
       {
         kind: 'mcp',
+        homeOnly: false,
         surfaceId: 'pi.mcp.two',
         artifactPath: '.pi/mcp-two.json',
         entryLocation: { containerPath: ['mcp'], format: 'json' },
@@ -122,4 +126,37 @@ test('the support table renders every same-kind surface instead of selecting the
   ]) {
     expect(table).toContain(expected)
   }
+})
+
+test('the Bridge column says home only when a harness has just home skills links', () => {
+  const homeSkills = {
+    kind: 'skills',
+    homeOnly: true,
+    surfaceId: 'pi.skills.home',
+    path: '.pi/skills',
+    target: '../.agents/skills',
+  } as const
+  const bridgeColumn = (surfaces: Harness['surfaces']) =>
+    renderSupportTable([
+      { id: 'pi', label: 'Synthetic', detection: null, surfaces },
+    ])
+      .split('\n')[2]
+      .split('|')[2]
+      .trim()
+
+  expect(bridgeColumn([homeSkills])).toBe('home only')
+  expect(bridgeColumn([{ ...homeSkills, homeOnly: false }])).toBe('yes')
+  expect(
+    bridgeColumn([
+      homeSkills,
+      {
+        kind: 'instruction',
+        surfaceId: 'pi.instructions',
+        path: 'PI.md',
+        ambient: false,
+        homePath: null,
+      },
+    ]),
+  ).toBe('yes')
+  expect(bridgeColumn([])).toBe('no')
 })

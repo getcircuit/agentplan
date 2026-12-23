@@ -87,16 +87,21 @@ export function appendSourcesSection(
 }
 
 /**
- * Why a harness is not enabled, shown beside its dimmed name: `disabled` when
- * the config turns it off, otherwise the home-relative path detection looked
- * for, prefixed with `~/` to make the home anchor legible. Null when an
- * undetected harness declares no detection paths.
+ * Explains why a harness is disabled. Name a missing path only when
+ * detection checks a single path or expects the first one.
  */
 function disabledHarnessReason(entry: HarnessListEntry): string | null {
   if (entry.reason === 'config') return 'disabled'
 
-  const harness = HARNESSES.find((candidate) => candidate.id === entry.id)
-  const firstPath = harness?.detection?.globalConfigPaths?.[0]
+  const detection = HARNESSES.find(
+    (candidate) => candidate.id === entry.id,
+  )?.detection
+  if (!detection) return null
+  if (detection.globalConfigPaths.length > 1 && !detection.expectFirstPath) {
+    return 'not detected'
+  }
+
+  const [firstPath] = detection.globalConfigPaths
 
   return firstPath ? `no ~/${firstPath}` : null
 }
@@ -155,8 +160,7 @@ export function appendHarnessesSection(
 }
 
 /**
- * Renders the harnesses block for a config in the home folder, where each
- * harness reads its own user-level instruction file instead of AGENTS.md.
+ * Groups harnesses by whether they read a user-level instruction file.
  */
 function appendHomeHarnessLines(lines: string[], result: ListResult): void {
   const withFile = result.harnesses
@@ -168,7 +172,7 @@ function appendHomeHarnessLines(lines: string[], result: ListResult): void {
 
   lines.push(
     stdoutColor(
-      'Harnesses: at home each harness reads its own user-level instruction file, such as ~/.codex/AGENTS.md.',
+      'Harnesses: at home, harnesses can share a user-level instruction file, such as ~/.gemini/GEMINI.md.',
       'dim',
     ),
   )

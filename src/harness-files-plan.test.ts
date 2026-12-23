@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { hashText } from './validation.ts'
 import type { HarnessId } from './agents/contract.ts'
@@ -33,6 +33,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   fs.rmSync(rootDir, { force: true, recursive: true })
 })
 
@@ -548,6 +549,30 @@ test('a reserved target reached through a .. alias is still rejected', () => {
 
   expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
   expect(result.writes).toEqual([])
+})
+
+test.each([
+  '.gemini/config/skills',
+  '.gemini/config/skills/demo/SKILL.md',
+  '.gemini/config/Skills/demo/SKILL.md',
+  '.claude/skills/demo/SKILL.md',
+])('a home config reserves the skills bridge at %s', (to) => {
+  vi.spyOn(os, 'homedir').mockReturnValue(rootDir)
+  writeSource('base/x.md', 'skill')
+  const result = plan([{ from: 'base/x.md', to }])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
+  expect(result.writes).toEqual([])
+})
+
+test('a project reserves only skills bridges that apply in projects', () => {
+  writeSource('base/x.md', 'skill')
+  const to = '.gemini/config/skills/demo/SKILL.md'
+  const result = plan([
+    { from: 'base/x.md', to },
+    { from: 'base/x.md', to: '.claude/skills/demo/SKILL.md' },
+  ])
+  expect(codes(result.diagnostics)).toEqual(['harness-file-target-reserved'])
+  expect(result.writes.map((write) => write.rootRelativePath)).toEqual([to])
 })
 
 test('a target under the skills runtime root is a reserved output', () => {

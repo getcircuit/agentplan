@@ -42,17 +42,27 @@ Only a harness with its own instruction file where the config lives can be
 listed. A file named `AGENTS.md` never counts, because other harnesses share it
 or link to it:
 
-| Config in        | Harnesses you can list                                                                                                    |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| a project        | `claude-code` (`CLAUDE.md`), `gemini` (`GEMINI.md`), `junie` (`.junie/guidelines.md`)                                     |
-| your home folder | `claude-code` (`~/.claude/CLAUDE.md`), `gemini` (`~/.gemini/GEMINI.md`), `copilot` (`~/.copilot/copilot-instructions.md`) |
+| Config in        | Harnesses you can list                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| a project        | `claude-code` (`CLAUDE.md`), `gemini` (`GEMINI.md`), `junie` (`.junie/guidelines.md`)   |
+| your home folder | `claude-code` (`~/.claude/CLAUDE.md`), `copilot` (`~/.copilot/copilot-instructions.md`) |
 
 agentplan writes each of those files from the same sources as every other
 instruction file plus the entries listed for it. Listing another harness fails
 `generate` and `doctor`, so an `extends` base shared by home and project
-configs should list only `claude-code` or `gemini`.
+configs should list only `claude-code`. Gemini CLI and Antigravity share
+`~/.gemini/GEMINI.md`, so a home config cannot give either one separate text.
 
-The root `harnesses` map, by contrast, turns a whole harness on or off.
+### Migrating Gemini-only home instructions
+
+If a home instruction source sets `"harnesses": ["gemini"]`, including through
+`extends`, remove that filter **only if every active harness may read the
+text**. To keep the text specific to Gemini CLI, move the filtered entry to a
+project config, where Gemini CLI has its own `GEMINI.md`.
+
+Disabling Antigravity in the root `harnesses` map does not make the home
+filter valid. That setting controls what agentplan writes. Antigravity still
+reads `~/.gemini/GEMINI.md` from disk.
 
 ## Path patterns
 

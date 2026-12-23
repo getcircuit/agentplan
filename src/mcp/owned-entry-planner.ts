@@ -19,6 +19,7 @@ import type {
 } from '../artifacts/owned-entry.ts'
 import { resolveHarnessGate } from '../gate.ts'
 import type { HarnessPreference } from '../gate.ts'
+import { appliesAtLocation } from '../agents/index.ts'
 import type { HarnessId } from '../agents/contract.ts'
 import { OWNED_ENTRY_MCP_TARGETS } from './owned-entry-targets.ts'
 import type { OwnedEntryMcpTarget } from './owned-entry-targets.ts'
@@ -38,6 +39,7 @@ type OwnedEntryMcpPlan = {
 }
 
 type OwnedEntryMcpPlanInput = {
+  atHome: boolean
   mcp: McpConfig
   harnesses: Record<string, HarnessPreference>
   detectedHarnesses: Set<HarnessId>
@@ -151,7 +153,9 @@ function buildOwnedEntryMcpPlan(
     // A disabled surface upserts nothing; an enabled one upserts every desired
     // server. Either way, every previously-claimed entry NOT in the upsert set
     // becomes a removal.
-    const upserts = gate.value === 'enabled' ? desiredUpserts(surface, mcp) : []
+    const active =
+      gate.value === 'enabled' && appliesAtLocation(surface, input.atHome)
+    const upserts = active ? desiredUpserts(surface, mcp) : []
     const upsertNames = new Set(upserts.map((entry) => entry.name))
 
     const removals = Object.keys(previousHashes)
@@ -203,8 +207,11 @@ type OwnedEntryTargetProjection = {
 function projectOwnedEntryMcpTargets(
   mcp: McpConfig,
   enabledHarnesses: Set<HarnessId>,
+  atHome: boolean,
 ): OwnedEntryTargetProjection[] {
-  return OWNED_ENTRY_MCP_TARGETS.map((surface) => {
+  return OWNED_ENTRY_MCP_TARGETS.filter((surface) =>
+    appliesAtLocation(surface, atHome),
+  ).map((surface) => {
     const emittedServers: string[] = []
     const omittedServers: string[] = []
 

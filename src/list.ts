@@ -1,6 +1,6 @@
 import path from 'node:path'
 
-import { HARNESSES, harnessLabel } from './agents/index.ts'
+import { HARNESSES, appliesAtLocation, harnessLabel } from './agents/index.ts'
 import type { HarnessId } from './agents/contract.ts'
 import type { OwnedArtifact } from './artifacts/ledger.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -167,7 +167,7 @@ function buildHarnessBridges(
     // A home config writes no project bridges, only skills links.
     const bridgeIds = [
       ...(atHome ? [] : bridges.instructions),
-      ...bridges.skills,
+      ...bridges.skills.filter((bridge) => appliesAtLocation(bridge, atHome)),
     ].map((bridge) => bridge.ledgerId)
     const homeIds = bridges.homeInstructions.map((bridge) => bridge.ledgerId)
 

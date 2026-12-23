@@ -39,7 +39,13 @@ import {
 } from './agents/index.ts'
 import { canonicalizeRootRelativePath } from './paths.ts'
 import type { Harness, Surface } from './agents/contract.ts'
-import { HARNESS_BRIDGES, projectHarnessBridges } from './harnesses.ts'
+import {
+  HARNESS_BRIDGES,
+  projectHarnessBridges,
+  planInstructionFiles,
+  resolveHarnesses,
+} from './harnesses.ts'
+import { renderInstructions, resolveInstructions } from './instructions.ts'
 import { list } from './list.ts'
 import { materializedOutputs } from './materialized-outputs.ts'
 import { OWNED_ENTRY_MCP_TARGET_IDS } from './mcp/owned-entry-targets.ts'
@@ -205,12 +211,14 @@ test('a synthetic adapter projects multiple instruction and skills surfaces with
       },
       {
         kind: 'skills',
+        homeOnly: false,
         surfaceId: 'pi.skills.one',
         path: '.pi/skills-one',
         target: '../.agents/skills',
       },
       {
         kind: 'skills',
+        homeOnly: false,
         surfaceId: 'pi.skills.two',
         path: '.pi/skills-two',
         target: '../.agents/skills',
@@ -226,11 +234,13 @@ test('a synthetic adapter projects multiple instruction and skills surfaces with
   ])
   expect(harness?.skills).toEqual([
     {
+      homeOnly: false,
       ledgerId: 'skills-bridge:pi.skills.one',
       path: '.pi/skills-one',
       target: '../.agents/skills',
     },
     {
+      homeOnly: false,
       ledgerId: 'skills-bridge:pi.skills.two',
       path: '.pi/skills-two',
       target: '../.agents/skills',
@@ -419,6 +429,43 @@ test('package MCP metadata stays visible in lock list doctor and secret-safe pro
 
   for (const sentinel of sentinels) {
     expect(projectedText).not.toContain(sentinel)
+  }
+})
+
+test('shared home files have a single planned write even when both harnesses are active', () => {
+  const rootDir = '/home/agent'
+  const contents = renderInstructions(
+    resolveInstructions(rootDir, [], []),
+    true,
+  )
+  const { files } = planInstructionFiles({
+    rootDir,
+    canonicalContent: contents.canonical,
+    instructionContentByHarness: contents.byHarness,
+    harnesses: resolveHarnesses({}, new Set(['gemini', 'antigravity'])),
+  })
+
+  expect(
+    files.filter((file) => file.relativePath === '.gemini/GEMINI.md'),
+  ).toEqual([
+    expect.objectContaining({
+      ledgerId: 'instructions-home:gemini',
+      active: true,
+    }),
+  ])
+})
+
+test('only home configs reserve home-only skills and MCP paths as outputs', () => {
+  const project = materializedOutputs('/workspace').map(
+    (output) => output.label,
+  )
+  const home = materializedOutputs('/home/agent').map((output) => output.label)
+  for (const file of [
+    '.gemini/config/skills',
+    '.gemini/config/mcp_config.json',
+  ]) {
+    expect(project).not.toContain(file)
+    expect(home).toContain(file)
   }
 })
 

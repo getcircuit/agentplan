@@ -58,12 +58,14 @@ test('normalizes adapter defaults and one co-hosted config into runtime surfaces
     },
     {
       kind: 'skills',
+      homeOnly: false,
       surfaceId: 'pi',
       path: '.pi/skills',
       target: '../.agents/skills',
     },
     {
       kind: 'mcp',
+      homeOnly: false,
       surfaceId: 'pi',
       artifactPath: '.pi/config.json',
       entryLocation: {

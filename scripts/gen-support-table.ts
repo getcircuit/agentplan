@@ -5,7 +5,8 @@
  * it can never silently go stale as harness surfaces change. Every cell derives
  * from a harness's declared surfaces:
  *   - Bridge: `yes` when agentplan writes an instruction or skills bridge for
- *     the harness, `no` when it reads `AGENTS.md` and `.agents/skills/` directly.
+ *     the harness, `home only` when its only bridges are skills links a home
+ *     config writes, `no` when it reads `AGENTS.md` and `.agents/skills/` directly.
  *   - Instruction file: the instruction surface's path, shown as `native
  *     `AGENTS.md`` when it is the canonical root file, else the bridge path.
  *   - Skills: the skills bridge surface path, or `—`.
@@ -32,7 +33,7 @@ import {
   HARNESSES,
   harnessMcpSurfaces,
   instructionSurfaces,
-  harnessNeedsBridge,
+  harnessBridgeScope,
   customAgentsSurfaces,
   skillsSurfaces,
 } from '../src/agents/index.ts'
@@ -98,6 +99,18 @@ function instructionCell(harness: Harness): string {
   )
 }
 
+/** Marks paths that only a home config writes. */
+function surfacePath(relativePath: string, homeOnly: boolean): string {
+  return code(homeOnly ? `~/${relativePath}` : relativePath)
+}
+
+/** Whether agentplan writes bridges for a harness, and if only a home config does. */
+function bridgeCell(harness: Harness): string {
+  return { none: 'no', 'home-only': 'home only', project: 'yes' }[
+    harnessBridgeScope(harness)
+  ]
+}
+
 /** The cells for one harness row, in column order. */
 function harnessRow(harness: Harness): string[] {
   const settings = harness.surfaces.filter(
@@ -106,11 +119,17 @@ function harnessRow(harness: Harness): string[] {
 
   return [
     code(harness.id),
-    harnessNeedsBridge(harness) ? 'yes' : 'no',
+    bridgeCell(harness),
     instructionCell(harness),
-    valuesCell(skillsSurfaces(harness).map((surface) => code(surface.path))),
     valuesCell(
-      harnessMcpSurfaces(harness).map((surface) => code(surface.artifactPath)),
+      skillsSurfaces(harness).map((surface) =>
+        surfacePath(surface.path, surface.homeOnly),
+      ),
+    ),
+    valuesCell(
+      harnessMcpSurfaces(harness).map((surface) =>
+        surfacePath(surface.artifactPath, surface.homeOnly),
+      ),
     ),
     secretReferenceCell(harness),
     valuesCell(settings.map((surface) => code(surface.artifactPath))),
